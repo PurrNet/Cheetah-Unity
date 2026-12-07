@@ -1,0 +1,841 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using UnityEditor;
+using UnityEngine;
+using Debug = UnityEngine.Debug;
+using PurrNet.Simulation.Unity;
+
+namespace PurrNet.Simulation.Editor
+{
+    // One thing purr said of a build that needs fixing: where a double click on its Console entry goes (the project's
+    // path of a file, or null for none, and its line and column there, 0 for the whole file), and what it's about.
+    public struct PurrMessage
+    {
+        public string text;
+        public bool error; // A warning otherwise
+        public string file;
+        public int line, column;
+    }
+
+    // Builds the game with `purr unity`: the project's simulated classes as Unity's compile lowered them
+    // (Library/Purr/csharp, PurrCSharp), its prefabs and scenes, and its .purr files, into Library/Purr, which Play
+    // loads. A build is one run of purr that ends (--once): started after the scripts compile and after a prefab, a
+    // scene or a .purr file changes, while the editor goes on, and waited for before Play, which is refused while the
+    // game has errors. What purr says needs fixing goes to the Console at the file and line it's about: for Purr
+    // lowered from C#, the C# line that wrote it. notes/unity.md, The editor's build.
+    //
+    // While the game plays it is built the same way, and the match that plays takes the build in as it goes: the
+    // embed loads the newer library between two frames and keeps the match where it can (notes/unity.md, A game
+    // changed while it plays). A build that fails leaves the match playing the last one, with its errors in the
+    // Console; the C# purr writes of the game's types waits for Play's end, where Unity compiles it. A script that
+    // changes while the game plays is lowered by PurrLive first, which says whether its change can go in.
+    [InitializeOnLoad]
+    public static class PurrBuild
+    {
+        // Kept through a script reload, in SessionState: what the last build was of, how it went, and what's owed
+        const string BuiltKey = "PurrNet.Simulation.Built";       // The stamp of what the last build was of
+        const string ChangedKey = "PurrNet.Simulation.Changed";   // A file of the game changed since a build started
+        const string ErrorsKey = "PurrNet.Simulation.Errors";     // The last build's errors, each as purr said it
+        const string RefreshKey = "PurrNet.Simulation.Refresh";   // purr wrote C# of the game Unity hasn't imported
+        const string PlayKey = "PurrNet.Simulation.Play";         // Play waits for that C# to compile
+        const string StateKey = "PurrNet.Simulation.BuildState";  // How the last build went, in a line
+        const string HeldKey = "PurrNet.Simulation.ScriptsHeld";  // Unity's script reload is held, by this, until Play ends
+        const string NotesKey = "PurrNet.Simulation.Notes";       // What the build said of the Inspector's listeners, unsaid
+        const char Separator = '\u001e';
+        const string TaskName = "PurrNet Simulation";
+
+        // A build that takes longer is ended and said to have failed: purr's first build of a project compiles the
+        // engine's C, which is the long one
+        const int LimitSeconds = 600;
+
+        static Process process;
+        static readonly ConcurrentQueue<string> heard = new ConcurrentQueue<string>();
+        static string building;      // The stamp of what the build going on is of
+        static string generatedBefore;
+        static bool due;             // Something may have changed: looked at when the editor is at rest
+        static double dueAt;
+        static int task = -1;
+        static readonly List<PurrMessage> messages = new List<PurrMessage>();
+        static bool leavingPlay;     // Play is ending: what changed is built once it has
+        static bool unityCompiles;   // Unity's compile of the scripts is going on, between its two events
+
+        static PurrBuild()
+        {
+            // An asset import worker is a Unity process of its own, which loads this too: the editor builds, not it
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            foreach (var item in Progress.EnumerateItems())
+            {
+                if (item.name == TaskName) Progress.Remove(item.id); // One a script reload left
+            }
+            AssemblyReloadEvents.beforeAssemblyReload += () => Finish();
+            EditorApplication.quitting += Kill;
+            EditorApplication.update += Update;
+            EditorApplication.playModeStateChanged += BeforePlay;
+            // A compile that loads nothing afterwards (the scripts' reload is put off while the game plays, by
+            // Unity's own setting) still wrote the game's C# as the simulation runs it
+            UnityEditor.Compilation.CompilationPipeline.compilationStarted += _ => unityCompiles = true;
+            UnityEditor.Compilation.CompilationPipeline.compilationFinished += _ =>
+            {
+                unityCompiles = false;
+                Changed(false);
+                // A compile no reload follows (it failed, or the reload waits for Play's end) says them here; one that
+                // a reload follows loses this with the scripts, and the next load says them
+                EditorApplication.delayCall += SayNotes;
+            };
+            // What the build said of the Inspector's listeners, now that Unity compiled the file it wrote
+            if (SessionState.GetString(NotesKey, "").Length > 0) EditorApplication.delayCall += SayNotes;
+            // The scripts were compiled, or the editor opened: either may have changed what the game is
+            due = true;
+            // A hold that outlived its Play (the editor's scripts were loaded again some way this doesn't know of)
+            if (!EditorApplication.isPlayingOrWillChangePlaymode) LetScriptsLoad();
+            // ...and C# lowered for a match by an editor that ended while it played
+            PurrLive.Recover();
+        }
+
+        // While a match plays, Unity's load of changed scripts waits for Play's end (PurrSettings.holdScriptsWhilePlaying):
+        // loading them while playing ends the match, as the runner's objects are disabled and its game let go of. The
+        // scripts still compile, so the simulation's side of a change is lowered, built and taken in; what plain C# is
+        // goes with the reload, when Play ends. Unity's own count of holds is kept even: one hold, one release.
+        static void HoldScripts()
+        {
+            if (SessionState.GetBool(HeldKey, false) || !PurrSettings.instance.holdScriptsWhilePlaying || PurrRunner.Current == null) return;
+            SessionState.SetBool(HeldKey, true);
+            EditorApplication.LockReloadAssemblies();
+        }
+
+        static void LetScriptsLoad()
+        {
+            if (!SessionState.GetBool(HeldKey, false)) return;
+            SessionState.SetBool(HeldKey, false);
+            EditorApplication.UnlockReloadAssemblies();
+        }
+
+        /// <summary>Whether Unity's load of changed scripts is held until Play ends, a match being played.</summary>
+        public static bool ScriptsHeld => SessionState.GetBool(HeldKey, false);
+
+        // What Unity does with a script that changes while the game plays, as its user set it (Preferences > General >
+        // Script Changes While Playing): 0 compiles and loads them while playing, 1 when Play ends, 2 ends Play first.
+        // Read, never written: the preference is the editor's user's.
+        internal static int ScriptsWhilePlaying => EditorPrefs.GetInt("ScriptCompilationDuringPlay", 0);
+
+        /// <summary>
+        /// Whether a build made while the game played wrote C# of the game's types that Unity hasn't compiled yet:
+        /// it does when Play ends, and until then the generated components and singletons are the old layout's.
+        /// </summary>
+        public static bool GeneratedWaits => SessionState.GetBool(RefreshKey, false);
+
+        /// <summary>Whether the last build of the game failed: Play waits for its errors to be fixed.</summary>
+        public static bool HasErrors => SessionState.GetString(ErrorsKey, "").Length > 0;
+
+        /// <summary>Whether a build is going on.</summary>
+        public static bool Building => process != null;
+
+        /// <summary>How many builds have ended since the scripts loaded: what follows the game looks again as it changes.</summary>
+        public static int Builds { get; private set; }
+
+        // A test's batch run that builds as the editor does: the files of the Inspector's listeners are written again
+        // where they are out of date, not held to (no --batch)
+        internal static bool AsEditor;
+
+        /// <summary>What the last build purr finished said needs fixing, errors and warnings, since the scripts loaded.</summary>
+        public static IReadOnlyList<PurrMessage> Messages => messages;
+
+        public static string Describe()
+        {
+            return process != null ? "building the game" : SessionState.GetString(StateKey, "not built yet");
+        }
+
+        /// <summary>
+        /// A file of the game changed, or where purr is found did: the game is built again once the editor is at rest.
+        /// </summary>
+        public static void Changed()
+        {
+            Changed(true);
+        }
+
+        // `files`: a file of the project's changed, which only Unity says (PurrChanges); otherwise what the build is
+        // of may have, and the stamp says whether it did
+        internal static void Changed(bool files)
+        {
+            if (files) SessionState.SetBool(ChangedKey, true);
+            due = true;
+            dueAt = EditorApplication.timeSinceStartup;
+        }
+
+        /// <summary>
+        /// Builds the game now, and returns once it is built: false where it has errors, which the Console says.
+        /// </summary>
+        public static bool Now()
+        {
+            PurrToolchain.Wait(); // The package's own purr, where it is still being fetched (PurrToolchain)
+            Finish(true);
+            PurrUnsaved.Write(); // The scenes as the editor shows them (PurrUnsaved)
+            if (Start()) Finish();
+            if (PurrMeshes.Owed && Start()) Finish(); // ...with the meshes it named that weren't exported (PurrMeshes)
+            TakeGenerated();
+            return !HasErrors;
+        }
+
+        /// <summary>
+        /// For a batch run (-executeMethod PurrNet.Simulation.Editor.PurrBuild.Batch): builds the game, and ends the
+        /// editor with 1 where it has errors.
+        /// </summary>
+        public static void Batch()
+        {
+            if (!Now()) EditorApplication.Exit(1);
+        }
+
+        static double mapLookedAt;
+        static long mapWritten;
+
+        // While the game plays, whether a build wrote its prefabs and scenes again (the editor's own, or purr run
+        // by hand): the runner reads them again then. Looked at here, a few times a second between frames, and not
+        // from the runner's frame, which asks about no file.
+        static void FollowMap()
+        {
+            if (EditorApplication.timeSinceStartup - mapLookedAt < 0.25) return;
+            mapLookedAt = EditorApplication.timeSinceStartup;
+            var written = File.GetLastWriteTimeUtc(Path.Combine(PurrLibrary.BuildFolder, "unity.json")).Ticks;
+            if (written == mapWritten) return;
+            mapWritten = written;
+            PurrRunner.MapSerial++;
+        }
+
+        static void Update()
+        {
+            if (EditorApplication.isPlaying)
+            {
+                FollowMap();
+                if (!leavingPlay)
+                {
+                    HoldScripts();
+                    FollowRunner();
+                }
+            }
+            if (process != null)
+            {
+                if (process.HasExited) Finish();
+                else if (EditorApplication.timeSinceStartup - startedAt > LimitSeconds) Finish();
+                return;
+            }
+            // While the game plays, Unity says it compiles (isCompiling) from a script's change until the scripts are
+            // loaded, which is Play's end where they wait for it: asked there is whether its compile goes on now
+            if (EditorApplication.isUpdating || (EditorApplication.isPlaying ? unityCompiles : EditorApplication.isCompiling)) return;
+            // The package's own purr is being fetched: what is owed is built when it is here, which it says (Changed)
+            if (PurrToolchain.Fetching && PurrToolchain.Wanted) return;
+            if (EditorApplication.isPlaying)
+            {
+                // The game plays: what changed is built as it would be outside Play, and the match takes the build
+                // in. Nothing else is done here until Play ends: the C# purr wrote is Unity's to compile then.
+                if (leavingPlay || !PurrSettings.instance.buildWhilePlaying) return;
+                // A script that changed is lowered first (PurrLive), where Unity leaves its compile for Play's end
+                if (PurrLive.Update()) return;
+                if (!due || EditorApplication.timeSinceStartup - dueAt < 0.3) return;
+                due = false;
+                // ...and nothing is built of C# that changed more than the loaded scripts can go on with
+                if (Stale() && PurrLive.Fits()) Start();
+                return;
+            }
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if (SessionState.GetBool(RefreshKey, false))
+            {
+                TakeGenerated();
+                return;
+            }
+            if (SessionState.GetBool(PlayKey, false))
+            {
+                // The C# of the game is compiled: Play, which waited for it
+                SessionState.EraseBool(PlayKey);
+                EditorApplication.isPlaying = true;
+                return;
+            }
+            if (!due || EditorApplication.timeSinceStartup - dueAt < 0.3) return;
+            due = false;
+            if (!PurrSettings.instance.buildWhileEditing) return;
+            Unsaved();
+            if (Stale()) Start();
+        }
+
+        // The copies of the scenes the editor shows with changes it hasn't saved, written for the build to read
+        // (PurrUnsaved): a build is owed where they changed
+        static void Unsaved()
+        {
+            if (PurrUnsaved.Write()) SessionState.SetBool(ChangedKey, true);
+        }
+
+        // Unity imports the C# purr wrote of the game (Packages/dev.purrnet.simulation.generated), and compiles it
+        static void TakeGenerated()
+        {
+            if (!SessionState.GetBool(RefreshKey, false)) return;
+            SessionState.EraseBool(RefreshKey);
+            UnityEditor.PackageManager.Client.Resolve(); // The package is new to the project the first time
+            AssetDatabase.Refresh();
+        }
+
+        // Play runs the game as the project is now: a build going on is waited for, one that's owed is made, and Play
+        // is refused while the game has errors, as for a script's. C# purr wrote of the game is compiled first, and
+        // Play starts after.
+        static void BeforePlay(PlayModeStateChange change)
+        {
+            if (change == PlayModeStateChange.ExitingPlayMode)
+            {
+                leavingPlay = true;
+                PurrLive.End();
+                LetScriptsLoad();
+            }
+            if (change == PlayModeStateChange.EnteredEditMode)
+            {
+                leavingPlay = false;
+                LetScriptsLoad();
+                followed = null;
+                due = true; // What changed while it played and wasn't built
+                dueAt = EditorApplication.timeSinceStartup;
+            }
+            if (change != PlayModeStateChange.ExitingEditMode) return;
+            ForPlay();
+            if (HasErrors)
+            {
+                EditorApplication.isPlaying = false;
+                Say(SessionState.GetString(ErrorsKey, "").Split(Separator), true);
+                foreach (SceneView view in SceneView.sceneViews) view.ShowNotification(new GUIContent("Fix the game's errors before Play: see the Console"));
+                // Nobody can fix them in a batch run (tests), which would wait for Play forever: it fails
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                return;
+            }
+            // A batch run has Play as it asks: its game was built, and its C# compiled, by the run before it
+            if (!SessionState.GetBool(RefreshKey, false) || Application.isBatchMode) return;
+            EditorApplication.isPlaying = false;
+            SessionState.SetBool(PlayKey, true);
+        }
+
+        // The build Play makes before it starts, of the project as the editor shows it: its scenes' changes that
+        // aren't saved too (PurrUnsaved), and a prefab's in Prefab Mode said. A build going on of what has changed
+        // since is waited for, and one that's owed made.
+        internal static void ForPlay()
+        {
+            // The package's own purr is waited for where it is still being fetched, so that Play plays or says why
+            // not: where it can't be fetched, the build below says so and Play is refused
+            PurrToolchain.Wait();
+            Unsaved();
+            PurrUnsaved.SayPrefabMode();
+            Finish(Outdated);
+            if (Stale() && Start()) Finish();
+            if (PurrMeshes.Owed && Start()) Finish();
+        }
+
+        // What a build is of, in a few bytes: purr itself, and what the compile wrote of the game's C# (by what it
+        // says, so a compile that writes the same again is no change). The project's own files (prefabs, scenes,
+        // .purr) are Unity's to say the changes of (PurrChanges).
+        static string Stamp()
+        {
+            var text = new StringBuilder();
+            var purr = PurrSettings.Find(out _);
+            if (purr == null) text.Append("no purr\n");
+            else
+            {
+                var info = new FileInfo(purr);
+                text.Append(purr).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            var folder = Path.Combine(PurrSettings.ProjectFolder, PurrCSharp.Folder);
+            if (Directory.Exists(folder))
+            {
+                var files = Directory.GetFiles(folder);
+                Array.Sort(files, StringComparer.Ordinal);
+                foreach (var file in files)
+                {
+                    if (file.EndsWith(".map", StringComparison.Ordinal)) continue; // Where its lines came from, which builds nothing
+                    try
+                    {
+                        text.Append(Path.GetFileName(file)).Append('|').Append(Hash128.Compute(File.ReadAllBytes(file)).ToString()).Append('\n');
+                    }
+                    catch (IOException)
+                    {
+                        text.Append(Path.GetFileName(file)).Append("|being written\n");
+                    }
+                }
+            }
+            text.Append(File.Exists(Path.Combine(PurrLibrary.BuildFolder, PurrLibrary.LibraryName)) ? "host" : "no host");
+            return Hash128.Compute(text.ToString()).ToString();
+        }
+
+        internal static bool Stale()
+        {
+            return SessionState.GetBool(ChangedKey, false) || SessionState.GetString(BuiltKey, "") != Stamp();
+        }
+
+        // The C# purr writes of the game, by its files' sizes and times: another after a build is Unity's to import.
+        // So is a file of the Inspector's listeners it wrote beside a folder's simulated scripts (PurrListeners.g.cs),
+        // which it lists in Library/Purr/listeners.txt: Unity compiles it into their assembly, and the next build
+        // calls the listeners in the match (notes/unity.md, The Inspector's listeners).
+        static string GeneratedStamp()
+        {
+            var text = new StringBuilder();
+            var listed = Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "listeners.txt");
+            if (File.Exists(listed))
+            {
+                var info = new FileInfo(listed);
+                text.Append(listed).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            var folder = Path.Combine(PurrSettings.ProjectFolder, "Packages", "dev.purrnet.simulation.generated");
+            if (!Directory.Exists(folder)) return text.ToString();
+            var files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories);
+            Array.Sort(files, StringComparer.Ordinal);
+            foreach (var file in files)
+            {
+                if (file.EndsWith(".meta", StringComparison.Ordinal)) continue; // Unity's own
+                var info = new FileInfo(file);
+                text.Append(file).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            return text.ToString();
+        }
+
+        static double startedAt;
+
+        // Starts a build of the project as it is. False where none started, which the Console says why.
+        static bool Start()
+        {
+            if (process != null) return true;
+            due = false;
+            var stamp = Stamp();
+            SessionState.EraseBool(ChangedKey); // A change from here on is the next build's
+            var purr = PurrSettings.Find(out var where);
+            if (purr == null)
+            {
+                Ended(stamp, new List<string> { "purr: error: " + where }, 1);
+                return false;
+            }
+            // The meshes of the game's MeshColliders the last build named, exported where they aren't or are older than
+            // their models, for the simulation to read (PurrMeshes)
+            PurrMeshes.Owed = false;
+            PurrMeshes.Export();
+            var start = new ProcessStartInfo
+            {
+                FileName = purr,
+                // From the project's folder, so what purr says names the project's files as Unity does (Assets/...).
+                // A batch run (a build server's, a test's) holds the project to the files of the Inspector's listeners
+                // it has, where the editor writes them again (--batch, notes/unity.md, The Inspector's listeners).
+                Arguments = "unity Assets -o Library/Purr --assets Assets --once" + (Application.isBatchMode && !AsEditor ? " --batch" : ""),
+                WorkingDirectory = PurrSettings.ProjectFolder,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1"; // The project's purr is the one it names
+            while (heard.TryDequeue(out _))
+            {
+            }
+            try
+            {
+                var started = new Process { StartInfo = start };
+                var into = heard; // The queue alone is touched off the main thread
+                started.OutputDataReceived += (_, e) => { if (e.Data != null) into.Enqueue(e.Data); };
+                started.ErrorDataReceived += (_, e) => { if (e.Data != null) into.Enqueue(e.Data); };
+                started.Start();
+                started.StandardInput.Close();
+                started.BeginOutputReadLine();
+                started.BeginErrorReadLine();
+                process = started;
+            }
+            catch (Exception e)
+            {
+                Ended(stamp, new List<string> { $"purr: error: can't start {purr} ({where}): {e.Message}" }, 1);
+                return false;
+            }
+            building = stamp;
+            generatedBefore = GeneratedStamp();
+            startedAt = EditorApplication.timeSinceStartup;
+            if (task < 0 || !Progress.Exists(task))
+            {
+                task = Progress.Start(TaskName, EditorApplication.isPlaying ? "Building the game: the match that plays takes it in" : "Building the game",
+                                      Progress.Options.Indefinite);
+            }
+            return true;
+        }
+
+        // Whether the build going on is of a project that changed since it started: what it says is of what was
+        static bool Outdated => process != null && (SessionState.GetBool(ChangedKey, false) || building != Stamp());
+
+        // Waits for the build going on to end, and says how it went. False where none was going on. `unsaid`: another
+        // follows at once, of the project as it is now, and says how the game is: this one's messages would be in the
+        // Console twice, so it's waited for alone (purr builds a project one build at a time) and still owed.
+        static bool Finish(bool unsaid = false)
+        {
+            if (process == null) return false;
+            var lines = new List<string>();
+            int code;
+            try
+            {
+                var left = LimitSeconds - (EditorApplication.timeSinceStartup - startedAt);
+                if (process.WaitForExit((int)(Math.Max(1, left) * 1000)))
+                {
+                    process.WaitForExit(); // ...and for the last of what it said
+                    code = process.ExitCode;
+                }
+                else
+                {
+                    process.Kill();
+                    code = 1;
+                    lines.Add($"purr: error: the build took longer than {LimitSeconds} seconds and was ended: run `purr unity Assets -o Library/Purr --assets Assets --once` in the project's folder to see what it waits for");
+                }
+            }
+            catch (Exception e)
+            {
+                code = 1;
+                lines.Add("purr: error: the build ended unexpectedly: " + e.Message);
+            }
+            process.Dispose();
+            process = null;
+            while (heard.TryDequeue(out var line)) lines.Add(line);
+            if (task >= 0 && Progress.Exists(task))
+            {
+                Progress.Finish(task);
+                Progress.Remove(task);
+            }
+            task = -1;
+            var generated = GeneratedStamp() != generatedBefore;
+            if (generated) SessionState.SetBool(RefreshKey, true);
+            if (!unsaid) Ended(building, lines, code);
+            if (!unsaid && EditorApplication.isPlaying && !leavingPlay) EndedInPlay(generated);
+            // A mesh of a MeshCollider the build named and found no export of is exported now, and the game built once
+            // more with it: at once where a build is waited for (Now, Play), and otherwise as a change is (PurrMeshes)
+            if (!unsaid)
+            {
+                PurrMeshes.AfterBuild();
+                if (PurrMeshes.Owed) Changed(true);
+            }
+            return true;
+        }
+
+        // What a build that ended while the game plays means for the match that plays, in a line: only where that
+        // isn't "the match took it in", which the game's own host says as it does (PurrRunner, "purr: reloaded").
+        static void EndedInPlay(bool generated)
+        {
+            if (HasErrors)
+            {
+                Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
+                    "purr: the game didn't build, so the match plays on as it was last built: fix what is said above and save, and the match takes that build in");
+                Notify("The game has errors: the match plays on as it was (see the Console)");
+                return;
+            }
+            if (!generated) return;
+            const string preference = "Preferences > General > Script Changes While Playing";
+            var scripts = ScriptsWhilePlaying;
+            var then = scripts == 1 ? "which Unity compiles when Play ends"
+                : scripts == 2 ? $"and Unity is set to stop playing when a script changes ({preference}), so Play ends when it sees them: set it to Recompile After Finished Playing for a match to go on through such a change"
+                : ScriptsHeld ? "which Unity loads when Play ends (script reloads are held while a match plays: Project Settings > PurrNet Simulation)"
+                : $"and Unity is set to load changed scripts while playing ({preference}), which ends the match when it sees them: turn on Hold script reloads while playing in Project Settings > PurrNet Simulation, or set Unity's to Recompile After Finished Playing";
+            Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
+                $"purr: the game's types changed, so purr wrote their C# again (Packages/dev.purrnet.simulation.generated), {then}. " +
+                "The match took the build in; until that C# is loaded, the components, singletons and events it declares show nothing of the match, " +
+                "and a simulated class shows the fields it had (a new field isn't shown, and one whose type changed says so once)");
+        }
+
+        // The match that plays took a build in, or started over with one: a word over the views, the Console having
+        // the host's own line (PurrRunner.Said)
+        static PurrRunner followed;
+        static int followedTaken, followedOver;
+
+        static void FollowRunner()
+        {
+            var runner = PurrRunner.Current;
+            if (!ReferenceEquals(runner, followed))
+            {
+                followed = runner;
+                followedTaken = followedOver = 0;
+            }
+            if (ReferenceEquals(runner, null) || (runner.BuildsTaken == followedTaken && runner.BuildsStartedOver == followedOver)) return;
+            var over = runner.BuildsStartedOver != followedOver;
+            followedTaken = runner.BuildsTaken;
+            followedOver = runner.BuildsStartedOver;
+            Notify(over ? "The game started over with its new build (the Console says why)" : "The match took the new build in");
+        }
+
+        // A word over the views a developer looks at while the game plays. Unseen: no test opens a window.
+        internal static void Notify(string text)
+        {
+            if (Application.isBatchMode) return;
+            foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
+            {
+                if (window is SceneView || window.GetType().Name == "GameView") window.ShowNotification(new GUIContent(text));
+            }
+        }
+
+        static void Kill()
+        {
+            if (process == null) return;
+            try
+            {
+                if (!process.HasExited) process.Kill();
+            }
+            catch (Exception)
+            {
+                // It ended meanwhile
+            }
+            process.Dispose();
+            process = null;
+        }
+
+        // A build of `stamp` ended with `code`, having said `lines`
+        static void Ended(string stamp, List<string> lines, int code)
+        {
+            Builds++;
+            SessionState.SetString(BuiltKey, stamp);
+            // A message's own lines are indented: its source line, its caret and its notes
+            var said = new List<string>();
+            foreach (var line in lines)
+            {
+                if (said.Count > 0 && line.Length > 0 && line[0] == ' ') said[said.Count - 1] += "\n" + line;
+                else said.Add(line);
+            }
+            var errors = new List<string>();
+            var worth = new List<string>();
+            foreach (var message in said)
+            {
+                var kind = KindOf(message);
+                if (kind == Kind.Progress) continue;
+                worth.Add(message);
+                if (kind == Kind.Error) errors.Add(message);
+            }
+            if (code != 0 && errors.Count == 0)
+            {
+                // It failed without an error of its own (a crash, a compiler that isn't there): everything it said
+                var all = $"purr: error: the build ended with {code}" + (lines.Count > 0 ? ", having said:\n" + string.Join("\n", lines) : " and said nothing");
+                errors.Add(all);
+                worth.Add(all);
+            }
+            SessionState.SetString(ErrorsKey, string.Join(Separator.ToString(), errors));
+            SessionState.SetString(StateKey, errors.Count > 0
+                ? $"failed at {DateTime.Now:HH:mm:ss} with {errors.Count} error{(errors.Count == 1 ? "" : "s")}: see the Console"
+                : $"built at {DateTime.Now:HH:mm:ss}");
+            Say(worth, false);
+            // What the game's schedule holds of its C#'s thread hints, said at their lines: a build that built has
+            // the schedule to hold them to (PurrHints)
+            PurrHints.Built(errors.Count == 0);
+            // ...and what its `.purr` files do with the [Local] fields of its C# classes, which the scripts were
+            // compiled by before this build said it (PurrLocalUses)
+            if (errors.Count == 0) PurrLocalUses.Built();
+        }
+
+        enum Kind { Progress, Note, Warning, Error }
+
+        // What the build says of the Inspector's listeners it compiles into the simulation or lets go, at the file it
+        // wrote: `Assets/Scripts/PurrListeners.g.cs: note: `Health.onDeath` is now wired to ...`
+        const string ListenersNote = "PurrListeners.g.cs: note: ";
+
+        // A compiler's error or warning says so, and a change of the Inspector's listeners is a note; the rest of what
+        // purr says is progress, and how the build went
+        static Kind KindOf(string message)
+        {
+            var first = message.Split('\n')[0];
+            if (first.Contains(": error") || first.StartsWith("purr: can't", StringComparison.Ordinal) || first.Contains("FAILED")) return Kind.Error;
+            if (first.Contains(": warning")) return Kind.Warning;
+            return first.Contains(ListenersNote) ? Kind.Note : Kind.Progress;
+        }
+
+        // The Console is the user's: only what needs fixing goes there. The last build's entries go as this one's
+        // come, so each is there once. `again`: the same ones, said again as Play is refused.
+        static void Say(IList<string> said, bool again)
+        {
+            RemoveLocated();
+            messages.Clear();
+            foreach (var entry in said)
+            {
+                if (entry.Length == 0) continue;
+                var message = entry;
+                var kind = KindOf(message);
+                if (kind == Kind.Note)
+                {
+                    // Nothing to fix: one line in the Console once Unity compiled the file the build wrote, as the
+                    // Console's Clear on Recompile (on as Unity comes) takes away what was said before that compile
+                    if (!again) SessionState.SetString(NotesKey, SessionState.GetString(NotesKey, "") + Separator + message);
+                    continue;
+                }
+                var error = kind == Kind.Error;
+                var context = Locate(ref message, out var file, out var line, out var column);
+                if (error && PurrRequirements.Answers(message)) message += "\n(" + PurrRequirements.Offer + ")";
+                messages.Add(new PurrMessage { text = message, error = error, file = file, line = line, column = column });
+                if (!message.StartsWith("purr: ", StringComparison.Ordinal)) message = "purr: " + message;
+                // One naming no file goes in as a compiler message too, with none, so the next build takes it away
+                if (LogLocated(message, file ?? "", line, column, error)) continue;
+                Debug.LogFormat(error ? LogType.Error : LogType.Warning, LogOption.NoStacktrace, context, "{0}", message);
+            }
+            if (again) Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}", "purr: the game has errors: fix them before Play (they're above)");
+        }
+
+        // What the build said of the Inspector's listeners it compiles into the simulation or lets go, each a line in
+        // the Console at the file it wrote, which stays with the build's own entries gone (it says what changed, once)
+        static void SayNotes()
+        {
+            var notes = SessionState.GetString(NotesKey, "");
+            if (notes.Length == 0 || EditorApplication.isCompiling) return;
+            SessionState.EraseString(NotesKey);
+            foreach (var message in notes.Split(Separator))
+            {
+                var at = message.IndexOf(ListenersNote, StringComparison.Ordinal);
+                if (at < 0) continue;
+                var written = message.Substring(0, at + ListenersNote.Length - ": note: ".Length).Replace('\\', '/');
+                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(written), "{0}",
+                    "purr: " + message.Substring(at + ListenersNote.Length));
+            }
+        }
+
+        // Unity's own compiler messages (internal, through reflection): an entry with a file and line of its own, as
+        // a C# error's has, which is what a double click opens. Ours go by our identifier, so a build takes the last
+        // one's away. Where this Unity hasn't them, purr's go in as ordinary logs. (That the entries are made this way
+        // is tested; what a click and the Console's Clear do with them was never seen, as no test opens a window.)
+        internal const int ConsoleIdentifier = 0x70757272; // "purr"
+        const System.Reflection.BindingFlags Internal =
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        static readonly System.Reflection.MethodInfo compilerMessage = typeof(Debug).GetMethod("LogCompilerMessage", Internal);
+        static readonly System.Reflection.MethodInfo removeByIdentifier = typeof(Debug).GetMethod("RemoveLogEntriesByIdentifier", Internal);
+
+        /// <summary>Whether this Unity takes purr's messages as its own compiler's, at their file and line.</summary>
+        public static bool LocatedConsole => compilerMessage != null && removeByIdentifier != null && compilerMessage.GetParameters().Length == 8;
+
+        // `identifier`: what the entry is taken away by. A build's own messages share one; a hint has its own
+        // (PurrHints), as it stays while it holds, whatever the builds between say; a reload while the game plays
+        // has one for its messages too (PurrLive).
+        internal static bool LogLocated(string message, string file, int line, int column, bool isError, int identifier = ConsoleIdentifier)
+        {
+            if (!LocatedConsole) return false;
+            // (message, file, line, column, forEditor, isError, identifier, the object's id: none)
+            var last = compilerMessage.GetParameters()[7].ParameterType;
+            var none = last.IsValueType ? Activator.CreateInstance(last) : null;
+            try
+            {
+                compilerMessage.Invoke(null, new[] { message, file, line, column, true, isError, identifier, none });
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        internal static void RemoveLocated(int identifier = ConsoleIdentifier)
+        {
+            if (!LocatedConsole) return;
+            try
+            {
+                removeByIdentifier.Invoke(null, new object[] { identifier });
+            }
+            catch (Exception)
+            {
+                // This Unity's differs: they stay
+            }
+        }
+
+        // A line may come without its column (the bake's of an Input Manager's name: the facts give no column)
+        static readonly Regex located = new Regex(@"^(?<path>.+?)(:(?<line>\d+)(:(?<column>\d+))?)?: (error|warning|note)");
+
+        // What no file's path in a project has, whatever the runtime says of paths: what a name purr makes up for a text
+        // of its own has (`<purr-embed-events>`), and what Windows refuses in a name
+        internal static readonly char[] NoPathHas = { '<', '>', '"', '|', '?', '*', '\0' };
+
+        // Where a message of purr's is: the project's path of the file it names (`file`, null for none) with its line
+        // and column, and the asset for the Console to select. Purr lowered from the game's C#
+        // (Library/Purr/csharp/<assembly>.purr) is said at the C# line that wrote it, which the message then names; a
+        // prefab's or a scene's is said at the asset, whose object the message names.
+        internal static UnityEngine.Object Locate(ref string message, out string file, out int line, out int column)
+        {
+            file = null;
+            line = column = 0;
+            var match = located.Match(message.Split('\n')[0]);
+            if (!match.Success) return null;
+            int.TryParse(match.Groups["line"].Value, out line);
+            int.TryParse(match.Groups["column"].Value, out column);
+            var path = match.Groups["path"].Value.Replace('\\', '/');
+            // A text purr made and no file has (`<purr-embed-events>`, the embed's taps): said where it is, in no file.
+            // By the characters no path of a project has, listed here: the runtime's own list (Path.GetInvalidPathChars)
+            // is shorter on some editors' runtimes, and left `<` in on 7000.0.0a22's
+            if (path.IndexOfAny(NoPathHas) >= 0)
+                return null;
+            var project = PurrSettings.ProjectFolder.Replace('\\', '/').TrimEnd('/') + "/";
+            var full = Path.IsPathRooted(path) ? path : project + path;
+            if (path.Contains("Library/Purr/csharp/") && path.EndsWith(".purr", StringComparison.Ordinal)
+                && FromCSharp(full, line, out var source, out var sourceLine, out var sourceColumn))
+            {
+                source = source.Replace('\\', '/');
+                if (source.StartsWith(project, StringComparison.OrdinalIgnoreCase)) source = source.Substring(project.Length);
+                message += $"\n(in {source}({sourceLine},{sourceColumn}), whose C# this Purr was lowered from: line {line} of {path})";
+                file = source;
+                line = sourceLine;
+                column = sourceColumn;
+                return AssetDatabase.LoadMainAssetAtPath(source);
+            }
+            if (full.StartsWith(project, StringComparison.OrdinalIgnoreCase)) file = full.Substring(project.Length);
+            return file != null && File.Exists(full) ? AssetDatabase.LoadMainAssetAtPath(file) : null;
+        }
+
+        // The C# a line of lowered Purr came from, by the map the lowering writes beside it (<assembly>.purr.map,
+        // PurrLineMap): its own entry, or the nearest before it; none for a line of what the lowering writes after the
+        // game's code (its functions written once, its declarations), which is said where it is in the Purr
+        static bool FromCSharp(string purr, int purrLine, out string path, out int line, out int column)
+        {
+            path = null;
+            line = column = 0;
+            var map = PurrLineMap.Read(purr + ".map");
+            return map != null && map.Find(purrLine, out path, out line, out column);
+        }
+    }
+
+    // What Unity imports, moves and deletes that's the game's: .purr files, purr.packages, prefabs and scenes, and a
+    // package's C, headers and libraries (a folder of Assets with a purr.packages). Everything else in Assets is
+    // nothing to purr.
+    sealed class PurrChanges : AssetPostprocessor
+    {
+        static readonly string[] gameFiles = { ".purr", ".packages", ".prefab", ".unity" }; // And the game's ScriptableObject assets (Row)
+        static readonly string[] packageFiles =
+            { ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".inl", ".a", ".lib", ".so", ".dll", ".dylib" };
+
+        static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+        {
+            if (Matters(imported, true) || Matters(deleted, false) || Matters(moved, false) || Matters(movedFrom, false)) PurrBuild.Changed();
+            if (EditorApplication.isPlaying) PurrLive.Scripts(imported, deleted, moved, movedFrom);
+        }
+
+        // `imported`: the paths are of files there now, whose type can be asked
+        internal static bool Matters(string[] paths, bool imported)
+        {
+            foreach (var path in paths)
+            {
+                if (!path.StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                var extension = Path.GetExtension(path).ToLowerInvariant();
+                if (Array.IndexOf(gameFiles, extension) >= 0) return true;
+                if (Array.IndexOf(packageFiles, extension) >= 0 && InPackage(path)) return true;
+                // A ScriptableObject asset of the game's is a row of its data type (notes/unity.md, A game's
+                // ScriptableObjects in Unity). One saved is of a class Unity can name; one deleted or moved may have
+                // been one, and the build's own stamp says whether it was.
+                if (extension == ".asset" && (!imported || Row(path))) return true;
+            }
+            return false;
+        }
+
+        // Whether the asset at `path` is a ScriptableObject of the game's own: none of Unity's settings, lighting or
+        // terrain data, which are .asset files too
+        static bool Row(string path)
+        {
+            var type = AssetDatabase.GetMainAssetTypeAtPath(path);
+            if (type == null || !typeof(ScriptableObject).IsAssignableFrom(type)) return false;
+            var from = type.Assembly.GetName().Name;
+            return !from.StartsWith("Unity", StringComparison.Ordinal) && !from.StartsWith("PurrNet.Simulation", StringComparison.Ordinal);
+        }
+
+        static bool InPackage(string path)
+        {
+            for (var folder = Path.GetDirectoryName(path)?.Replace('\\', '/'); !string.IsNullOrEmpty(folder) && folder != "Assets";
+                 folder = Path.GetDirectoryName(folder)?.Replace('\\', '/'))
+            {
+                if (File.Exists(Path.Combine(PurrSettings.ProjectFolder, folder, "purr.packages"))) return true;
+            }
+            return false;
+        }
+    }
+}

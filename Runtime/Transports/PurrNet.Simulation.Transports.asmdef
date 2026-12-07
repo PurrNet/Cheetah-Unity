@@ -1,0 +1,26 @@
+{
+    "name": "PurrNet.Simulation.Transports",
+    "rootNamespace": "PurrNet.Simulation.Unity",
+    "references": [
+        "PurrNet.Simulation.Runtime",
+        "PurrNet.Runtime",
+        "LiteNetLib"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PURR_PURRNET"
+    ],
+    "versionDefines": [
+        {
+            "name": "dev.purrnet.purrnet",
+            "expression": "1.26.0",
+            "define": "PURR_PURRNET"
+        }
+    ],
+    "noEngineReferences": false
+}

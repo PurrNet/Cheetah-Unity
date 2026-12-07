@@ -1,0 +1,641 @@
+// The game and the embed linked into the player itself, where a system loads no library of an app's by name: iOS
+// (purr unity --ios, whose sources Purr's build processor puts in the Xcode project), and a console's the same way
+#if (UNITY_IOS || UNITY_TVOS || PURR_LINKED_GAME) && !UNITY_EDITOR
+#define PURR_LINKED
+#endif
+
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using UnityEngine;
+
+namespace PurrNet.Simulation.Unity
+{
+    // The embed's functions (purr/embed.h), from the library purr built for
+    // this project. In the editor that's Library/Purr/purr_embed, loaded by
+    // hand (a copy of it, so purr can write a new one while Unity runs), which
+    // then loads the game's libraries purr builds beside it and swaps each new
+    // one in. Called through function pointers: nothing is locked by DllImport.
+    public sealed unsafe class PurrLibrary : IDisposable
+    {
+        IntPtr handle;
+
+#if UNITY_EDITOR
+        // The editor explains which compiler was selected, including a developer override.
+        public static Func<string> AbiMismatchHint;
+#endif
+
+        delegate* unmanaged[Cdecl]<PurrEmbedDesc*, IntPtr> createFn;
+        delegate* unmanaged[Cdecl]<IntPtr, void> destroyFn;
+        delegate* unmanaged[Cdecl]<IntPtr, float, PurrEmbedInput*, float, float, double> frameFn;
+        delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedStatus*, void> statusFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, byte> requestFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte, void> backgroundFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> viewFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> schemaFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte> commandFn;
+        delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void> travelFn;
+        delegate* unmanaged[Cdecl]<IntPtr, float, void> travelKeepFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte, byte> pauseFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte> stepFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, byte> showFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte> continueFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> recordingFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte> replayFn;
+        delegate* unmanaged[Cdecl]<IntPtr, void> replayEndFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte> checkpointSaveFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte> checkpointGoFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> logFn;
+        delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void> viewWantFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte> viewAgainFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint, byte> localObjectFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte> localValueFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void> networkSupplyFn;
+        delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedNetwork*, void> networkFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, void> networkAddressFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte, byte> networkPeerFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte> networkFailedFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte> networkPlaceFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint> networkInFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> networkOutFn;
+        delegate* unmanaged[Cdecl]<uint> abiFn;
+        delegate* unmanaged[Cdecl]<IntPtr> builtByFn;
+
+        // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
+        public const uint Abi = 41;
+
+        public static string LibraryName =>
+            Application.platform == RuntimePlatform.Android ? AndroidLibrary
+            : Application.platform == RuntimePlatform.WindowsEditor || Application.platform == RuntimePlatform.WindowsPlayer
+                ? "purr_embed.dll"
+                : Application.platform == RuntimePlatform.OSXEditor || Application.platform == RuntimePlatform.OSXPlayer
+                    ? "libpurr_embed.dylib"
+                    : "libpurr_embed.so";
+
+        // An Android player's one library: the game with the embed in it (purr unity --android), which Purr's build
+        // processor puts among the app's native libraries, so the system finds it by its name
+        public const string AndroidLibrary = "libpurr_game.so";
+
+        // The suffix of a library on this machine, as purr names the game's.
+        public static string LibrarySuffix => Path.GetExtension(LibraryName);
+
+        // The folder of what purr builds for the project: in the editor Library/Purr, beside Assets, where a new
+        // build of the game is swapped in as it comes; in a player, the build's StreamingAssets/Purr, where Purr's
+        // build processor put the embed, the game's library ("game") and its pack.
+        public static string BuildFolder => Application.isEditor
+            ? Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Library", "Purr")
+            : Path.Combine(Application.streamingAssetsPath, "Purr");
+
+        // A player's game, linked in by hand: purr_host_library of its library, and its pack's bytes (unmanaged,
+        // for the process's life, as the library is). Zero in the editor, whose embed loads the game's builds itself.
+        public IntPtr Game { get; private set; }
+        public IntPtr Pack { get; private set; }
+        public int PackSize { get; private set; }
+
+        // Opens the embed purr built in `folder`, or null after saying why in the Console.
+        public static PurrLibrary Open(string folder)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return OpenWeb();
+#elif PURR_LINKED
+            return OpenLinked();
+#else
+            if (Application.platform == RuntimePlatform.Android) return OpenWhole(AndroidLibrary);
+            var built = Path.Combine(folder, LibraryName);
+            if (!File.Exists(built))
+            {
+                Debug.LogError(Application.isEditor
+                    ? $"Purr: {built} isn't there, so the game isn't built: Project Settings > PurrNet Simulation says where the purr command is found and builds it (Build now), and the Console says what's wrong."
+                    : $"Purr: {built} isn't in this player, so the game can't run. {Rebuild}");
+                return null;
+            }
+            var load = built;
+            if (Application.isEditor)
+            {
+                // A copy of its own, named for when it was built, so purr can write the next one meanwhile
+                var loaded = Path.Combine(folder, "loaded");
+                Directory.CreateDirectory(loaded);
+                var stamp = File.GetLastWriteTimeUtc(built).Ticks;
+                load = Path.Combine(loaded, Path.GetFileNameWithoutExtension(LibraryName) + "-" + stamp + LibrarySuffix);
+                try
+                {
+                    if (!File.Exists(load)) File.Copy(built, load);
+                }
+                catch (IOException e)
+                {
+                    Debug.LogError($"Purr: can't copy {built} to load it: {e.Message}");
+                    return null;
+                }
+            }
+            var handle = NativeLoader.Load(load, out var error);
+            if (handle == IntPtr.Zero)
+            {
+                Debug.LogError($"Purr: can't load {load}: {error}");
+                return null;
+            }
+            var library = new PurrLibrary { handle = handle };
+            if (!library.Bind() || (!Application.isEditor && !library.LinkGame(folder)))
+            {
+                library.Dispose();
+                return null;
+            }
+            return library;
+#endif
+        }
+
+        // A player whose game and embed are one library, found by its name among the app's own (Android): the embed's
+        // functions, the game's table and its pack, which is inside the library, are all its.
+        static PurrLibrary OpenWhole(string name)
+        {
+            var handle = NativeLoader.Load(name, out var error);
+            if (handle == IntPtr.Zero)
+            {
+                Debug.LogError($"Purr: can't load {name}: {error}. Purr's build processor puts it in the player as it builds: build the player with the Purr package in the project, for a CPU purr builds for (ARM64 or x86-64).");
+                return null;
+            }
+            var library = new PurrLibrary { handle = handle };
+            if (!library.Bind())
+            {
+                library.Dispose();
+                return null;
+            }
+            var entry = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLoader.Find(handle, "purr_host_library");
+            var packed = (delegate* unmanaged[Cdecl]<ulong*, IntPtr>)NativeLoader.Find(handle, "purr_host_library_pack");
+            library.Game = entry != null ? entry() : IntPtr.Zero;
+            if (library.Game == IntPtr.Zero || packed == null)
+            {
+                Debug.LogError($"Purr: {name} isn't a game's library for a player: it has no purr_host_library.");
+                library.Dispose();
+                return null;
+            }
+            ulong size = 0;
+            library.Pack = packed(&size);
+            library.PackSize = (int)Math.Min(size, int.MaxValue);
+            return library;
+        }
+
+        // What puts a missing file of the game's back in a player: said wherever one is missing
+        const string Rebuild = "The PurrNet Simulation package puts the game's files in the player as Unity builds it (File > Build, or BuildPipeline.BuildPlayer): build the player again with the package in the project, and keep the player's whole data folder with it (its StreamingAssets/Purr holds the game).";
+
+        // The file in a player's folder that says which purr built what is in it (PurrPlayerBuild writes it from the
+        // build's own)
+        public const string MadeByFile = "made-by";
+
+        // A player's: the game's library and its pack, from `folder`.
+        bool LinkGame(string folder)
+        {
+            var path = Path.Combine(folder, "game" + LibrarySuffix);
+            if (!File.Exists(path))
+            {
+                Debug.LogError($"Purr: {path} isn't in this player, so the game can't run. {Rebuild}");
+                return false;
+            }
+            var game = NativeLoader.Load(path, out var error);
+            if (game == IntPtr.Zero)
+            {
+                Debug.LogError($"Purr: can't load {path} ({error}), so the game can't run: it is the game's library for this system and CPU, and a library it needs may be missing beside it. {Rebuild}");
+                return false;
+            }
+            var entry = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLoader.Find(game, "purr_host_library");
+            Game = entry != null ? entry() : IntPtr.Zero;
+            if (Game == IntPtr.Zero)
+            {
+                Debug.LogError($"Purr: {path} isn't a game's library: it has no purr_host_library. {Rebuild}");
+                return false;
+            }
+            // One build made the embed and the game, and its purr is said beside them. A game's library that says
+            // another purr was put there from another build: its tables are another engine's, and nothing of it is
+            // run.
+            var maker = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLoader.Find(game, "purr_host_library_made_by");
+            var games = maker != null ? Marshal.PtrToStringAnsi(maker()) : null;
+            var said = Path.Combine(folder, MadeByFile);
+            if (File.Exists(said))
+            {
+                var by = File.ReadAllText(said).Trim();
+                if (games != by)
+                {
+                    Game = IntPtr.Zero;
+                    Debug.LogError($"Purr: {path} was built by purr {games ?? "of a version that doesn't say which"}, and the rest of this player by purr {by}, so the game isn't started: the files in StreamingAssets/Purr are one build's, and one of them was replaced. Build the player again and replace the whole player with what Unity writes.");
+                    return false;
+                }
+            }
+            // ...and the embed says which purr built it (purr_embed_built_by): one that was replaced, with the game
+            // and `made-by` left as they were, would read the game's tables as another purr laid them out. The embed
+            // takes a table it is handed as its own build's, so it is asked here.
+            var hosts = Marshal.PtrToStringAnsi(builtByFn());
+            if (hosts != null && games != hosts)
+            {
+                Game = IntPtr.Zero;
+                Debug.LogError($"Purr: {Path.Combine(folder, LibraryName)} was built by purr {hosts}, and the game beside it ({path}) by purr {games ?? "of a version that doesn't say which"}, so the game isn't started: the files in StreamingAssets/Purr are one build's, and one of them was replaced. Build the player again and replace the whole player with what Unity writes.");
+                return false;
+            }
+            var pack = Path.Combine(folder, "pack");
+            if (File.Exists(pack))
+            {
+                var bytes = File.ReadAllBytes(pack);
+                Pack = Marshal.AllocHGlobal(Math.Max(1, bytes.Length));
+                Marshal.Copy(bytes, 0, Pack, bytes.Length);
+                PackSize = bytes.Length;
+            }
+            return true;
+        }
+
+        bool Bind()
+        {
+            abiFn = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_abi");
+            if (abiFn == null || abiFn() != Abi)
+            {
+                var hint = "";
+#if UNITY_EDITOR
+                hint = AbiMismatchHint?.Invoke() ?? "";
+#endif
+                Debug.LogError($"Purr: {LibraryName} was built by a purr this package doesn't match (its ABI is {(abiFn == null ? 0 : abiFn())}, the package's {Abi}): update the package or purr so they agree.{hint}");
+                return false;
+            }
+            createFn = (delegate* unmanaged[Cdecl]<PurrEmbedDesc*, IntPtr>)Find("purr_embed_create");
+            destroyFn = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_destroy");
+            frameFn = (delegate* unmanaged[Cdecl]<IntPtr, float, PurrEmbedInput*, float, float, double>)Find("purr_embed_frame");
+            statusFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedStatus*, void>)Find("purr_embed_status_of");
+            requestFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, byte>)Find("purr_embed_request");
+            backgroundFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_background");
+            viewFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_view");
+            schemaFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_schema");
+            commandFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_command");
+            travelFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void>)Find("purr_embed_travel_of");
+            travelKeepFn = (delegate* unmanaged[Cdecl]<IntPtr, float, void>)Find("purr_embed_travel_keep");
+            pauseFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, byte>)Find("purr_embed_pause");
+            stepFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_step");
+            showFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte>)Find("purr_embed_show");
+            continueFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_continue");
+            recordingFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_recording");
+            replayFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte>)Find("purr_embed_replay");
+            replayEndFn = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_replay_end");
+            checkpointSaveFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte>)Find("purr_embed_checkpoint_save");
+            checkpointGoFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte>)Find("purr_embed_checkpoint_go");
+            logFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_log");
+            viewWantFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void>)Find("purr_embed_view_want");
+            viewAgainFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_view_again");
+            localObjectFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint, byte>)Find("purr_embed_local_object");
+            localValueFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_local_value");
+            networkSupplyFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void>)Find("purr_embed_network_supply");
+            networkFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedNetwork*, void>)Find("purr_embed_network_of");
+            networkAddressFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, void>)Find("purr_embed_network_address");
+            networkPeerFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte, byte>)Find("purr_embed_network_peer");
+            networkFailedFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte>)Find("purr_embed_network_failed");
+            networkPlaceFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte>)Find("purr_embed_network_place");
+            networkInFn =(delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint>)Find("purr_embed_network_in");
+            networkOutFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_network_out");
+            builtByFn = (delegate* unmanaged[Cdecl]<IntPtr>)Find("purr_embed_built_by");
+            if (createFn == null || destroyFn == null || frameFn == null || statusFn == null || requestFn == null || backgroundFn == null
+                || viewFn == null || schemaFn == null || commandFn == null
+                || travelFn == null || travelKeepFn == null || pauseFn == null || stepFn == null || showFn == null
+                || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null
+                || localObjectFn == null || localValueFn == null || checkpointSaveFn == null || checkpointGoFn == null
+                || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
+                || networkFailedFn == null || networkPlaceFn == null || networkInFn == null || networkOutFn == null || builtByFn == null)
+            {
+                Debug.LogError($"Purr: {LibraryName} lacks some of purr/embed.h's functions: rebuild it with this purr.");
+                return false;
+            }
+            return true;
+        }
+
+        IntPtr Find(string name)
+        {
+            return NativeLoader.Find(handle, name);
+        }
+
+        // purr/embed.h's calls. On the web they go to Purr's own program beside Unity's (Purr.jslib), which copies
+        // input in and the packet, schema and status out.
+#if UNITY_WEBGL && !UNITY_EDITOR
+        internal IntPtr Create(PurrEmbedDesc* desc) => PurrWebCreate(desc);
+        public void Destroy(IntPtr embed) => PurrWebDestroy();
+        public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
+            PurrWebFrame(seconds, input, sizeof(PurrEmbedInput), width, height);
+        public void Status(IntPtr embed, PurrEmbedStatus* status) => PurrWebStatus(status, sizeof(PurrEmbedStatus));
+        public byte Request(IntPtr embed, uint kind, byte* text, uint port) => (byte)PurrWebRequest(kind, text, port);
+        public void Background(IntPtr embed, byte hidden) => PurrWebBackground(hidden);
+        public byte* View(IntPtr embed, uint* size) => PurrWebView(size);
+        // `bits` holds what's read, then as many words again, the local entities shown (purr_embed_view_want's `local`), then
+        // `prefabs` bits, those shown by the prefab they're the root of
+        public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) => PurrWebViewWant(bits, types, prefabs);
+        public byte ViewAgain(IntPtr embed) => (byte)PurrWebViewAgain();
+        public byte* Schema(IntPtr embed, uint* size) => PurrWebSchema(size);
+        public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
+            (byte)PurrWebCommand(type, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
+        public void Travel(IntPtr embed, PurrTravel* travel) => PurrWebTravel(travel, sizeof(PurrTravel));
+        public void TravelKeep(IntPtr embed, float seconds) => PurrWebTravelKeep(seconds);
+        public byte Pause(IntPtr embed, byte paused) => (byte)PurrWebPause(paused);
+        public byte Step(IntPtr embed) => (byte)PurrWebStep();
+        public byte Show(IntPtr embed, uint tick) => (byte)PurrWebShow(tick);
+        public byte Continue(IntPtr embed) => (byte)PurrWebContinue();
+        public byte* Recording(IntPtr embed, uint* size) => PurrWebRecording(size);
+        public byte Replay(IntPtr embed, byte* data, uint size) => (byte)PurrWebReplay(data, size);
+        public void ReplayEnd(IntPtr embed) => PurrWebReplayEnd();
+        // A page keeps no files of its own: no match is saved to one or gone on with from one, which is said
+        public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => NoFiles(said, saidSize);
+        public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => NoFiles(said, saidSize);
+
+        static byte NoFiles(byte* said, uint size)
+        {
+            const string text = "a page keeps no files of its own";
+            var length = 0;
+            for (; length < text.Length && length + 1 < size; length++) said[length] = (byte)text[length];
+            if (size > 0) said[length] = 0;
+            return 0;
+        }
+        // A page's console has what Purr's program says
+        public byte* Log(IntPtr embed, uint* size)
+        {
+            *size = 0;
+            return null;
+        }
+        public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
+            (byte)PurrWebLocalObject(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), item);
+        public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
+            (byte)PurrWebLocalValue(type, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
+        public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => PurrWebNetworkSupply(supplied, datagram);
+        public void Network(IntPtr embed, PurrEmbedNetwork* state) => PurrWebNetwork(state, sizeof(PurrEmbedNetwork));
+        public void NetworkAddress(IntPtr embed, uint serial, byte* text) => PurrWebNetworkAddress(serial, text);
+        public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => (byte)PurrWebNetworkPeer(serial, peer, connected);
+        public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => (byte)PurrWebNetworkFailed(serial, reason, message);
+        public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => (byte)PurrWebNetworkPlace(serial, peer, where);
+        public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => PurrWebNetworkIn(serial, records, size);
+        public byte* NetworkOut(IntPtr embed, uint* size) => PurrWebNetworkOut(size);
+
+        [DllImport("__Internal")] static extern IntPtr PurrWebCreate(PurrEmbedDesc* desc);
+        [DllImport("__Internal")] static extern void PurrWebDestroy();
+        [DllImport("__Internal")] static extern double PurrWebFrame(float seconds, PurrEmbedInput* input, int size, float width, float height);
+        [DllImport("__Internal")] static extern void PurrWebStatus(PurrEmbedStatus* status, int size);
+        [DllImport("__Internal")] static extern int PurrWebRequest(uint kind, byte* text, uint port);
+        [DllImport("__Internal")] static extern void PurrWebBackground(byte hidden);
+        [DllImport("__Internal")] static extern byte* PurrWebView(uint* size);
+        [DllImport("__Internal")] static extern void PurrWebViewWant(ulong* bits, uint types, uint prefabs);
+        [DllImport("__Internal")] static extern int PurrWebViewAgain();
+        [DllImport("__Internal")] static extern byte* PurrWebSchema(uint* size);
+        [DllImport("__Internal")] static extern int PurrWebCommand(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
+        [DllImport("__Internal")] static extern void PurrWebTravel(PurrTravel* travel, int size);
+        [DllImport("__Internal")] static extern void PurrWebTravelKeep(float seconds);
+        [DllImport("__Internal")] static extern int PurrWebPause(byte paused);
+        [DllImport("__Internal")] static extern int PurrWebStep();
+        [DllImport("__Internal")] static extern int PurrWebShow(uint tick);
+        [DllImport("__Internal")] static extern int PurrWebContinue();
+        [DllImport("__Internal")] static extern byte* PurrWebRecording(uint* size);
+        [DllImport("__Internal")] static extern int PurrWebReplay(byte* data, uint size);
+        [DllImport("__Internal")] static extern void PurrWebReplayEnd();
+        [DllImport("__Internal")] static extern int PurrWebLocalObject(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint item);
+        [DllImport("__Internal")] static extern int PurrWebLocalValue(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
+        [DllImport("__Internal")] static extern void PurrWebNetworkSupply(byte supplied, uint datagram);
+        [DllImport("__Internal")] static extern void PurrWebNetwork(PurrEmbedNetwork* state, int size);
+        [DllImport("__Internal")] static extern void PurrWebNetworkAddress(uint serial, byte* text);
+        [DllImport("__Internal")] static extern int PurrWebNetworkPeer(uint serial, uint peer, byte connected);
+        [DllImport("__Internal")] static extern int PurrWebNetworkFailed(uint serial, uint reason, byte* message);
+        [DllImport("__Internal")] static extern int PurrWebNetworkPlace(uint serial, uint peer, byte* where);
+        [DllImport("__Internal")] static extern uint PurrWebNetworkIn(uint serial, byte* records, uint size);
+        [DllImport("__Internal")] static extern byte* PurrWebNetworkOut(uint* size);
+
+        // Purr's program on the page: it loads beside Unity's (PurrWebBuild put it in the page), and starts when
+        // PurrRunner does.
+        static PurrLibrary OpenWeb() => new PurrLibrary();
+#elif PURR_LINKED
+        internal IntPtr Create(PurrEmbedDesc* desc) => purr_embed_create(desc);
+        public void Destroy(IntPtr embed) => purr_embed_destroy(embed);
+        public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
+            purr_embed_frame(embed, seconds, input, width, height);
+        public void Status(IntPtr embed, PurrEmbedStatus* status) => purr_embed_status_of(embed, status);
+        public byte Request(IntPtr embed, uint kind, byte* text, uint port) => purr_embed_request(embed, kind, text, port);
+        public void Background(IntPtr embed, byte hidden) => purr_embed_background(embed, hidden);
+        public byte* View(IntPtr embed, uint* size) => purr_embed_view(embed, size);
+        public byte* Schema(IntPtr embed, uint* size) => purr_embed_schema(embed, size);
+        public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
+            purr_embed_command(embed, type, birth, lineage, value, size);
+        public void Travel(IntPtr embed, PurrTravel* travel) => purr_embed_travel_of(embed, travel);
+        public void TravelKeep(IntPtr embed, float seconds) => purr_embed_travel_keep(embed, seconds);
+        public byte Pause(IntPtr embed, byte paused) => purr_embed_pause(embed, paused);
+        public byte Step(IntPtr embed) => purr_embed_step(embed);
+        public byte Show(IntPtr embed, uint tick) => purr_embed_show(embed, tick);
+        public byte Continue(IntPtr embed) => purr_embed_continue(embed);
+        public byte* Recording(IntPtr embed, uint* size) => purr_embed_recording(embed, size);
+        public byte Replay(IntPtr embed, byte* data, uint size) => purr_embed_replay(embed, data, size);
+        public void ReplayEnd(IntPtr embed) => purr_embed_replay_end(embed);
+        public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => purr_embed_checkpoint_save(embed, folder, name, said, saidSize);
+        public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => purr_embed_checkpoint_go(embed, folder, name, said, saidSize);
+        public byte* Log(IntPtr embed, uint* size) => purr_embed_log(embed, size);
+        public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) =>
+            purr_embed_view_want(embed, bits, types, bits != null ? bits + ((types + 63) >> 6) : null,
+                                 bits != null && prefabs > 0 ? bits + ((types + 63) >> 6) * 2 : null, prefabs);
+        public byte ViewAgain(IntPtr embed) => purr_embed_view_again(embed);
+        public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
+            purr_embed_local_object(embed, type, offset, birth, lineage, item);
+        public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
+            purr_embed_local_value(embed, type, birth, lineage, value, size);
+        public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => purr_embed_network_supply(embed, supplied, datagram);
+        public void Network(IntPtr embed, PurrEmbedNetwork* state) => purr_embed_network_of(embed, state);
+        public void NetworkAddress(IntPtr embed, uint serial, byte* text) => purr_embed_network_address(embed, serial, text);
+        public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => purr_embed_network_peer(embed, serial, peer, connected);
+        public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => purr_embed_network_failed(embed, serial, reason, message);
+        public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => purr_embed_network_place(embed, serial, peer, where);
+        public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => purr_embed_network_in(embed, serial, records, size);
+        public byte* NetworkOut(IntPtr embed, uint* size) => purr_embed_network_out(embed, size);
+
+        // purr/embed.h's functions and the game's table (the generated library.c), by their own names: the player's
+        // link finds them in the sources Purr's build processor added to it
+        [DllImport("__Internal")] static extern uint purr_embed_abi();
+        [DllImport("__Internal")] static extern IntPtr purr_host_library();
+        [DllImport("__Internal")] static extern IntPtr purr_embed_create(PurrEmbedDesc* desc);
+        [DllImport("__Internal")] static extern void purr_embed_destroy(IntPtr embed);
+        [DllImport("__Internal")] static extern double purr_embed_frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height);
+        [DllImport("__Internal")] static extern void purr_embed_status_of(IntPtr embed, PurrEmbedStatus* status);
+        [DllImport("__Internal")] static extern byte purr_embed_request(IntPtr embed, uint kind, byte* text, uint port);
+        [DllImport("__Internal")] static extern void purr_embed_background(IntPtr embed, byte hidden);
+        [DllImport("__Internal")] static extern byte* purr_embed_view(IntPtr embed, uint* size);
+        [DllImport("__Internal")] static extern byte* purr_embed_schema(IntPtr embed, uint* size);
+        [DllImport("__Internal")] static extern byte purr_embed_command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size);
+        [DllImport("__Internal")] static extern void purr_embed_travel_of(IntPtr embed, PurrTravel* travel);
+        [DllImport("__Internal")] static extern void purr_embed_travel_keep(IntPtr embed, float seconds);
+        [DllImport("__Internal")] static extern byte purr_embed_pause(IntPtr embed, byte paused);
+        [DllImport("__Internal")] static extern byte purr_embed_step(IntPtr embed);
+        [DllImport("__Internal")] static extern byte purr_embed_show(IntPtr embed, uint tick);
+        [DllImport("__Internal")] static extern byte purr_embed_continue(IntPtr embed);
+        [DllImport("__Internal")] static extern byte* purr_embed_recording(IntPtr embed, uint* size);
+        [DllImport("__Internal")] static extern byte purr_embed_replay(IntPtr embed, byte* data, uint size);
+        [DllImport("__Internal")] static extern void purr_embed_replay_end(IntPtr embed);
+        [DllImport("__Internal")] static extern byte purr_embed_checkpoint_save(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize);
+        [DllImport("__Internal")] static extern byte purr_embed_checkpoint_go(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize);
+        [DllImport("__Internal")] static extern byte* purr_embed_log(IntPtr embed, uint* size);
+        [DllImport("__Internal")] static extern void purr_embed_view_want(IntPtr embed, ulong* bits, uint types, ulong* local, ulong* prefabs, uint prefabCount);
+        [DllImport("__Internal")] static extern byte purr_embed_view_again(IntPtr embed);
+        [DllImport("__Internal")] static extern byte purr_embed_local_object(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item);
+        [DllImport("__Internal")] static extern byte purr_embed_local_value(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size);
+        [DllImport("__Internal")] static extern void purr_embed_network_supply(IntPtr embed, byte supplied, uint datagram);
+        [DllImport("__Internal")] static extern void purr_embed_network_of(IntPtr embed, PurrEmbedNetwork* state);
+        [DllImport("__Internal")] static extern void purr_embed_network_address(IntPtr embed, uint serial, byte* text);
+        [DllImport("__Internal")] static extern byte purr_embed_network_peer(IntPtr embed, uint serial, uint peer, byte connected);
+        [DllImport("__Internal")] static extern byte purr_embed_network_failed(IntPtr embed, uint serial, uint reason, byte* message);
+        [DllImport("__Internal")] static extern byte purr_embed_network_place(IntPtr embed, uint serial, uint peer, byte* where);
+        [DllImport("__Internal")] static extern uint purr_embed_network_in(IntPtr embed, uint serial, byte* records, uint size);
+        [DllImport("__Internal")] static extern byte* purr_embed_network_out(IntPtr embed, uint* size);
+
+        // The game linked into the player: its table, and its pack from the player's files, where Purr's build
+        // processor put it (an iOS app's Data/Raw/Purr)
+        static PurrLibrary OpenLinked()
+        {
+            if (purr_embed_abi() != Abi)
+            {
+                Debug.LogError($"Purr: the game in this player was written by a purr this package doesn't match (its ABI is {purr_embed_abi()}, the package's {Abi}): update the package or purr so they agree, and build the player again.");
+                return null;
+            }
+            var library = new PurrLibrary { Game = purr_host_library() };
+            var pack = Path.Combine(BuildFolder, "pack");
+            if (File.Exists(pack))
+            {
+                var bytes = File.ReadAllBytes(pack);
+                library.Pack = Marshal.AllocHGlobal(Math.Max(1, bytes.Length));
+                Marshal.Copy(bytes, 0, library.Pack, bytes.Length);
+                library.PackSize = bytes.Length;
+            }
+            return library;
+        }
+#else
+        internal IntPtr Create(PurrEmbedDesc* desc) => createFn(desc);
+        public void Destroy(IntPtr embed) => destroyFn(embed);
+        public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
+            frameFn(embed, seconds, input, width, height);
+        public void Status(IntPtr embed, PurrEmbedStatus* status) => statusFn(embed, status);
+        public byte Request(IntPtr embed, uint kind, byte* text, uint port) => requestFn(embed, kind, text, port);
+        public void Background(IntPtr embed, byte hidden) => backgroundFn(embed, hidden);
+        public byte* View(IntPtr embed, uint* size) => viewFn(embed, size);
+        // What of the match the packet carries from here on: a bit for each of the schema's first `types` types
+        public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) =>
+            viewWantFn(embed, bits, types, bits != null ? bits + ((types + 63) >> 6) : null, bits != null && prefabs > 0 ? bits + ((types + 63) >> 6) * 2 : null, prefabs);
+        // The last frame's packet written again with what's wanted now, for View to give: 0 where it can't be
+        public byte ViewAgain(IntPtr embed) => viewAgainFn(embed);
+        public byte* Schema(IntPtr embed, uint* size) => schemaFn(embed, size);
+        public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
+            commandFn(embed, type, birth, lineage, value, size);
+        public void Travel(IntPtr embed, PurrTravel* travel) => travelFn(embed, travel);
+        public void TravelKeep(IntPtr embed, float seconds) => travelKeepFn(embed, seconds);
+        public byte Pause(IntPtr embed, byte paused) => pauseFn(embed, paused);
+        public byte Step(IntPtr embed) => stepFn(embed);
+        public byte Show(IntPtr embed, uint tick) => showFn(embed, tick);
+        public byte Continue(IntPtr embed) => continueFn(embed);
+        public byte* Recording(IntPtr embed, uint* size) => recordingFn(embed, size);
+        public byte Replay(IntPtr embed, byte* data, uint size) => replayFn(embed, data, size);
+        public void ReplayEnd(IntPtr embed) => replayEndFn(embed);
+        // purr_embed_checkpoint_save and purr_embed_checkpoint_go: the match saved as a file, and the game started
+        // again from one. What each says is written to `said`, a C string.
+        public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => checkpointSaveFn(embed, folder, name, said, saidSize);
+        public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => checkpointGoFn(embed, folder, name, said, saidSize);
+        // purr_embed_log: what the game and its host said since the last call, with an embed or with none
+        public byte* Log(IntPtr embed, uint* size) => logFn(embed, size);
+        // purr_embed_local_object: one of Unity's own objects into a local field that holds one
+        public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
+            localObjectFn(embed, type, offset, birth, lineage, item);
+        // purr_embed_local_value: a script's value into the game's local state (PurrRunner.Set, PurrEntity.Set)
+        public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
+            localValueFn(embed, type, birth, lineage, value, size);
+        // The match's network from one of Unity's own transports (purr/embed.h, The match's network from the other
+        // program): what the match asks of it, what became of its connections, and a frame's datagrams each way as one
+        // batch of records (a peer and a size, uint each, then the datagram, padded to 4 bytes)
+        public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => networkSupplyFn(embed, supplied, datagram);
+        public void Network(IntPtr embed, PurrEmbedNetwork* state) => networkFn(embed, state);
+        public void NetworkAddress(IntPtr embed, uint serial, byte* text) => networkAddressFn(embed, serial, text);
+        public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => networkPeerFn(embed, serial, peer, connected);
+        public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => networkFailedFn(embed, serial, reason, message);
+        public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => networkPlaceFn(embed, serial, peer, where);
+        public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => networkInFn(embed, serial, records, size);
+        public byte* NetworkOut(IntPtr embed, uint* size) => networkOutFn(embed, size);
+#endif
+
+        // The library stays loaded for the editor's life: a game running in it may hold memory and threads of it.
+        public void Dispose()
+        {
+            handle = IntPtr.Zero;
+        }
+    }
+
+    // LoadLibrary and dlopen, which Unity's Mono has no wrapper of.
+    static class NativeLoader
+    {
+        public static IntPtr Load(string path, out string error)
+        {
+            error = null;
+            IntPtr handle;
+            if (Application.platform == RuntimePlatform.WindowsEditor || Application.platform == RuntimePlatform.WindowsPlayer)
+            {
+                // With the library's own folder searched for what it needs (LOAD_WITH_ALTERED_SEARCH_PATH): the
+                // libraries a game's own C links are beside it, not beside the player's executable
+                // (which Windows does for a whole path written with its own separators: Unity's paths have the other)
+                handle = LoadLibraryExW(Path.GetFullPath(path).Replace('/', '\\'), IntPtr.Zero, 0x00000008);
+                if (handle == IntPtr.Zero)
+                {
+                    var code = Marshal.GetLastWin32Error();
+                    error = code == 126 ? "Windows error 126: it, or a library it needs, wasn't found"
+                        : code == 193 ? "Windows error 193: it isn't a library for this CPU"
+                        : "Windows error " + code;
+                }
+                return handle;
+            }
+            handle = Application.platform == RuntimePlatform.OSXEditor || Application.platform == RuntimePlatform.OSXPlayer
+                ? MacDlopen(path, 2) // RTLD_NOW
+                : Application.platform == RuntimePlatform.Android ? AndroidDlopen(path, 2)
+                : LinuxDlopen(path, 2);
+            if (handle == IntPtr.Zero) error = DlError();
+            return handle;
+        }
+
+        public static IntPtr Find(IntPtr handle, string name)
+        {
+            if (handle == IntPtr.Zero) return IntPtr.Zero;
+            if (Application.platform == RuntimePlatform.WindowsEditor || Application.platform == RuntimePlatform.WindowsPlayer)
+                return GetProcAddress(handle, name);
+            return Application.platform == RuntimePlatform.OSXEditor || Application.platform == RuntimePlatform.OSXPlayer
+                ? MacDlsym(handle, name)
+                : Application.platform == RuntimePlatform.Android ? AndroidDlsym(handle, name)
+                : LinuxDlsym(handle, name);
+        }
+
+        static string DlError()
+        {
+            var e = Application.platform == RuntimePlatform.OSXEditor || Application.platform == RuntimePlatform.OSXPlayer
+                ? MacDlerror()
+                : Application.platform == RuntimePlatform.Android ? AndroidDlerror()
+                : LinuxDlerror();
+            return e == IntPtr.Zero ? "unknown error" : Marshal.PtrToStringAnsi(e);
+        }
+
+        [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
+
+        [DllImport("kernel32", CharSet = CharSet.Ansi, ExactSpelling = true)]
+        static extern IntPtr GetProcAddress(IntPtr module, string name);
+
+        [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "dlopen")]
+        static extern IntPtr MacDlopen(string path, int flags);
+
+        [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "dlsym")]
+        static extern IntPtr MacDlsym(IntPtr handle, string name);
+
+        [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "dlerror")]
+        static extern IntPtr MacDlerror();
+
+        [DllImport("libdl.so.2", EntryPoint = "dlopen")]
+        static extern IntPtr LinuxDlopen(string path, int flags);
+
+        [DllImport("libdl.so.2", EntryPoint = "dlsym")]
+        static extern IntPtr LinuxDlsym(IntPtr handle, string name);
+
+        [DllImport("libdl.so.2", EntryPoint = "dlerror")]
+        static extern IntPtr LinuxDlerror();
+
+        // Android's is libdl.so
+        [DllImport("dl", EntryPoint = "dlopen")]
+        static extern IntPtr AndroidDlopen(string path, int flags);
+
+        [DllImport("dl", EntryPoint = "dlsym")]
+        static extern IntPtr AndroidDlsym(IntPtr handle, string name);
+
+        [DllImport("dl", EntryPoint = "dlerror")]
+        static extern IntPtr AndroidDlerror();
+    }
+}

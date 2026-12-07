@@ -1,0 +1,24 @@
+{
+    "name": "PurrNet.Simulation.Editor",
+    "rootNamespace": "PurrNet.Simulation.Editor",
+    "references": [
+        "PurrNet.Simulation.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.terrain",
+            "expression": "1.0.0",
+            "define": "PURR_UNITY_TERRAIN"
+        }
+    ],
+    "noEngineReferences": false
+}

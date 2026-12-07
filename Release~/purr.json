@@ -1,0 +1,23 @@
+{
+  "source": "https://purrnet.dev/install/simulation/v{version}/{name}",
+  "archives": [
+    {
+      "host": "windows-x64",
+      "name": "purr-windows-x64.zip",
+      "bytes": 64002571,
+      "sha256": "13d053cd15fac9b94e41410b35209cb22df81eb9b15e34729fed63aa8260d32a"
+    },
+    {
+      "host": "macos-arm64",
+      "name": "purr-macos-arm64.zip",
+      "bytes": 51843304,
+      "sha256": "3372047ec04453b8537a9d431c632e4d02b114bcf08ef43dba76d9ff9f9fc6ed"
+    },
+    {
+      "host": "linux-x64",
+      "name": "purr-linux-x64.zip",
+      "bytes": 51449980,
+      "sha256": "fbb289890e864c790d5ec3f90461d50c887203569e791ebaee89c554bbb39224"
+    }
+  ]
+}

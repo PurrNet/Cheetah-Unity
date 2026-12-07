@@ -1,0 +1,27 @@
+{
+    "name": "PurrNet.Simulation.Api",
+    "rootNamespace": "PurrNet.Simulation",
+    "references": [
+        "Unity.Mathematics"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.modules.physics",
+            "expression": "1.0.0",
+            "define": "PURR_UNITY_PHYSICS"
+        },
+        {
+            "name": "com.unity.modules.physics2d",
+            "expression": "1.0.0",
+            "define": "PURR_UNITY_PHYSICS2D"
+        }
+    ],
+    "noEngineReferences": false
+}

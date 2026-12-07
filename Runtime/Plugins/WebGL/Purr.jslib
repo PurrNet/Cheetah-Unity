@@ -1,0 +1,313 @@
+// Unity's side of Purr on the web (PurrLibrary): Purr's own program runs beside
+// Unity's in the page (purr-game.js, which Purr's build processor puts in it:
+// purr.js with the game's WebAssembly and pack), with its own memory and
+// threads. Each Unity frame copies Unity's input into it, runs its frame and
+// copies its view packet out, into a buffer of Unity's heap. While the page is
+// hidden Unity stops, and purr.js's worker keeps the match's frames going.
+var PurrWebLibrary = {
+    $PurrWeb: {
+        started: false,
+        out: {},
+        program: function () {
+            var purr = window.Purr;
+            var x = purr && purr.exports ? purr.exports() : null;
+            return x && x.purr_unity_ready && x.purr_unity_ready() ? x : null;
+        },
+        memory: function () {
+            return new Uint8Array(window.Purr.memory().buffer);
+        },
+        // Copies `size` bytes at `at` in Purr's memory into a buffer of Unity's heap kept for `which`.
+        copyOut: function (which, at, size) {
+            var held = PurrWeb.out[which] || (PurrWeb.out[which] = { ptr: 0, capacity: 0 });
+            if (held.capacity < size) {
+                if (held.ptr) _free(held.ptr);
+                held.capacity = Math.max(size, held.capacity * 2, 256);
+                held.ptr = _malloc(held.capacity);
+            }
+            HEAPU8.set(PurrWeb.memory().subarray(at, at + size), held.ptr);
+            return held.ptr;
+        },
+        // Copies `size` bytes of Unity's heap at `from` into Purr's scratch buffer, and says where they are there.
+        copyIn: function (x, from, size) {
+            var at = x.purr_unity_buffer(size);
+            if (!at) return 0;
+            PurrWeb.memory().set(HEAPU8.subarray(from, from + size), at);
+            return at;
+        },
+    },
+
+    // PurrEmbedDesc on wasm32: game, pack, packSize, tickRate, argc, argv, gameName, relay, libraryDir
+    PurrWebCreate__deps: ['$PurrWeb'],
+    PurrWebCreate: function (desc) {
+        var purr = window.Purr;
+        if (!purr || !purr.start || !purr.exports) {
+            console.error('purr: the page has no Purr program: PurrNet Simulation\'s build processor puts purr-game.js in the page as the player builds.');
+            return 0;
+        }
+        var argc = HEAP32[(desc >> 2) + 4], argv = HEAP32[(desc >> 2) + 5], relay = HEAP32[(desc >> 2) + 7];
+        var args = [];
+        for (var i = 1; i < argc; i++) args.push(UTF8ToString(HEAP32[(argv >> 2) + i]));
+        purr.arguments = args;
+        if (relay) purr.relay = UTF8ToString(relay);
+        if (!PurrWeb.started) {
+            PurrWeb.started = true;
+            purr.start();
+        }
+        return 1;
+    },
+
+    PurrWebDestroy__deps: ['$PurrWeb'],
+    PurrWebDestroy: function () {
+        // Purr's program lives as long as the page, as Unity's does
+    },
+
+    PurrWebFrame__deps: ['$PurrWeb'],
+    PurrWebFrame: function (seconds, input, size, width, height) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        PurrWeb.memory().set(HEAPU8.subarray(input, input + size), x.purr_unity_input());
+        x.purr_unity_frame_info(seconds, width, height);
+        window.Purr.frame();
+        return 0;
+    },
+
+    PurrWebStatus__deps: ['$PurrWeb'],
+    PurrWebStatus: function (status, size) {
+        var x = PurrWeb.program();
+        if (!x) {
+            HEAPU8.fill(0, status, status + size);
+            return;
+        }
+        var at = x.purr_unity_status();
+        HEAPU8.set(PurrWeb.memory().subarray(at, at + size), status);
+    },
+
+    PurrWebView__deps: ['$PurrWeb'],
+    PurrWebView: function (size) {
+        var x = PurrWeb.program();
+        var at = x ? x.purr_unity_view() : 0, n = x ? x.purr_unity_view_size() : 0;
+        HEAPU32[size >> 2] = at ? n : 0;
+        return at && n ? PurrWeb.copyOut('view', at, n) : 0;
+    },
+
+    // What Unity reads of the match (purr_embed_view_want): a bit for each of the schema's first `types` types, then as
+    // many again for the local entities it shows, then one for each of the first `prefabs` prefabs, the local entities
+    // shown by the prefab they're the root of
+    PurrWebViewWant__deps: ['$PurrWeb'],
+    PurrWebViewWant: function (bits, types, prefabs) {
+        var x = PurrWeb.program();
+        if (!x) return;
+        var size = types ? ((types + 63) >>> 6) * 16 + ((prefabs + 63) >>> 6) * 8 : 0;
+        var at = size ? PurrWeb.copyIn(x, bits, size) : 0;
+        x.purr_unity_view_want(at, at ? types : 0, at ? prefabs : 0);
+    },
+
+    // The last frame's packet written again with what's read now, for PurrWebView to copy out
+    PurrWebViewAgain__deps: ['$PurrWeb'],
+    PurrWebViewAgain: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_unity_view_again() : 0;
+    },
+
+    PurrWebSchema__deps: ['$PurrWeb'],
+    PurrWebSchema: function (size) {
+        var x = PurrWeb.program();
+        var at = x ? x.purr_unity_schema() : 0, n = x ? x.purr_unity_schema_size() : 0;
+        HEAPU32[size >> 2] = at ? n : 0;
+        return at && n ? PurrWeb.copyOut('schema', at, n) : 0;
+    },
+
+    PurrWebRequest__deps: ['$PurrWeb'],
+    PurrWebRequest: function (kind, text, port) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        var at = 0;
+        if (text) {
+            var n = 0;
+            while (HEAPU8[text + n]) n++;
+            at = PurrWeb.copyIn(x, text, n + 1);
+            if (!at) return 0;
+        }
+        return x.purr_unity_request(kind, at, port);
+    },
+
+    PurrWebBackground__deps: ['$PurrWeb'],
+    PurrWebBackground: function (hidden) {
+        var x = PurrWeb.program();
+        if (x) x.purr_unity_background(hidden);
+    },
+
+    PurrWebCommand__deps: ['$PurrWeb'],
+    PurrWebCommand: function (type, birthLow, birthHigh, lineageLow, lineageHigh, value, size) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        var at = size ? PurrWeb.copyIn(x, value, size) : 0;
+        if (size && !at) return 0;
+        return x.purr_unity_command(type, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
+    },
+
+    // One of Unity's own objects into a field of the game's local state (purr_embed_local_object): its number alone
+    // crosses, as the object stays Unity's
+    PurrWebLocalObject__deps: ['$PurrWeb'],
+    PurrWebLocalObject: function (type, offset, birthLow, birthHigh, lineageLow, lineageHigh, item) {
+        var x = PurrWeb.program();
+        if (!x || !x.purr_unity_local_object) return 0;
+        return x.purr_unity_local_object(type, offset, birthLow, birthHigh, lineageLow, lineageHigh, item);
+    },
+
+    // A value of a script's into the game's local state (purr_embed_local_value): its bytes copied in, as a command's
+    PurrWebLocalValue__deps: ['$PurrWeb'],
+    PurrWebLocalValue: function (type, birthLow, birthHigh, lineageLow, lineageHigh, value, size) {
+        var x = PurrWeb.program();
+        if (!x || !x.purr_unity_local_value || !size) return 0;
+        var at = PurrWeb.copyIn(x, value, size);
+        if (!at) return 0;
+        return x.purr_unity_local_value(type, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
+    },
+
+    // Time travel (purr/embed.h): the program's own match, recorded, paused and replayed
+    PurrWebTravel__deps: ['$PurrWeb'],
+    PurrWebTravel: function (travel, size) {
+        var x = PurrWeb.program();
+        if (!x) {
+            HEAPU8.fill(0, travel, travel + size);
+            return;
+        }
+        var at = x.purr_unity_travel();
+        HEAPU8.set(PurrWeb.memory().subarray(at, at + size), travel);
+    },
+
+    PurrWebTravelKeep__deps: ['$PurrWeb'],
+    PurrWebTravelKeep: function (seconds) {
+        var x = PurrWeb.program();
+        if (x) x.purr_unity_travel_keep(seconds);
+    },
+
+    PurrWebPause__deps: ['$PurrWeb'],
+    PurrWebPause: function (paused) {
+        var x = PurrWeb.program();
+        return x ? x.purr_unity_pause(paused) : 0;
+    },
+
+    PurrWebStep__deps: ['$PurrWeb'],
+    PurrWebStep: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_unity_step() : 0;
+    },
+
+    PurrWebShow__deps: ['$PurrWeb'],
+    PurrWebShow: function (tick) {
+        var x = PurrWeb.program();
+        return x ? x.purr_unity_show(tick) : 0;
+    },
+
+    PurrWebContinue__deps: ['$PurrWeb'],
+    PurrWebContinue: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_unity_continue() : 0;
+    },
+
+    PurrWebRecording__deps: ['$PurrWeb'],
+    PurrWebRecording: function (size) {
+        var x = PurrWeb.program();
+        var at = x ? x.purr_unity_recording() : 0, n = x ? x.purr_unity_recording_size() : 0;
+        HEAPU32[size >> 2] = at ? n : 0;
+        return at && n ? PurrWeb.copyOut('recording', at, n) : 0;
+    },
+
+    PurrWebReplay__deps: ['$PurrWeb'],
+    PurrWebReplay: function (data, size) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        var at = size ? PurrWeb.copyIn(x, data, size) : 0;
+        if (size && !at) return 0;
+        return x.purr_unity_replay(at, size);
+    },
+
+    PurrWebReplayEnd__deps: ['$PurrWeb'],
+    PurrWebReplayEnd: function () {
+        var x = PurrWeb.program();
+        if (x) x.purr_unity_replay_end();
+    },
+
+    // The match's network from one of Unity's own transports (purr/embed.h): what the match asks of it, what became
+    // of its connections, and a frame's datagrams each way as one batch, copied between the two programs' memories.
+    // Before the program runs, the runner's `--network` argument has said the same as PurrWebNetworkSupply.
+    PurrWebNetworkSupply__deps: ['$PurrWeb'],
+    PurrWebNetworkSupply: function (supplied, datagram) {
+        var x = PurrWeb.program();
+        if (x) x.purr_unity_network_supply(supplied, datagram);
+    },
+
+    PurrWebNetwork__deps: ['$PurrWeb'],
+    PurrWebNetwork: function (state, size) {
+        var x = PurrWeb.program();
+        if (!x) {
+            HEAPU8.fill(0, state, state + size);
+            return;
+        }
+        var at = x.purr_unity_network();
+        HEAPU8.set(PurrWeb.memory().subarray(at, at + size), state);
+    },
+
+    PurrWebNetworkAddress__deps: ['$PurrWeb'],
+    PurrWebNetworkAddress: function (serial, text) {
+        var x = PurrWeb.program();
+        if (!x) return;
+        var n = 0;
+        while (HEAPU8[text + n]) n++;
+        var at = PurrWeb.copyIn(x, text, n + 1);
+        if (at) x.purr_unity_network_address(serial, at);
+    },
+
+    PurrWebNetworkPeer__deps: ['$PurrWeb'],
+    PurrWebNetworkPeer: function (serial, peer, connected) {
+        var x = PurrWeb.program();
+        return x ? x.purr_unity_network_peer(serial, peer, connected) : 0;
+    },
+
+    PurrWebNetworkFailed__deps: ['$PurrWeb'],
+    PurrWebNetworkFailed: function (serial, reason, message) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        var at = 0;
+        if (message) {
+            var n = 0;
+            while (HEAPU8[message + n]) n++;
+            at = PurrWeb.copyIn(x, message, n + 1);
+        }
+        return x.purr_unity_network_failed(serial, reason, at);
+    },
+
+    PurrWebNetworkPlace__deps: ['$PurrWeb'],
+    PurrWebNetworkPlace: function (serial, peer, where) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        var at = 0;
+        if (where) {
+            var n = 0;
+            while (HEAPU8[where + n]) n++;
+            at = PurrWeb.copyIn(x, where, n + 1);
+        }
+        return x.purr_unity_network_place(serial, peer, at);
+    },
+
+    PurrWebNetworkIn__deps: ['$PurrWeb'],
+    PurrWebNetworkIn: function (serial, records, size) {
+        var x = PurrWeb.program();
+        if (!x || !size) return 0;
+        var at = PurrWeb.copyIn(x, records, size);
+        return at ? x.purr_unity_network_in(serial, at, size) : 0;
+    },
+
+    PurrWebNetworkOut__deps: ['$PurrWeb'],
+    PurrWebNetworkOut: function (size) {
+        var x = PurrWeb.program();
+        var at = x ? x.purr_unity_network_out() : 0, n = x ? x.purr_unity_network_out_size() : 0;
+        HEAPU32[size >> 2] = at ? n : 0;
+        return at && n ? PurrWeb.copyOut('network', at, n) : 0;
+    },
+};
+
+autoAddDeps(PurrWebLibrary, '$PurrWeb');
+mergeInto(LibraryManager.library, PurrWebLibrary);

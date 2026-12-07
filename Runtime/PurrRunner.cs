@@ -1,0 +1,3253 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using UnityEngine;
+
+namespace PurrNet.Simulation.Unity
+{
+    // Which GameObject shows an entity: the first rule whose `match` is the
+    // entity's prefab (its Purr name) or a component it has. A rule naming a
+    // component shows this machine's local entities that have it too.
+    [Serializable]
+    public sealed class PurrViewRule
+    {
+        [Tooltip("A Purr prefab's name, or a component's (Combat.Health): the match's entities, and this machine's local entities, that have it")]
+        public string match;
+        public GameObject prefab;
+    }
+
+    // A Unity prefab the game spawns, by its GUID: what a player build instantiates for an entity of it, filled in
+    // by the editor as the scene builds.
+    [Serializable]
+    public sealed class PurrPrefabLink
+    {
+        public string guid;
+        public GameObject prefab;
+    }
+
+    // Makes and lets go of the GameObjects that show entities, in place of the runner's Instantiate and Destroy (or
+    // its pool): a game's own pool, say. `prefab` is the Unity prefab an entity shows through; Release gets back what
+    // Make gave for it.
+    public interface IPurrSpawner
+    {
+        GameObject Make(GameObject prefab);
+        void Release(GameObject prefab, GameObject made);
+    }
+
+    // Where the runner keeps a match's ticks to pause, step, show again and replay (PurrRunner.timeTravel)
+    public enum PurrTimeTravel
+    {
+        Off,              // Nowhere
+        Editor,           // In the editor's Play
+        EditorAndPlayers, // ...and in player builds, so a tester's recording (PurrRunner.Recording) comes with a bug report
+    }
+
+    // Runs the game: one Purr frame in each of Unity's, with Unity's input,
+    // then shows the entities the frame's view packet has. An entity of a
+    // Unity prefab or scene (made with PurrEntity) shows through its own
+    // GameObject: a scene's, or one of an instance of its prefab, made for its
+    // prefab's root entity. Any other shows through a GameObject of the first
+    // view rule that matches it, and so does each of this machine's local
+    // entities that has a component a rule names (PurrEntity.Local).
+    [DefaultExecutionOrder(-10000)]
+    [DisallowMultipleComponent]
+    [Icon(PurrIcon.Purr)]
+    public sealed unsafe partial class PurrRunner : MonoBehaviour
+    {
+        [Tooltip("As the game's command line: --host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder>, --stats")]
+        public string arguments = "";
+
+        [Tooltip("Another relay's address; empty for Purr's")]
+        public string relay = "";
+
+        [Tooltip("Keep the GameObject of an entity that goes, inactive, for the next entity of its prefab: reset what Unity alone keeps on it (an Animator's state, particles) in OnDisable or OnEnable")]
+        public bool pool = true;
+
+        [Tooltip("Keep the game running while its window isn't the one in front (Application.runInBackground), as a Purr game's own window does: a match waits for nobody, and one this machine runs would stop for every player in it")]
+        public bool runInBackground = true;
+
+        [Tooltip("Read every component of every shown entity, every singleton and every event from the match each frame, read or not. Off, the game's frame carries only what Unity reads: a component once one of it is enabled on a GameObject or a script asked for it (Read, a PurrEntity's Has, TryGet and Get), a singleton once Get asked for it, an event while something hears it")]
+        public bool readEverything;
+
+        [Tooltip("Keep a match this machine runs to pause, step, scrub back and replay (Window > Purr > Time Travel): what went into every tick is recorded, and the worlds of the latest ticks are kept")]
+        public PurrTimeTravel timeTravel = PurrTimeTravel.Editor;
+
+        [Tooltip("Seconds of the latest ticks whose worlds are kept to show at once; ticks before them are made again from the recording's start")]
+        [Min(0.1f)]
+        public float keepSeconds = 10f;
+
+        // Makes and lets go of the GameObjects of the prefabs entities show through, in place of Instantiate and
+        // Destroy, or the pool: null for those
+        public IPurrSpawner Spawner { get; set; }
+
+        public List<PurrViewRule> views = new List<PurrViewRule>();
+
+        [HideInInspector] public List<PurrPrefabLink> prefabs = new List<PurrPrefabLink>();
+
+        // A player's map of the Unity prefabs and scenes (unity.json), which the build put here: a web player can't
+        // read files of its own
+        [HideInInspector] public string map = "";
+
+        public static PurrRunner Current { get; private set; }
+
+        // What the game's own classes on an entity's GameObject are told, through PurrNet.Simulation.Runtime.CSharp
+        // (PurrIdentities): this assembly doesn't reference the API a simulated class derives from. Each but the
+        // last is called only as something changes, never each frame.
+        internal static Action<PurrEntity> ViewBound;   // A GameObject shows an entity from now on (its Entity is set)
+        internal static Action<PurrEntity> ViewUnbound; // ...and no more
+        internal static Action<PurrRunner> SchemaBound; // The running game's types are numbered, or numbered anew
+        internal static Action<PurrRunner> Stopped;     // The game ended
+        // Each frame, once the frame's entities have their GameObjects, each where it is, and before one made this
+        // frame wakes: where the classes' fields plain C# reads are stored, so every Awake, OnEnable and Update of
+        // the frame reads this frame's values
+        internal static Action<PurrRunner> ViewsPlaced;
+        // What carries the matches of a runner that was given no network and has none beside it:
+        // PurrNet.Simulation.Transports says, where the project has PurrNet's package (a transport in the scene)
+        internal static Func<PurrRunner, IPurrNetwork> FindNetwork;
+        // Each frame before the game's own, with the last frame's packet in hand: where the [Local] fields plain C#
+        // wrote since are written into the simulation (LocalBegin, LocalSend), so the frame's views run with them.
+        // With nothing written it returns at once.
+        internal static Action<PurrRunner> BeforeFrame;
+
+        // Each frame, once Unity's keyboard, mouse, gamepad and touches are read into what Purr's devices say: the
+        // game's own input on top (an on-screen stick, a bot, a replay, a test), as a window's devices would say it.
+        public delegate void InputEdit(ref PurrEmbedInput input);
+        public event InputEdit EditInput;
+        public PurrPacket Packet { get; } = new PurrPacket();
+        public PurrSchema Schema { get; private set; }
+        public PurrEmbedStatus Status => status;
+        public bool Running => embed != IntPtr.Zero;
+
+        public PurrSessionState State => (PurrSessionState)status.state;
+
+        // The room's code, where the match is in one: the same string until it changes, so a UI can read it each frame
+        public string Room
+        {
+            get
+            {
+                fixed (byte* room = status.room) return roomText.Of(room, 64);
+            }
+        }
+
+        // The status's text as strings, made again only as the bytes change
+        struct StatusText
+        {
+            byte[] bytes;
+            int length;
+            string text;
+
+            public string Of(byte* from, int capacity)
+            {
+                var n = 0;
+                while (n < capacity && from[n] != 0) n++;
+                if (text != null && n == length)
+                {
+                    var same = true;
+                    for (var i = 0; i < n && same; i++) same = bytes[i] == from[i];
+                    if (same) return text;
+                }
+                bytes ??= new byte[capacity];
+                for (var i = 0; i < n; i++) bytes[i] = from[i];
+                length = n;
+                return text = Encoding.UTF8.GetString(from, n);
+            }
+        }
+
+        StatusText roomText, messageText;
+
+        // The game asked to quit (Application.Quit). Without a handler, play mode ends in the editor and the
+        // player quits (UnityEngine.Application.Quit); with one, the handler decides, and the game runs on until
+        // the runner is destroyed.
+        public event Action QuitAsked;
+
+        // Why the last match ended, as the host or the session said it: a kick's or a ban's message, or what differs
+        // between the host's build and this one's when a Join was refused (notes/refused-joins.md)
+        public string Message
+        {
+            get
+            {
+                fixed (byte* message = status.message) return messageText.Of(message, 256);
+            }
+        }
+
+        PurrLibrary library;
+        IntPtr embed;
+        PurrEmbedInput input;
+        PurrEmbedStatus status;
+        bool schemaWarned;
+        bool quitHeard;
+
+        readonly Dictionary<PurrEntityId, PurrEntity> shown = new Dictionary<PurrEntityId, PurrEntity>();
+        // ...and this machine's local entities a view rule shows, whose handles are the local world's, a namespace of
+        // their own (one may be a match entity's too)
+        readonly Dictionary<PurrEntityId, PurrEntity> shownLocal = new Dictionary<PurrEntityId, PurrEntity>();
+        readonly List<PurrEntityId> gone = new List<PurrEntityId>();
+        PurrEntity[] byRow = Array.Empty<PurrEntity>();
+
+        // Where each type's rows are: rows[type][entity] is the entity's row in that type's section, or -1, as of
+        // frame rowsAt[type]
+        int[][] rows = Array.Empty<int[]>();
+        int[] rowsAt = Array.Empty<int>();
+        bool[] rowsLocal = Array.Empty<bool>(); // Whether each type is a component's local fields
+        int frames;
+        int packetSerial; // Moves with each packet read, the frame's and the same frame's written again
+        // Held while a reader turns the packet's bytes into C#'s values (PurrValue's Read and ReadLocal, a ReadLive): it
+        // holds pointers into the packet, which a packet written again would leave in memory it no longer owns. The
+        // packet in hand isn't written again then (Reread): a type asked for meanwhile (RowOf, Get, Read) is read from
+        // the next frame's (Ask). Nothing a reader calls can move the packet under it.
+        internal int Reading;
+        // The frame's events are heard, from ViewsLeaving to Show's end, from the packet as that began: one written
+        // again meanwhile (a handler's first GetComponent of a type) is copied first, once a frame, and the events are
+        // heard from the copy (HeardPacket), their records, places, values, text and lists as they were. What else
+        // reads the packet reads the one written again, so a handler's first read of a type has it at once.
+        bool inHearing; // In the frame's hearing
+        bool heardKept; // ...and the packet was written again in it: its events are heard from the copy
+        readonly PurrPacket heardCopy = new PurrPacket();
+        IntPtr heardBytes; // The copy's bytes, kept from frame to frame, freed as the game ends
+        int heardRoom;
+        internal PurrPacket HeardPacket => heardKept ? heardCopy : Packet;
+
+        // What Unity reads of the match, which is all the game's frame puts in its packet (purr_embed_view_want): a bit
+        // for each of the schema's types. A component is read once one of it is enabled on a GameObject (unless the
+        // only ones there are disabled), a view rule names it or a script asked; a singleton once a script asked; an
+        // event while something hears it;
+        // Purr's Transform and UnityEngine.Source always, as the runner places and finds GameObjects by them. As many
+        // words again after them say which of this machine's local entities the packet carries: those that have a
+        // component a view rule names, which is all that shows one.
+        ulong[] reads = Array.Empty<ulong>();     // What the embed was last told
+        ulong[] readsNext = Array.Empty<ulong>(); // ...and where the next is worked out
+        ulong[] sent = Array.Empty<ulong>();      // What the packet in hand was written with
+        bool readsSaid;      // `reads` was said, of the build running
+        bool sentAll = true; // The packet in hand has everything: nothing was said before it was written
+        int sentSerial;      // Moves as what the packet in hand carries does
+        bool readsStale = true;
+        int enabledSeen = -1, hearingSeen = -1, singletonsSeen = -1;
+        bool everythingSeen;
+        bool[] asked = Array.Empty<bool>(); // The types a script asked for, read from then on...
+        int[] askedAt = Array.Empty<int>(); // ...the packet each was last written again for...
+        readonly HashSet<string> askedNames = new HashSet<string>(); // ...and their names, which a new build's schema keeps
+        int[] ownerOf = Array.Empty<int>(); // A type of local fields: its component's or singleton's; any other, itself
+        // The schema's type of each generated component and singleton class, and where each is among those bound
+        readonly Dictionary<Type, int> typeOfKind = new Dictionary<Type, int>();
+        readonly Dictionary<Type, int> singletonOf = new Dictionary<Type, int>();
+        int shownCount; // The entities of the packet in hand that Show went through
+        // Which GameObject showed each of the last frame's entities, and a count that moves only as that changes: what
+        // goes through a class's every instance asks it, and does so only in a frame where it moved (PurrIdentities)
+        PurrEntity[] byRowWas = Array.Empty<PurrEntity>();
+        int shownWas;
+        int shownSerial;
+
+        // Which GameObject shows an entity of the project's prefabs and scenes
+        public PurrUnityMap Map { get; private set; } = new PurrUnityMap();
+        int sourceType = -1, sourceAsset = -1, sourceNode = -1; // UnityEngine.Source in the schema, and its fields' offsets
+        readonly Dictionary<string, GameObject> prefabByGuid = new Dictionary<string, GameObject>();
+        // The pool: GameObjects of entities that went, inactive under poolRoot, by the prefab they're of
+        readonly Dictionary<GameObject, Stack<GameObject>> pooled = new Dictionary<GameObject, Stack<GameObject>>();
+        Transform poolRoot;
+        int makingRow = -1;
+
+        // Play in the editor from a scene of Purr entities with no runner of its own (a level, opened alone): one is
+        // made, which runs the match with the scenes open.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void RunnerForOpenScenes()
+        {
+            if (!Application.isEditor || FindAnyObjectByType<PurrRunner>() != null || FindAnyObjectByType<PurrEntity>() == null) return;
+            new GameObject("Purr").AddComponent<PurrRunner>();
+        }
+
+        void OnEnable()
+        {
+            if (Current != null && Current != this)
+            {
+                // One at a time, as the game's state is the process's: a scene's own, for playing from it, gives way
+                // when the running match loads that scene
+                if (Application.isPlaying) Destroy(this);
+                else enabled = false;
+                return;
+            }
+            Current = this;
+            PhysicsStart(); // Unity's own physics stopped, unless the project has its own (PurrRunner.Physics.cs)
+            Physics2DStart(); // ...and its 2D physics (PurrRunner.Physics2D.cs)
+            PurrComponent.StartOver(); // What's read is this runner's to find out
+            PurrSingletonComponent.StartOver(); // Local singletons' components a scene has are written into this game
+            refused.Clear(); // A game started again says its refused writes again
+            // The match decides which of the project's scenes are loaded: this goes on whichever it unloads
+            if (Application.isPlaying && transform.parent == null) DontDestroyOnLoad(gameObject);
+            scenesOpen.Clear();
+            scenesStarted.Clear();
+            for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                scenesOpen.Add(scene.path);
+                scenesStarted.Add(scene);
+            }
+            openSent = false;
+            sceneOf.Clear();
+            sceneLoads.Clear();
+            scenesKept.Clear();
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += SceneLoaded;
+            UnityEngine.SceneManagement.SceneManager.sceneUnloaded += SceneUnloaded;
+            library = PurrLibrary.Open(PurrLibrary.BuildFolder);
+            if (library == null)
+            {
+                enabled = false;
+                return;
+            }
+            embed = Create();
+            quitHeard = false;
+            objects.Clear(); // Another game: its fields hold none of the last one's
+            objectIds.Clear();
+            assetsRun++;
+            assets ??= new PurrAssets(this);
+            Said(); // Why it didn't start, or what its start said
+            if (embed == IntPtr.Zero)
+            {
+                Debug.LogError("Purr: the game didn't start: see the Console for what purr said.", this);
+                enabled = false;
+                return;
+            }
+            LoadSchema();
+            KeepTicks();
+            if (Application.isPlaying) Started?.Invoke(this);
+            if (runInBackground && Application.isPlaying) Application.runInBackground = true;
+        }
+
+        // What the embedded game takes (purr/embed.h), each with the values it's followed by: the first word it
+        // doesn't take, or null. purr run's others (--players, --capture, --size...) are for its own window.
+        public static string UnknownArguments(List<string> words)
+        {
+            for (var i = 1; i < words.Count; i++)
+            {
+                switch (words[i])
+                {
+                case "--stats":
+                    break;
+                case "--host":
+                    if (i + 1 < words.Count && words[i + 1].Length > 0 && char.IsDigit(words[i + 1][0])) i++;
+                    break;
+                case "--join":
+                case "--connect":
+                case "--seed":
+                case "--data-dir":
+                    if (i + 1 >= words.Count) return words[i] + " with nothing after it";
+                    i++;
+                    break;
+                default:
+                    return words[i];
+                }
+            }
+            return null;
+        }
+
+        IntPtr Create()
+        {
+            var words = new List<string> { "unity" };
+            words.AddRange(arguments.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            var unknown = UnknownArguments(words);
+            if (unknown != null)
+            {
+                Debug.LogWarning($"Purr: the runner's Arguments have {unknown}, which the game doesn't take in Unity: it takes " +
+                                 "--host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder> and --stats", this);
+            }
+            // What carries the game's matches is the runner's to say, from the start: the match --host and --join ask
+            // for is on it
+            for (var i = words.IndexOf("--network"); i >= 0; i = words.IndexOf("--network")) words.RemoveRange(i, Math.Min(2, words.Count - i));
+            if (network is UnityEngine.Object gone && gone == null) network = null; // One that was destroyed
+            network ??= FindOwnNetwork();
+            if (network != null)
+            {
+                words.Add("--network");
+                words.Add(Carries(network).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            // A phone's app's own files are where Unity says: the game's saves go beside Unity's
+            if ((Application.platform == RuntimePlatform.Android || Application.platform == RuntimePlatform.IPhonePlayer)
+                && !words.Contains("--data-dir"))
+            {
+                words.Add("--data-dir");
+                words.Add(Application.persistentDataPath);
+            }
+            // The embed keeps what it's given (its arguments, its save folder's path): they last as long as it does
+            FreeCreated();
+            var strings = created;
+            IntPtr Str(string s)
+            {
+                var bytes = Encoding.UTF8.GetBytes(s + "\0");
+                var p = Marshal.AllocHGlobal(bytes.Length);
+                Marshal.Copy(bytes, 0, p, bytes.Length);
+                strings.Add(p);
+                return p;
+            }
+            var argv = Marshal.AllocHGlobal(IntPtr.Size * words.Count);
+            strings.Add(argv);
+            {
+                for (var i = 0; i < words.Count; i++) Marshal.WriteIntPtr(argv, i * IntPtr.Size, Str(words[i]));
+                var desc = new PurrEmbedDesc
+                {
+                    argc = words.Count,
+                    argv = argv,
+                    gameName = Str(Application.productName),
+                    relay = string.IsNullOrEmpty(relay) ? IntPtr.Zero : Str(relay),
+                    // A player's game is linked in by hand; the editor's embed loads each build purr makes
+                    game = library.Game,
+                    pack = library.Pack,
+                    packSize = (UIntPtr)library.PackSize,
+                    libraryDir = library.Game != IntPtr.Zero ? IntPtr.Zero : Str(PurrLibrary.BuildFolder),
+                };
+                return library.Create(&desc);
+            }
+        }
+
+        readonly List<IntPtr> created = new List<IntPtr>(); // What the last Create gave the embed, freed once it's gone
+
+        void FreeCreated()
+        {
+            foreach (var p in created) Marshal.FreeHGlobal(p);
+            created.Clear();
+        }
+
+        void LoadSchema()
+        {
+            uint size = 0;
+            var bytes = library.Schema(embed, &size);
+            Schema = bytes == null || size == 0 ? null : PurrSchema.Parse(Encoding.UTF8.GetString(bytes, (int)size));
+            schemaWarned = false;
+            bound = null;
+            rows = Array.Empty<int[]>(); // By the schema's types
+            rowsAt = Array.Empty<int>();
+            rowsLocal = Array.Empty<bool>();
+            // Its types are numbered anew: nothing's said of it yet, so its packets carry everything until it is
+            var types = Schema?.types.Length ?? 0;
+            readsSaid = false;
+            readsStale = true;
+            sentAll = true;
+            sentSerial++;
+            asked = new bool[types];
+            askedAt = new int[types];
+            ownerOf = new int[types];
+            for (var i = 0; i < types; i++)
+            {
+                ownerOf[i] = i;
+                askedAt[i] = -1;
+            }
+            for (var i = 0; i < types; i++)
+            {
+                var local = Schema.types[i].local;
+                if ((uint)local < (uint)types) ownerOf[local] = i;
+            }
+            foreach (var name in askedNames)
+            {
+                var type = Schema?.TypeIndex(name) ?? -1;
+                if (type >= 0) asked[ownerOf[type]] = true;
+            }
+            ActiveBound(); // Whether its objects can be off (PurrRunner.Active.cs)
+            LayerBound(); // Whether its entities have layers (PurrRunner.Layers.cs)
+            LoadMap();
+            // A page's program is still loading as its runner starts (the web): it has no schema until its first
+            // packet, which comes here again. Nothing is found in a game that isn't there yet, and nothing said of
+            // it; and what the runner asked of it as it started is asked once it is there.
+            if (Schema == null) return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            KeepTicks();
+#endif
+            SchemaBound?.Invoke(this);
+        }
+
+        // What each frame reads of the schema, found once for it rather than by name each frame: which of its
+        // components, singletons and events the game's C# has classes of (PurrTypes), and where Purr's Transform is.
+        struct LiveComponent
+        {
+            public int type, local; // The schema's type, and its local fields' (-1 for none)
+            public uint size;
+            public Type kind;
+            public bool assets; // Its class hands Purr assets of Unity's (WriteAssets)
+        }
+
+        struct LiveSingleton
+        {
+            public int type, local;
+            public uint size;
+            public Type kind;
+            public Func<object> make;
+            public bool assets;
+        }
+
+        PurrAssets assets;
+        int assetsRun; // Goes up with each game started and each schema bound: what was handed before is handed again
+
+        // Unity's own objects that the game's local fields hold (a UnityEngine.Material field, say): each has a
+        // number, from 1, which is all Purr keeps of it (purr_embed_local_object) and what a field reads back as.
+        // Kept while the game runs, as a field keeps its number through hot reloads.
+        readonly List<UnityEngine.Object> objects = new List<UnityEngine.Object>();
+        readonly Dictionary<UnityEngine.Object, uint> objectIds = new Dictionary<UnityEngine.Object, uint>();
+
+        UnityEngine.Object ObjectOf(uint id) => id >= 1 && id <= (uint)objects.Count ? objects[(int)id - 1] : null;
+
+        // One of Unity's objects a local field of the match's holds (its number, as the field has it), for a data struct
+        // of dev.purrnet.simulation.generated's: null for none, another kind, or one Unity destroyed
+        public static T UnityObject<T>(PurrRunner runner, ulong id) where T : UnityEngine.Object
+        {
+            return runner != null && id <= uint.MaxValue ? runner.ObjectOf((uint)id) as T : null;
+        }
+
+        internal bool GiveObject(int type, uint offset, PurrEntityId entity, UnityEngine.Object item)
+        {
+            if (embed == IntPtr.Zero || type < 0) return false;
+            return library.LocalObject(embed, (uint)type, offset, entity.birth, entity.lineage, ObjectNumber(item)) != 0;
+        }
+
+        // The number Purr knows one of Unity's objects by (0 for none), given one the first time
+        internal uint ObjectNumber(UnityEngine.Object item)
+        {
+            uint id = 0;
+            if (item != null && !objectIds.TryGetValue(item, out id))
+            {
+                objects.Add(item);
+                id = (uint)objects.Count;
+                objectIds[item] = id;
+            }
+            return id;
+        }
+
+        static bool HandsAssets(Type kind)
+        {
+            var method = kind.GetMethod("WriteAssets", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+                                                       | System.Reflection.BindingFlags.Public);
+            return method != null && method.DeclaringType != typeof(PurrComponent) && method.DeclaringType != typeof(PurrSingleton);
+        }
+
+        struct LiveEvent
+        {
+            public Type kind; // null for a type that's no event of the C#'s
+            public uint size;
+            public Func<object> make;
+            // ...and a struct the event is heard as too (a data struct of dev.purrnet.simulation.generated's, or one the game's C# declares),
+            // read from the bytes: null for none
+            public Type valueKind;
+            public PurrTypes.ValueReader read;
+        }
+
+        PurrSchema bound;   // The schema these are of...
+        int boundTypes = -1; // ...and PurrTypes.Version
+        bool live;           // The C# is this build's: its classes lay out what the packet has
+        LiveComponent[] liveComponents = Array.Empty<LiveComponent>();
+        LiveSingleton[] liveSingletons = Array.Empty<LiveSingleton>();
+        LiveEvent[] liveEvents = Array.Empty<LiveEvent>();
+        int transformType = -1, transformPosition, transformRotation, transformScale;
+
+        void Bind()
+        {
+            if (bound == Schema && boundTypes == PurrTypes.Version) return;
+            bound = Schema;
+            boundTypes = PurrTypes.Version;
+            live = Schema != null && PurrTypes.Hash == Schema.Hash;
+            assetsRun++; // Another layout's fields are elsewhere: what Unity holds for them is handed again
+            singletons.Clear();
+            typeOfKind.Clear();
+            singletonOf.Clear();
+            readsStale = true;
+            transformType = -1;
+            liveComponents = Array.Empty<LiveComponent>();
+            liveSingletons = Array.Empty<LiveSingleton>();
+            liveEvents = Array.Empty<LiveEvent>();
+            if (Schema == null) return;
+            var placed = Schema.TypeIndex("Transform");
+            var t = Schema.Type(placed);
+            var position = t?.Field("localPosition");
+            var rotation = t?.Field("localRotation");
+            var scale = t?.Field("localScale");
+            if (position != null && rotation != null && scale != null && position.offset + 12 <= t.size && rotation.offset + 16 <= t.size
+                && scale.offset + 12 <= t.size)
+            {
+                transformType = placed;
+                transformPosition = (int)position.offset;
+                transformRotation = (int)rotation.offset;
+                transformScale = (int)scale.offset;
+            }
+            // Events the game's C# declares, which scripts hear as their structs: of any build, as no C# of purr's is
+            // in between
+            liveEvents = new LiveEvent[Schema.types.Length];
+            for (var i = 0; i < Schema.types.Length; i++)
+            {
+                var type = Schema.types[i];
+                if (type.kind == "event" && PurrTypes.ValueEventOf(type.name, out var kind, out var read))
+                    liveEvents[i] = new LiveEvent { valueKind = kind, size = type.size, read = read };
+            }
+            if (!live) return;
+            var components = new List<LiveComponent>();
+            foreach (var index in Schema.components)
+            {
+                var type = Schema.Type(index);
+                var kind = PurrTypes.Of(type?.name);
+                if (kind == null || !typeof(PurrComponent).IsAssignableFrom(kind)) continue;
+                // Unity's own handed to Purr: a local part's, or a component of local entities' own (one with a placement)
+                components.Add(new LiveComponent { type = index, local = type.local, size = type.size, kind = kind,
+                                                   assets = (type.local >= 0 || Schema.Placed(index)) && HandsAssets(kind) });
+                typeOfKind[kind] = index;
+            }
+            liveComponents = components.ToArray();
+            var values = new List<LiveSingleton>();
+            foreach (var index in Schema.singletons)
+            {
+                var type = Schema.Type(index);
+                var kind = PurrTypes.Of(type?.name);
+                if (kind == null || !typeof(PurrSingleton).IsAssignableFrom(kind)) continue;
+                singletonOf[kind] = values.Count;
+                typeOfKind[kind] = index;
+                values.Add(new LiveSingleton { type = index, local = type.local, size = type.size, kind = kind, make = PurrTypes.Maker(type.name),
+                                               assets = type.local >= 0 && HandsAssets(kind) });
+            }
+            liveSingletons = values.ToArray();
+            for (var i = 0; i < Schema.types.Length; i++)
+            {
+                var type = Schema.types[i];
+                var kind = PurrTypes.Of(type.name);
+                if (kind == null || !typeof(PurrEvent).IsAssignableFrom(kind)) continue;
+                liveEvents[i].kind = kind;
+                liveEvents[i].size = type.size;
+                liveEvents[i].make = PurrTypes.Maker(type.name);
+            }
+        }
+
+        // Counted up where the build's unity.json may be another: by the editor's half, which looks at the file between
+        // frames (PurrBuild), so a frame of the runner's only compares two numbers and no file is asked about from it.
+        // A player's map is its build's, which no build writes again.
+        internal static int MapSerial;
+        int mapSeen;
+        // A map that could not be read (MapUnread): how many reads in a row have failed, when the next is due and
+        // when the first failed, by the machine's clock, and whether the developer was told
+        int mapTries;
+        double mapAgain, mapFailed;
+        bool mapWarned;
+
+        void LoadMap()
+        {
+            mapSeen = MapSerial;
+            // A player's is its build's: this runner's own where a scene was given one, else what the build put in the
+            // player's first scene (PurrBuilt), and a file beside the game only where the build left neither
+            var built = Application.isEditor ? null : !string.IsNullOrEmpty(map) ? map : PurrBuilt.Map;
+            if (!string.IsNullOrEmpty(built)) Map = PurrUnityMap.Parse(built);
+            else if (PurrUnityMap.Read(PurrLibrary.BuildFolder, out var why) is PurrUnityMap read)
+            {
+                Map = read;
+                mapTries = 0;
+                mapWarned = false;
+            }
+            else MapUnread(why);
+            sourceType = Schema?.TypeIndex("UnityEngine.Source") ?? -1;
+            var t = sourceType >= 0 ? Schema.Type(sourceType) : null;
+            sourceAsset = (int?)t?.Field("asset")?.offset ?? -1;
+            sourceNode = (int?)t?.Field("node")?.offset ?? -1;
+            if (sourceAsset < 0 || sourceNode < 0) sourceType = -1;
+        }
+
+        // The build's map is there and could not be read whole: another program holds its file, as the one that
+        // writes it does for an instant, or it is being written in place (PurrUnityMap.Read). That is not a build
+        // with no prefab and no scene. The match goes on with the map it had, which is no map of the file as it is
+        // now and so stale still, and a frame asks again: 10 ms later, then 20, 40 and so on to a second apart, for
+        // as long as it takes, with no build to say so. Nothing is said of one read within a second, which a
+        // rename's instant is; of one that lasts, once.
+        void MapUnread(string why)
+        {
+            var now = Time.realtimeSinceStartupAsDouble;
+            if (mapTries == 0) mapFailed = now;
+            mapAgain = now + Math.Min(0.01 * (1 << Math.Min(mapTries, 7)), 1.0);
+            mapTries++;
+            mapSeen = MapSerial - 1; // Not seen yet: the frames come to FollowMap until it is
+            if (mapWarned || now - mapFailed < 1.0) return;
+            mapWarned = true;
+            Debug.LogWarning($"Purr: can't read {System.IO.Path.Combine(PurrLibrary.BuildFolder, "unity.json")}: {why}. The match goes on with the prefabs and scenes of the build before, and reads the file as soon as it can: if this stays, close what holds the file open, or build the game again.", this);
+        }
+
+        // The build's map may be another than the one in hand (the editor's half counted MapSerial up), or the last
+        // read of it failed and is due again: the only frames that ask about a file
+        void FollowMap()
+        {
+            if (mapTries > 0 && Time.realtimeSinceStartupAsDouble < mapAgain) return;
+            mapSeen = MapSerial;
+            if (Map.Stale(PurrLibrary.BuildFolder)) LoadMap(); // The prefabs and scenes were built again
+            else mapTries = 0;
+        }
+
+        // The Unity prefab of `guid`: this runner's own link to it, the player's build's (PurrBuilt), or in the editor,
+        // the asset itself.
+        GameObject PrefabOf(string guid)
+        {
+            if (prefabByGuid.TryGetValue(guid, out var found) && found != null) return found;
+            found = null;
+            foreach (var link in prefabs)
+            {
+                if (link != null && link.guid == guid) found = link.prefab;
+            }
+            if (found == null) found = PurrBuilt.PrefabOf(guid);
+#if UNITY_EDITOR
+            if (found == null)
+            {
+                var path = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
+                if (!string.IsNullOrEmpty(path)) found = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            }
+#endif
+            prefabByGuid[guid] = found;
+            return found;
+        }
+
+        // The packet entity's UnityEngine.Source, if it has one: a match entity's, or a local entity's of a Unity prefab
+        // or scene local code spawned or loaded (local Scene.Load), which shows through its GameObject as a match one does
+        bool SourceOf(int row, out int asset, out int node)
+        {
+            asset = node = -1;
+            if (sourceType < 0) return false;
+            var r = Row(sourceType, row);
+            if (r < 0) return false;
+            var value = Packet.Row((uint)sourceType, r, out _);
+            if (value == null) return false;
+            asset = *(int*)(value + sourceAsset);
+            node = *(int*)(value + sourceNode);
+            return true;
+        }
+
+        void OnDisable()
+        {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= SceneLoaded;
+            UnityEngine.SceneManagement.SceneManager.sceneUnloaded -= SceneUnloaded;
+            foreach (var byId in new[] { shown, shownLocal })
+            {
+                foreach (var view in byId.Values)
+                {
+                    if (view == null) continue;
+                    view.Waking = false;
+                    view.Row = -1;
+                    // As Release: one that stays (a scene's, a spawner's) shows none from here, one destroyed knows
+                    // its entity to its end
+                    if (Spawner != null && view.MadeFrom != null)
+                    {
+                        Home(view);
+                        Spawner.Release(view.MadeFrom, view.gameObject);
+                    }
+                    else if (!view.Authored)
+                    {
+                        Destroy(view.gameObject);
+                        continue;
+                    }
+                    if (view != null) ViewUnbound?.Invoke(view);
+                }
+                byId.Clear();
+            }
+            foreach (var free in pooled.Values)
+            {
+                foreach (var made in free)
+                {
+                    if (made != null) Destroy(made);
+                }
+            }
+            pooled.Clear();
+            waking.Clear();
+            if (poolRoot != null) Destroy(poolRoot.gameObject);
+            sessionAsked.Clear(); // What plain C# asked of the session and no frame took: the game it asked is over
+            if (network != null && embed != IntPtr.Zero)
+            {
+                // The match ends here, and its goodbyes go out on the network that carried it while there is one
+                library.Request(embed, (uint)PurrRequest.Leave, null, 0);
+                if (!(network is UnityEngine.Object gone) || gone != null) network.Stop(this);
+            }
+            if (embed != IntPtr.Zero) library.Destroy(embed);
+            embed = IntPtr.Zero;
+            inHearing = heardKept = false;
+            heardCopy.Read(null, 0);
+            if (heardBytes != IntPtr.Zero) Marshal.FreeHGlobal(heardBytes);
+            heardBytes = IntPtr.Zero;
+            heardRoom = 0;
+            FreeCreated();
+            library = null;
+            PhysicsStop();
+            Physics2DStop();
+            if (Current == this)
+            {
+                Current = null;
+                Stopped?.Invoke(this);
+            }
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (embed != IntPtr.Zero) library.Background(embed, (byte)(paused ? 1 : 0));
+        }
+
+        void Update()
+        {
+            Frame(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>
+        /// How many newer builds of the game the match that plays took in and went on with (a game changed while it
+        /// plays), since this runner started.
+        /// </summary>
+        public int BuildsTaken { get; private set; }
+
+        /// <summary>
+        /// How many newer builds the game started over with, since this runner started: a change no match can go
+        /// on across, which the Console says the reason of.
+        /// </summary>
+        public int BuildsStartedOver { get; private set; }
+
+        /// <summary>What the game's host last said of a newer build it took in or started over with, or null.</summary>
+        public string LastBuildSaid { get; private set; }
+
+        // A runner's game started, in Play, with no frame of it run yet: the editor's, which goes on from the match
+        // the last Play was stopped in where the developer asked for that (PurrResume)
+        internal static Action<PurrRunner> Started;
+
+        // The match as a file, `folder`/`name`.checkpoint: the world of the server this machine runs, with its
+        // layout, its tick and this machine's player (purr_embed_checkpoint_save). False with why in `said`: no
+        // server here, a name that can't be a file's.
+        internal bool SaveMatch(string folder, string name, out string said) => Checkpoint(false, folder, name, out said);
+
+        // The game started again from a match saved so (purr_embed_checkpoint_go): closed, this machine's player the
+        // one who saved it, carried over by names where the game's data changed since. False with why in `said`,
+        // and the game as it was: no such file, a world this build can't carry over, a match asked to be joined.
+        internal bool GoOnFrom(string folder, string name, out string said)
+        {
+            if (!Checkpoint(true, folder, name, out said)) return false;
+            // The match has the scenes it was saved with: the ones the editor has open aren't opened in it afresh
+            openSent = true;
+            scenesOpen.Clear();
+            return true;
+        }
+
+        bool Checkpoint(bool go, string folder, string name, out string said)
+        {
+            said = "no game runs";
+            if (embed == IntPtr.Zero || library == null) return false;
+            var folderText = Encoding.UTF8.GetBytes(folder + "\0");
+            var nameText = Encoding.UTF8.GetBytes(name + "\0");
+            const int size = 512;
+            var text = stackalloc byte[size];
+            text[0] = 0;
+            byte done;
+            fixed (byte* f = folderText)
+            {
+                fixed (byte* n = nameText)
+                {
+                    done = go ? library.CheckpointGo(embed, f, n, text, size) : library.CheckpointSave(embed, f, n, text, size);
+                }
+            }
+            var length = 0;
+            while (length < size && text[length] != 0) length++;
+            said = Encoding.UTF8.GetString(text, length);
+            return done != 0;
+        }
+
+        // What the game and its host said since the last frame (purr_embed_log) into Unity's Console: the game's
+        // Debug.Log lines as logs, what went wrong on the host's side (a build that didn't load) as errors, and what
+        // another machine did (a join of another build turned away) as warnings, which Error Pause doesn't stop for. A
+        // newer build of the game taken in while it plays is a log ("purr: reloaded", with what was carried over to
+        // another layout), and one the game had to start over with is a warning that says why. With no C# stack,
+        // which would be the runner's own.
+        void Said()
+        {
+            if (library == null) return;
+            uint size = 0;
+            var records = library.Log(embed, &size);
+            for (uint at = 0; records != null && at + 8 <= size;)
+            {
+                var kind = *(uint*)(records + at);
+                var length = *(uint*)(records + at + 4);
+                if (length > size - at - 8) break;
+                var text = Encoding.UTF8.GetString(records + at + 8, (int)length);
+                var type = LogType.Log;
+                if (kind == 2) type = LogType.Error;
+                else if (kind == 5) type = LogType.Warning; // PURR_EMBED_LOG_NOTICE: what another machine did
+                else if (kind == 3 || kind == 4)
+                {
+                    // purr/embed.h's PURR_EMBED_LOG_RELOADED and PURR_EMBED_LOG_STARTED_OVER
+                    if (kind == 3) BuildsTaken++;
+                    else
+                    {
+                        BuildsStartedOver++;
+                        type = LogType.Warning;
+                    }
+                    LastBuildSaid = text;
+                }
+                Debug.LogFormat(type, LogOption.NoStacktrace, this, "{0}", text);
+                at += 8 + ((length + 3) & ~3u);
+            }
+        }
+
+        // The runner's part of a frame in Unity's Profiler: the game's own frame (its session, ticks and views), and
+        // the frame's entities shown through their GameObjects
+        static readonly global::Unity.Profiling.ProfilerMarker frameMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Frame");
+        static readonly global::Unity.Profiling.ProfilerMarker showMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show");
+        // ...and, where Unity carries the match's network, its two halves around the game's frame
+        static readonly global::Unity.Profiling.ProfilerMarker networkMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Network");
+
+        // One frame of the game, `seconds` after the last: Unity's Update calls it.
+        internal void Frame(float seconds)
+        {
+            if (embed == IntPtr.Zero) return;
+            if (sessionAsked.Count > 0) TakeAsked(); // What plain C# asked of the session since the last frame began
+            PurrInputReader.Read(ref input, 1f);
+            EditInput?.Invoke(ref input);
+            float width = Screen.width, height = Screen.height; // The screen the game's views are told of
+            if (Schema != null)
+            {
+                Bind();
+                SendReads(); // What the frame's packet carries
+                ApplySingletonComponents(); // Before the frame, so its views see them
+                Sampled?.Invoke(this);      // ...what the code asks of the camera and the screen (PurrRunner.Screen.cs)
+                BeforeFrame?.Invoke(this);  // ...and what plain C# wrote of a simulated class's [Local] fields
+            }
+            // The match's network, where Unity carries it: what arrived is read by this frame, and what this frame
+            // wrote is sent before anything else, so no datagram waits for another frame
+            if (network != null)
+            {
+                networkMarker.Begin();
+                network.BeforeFrame(this);
+                networkMarker.End();
+            }
+            frameMarker.Begin();
+            fixed (PurrEmbedInput* p = &input)
+            {
+                library.Frame(embed, seconds, p, width, height);
+            }
+            frameMarker.End();
+            if (network != null)
+            {
+                networkMarker.Begin();
+                network.AfterFrame(this);
+                networkMarker.End();
+            }
+            Said();
+            fixed (PurrEmbedStatus* p = &status) library.Status(embed, p);
+            fixed (PurrTravel* p = &travel) library.Travel(embed, p);
+            FollowQuit();
+            uint size = 0;
+            var bytes = library.View(embed, &size);
+            frames++;
+            packetSerial++;
+            written = false;
+            if (!Packet.Read(bytes, size))
+            {
+                Show(false);
+                return;
+            }
+            if (Schema == null || Packet.SchemaHash != Schema.Hash) LoadSchema(); // A new build of the game came in
+            else TakeSent();
+            if (Schema == null || Packet.SchemaHash != Schema.Hash)
+            {
+                if (!schemaWarned) Debug.LogWarning("Purr: the view packet isn't the schema's: the game's build and its schema disagree.", this);
+                schemaWarned = true;
+                Show(false);
+                return;
+            }
+            if (mapSeen != MapSerial) FollowMap();
+            Bind();
+            Show(true);
+        }
+
+        void FollowQuit()
+        {
+            if (status.quit == 0 || quitHeard) return;
+            quitHeard = true;
+            if (QuitAsked != null)
+            {
+                QuitAsked();
+                return;
+            }
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+        // Shows the packet's entities, making and letting go of GameObjects as they come and go.
+        void Show(bool read)
+        {
+            using var showing = showMarker.Auto();
+            inHearing = heardKept = false;
+            foreach (var view in shown.Values)
+            {
+                view.Seen = false;
+                view.Row = -1;
+            }
+            foreach (var view in shownLocal.Values)
+            {
+                view.Seen = false;
+                view.Row = -1;
+            }
+            var count = read ? Packet.EntityCount : 0;
+            if (byRow.Length < count) byRow = new PurrEntity[Math.Max(count, byRow.Length * 2)];
+            for (var i = 0; i < count; i++) byRow[i] = null;
+            shownCount = count;
+            FollowScenes(count);
+            for (var i = 0; i < count; i++) ViewOf(i);
+            // A GameObject made for an entity may hold components nothing read till now (its prefab's): the frame's
+            // packet is written again with them, so they're its entity's values from its first frame
+            if (read && SendReads()) Reread();
+            if (Packet.EntityCount < count) return; // A packet that didn't read again: the next frame's shows
+            // The frame's events are heard from here to the end (HeardPacket): a line shown once of an entity the
+            // packet hasn't is played while its GameObject is still that entity's (PurrRunner.Shown.cs)
+            inHearing = read;
+            if (read) ViewsLeaving?.Invoke(this);
+            Forget(shown);
+            Forget(shownLocal);
+            for (var i = 0; i < count; i++)
+            {
+                if (byRow[i] != null) Place(byRow[i], i);
+            }
+            LayerPlaced(count); // Each GameObject on its entity's layer, before Awake and Unity's queries see it
+            PhysicsPlaced(); // Unity's colliders where the simulation put them (PurrRunner.Physics.cs)
+            Physics2DPlaced(); // ...and its 2D colliders (PurrRunner.Physics2D.cs)
+            ShownMoved(count);
+            ViewsPlaced?.Invoke(this);
+            if (waking.Count > 0) Wake();
+            ActivePlaced(count); // Each GameObject on or off as its entity is (PurrRunner.Active.cs)
+            Live(count);
+            LiveSingletons(read);
+            LiveSingletonComponents(read);
+            if (read) Hear(count);
+            if (read) ViewsShown?.Invoke(this); // The lines kept true, and the others shown once
+            inHearing = heardKept = false;
+        }
+
+        // Moves ShownSerial where the frame's entities are not shown by the GameObjects the last frame's were, row for
+        // row: a reference compared for each entity, in a frame that already found each one's GameObject by its handle
+        void ShownMoved(int count)
+        {
+            var moved = count != shownWas;
+            if (byRowWas.Length < byRow.Length) Array.Resize(ref byRowWas, byRow.Length);
+            for (var i = count; i < shownWas; i++) byRowWas[i] = null;
+            shownWas = count;
+            for (var i = 0; i < count; i++)
+            {
+                var view = byRow[i];
+                if (ReferenceEquals(view, byRowWas[i])) continue;
+                byRowWas[i] = view;
+                moved = true;
+            }
+            if (moved) shownSerial++;
+        }
+
+        // Lets go of the GameObjects of the entities in `byId` the packet hasn't: gone, or a local entity no rule shows now
+        void Forget(Dictionary<PurrEntityId, PurrEntity> byId)
+        {
+            gone.Clear();
+            // Room for every entity there, made in the frame that brought more than any before (and made their
+            // GameObjects): a frame that lets more go at once than any before, as one of many ticks can, grows nothing
+            if (gone.Capacity < byId.Count) gone.Capacity = Math.Max(byId.Count, gone.Capacity * 2);
+            foreach (var pair in byId)
+            {
+                if (!pair.Value.Seen) gone.Add(pair.Key);
+            }
+            foreach (var id in gone)
+            {
+                var view = byId[id];
+                byId.Remove(id);
+                Release(view);
+            }
+        }
+
+        int liveFrame;
+
+        // Each shown entity's components into its GameObject's PurrComponents (Packages/dev.purrnet.simulation.generated's), one made
+        // where it has none, before scripts' Update reads them; one whose component the entity no longer has goes. Only
+        // with components generated from the schema of the build running, whose values they lay out.
+        void Live(int count)
+        {
+            if (count == 0 || !live) return;
+            liveFrame++;
+            for (var b = 0; b < liveComponents.Length; b++) LiveOf(b, count);
+            // A component the entity lost: only the GameObjects holding more than the entity has are looked through.
+            // One of a type the packet doesn't carry is neither written nor taken away.
+            for (var i = 0; i < count; i++)
+            {
+                var view = byRow[i];
+                if (view == null) continue;
+                if (view.LiveUnreadAt != sentSerial) view.CountUnread(this, sentSerial);
+                var seen = view.LiveSeenAt == liveFrame ? view.LiveSeen : 0;
+                if (seen + view.LiveUnread != view.LiveCount) view.DropStale(liveFrame, this);
+            }
+        }
+
+        // The packet's rows of the `b`th bound component into its entities' GameObjects' components
+        void LiveOf(int b, int count)
+        {
+            var binding = liveComponents[b];
+            var n = Packet.Rows((uint)binding.type, out var stride, out var entities, out var values);
+            if (n == 0 || stride != binding.size) return;
+            // Its local fields: each entity's row of its component's local section
+            int[] localRows = null;
+            byte* localValues = null;
+            uint localStride = 0;
+            var localCount = 0;
+            if (binding.local >= 0)
+            {
+                localCount = Packet.Rows((uint)binding.local, out localStride, out _, out localValues, true);
+                if (localCount > 0) localRows = RowsOf(binding.local);
+            }
+            for (var r = 0; r < n; r++, values += stride)
+            {
+                var e = entities[r];
+                if (e >= (uint)count) continue;
+                var view = byRow[e];
+                if (view == null) continue;
+                var component = view.Live(binding.kind);
+                if (component == null) continue;
+                byte* locals = null;
+                if (localRows != null)
+                {
+                    var row = localRows[e];
+                    if ((uint)row < (uint)localCount) locals = localValues + (long)row * localStride;
+                }
+                if (view.LiveSeenAt != liveFrame)
+                {
+                    view.LiveSeenAt = liveFrame;
+                    view.LiveSeen = 0;
+                }
+                if (component.LiveFrame != liveFrame) view.LiveSeen++;
+                component.LiveFrame = liveFrame;
+                Reading++; // A reader: the packet isn't written again under it
+                try { component.ReadLive(values, locals, Packet, this); }
+                finally { Reading--; }
+                // What its fields hold of Unity's, for Purr's views: a match entity's local part's, or a local entity's
+                // component's own (all of it this machine's)
+                var handed = view.Local ? binding.type : binding.local;
+                if (binding.assets && handed >= 0)
+                {
+                    // All of it for an entity it wasn't handed to yet, then what changes
+                    assets.Type = handed;
+                    assets.Entity = view.Entity.Key;
+                    assets.All = component.AssetsRun != assetsRun || component.AssetsOf != view.Entity.Key || component.AssetsLocal != view.Local;
+                    component.AssetsRun = assetsRun;
+                    component.AssetsOf = view.Entity.Key;
+                    component.AssetsLocal = view.Local;
+                    component.WriteAssets(assets);
+                }
+            }
+        }
+
+        // Says what's read to the embed where that changed, for the packets from here on: true where it's more than the
+        // packet in hand carries.
+        bool SendReads()
+        {
+            if (Schema == null || embed == IntPtr.Zero) return false;
+            var rulesChanged = RulesChanged();
+            if (!readsStale && readsSaid && !rulesChanged && enabledSeen == PurrComponent.EnabledVersion && hearingSeen == PurrHearing.Version
+                && everythingSeen == readEverything && singletonsSeen == PurrSingletonComponent.Version)
+            {
+                return false;
+            }
+            readsStale = false;
+            singletonsSeen = PurrSingletonComponent.Version;
+            enabledSeen = PurrComponent.EnabledVersion;
+            hearingSeen = PurrHearing.Version;
+            everythingSeen = readEverything;
+            var types = Schema.types.Length;
+            var words = (types + 63) >> 6;
+            var prefabWords = (Schema.prefabs.Length + 63) >> 6;
+            var all = words * 2 + prefabWords;
+            if (readsNext.Length != all) readsNext = new ulong[all];
+            var next = readsNext;
+            for (var i = 0; i < words; i++) next[i] = readEverything ? ulong.MaxValue : 0ul;
+            for (var i = words; i < all; i++) next[i] = 0ul;
+            // The local entities a view rule shows, by the component it names or the prefab they're the root of, and
+            // those of a Unity prefab or scene local code spawned or loaded (UnityEngine.Source's): those alone have
+            // GameObjects
+            foreach (var rule in views)
+            {
+                if (rule == null || rule.prefab == null) continue;
+                var named = Schema.TypeIndex(rule.match);
+                if (named >= 0 && Schema.types[named].kind == "component") next[words + (named >> 6)] |= 1ul << (named & 63);
+                var prefab = Schema.PrefabIndex(rule.match);
+                if (prefab >= 0) next[words * 2 + (prefab >> 6)] |= 1ul << (prefab & 63);
+            }
+            if (sourceType >= 0) next[words + (sourceType >> 6)] |= 1ul << (sourceType & 63);
+            if (!readEverything)
+            {
+                Mark(next, transformType);
+                Mark(next, sourceType);
+                foreach (var rule in views)
+                {
+                    if (rule != null && rule.prefab != null) Mark(next, Schema.TypeIndex(rule.match));
+                }
+                for (var i = 0; i < asked.Length; i++)
+                {
+                    if (asked[i]) Mark(next, i);
+                }
+                if (live)
+                {
+                    for (var b = 0; b < liveComponents.Length; b++)
+                    {
+                        if (PurrComponent.AnyEnabled(liveComponents[b].kind)) Mark(next, liveComponents[b].type);
+                    }
+                    for (var i = 0; i < liveEvents.Length; i++)
+                    {
+                        if ((liveEvents[i].kind != null && PurrHearing.Heard(liveEvents[i].kind)) ||
+                            (liveEvents[i].valueKind != null && PurrHearing.Heard(liveEvents[i].valueKind))) Mark(next, i);
+                    }
+                }
+                // A local singleton's component in a scene shows its live values
+                foreach (var component in PurrSingletonComponent.Present) Mark(next, Schema.TypeIndex(component.PurrName));
+            }
+            var same = readsSaid && reads.Length == all;
+            for (var i = 0; same && i < all; i++) same = reads[i] == next[i];
+            if (same) return false;
+            readsNext = reads;
+            reads = next;
+            readsSaid = true;
+            fixed (ulong* bits = reads) library.ViewWant(embed, bits, (uint)types, (uint)Schema.prefabs.Length);
+            if (sentAll || sent.Length != all) return false;
+            for (var i = 0; i < all; i++)
+            {
+                if ((reads[i] & ~sent[i]) != 0) return true;
+            }
+            return false;
+        }
+
+        // The view rules as SendReads last saw them: a rule added, taken away or changed in Play shows its local entities
+        // from then on. Compared by reference, so nothing's made each frame.
+        string[] rulesMatch = Array.Empty<string>();
+        bool[] rulesShow = Array.Empty<bool>();
+
+        bool RulesChanged()
+        {
+            var changed = rulesMatch.Length != views.Count;
+            if (changed)
+            {
+                rulesMatch = new string[views.Count];
+                rulesShow = new bool[views.Count];
+            }
+            for (var i = 0; i < views.Count; i++)
+            {
+                var rule = views[i];
+                var match = rule?.match;
+                var show = rule != null && rule.prefab != null;
+                if (ReferenceEquals(rulesMatch[i], match) && rulesShow[i] == show) continue;
+                rulesMatch[i] = match;
+                rulesShow[i] = show;
+                changed = true;
+            }
+            return changed;
+        }
+
+        void Mark(ulong[] bits, int type)
+        {
+            if ((uint)type < (uint)ownerOf.Length) type = ownerOf[type];
+            if (type >= 0 && (type >> 6) < bits.Length) bits[type >> 6] |= 1ul << (type & 63);
+        }
+
+        // The packet just read was written with what was last said
+        void TakeSent()
+        {
+            if (!readsSaid)
+            {
+                if (!sentAll) sentSerial++;
+                sentAll = true;
+                return;
+            }
+            var changed = sentAll || sent.Length != reads.Length;
+            if (sent.Length != reads.Length) sent = new ulong[reads.Length];
+            for (var i = 0; i < reads.Length; i++)
+            {
+                changed |= sent[i] != reads[i];
+                sent[i] = reads[i];
+            }
+            sentAll = false;
+            if (changed) sentSerial++;
+        }
+
+        // The frame's packet written again with what's read now, and read: its entities are where they were, and what
+        // it had it has. False where the embed couldn't (the next frame's packet has what's read), and while a reader
+        // holds the packet's bytes (Reading).
+        bool Reread()
+        {
+            if (Reading > 0 || embed == IntPtr.Zero) return false;
+            if (inHearing && !heardKept) KeepHeard();
+            if (library.ViewAgain(embed) == 0) return false;
+            uint size = 0;
+            var bytes = library.View(embed, &size);
+            packetSerial++;
+            if (!Packet.Read(bytes, size) || Schema == null || Packet.SchemaHash != Schema.Hash) return false;
+            TakeSent();
+            return true;
+        }
+
+        // The packet in hand copied before it's written again in the frame's hearing, and its events heard from the
+        // copy for the rest of the frame (HeardPacket). Into bytes kept from frame to frame: nothing allocated once
+        // they're the packet's size.
+        void KeepHeard()
+        {
+            var size = Packet.Size;
+            var from = Packet.Start;
+            if (from == null || size == 0 || size > int.MaxValue) return;
+            if (heardRoom < size)
+            {
+                var room = (int)Math.Min(int.MaxValue, Math.Max(size, (long)heardRoom * 2));
+                heardBytes = heardBytes == IntPtr.Zero ? Marshal.AllocHGlobal(room) : Marshal.ReAllocHGlobal(heardBytes, (IntPtr)room);
+                heardRoom = room;
+            }
+            Buffer.MemoryCopy(from, (void*)heardBytes, heardRoom, size);
+            heardKept = heardCopy.Read((byte*)heardBytes, size);
+        }
+
+        // Whether the packet in hand carries the schema's type `type` (a component's or singleton's own, not its local
+        // fields')
+        internal bool InPacket(int type)
+        {
+            return sentAll || ((type >> 6) < sent.Length && (sent[type >> 6] >> (type & 63) & 1ul) != 0);
+        }
+
+        // What PurrIdentities goes through each frame (ViewsPlaced): the GameObject of each of the packet's entities,
+        // null for one that has none, how many of them Show went through, and every GameObject showing a match entity
+        internal PurrEntity[] ByRow => byRow;
+        internal int ShownCount => shownCount;
+        internal int PacketSerial => packetSerial; // Moves as the packet in hand is another one, or written again
+        // Moves as an entity of the frame is shown by another GameObject than the last frame's entity at its place
+        // was, or by none, and as there are more or fewer of them: while it stays, every GameObject's Row is what it was
+        internal int ShownSerial => shownSerial;
+        internal Dictionary<PurrEntityId, PurrEntity>.ValueCollection Views => shown.Values;
+
+        // The type named `name` is read from the match from here on, as one a script asked for, with nothing read
+        // again now: the frame's packet is written with it where Show next looks (SendReads). Kept by name, so
+        // another build's schema reads it too.
+        internal void Want(string name)
+        {
+            if (!askedNames.Add(name) || Schema == null) return;
+            var type = Schema.TypeIndex(name);
+            if (type < 0) return;
+            asked[ownerOf[type]] = true;
+            readsStale = true;
+        }
+
+        // Whether the packet in hand carries the values of generated component `kind`: true for a class that isn't the
+        // running build's
+        internal bool Carries(Type kind)
+        {
+            return !typeOfKind.TryGetValue(kind, out var type) || InPacket(type);
+        }
+
+        // Something reads the schema's type `type`: it's read from the match from here on, and the packet in hand,
+        // written again where it hadn't it, has it now. False where it couldn't be written again, or a reader holds the
+        // packet's bytes (Reading): the next frame's has it.
+        bool Ask(int type)
+        {
+            if (Schema == null || (uint)type >= (uint)asked.Length) return false;
+            if (written && Reading == 0)
+            {
+                // A script wrote local state since the packet in hand was: what's read now has it
+                written = false;
+                Reread();
+            }
+            type = ownerOf[type];
+            if (!asked[type])
+            {
+                asked[type] = true;
+                askedNames.Add(Schema.types[type].name);
+                readsStale = true;
+            }
+            if (InPacket(type)) return true;
+            if (Reading > 0) return false; // Not tried: a later ask this frame, outside the reader, writes it again
+            if (askedAt[type] == packetSerial) return false; // Tried for this packet
+            askedAt[type] = packetSerial;
+            SendReads();
+            return Reread() && InPacket(type);
+        }
+
+        // Reads component `T` from the match from here on, whether or not a GameObject has one enabled: every shown
+        // entity that has it gets its `T`, this frame's too. For a component the game gives entities as it runs, which
+        // no prefab or scene has, and a script reads with GetComponent.
+        public void Read<T>() where T : PurrComponent
+        {
+            Read(PurrTypes.NameOf(typeof(T)));
+        }
+
+        // ...or by its Purr name (Combat.Health), a component's, a singleton's or an event's. False for a name the
+        // running game's schema hasn't: it's read once a build has it.
+        public bool Read(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            askedNames.Add(name);
+            if (Schema == null) return false;
+            Bind();
+            var type = Schema.TypeIndex(name);
+            if (type < 0) return false;
+            type = ownerOf[type];
+            var had = InPacket(type);
+            if (!Ask(type) || had || !live) return true;
+            for (var b = 0; b < liveComponents.Length; b++)
+            {
+                if (liveComponents[b].type == type) LiveOf(b, Math.Min(shownCount, Packet.EntityCount));
+            }
+            return true;
+        }
+
+        // Whether the packet in hand carries the type named `name` (a component, with its local fields, a singleton or
+        // an event): what an editor shows without asking for it.
+        public bool Reads(string name)
+        {
+            var type = Schema?.TypeIndex(name) ?? -1;
+            return type >= 0 && InPacket(ownerOf[type]);
+        }
+
+        readonly Dictionary<Type, PurrSingleton> singletons = new Dictionary<Type, PurrSingleton>();
+
+        // The match's singletons into the PurrSingletons the runner keeps (Get), as its components' go into theirs
+        void LiveSingletons(bool read)
+        {
+            if (!read || !Packet.InMatch || !live)
+            {
+                if (singletons.Count > 0) singletons.Clear();
+                return;
+            }
+            for (var b = 0; b < liveSingletons.Length; b++) ReadSingleton(b);
+        }
+
+        // The `b`th bound singleton's value in the packet into the object the runner keeps of it: false where the
+        // packet hasn't it
+        bool ReadSingleton(int b)
+        {
+            var binding = liveSingletons[b];
+            var values = Packet.Singleton((uint)binding.type, out var stride);
+            if (values == null || stride != binding.size)
+            {
+                if (singletons.Count > 0) singletons.Remove(binding.kind); // Read no more
+                return false;
+            }
+            var locals = binding.local >= 0 ? Packet.Singleton((uint)binding.local, out _, true) : null;
+            if (!singletons.TryGetValue(binding.kind, out var singleton))
+            {
+                singleton = (PurrSingleton)(binding.make != null ? binding.make() : Activator.CreateInstance(binding.kind));
+                singletons[binding.kind] = singleton;
+            }
+            Reading++; // A reader: the packet isn't written again under it
+            try { singleton.ReadLive(values, locals, Packet, this); }
+            finally { Reading--; }
+            if (binding.assets)
+            {
+                // What a script set of Unity's on it, for Purr's views
+                assets.Type = binding.local;
+                assets.Entity = default;
+                assets.All = singleton.AssetsRun != assetsRun;
+                singleton.AssetsRun = assetsRun;
+                singleton.WriteAssets(assets);
+            }
+            return true;
+        }
+
+        // The match's singleton `T` this frame, as Purr's views see it: null outside a match. Its lists, maps, sets and
+        // grids are the ones it had the frame before, filled again: copy what should outlast the frame. A singleton is
+        // read from the match once this asked for it: the first time, the frame's packet is written again with it.
+        // `T` is a PurrSingleton of purr's C#, or a struct the game's C# declares (one with no class of purr's: its
+        // value this frame, zero outside a match). A local singleton of the game's ([Local], a data struct's or the
+        // game's own C#'s) is this machine's, which it has in a match or not.
+        public T Get<T>()
+        {
+            if (typeof(T).IsValueType)
+            {
+                var type = PurrValue<T>.Index(Schema);
+                // A local singleton of the game's is there outside a match too
+                if (type < 0 || !Ask(type) || (!Packet.InMatch && !PurrValue<T>.WhollyLocal)) return default;
+                var bytes = Packet.Singleton((uint)type, out var stride, PurrValue<T>.Local);
+                if (!PurrValue<T>.Holds) return ReadSingletonValue(type, bytes, stride, default(T));
+                // The value read before keeps its lists, maps, sets, grids and text, filled again: no garbage each frame
+                if (!dataSingletons.TryGetValue(typeof(T), out var held)) dataSingletons[typeof(T)] = held = new PurrKept<T>();
+                var kept = (PurrKept<T>)held;
+                kept.Value = ReadSingletonValue(type, bytes, stride, kept.Value);
+                return kept.Value;
+            }
+            if (singletons.TryGetValue(typeof(T), out var singleton)) return (T)(object)singleton;
+            if (Schema != null) Bind();
+            if (!live || !singletonOf.TryGetValue(typeof(T), out var b))
+            {
+                var name = PurrTypes.NameOf(typeof(T)); // Read once a build this C# is of runs
+                if (name != null && askedNames.Add(name)) readsStale = true;
+                return default;
+            }
+            if (!Ask(liveSingletons[b].type) || !Packet.InMatch || !ReadSingleton(b)) return default;
+            return (T)(object)singletons[typeof(T)];
+        }
+
+        // A singleton's value of `T`, its local fields ([Local]) from its local part's
+        unsafe T ReadSingletonValue<T>(int type, byte* bytes, uint stride, T had)
+        {
+            var read = PurrValue<T>.Read(Schema, bytes, stride, Packet, this, had);
+            var local = PurrValue<T>.LocalIndex(Schema);
+            if (local >= 0) read = PurrValue<T>.ReadLocal(Packet.Singleton((uint)local, out var localStride, true), localStride, Packet, this, read);
+            return read;
+        }
+
+        readonly Dictionary<Type, object> dataSingletons = new Dictionary<Type, object>(); // Of PurrKept<T>
+        readonly Dictionary<Type, PurrHearing> hearing = new Dictionary<Type, PurrHearing>();
+        readonly Dictionary<Type, PurrHearing> hearingVerified = new Dictionary<Type, PurrHearing>();
+
+        // What hears the match's event `T` as this machine's local handlers would: each one, as soon as this machine
+        // has it (as `local event(Hit hit)` does), which a correction can turn out not to have happened; or once the
+        // server confirmed its tick (OnVerified, as `local event(verified Hit hit)`). Before scripts' Update, after the
+        // frame's components are live. An entity's PurrEntity.On hears only those sent to it. Each event heard is an
+        // object of its own, a handler's to keep. `T` is a PurrEvent of purr's C#, or a struct the game's C# declares,
+        // heard as its value (its tick and target aren't in it).
+        public void On<T>(Action<T> heard)
+        {
+            PurrTypes.ValueEvent<T>();
+            PurrHearing.Listen(hearing, heard, true);
+        }
+
+        public void OnVerified<T>(Action<T> heard)
+        {
+            PurrTypes.ValueEvent<T>();
+            PurrHearing.Listen(hearingVerified, heard, true);
+        }
+
+        public void Off<T>(Action<T> heard)
+        {
+            PurrHearing.Listen(hearing, heard, false);
+        }
+
+        public void OffVerified<T>(Action<T> heard)
+        {
+            PurrHearing.Listen(hearingVerified, heard, false);
+        }
+
+        // ...each with what was heard of it beside it: its tick, whether it's verified, and its target, which a struct's
+        // value hasn't (`On<Bounced>((bounced, heard) => ...)`)
+        public void On<T>(Action<T, PurrEventInfo> heard)
+        {
+            PurrTypes.ValueEvent<T>();
+            PurrHearing.Listen(hearing, heard, true);
+        }
+
+        public void OnVerified<T>(Action<T, PurrEventInfo> heard)
+        {
+            PurrTypes.ValueEvent<T>();
+            PurrHearing.Listen(hearingVerified, heard, true);
+        }
+
+        public void Off<T>(Action<T, PurrEventInfo> heard)
+        {
+            PurrHearing.Listen(hearing, heard, false);
+        }
+
+        public void OffVerified<T>(Action<T, PurrEventInfo> heard)
+        {
+            PurrHearing.Listen(hearingVerified, heard, false);
+        }
+
+        void OnDestroy()
+        {
+            PurrHearing.Forget(hearing);
+            PurrHearing.Forget(hearingVerified);
+        }
+
+        // The packet's events to what hears them: the runner's, then the entity's view's. One nothing hears isn't made.
+        // From HeardPacket, taken again after each handler: a handler that has the packet written again leaves the
+        // frame's events where they were.
+        void Hear(int count)
+        {
+            var heard = HeardPacket.HeardCount;
+            if (heard == 0) return;
+            for (var i = 0; i < heard; i++)
+            {
+                var record = HeardPacket.Heard(i);
+                if (record.Type >= (uint)liveEvents.Length) continue;
+                var binding = liveEvents[record.Type];
+                var verified = record.Verified;
+                var view = record.HasTarget && record.TargetPlace < (uint)count ? byRow[record.TargetPlace] : null;
+                var table = verified ? hearingVerified : hearing;
+                var told = new PurrEventInfo(record.Tick, verified, view != null ? view.gameObject : null,
+                                         new PurrEntityId { birth = record.TargetBirth, lineage = record.TargetLineage });
+                if (binding.valueKind != null)
+                {
+                    // As its struct (dev.purrnet.simulation.generated's data struct, or the game's C#'s): its value, boxed once for its
+                    // handlers, of any build, as no class of purr's is in between
+                    var valueRunners = PurrHearing.Hears(table, binding.valueKind);
+                    var valueViews = view != null && view.Hears(binding.valueKind, verified);
+                    var bytes = valueRunners || valueViews ? HeardPacket.HeardValue(record, binding.size) : null;
+                    if (bytes != null)
+                    {
+                        var value = binding.read(Schema, bytes, binding.size, HeardPacket, this);
+                        if (valueRunners) PurrHearing.Tell(table, binding.valueKind, value, told, this);
+                        if (valueViews && view != null) view.HearValue(binding.valueKind, value, told);
+                    }
+                }
+                if (binding.kind == null || !live) continue;
+                var runners = PurrHearing.Hears(table, binding.kind);
+                var views = view != null && view.Hears(binding.kind, verified);
+                if (!runners && !views) continue;
+                var values = HeardPacket.HeardValue(record, binding.size);
+                if (values == null) continue;
+                var e = (PurrEvent)(binding.make != null ? binding.make() : Activator.CreateInstance(binding.kind));
+                e.Tick = told.Tick;
+                e.Verified = verified;
+                e.TargetEntity = told.TargetEntity;
+                e.Target = told.Target;
+                Reading++; // A reader: the packet isn't written again under it
+                try { e.ReadLive(values, HeardPacket, this); }
+                finally { Reading--; }
+                if (runners) PurrHearing.Tell(verified ? hearingVerified : hearing, binding.kind, e, told, this);
+                if (views && view != null) view.Hear(binding.kind, e, told);
+            }
+        }
+
+        // The match entity a GameObject shows this frame, for an entity field of a command: none for null, one that shows
+        // none, or one that shows a local entity, which is this machine's and no command's.
+        public PurrEntityId EntityOf(GameObject shown)
+        {
+            if (shown == null) return default;
+            var view = shown.GetComponent<PurrEntity>();
+            return view != null && view.Runner == this && view.Row >= 0 && !view.Local ? view.Entity.Id : default;
+        }
+
+        // ...and the local entity a GameObject shows this frame (a view rule's, or a local scene's): none for null, one that
+        // shows none, or one that shows a match entity
+        public PurrLocalEntityId LocalEntityOf(GameObject shown)
+        {
+            if (shown == null) return default;
+            var view = shown.GetComponent<PurrEntity>();
+            return view != null && view.Runner == this && view.Row >= 0 && view.Local ? view.Entity.LocalId : default;
+        }
+
+        // The GameObject a match entity shows through this frame, for an entity field of a PurrComponent: null for none.
+        public GameObject GameObjectOf(PurrEntityId entity)
+        {
+            return !entity.IsNull && shown.TryGetValue(entity, out var view) && view != null && view.Row >= 0 ? view.gameObject : null;
+        }
+
+        // ...and the GameObject one of this machine's local entities shows through (a view rule's, or a local scene's), by
+        // its local world's handle: a LocalEntity field (a data struct's, through PurrNet.Simulation.Runtime.CSharp's
+        // GameObjectOf(LocalEntity)). Null for none, or one nothing shows.
+        public GameObject GameObjectOf(PurrLocalEntityId entity)
+        {
+            var key = new PurrEntityId { birth = entity.birth, lineage = entity.lineage };
+            return !entity.IsNull && shownLocal.TryGetValue(key, out var view) && view != null && view.Row >= 0 ? view.gameObject : null;
+        }
+
+        // The view of the packet's entity `row`, made or found the first time it's seen: by its UnityEngine.Source if it
+        // has one, else by the view rules. A local entity by the view rules alone, among the local entities'.
+        PurrEntity ViewOf(int row)
+        {
+            if (byRow[row] != null) return byRow[row];
+            var entity = Packet.Entity(row);
+            var byId = entity.Local ? shownLocal : shown;
+            if (byId.TryGetValue(entity.Key, out var view) && view != null && !Same(view, entity, row))
+            {
+                // A rollback gave the handle to another entity: the GameObject is the other one's
+                byId.Remove(entity.Key);
+                Release(view);
+                view = null;
+            }
+            if (view == null)
+            {
+                if (makingRow == row) return null; // Its parents loop back to it
+                var outer = makingRow;
+                makingRow = row;
+                view = Make(entity, row);
+                makingRow = outer;
+                if (view == null) return null;
+                view.Runner = this;
+                view.CollectLive();
+                byId[entity.Key] = view;
+                view.Entity = entity;
+                PhysicsBound(view); // Its Rigidbody kinematic (PurrRunner.Physics.cs)
+                Physics2DBound(view); // ...and its Rigidbody2D (PurrRunner.Physics2D.cs)
+                ViewBound?.Invoke(view);
+            }
+            view.Entity = entity;
+            if (entity.Born != 0) view.Born = entity.Born;
+            view.Row = row;
+            view.Seen = true;
+            byRow[row] = view;
+            return view;
+        }
+
+        // Whether `view` shows the packet's entity `row`, the one it was made for: what it was spawned as, where both
+        // are known, and its UnityEngine.Source are the same.
+        bool Same(PurrEntity view, PurrEntityRow entity, int row)
+        {
+            if (view.Born != 0 && entity.Born != 0 && view.Born != entity.Born) return false;
+            SourceOf(row, out var asset, out var node);
+            return asset == view.SourceAsset && node == view.SourceNode;
+        }
+
+        // Lets go of an entity's GameObject: a scene's, or one in a prefab's instance, hidden till its entity's back;
+        // one made from a prefab, to the spawner, the pool or destroyed.
+        void Release(PurrEntity view)
+        {
+            if (view == null) return; // Its instance went with its root's entity
+            view.Waking = false;
+            view.Row = -1;
+            view.Runner = null;
+            // Its classes are told it shows none once it's asleep: their OnDisable still knows which entity it was. One
+            // destroyed isn't told at all, so its OnDisable and OnDestroy know too.
+            if (view.Authored)
+            {
+                view.gameObject.SetActive(false);
+                Home(view);
+                ViewUnbound?.Invoke(view);
+                return;
+            }
+            var from = view.MadeFrom;
+            if (from != null && Spawner != null)
+            {
+                Home(view);
+                Spawner.Release(from, view.gameObject);
+                if (view != null) ViewUnbound?.Invoke(view);
+                return;
+            }
+            if (from != null && pool)
+            {
+                view.gameObject.SetActive(false);
+                Home(view);
+                view.transform.SetParent(PoolRoot(), false);
+                if (!pooled.TryGetValue(from, out var free)) pooled[from] = free = new Stack<GameObject>();
+                free.Push(view.gameObject);
+                ViewUnbound?.Invoke(view);
+                return;
+            }
+            Destroy(view.gameObject);
+        }
+
+        // Where the pool's GameObjects are kept, and where a new one is made: inactive, so nothing under it wakes
+        Transform PoolRoot()
+        {
+            if (poolRoot == null)
+            {
+                var root = new GameObject("Purr pool");
+                root.SetActive(false);
+                poolRoot = root.transform;
+                poolRoot.SetParent(transform, false);
+            }
+            return poolRoot;
+        }
+
+        // The views made this frame whose GameObjects are still asleep (Wake)
+        readonly List<PurrEntity> waking = new List<PurrEntity>();
+
+        // The view of a GameObject of `prefab` for an entity: the spawner's, one the pool kept, or a new one. The
+        // runner's own is asleep (inactive, under the pool's root) until Show has placed it and told its classes
+        // their entity: its Awake and OnEnable then see both, as Unity's own run only as it wakes. A spawner's is the
+        // spawner's to wake.
+        PurrEntity MakeFrom(GameObject prefab, PurrEntityRow entity)
+        {
+            GameObject made = null;
+            var asleep = Spawner == null;
+            if (Spawner != null) made = Spawner.Make(prefab);
+            else if (pooled.TryGetValue(prefab, out var free))
+            {
+                while (made == null && free.Count > 0) made = free.Pop(); // One a scene's unloading took is null
+            }
+            if (made == null)
+            {
+                made = Instantiate(prefab, PoolRoot());
+                made.SetActive(false);
+            }
+            made.name = entity.Local ? $"{prefab.name} ({entity.LocalId})" : $"{prefab.name} ({entity.Id})";
+            var view = Ensure<PurrEntity>(made);
+            view.Authored = false;
+            view.MadeFrom = prefab;
+            view.Waking = asleep;
+            if (asleep) waking.Add(view);
+            return view;
+        }
+
+        // Wakes what was made for this frame's entities, now that each is placed: a GameObject that left the packet
+        // meanwhile was let go, and stays asleep.
+        void Wake()
+        {
+            for (var i = 0; i < waking.Count; i++)
+            {
+                var view = waking[i];
+                if (view == null || !view.Waking) continue;
+                view.Waking = false;
+                if (!EntityOff(view.Row)) view.gameObject.SetActive(true); // One that is off wakes as it's turned on
+            }
+            waking.Clear();
+        }
+
+        PurrEntity Make(PurrEntityRow entity, int row)
+        {
+            var view = MakeView(entity, row);
+            if (view == null) return null;
+            SourceOf(row, out view.SourceAsset, out view.SourceNode);
+            view.Born = entity.Born;
+            view.PlacedAt = -1;
+            view.ActiveKnown = false; // (PurrRunner.Active.cs)
+            return view;
+        }
+
+        PurrEntity MakeView(PurrEntityRow entity, int row)
+        {
+            if (!SourceOf(row, out var asset, out var node))
+            {
+                var prefab = RuleFor(entity, row);
+                return prefab != null ? MakeFrom(prefab, entity) : null;
+            }
+            var a = Map.Of(asset);
+            var path = a != null && (uint)node < (uint)a.nodes.Length ? a.nodes[node] : null;
+            if (path == null) return null; // A build the map isn't of yet
+            Transform found;
+            if (a.scene)
+            {
+                // A scene's own GameObject, where the scene is open
+                found = PurrUnityMap.FindInScene(SceneOf(row, asset), path);
+            }
+            else if (node == 0)
+            {
+                // A prefab's root entity: an instance of it, with the GameObjects its other entities show through
+                var prefab = PrefabOf(a.guid);
+                if (prefab == null)
+                {
+                    Debug.LogWarning($"Purr: an entity of {a.path} came, which this build can't find: the scene links the prefabs the game spawns as it builds.", this);
+                    return null;
+                }
+                return MakeFrom(prefab, entity);
+            }
+            else
+            {
+                // Inside an instance of its prefab: the one made for the entity of its prefab's root above it
+                found = null;
+                for (var at = entity; at.HasParent && at.Parent < (uint)Packet.EntityCount;)
+                {
+                    var up = (int)at.Parent;
+                    at = Packet.Entity(up);
+                    if (!SourceOf(up, out var upAsset, out var upNode) || upAsset != asset || upNode != 0) continue;
+                    var instance = ViewOf(up);
+                    found = instance != null ? PurrUnityMap.Find(instance.transform, path) : null;
+                    break;
+                }
+            }
+            if (found == null) return null;
+            var view = Ensure<PurrEntity>(found.gameObject);
+            view.Authored = true;
+            if (!found.gameObject.activeSelf && !EntityOff(row)) found.gameObject.SetActive(true);
+            return view;
+        }
+
+        GameObject RuleFor(PurrEntityRow entity, int row)
+        {
+            var prefabName = entity.HasPrefab && entity.Prefab < Schema.prefabs.Length ? Schema.prefabs[entity.Prefab] : null;
+            foreach (var rule in views)
+            {
+                if (rule.prefab == null || string.IsNullOrEmpty(rule.match)) continue;
+                if (rule.match == prefabName) return rule.prefab;
+                var type = Schema.TypeIndex(rule.match);
+                if (type >= 0 && RowOf(type, row) >= 0) return rule.prefab; // Asked for, where a rule's new
+            }
+            return null;
+        }
+
+        // Before the simulation first writes a GameObject's Transform: where its prefab or its scene had it
+        static void Leave(PurrEntity view, Transform moved)
+        {
+            PhysicsMoved(view);
+            Physics2DMoved(view);
+            if (view.Moved) return;
+            view.Moved = true;
+            moved.GetLocalPositionAndRotation(out view.HomeAt, out view.HomeTurn);
+            view.HomeSize = moved.localScale;
+        }
+
+        // A GameObject let go is back where its prefab or its scene had it. The next entity it shows may have no
+        // Transform (purrc keeps the one a GameObject offers only where the game's code can reach it, and the same
+        // prefab spawned at two places of the code can differ), and such an entity is where Unity's files put it.
+        static void Home(PurrEntity view)
+        {
+            Physics2DHome(view); // Its 2D collider the game's code turned (PurrRunner.Physics2D.cs)
+            LayerHome(view); // ...and its layer (PurrRunner.Layers.cs)
+            if (!view.Moved) return;
+            view.Moved = false;
+            view.transform.SetLocalPositionAndRotation(view.HomeAt, view.HomeTurn);
+            view.transform.localScale = view.HomeSize;
+        }
+
+        // Purr's Transform, where the entity has one: its local placement under its parent's GameObject. An entity
+        // with none is never written: its GameObject stays where its prefab or its scene put it under its Unity
+        // parent, and moves with an ancestor that has one through Unity's own hierarchy.
+        // A GameObject of Unity's scene or prefab instance stays where it is in Unity's hierarchy: its placement is
+        // Purr's under its parent entity's, through the GameObjects between them. Its parent is placed first.
+        void Place(PurrEntity view, int row)
+        {
+            if (view.PlacedAt == frames) return;
+            view.PlacedAt = frames;
+            Physics2DSwitched(view, row); // Its 2D collider as the game's code turned it (PurrRunner.Physics2D.cs)
+            var entity = view.Entity;
+            var parent = entity.HasParent && entity.Parent < (uint)Packet.EntityCount ? byRow[entity.Parent] : null;
+            if (parent != null) Place(parent, (int)entity.Parent);
+            var under = parent != null ? parent.transform : null;
+            if (!view.Authored && view.transform.parent != under)
+            {
+                view.transform.SetParent(under, false);
+                // Out of the pool's root, which is the runner's and outlives scenes: into the scene that's active
+                if (under == null && view.Waking)
+                {
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(view.gameObject, UnityEngine.SceneManagement.SceneManager.GetActiveScene());
+                }
+            }
+            if (transformType < 0) return;
+            var r = Row(transformType, row);
+            if (r < 0) return;
+            var value = Packet.Row((uint)transformType, r, out _);
+            if (value == null) return;
+            var p = (float*)(value + transformPosition);
+            var q = (float*)(value + transformRotation);
+            var s = (float*)(value + transformScale);
+            // Purr is left-handed, y up, z forward, as Unity: the same numbers
+            var at = new Vector3(p[0], p[1], p[2]);
+            var turn = new Quaternion(q[0], q[1], q[2], q[3]);
+            var size = new Vector3(s[0], s[1], s[2]);
+            var moved = view.transform;
+            if (moved.parent == under)
+            {
+                // Written only where it isn't there already: an entity that stays put leaves its Transform, and what
+                // Unity keeps by it (static batches, physics, children), untouched
+                moved.GetLocalPositionAndRotation(out var wasAt, out var wasTurned);
+                if (wasAt.x != at.x || wasAt.y != at.y || wasAt.z != at.z || wasTurned.x != turn.x || wasTurned.y != turn.y
+                    || wasTurned.z != turn.z || wasTurned.w != turn.w)
+                {
+                    Leave(view, moved);
+                    moved.SetLocalPositionAndRotation(at, turn);
+                }
+                var wasSize = moved.localScale;
+                if (wasSize.x != size.x || wasSize.y != size.y || wasSize.z != size.z)
+                {
+                    Leave(view, moved);
+                    moved.localScale = size;
+                }
+                return;
+            }
+            Leave(view, moved);
+            if (under != null)
+            {
+                at = under.TransformPoint(at);
+                turn = under.rotation * turn;
+                size = Vector3.Scale(size, under.lossyScale);
+            }
+            moved.SetPositionAndRotation(at, turn);
+            var between = moved.parent != null ? moved.parent.lossyScale : Vector3.one;
+            moved.localScale = new Vector3(Divide(size.x, between.x), Divide(size.y, between.y), Divide(size.z, between.z));
+        }
+
+        // The project's scenes the match has (their entities' roots, UnityEngine.Source's node 0 of a scene's asset): each
+        // root has its own instance of its Unity scene, one open as this started that no other root has, else one loaded
+        // beside the others as it comes, unloaded as it goes. A scene the match loads twice is two. Build Settings' first
+        // is one, which the match loads as Main starts (purr unity's UnityEngine.Begin). This machine's local code loads
+        // them too (local Scene.Load): a local root has an instance of its own the same way, its GameObjects showing its
+        // local entities, and the match's roots are claimed first.
+        //
+        // The match's scenes are Purr's to load (owner, 2026-10-22). One loaded by hand while this runs, in the editor or
+        // by the game's C#, is local: nothing of it goes to the match, and no entity shows through it. One of the match's
+        // that something else unloads is loaded again, as the match still has it.
+        readonly Dictionary<SceneRoot, int> sceneRoots = new Dictionary<SceneRoot, int>(); // This frame's roots, and their assets
+        readonly Dictionary<SceneRoot, UnityEngine.SceneManagement.Scene> sceneOf = new Dictionary<SceneRoot, UnityEngine.SceneManagement.Scene>();
+        readonly List<(SceneRoot root, string path)> sceneLoads = new List<(SceneRoot, string)>(); // Begun, for roots, in order
+        readonly HashSet<UnityEngine.SceneManagement.Scene> sceneUnloads = new HashSet<UnityEngine.SceneManagement.Scene>(); // Scenes this unloads
+        readonly HashSet<UnityEngine.SceneManagement.Scene> scenesStarted = new HashSet<UnityEngine.SceneManagement.Scene>(); // Open as this started
+        readonly List<SceneRoot> scenesGone = new List<SceneRoot>();
+        bool openSent;
+        readonly List<string> scenesOpen = new List<string>(); // What the editor has open as this started, till that's sent
+
+        // A scene's root entity, the match's or one of this machine's local entities: the two worlds' handles are
+        // namespaces of their own
+        readonly struct SceneRoot : IEquatable<SceneRoot>
+        {
+            readonly PurrEntityId key;
+            public readonly bool local;
+
+            public SceneRoot(PurrEntityRow entity)
+            {
+                key = entity.Key;
+                local = entity.Local;
+            }
+
+            public bool Equals(SceneRoot other) => key == other.key && local == other.local;
+            public override bool Equals(object other) => other is SceneRoot root && Equals(root);
+            public override int GetHashCode() => key.GetHashCode() * 2 + (local ? 1 : 0);
+            public static bool operator ==(SceneRoot a, SceneRoot b) => a.Equals(b);
+            public static bool operator !=(SceneRoot a, SceneRoot b) => !a.Equals(b);
+        }
+
+        void FollowScenes(int count)
+        {
+            if (sourceType < 0) return;
+            sceneRoots.Clear();
+            for (var i = 0; i < count; i++)
+            {
+                if (!SourceOf(i, out var asset, out var node) || node != 0) continue;
+                var a = Map.Of(asset);
+                if (a != null && a.scene) sceneRoots[new SceneRoot(Packet.Entity(i))] = asset;
+            }
+            // What the match, or this machine's local code, had and has no more
+            scenesGone.Clear();
+            foreach (var pair in sceneOf)
+            {
+                if (!sceneRoots.ContainsKey(pair.Key)) scenesGone.Add(pair.Key);
+            }
+            foreach (var root in scenesGone)
+            {
+                Unload(sceneOf[root]);
+                sceneOf.Remove(root);
+            }
+            // What it has that's not shown yet: the match's first, so a scene open as this started is the match's where
+            // both have it
+            for (var pass = 0; pass < 2; pass++)
+            {
+                foreach (var pair in sceneRoots)
+                {
+                    if (pair.Key.local != (pass == 1) || sceneOf.ContainsKey(pair.Key) || Loading(pair.Key)) continue;
+                    var path = Map.Of(pair.Value).path;
+                    var open = Unclaimed(path);
+                    if (open.IsValid())
+                    {
+                        sceneOf[pair.Key] = open;
+                        continue;
+                    }
+                    if (LoadScene(path) != null) sceneLoads.Add((pair.Key, path));
+                }
+            }
+            OpenEditorScenes();
+        }
+
+        bool Loading(SceneRoot root)
+        {
+            foreach (var load in sceneLoads)
+            {
+                if (load.root == root) return true;
+            }
+            return false;
+        }
+
+        // A loaded instance of the scene at `path`, open as this started, that no root has, or none.
+        UnityEngine.SceneManagement.Scene Unclaimed(string path)
+        {
+            foreach (var scene in scenesStarted)
+            {
+                if (!scene.IsValid() || !scene.isLoaded || scene.path != path || sceneUnloads.Contains(scene)) continue;
+                var claimed = false;
+                foreach (var had in sceneOf.Values) claimed |= had == scene;
+                if (!claimed) return scene;
+            }
+            return default;
+        }
+
+        void Unload(UnityEngine.SceneManagement.Scene scene)
+        {
+            scenesStarted.Remove(scene);
+            if (!scene.IsValid() || !scene.isLoaded) return;
+            // Unity unloads no scene that is the only one loaded, and one on its way in or out is not: it goes once
+            // another is loaded (LetKeptGo)
+            var staying = 0;
+            for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var other = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (other.isLoaded && !sceneUnloads.Contains(other)) staying++;
+            }
+            if (staying <= 1)
+            {
+                if (!scenesKept.Contains(scene)) scenesKept.Add(scene);
+                return;
+            }
+            sceneUnloads.Add(scene);
+            UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(scene);
+        }
+
+        // Scenes whose roots went while each was the only scene loaded, so that it stayed: a machine that played
+        // alone leaves that match as it joins another, has no scene of any match for the frames between, and is then
+        // shown the joined match's own instance beside the one it played alone in, which showed nothing from there on
+        // and stayed for good; and a game that started over (a reload no match goes on across) loads its scene again
+        // beside the one of the match that ended. They are no root's again (their GameObjects are as the last match
+        // left them), and go as the next scene is loaded, whoever loaded it.
+        readonly List<UnityEngine.SceneManagement.Scene> scenesKept = new List<UnityEngine.SceneManagement.Scene>();
+
+        void LetKeptGo(UnityEngine.SceneManagement.Scene loaded)
+        {
+            for (var i = scenesKept.Count - 1; i >= 0; i--)
+            {
+                var kept = scenesKept[i];
+                scenesKept.RemoveAt(i);
+                if (!kept.IsValid() || !kept.isLoaded) continue; // Another unloaded it meanwhile: a scene loaded alone, say
+                // What this shows of the match as it is now went into the active scene as it woke (Place), which was
+                // the kept one while it was alone: it goes on in the scene that came. That one is the active scene
+                // from the call that unloads the kept one, by Unity's own doing, so what wakes next is put in it.
+                MoveShown(shown, kept, loaded);
+                MoveShown(shownLocal, kept, loaded);
+                sceneUnloads.Add(kept);
+                UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(kept);
+            }
+        }
+
+        static void MoveShown(Dictionary<PurrEntityId, PurrEntity> byId, UnityEngine.SceneManagement.Scene from, UnityEngine.SceneManagement.Scene to)
+        {
+            foreach (var view in byId.Values)
+            {
+                if (view != null && !view.Authored && view.transform.parent == null && view.gameObject.scene == from)
+                {
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(view.gameObject, to);
+                }
+            }
+        }
+
+        // The instance of its scene that shows the scene's entity `row` of `asset`: its root's, the entity up its
+        // parents that's its scene's node 0; else the first instance of it its world has. Never a scene loaded by hand.
+        UnityEngine.SceneManagement.Scene SceneOf(int row, int asset)
+        {
+            for (var at = row; (uint)at < (uint)Packet.EntityCount;)
+            {
+                if (SourceOf(at, out var upAsset, out var upNode) && upAsset == asset && upNode == 0)
+                {
+                    return sceneOf.TryGetValue(new SceneRoot(Packet.Entity(at)), out var scene) ? scene : default;
+                }
+                var entity = Packet.Entity(at);
+                if (!entity.HasParent) break;
+                at = (int)entity.Parent;
+            }
+            var path = Map.Of(asset).path;
+            var local = (uint)row < (uint)Packet.EntityCount && Packet.Entity(row).Local;
+            foreach (var pair in sceneOf)
+            {
+                if (pair.Key.local == local && pair.Value.path == path) return pair.Value;
+            }
+            return default;
+        }
+
+        // A scene loaded: one of this runner's for a root, which it shows (or unloads, if its root's gone meanwhile).
+        // Any other is local, and left alone.
+        void SceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            if (scenesKept.Count > 0) LetKeptGo(scene);
+            for (var i = 0; i < sceneLoads.Count; i++)
+            {
+                if (sceneLoads[i].path != scene.path) continue;
+                var root = sceneLoads[i].root;
+                sceneLoads.RemoveAt(i);
+                if (sceneRoots.ContainsKey(root) && !sceneOf.ContainsKey(root)) sceneOf[root] = scene;
+                else Unload(scene);
+                return;
+            }
+        }
+
+        // A scene unloaded: one this runner unloaded, or one of the match's another unloaded, which is loaded again.
+        void SceneUnloaded(UnityEngine.SceneManagement.Scene scene)
+        {
+            scenesStarted.Remove(scene);
+            if (sceneUnloads.Remove(scene)) return;
+            foreach (var pair in sceneOf)
+            {
+                if (pair.Value != scene) continue;
+                sceneOf.Remove(pair.Key);
+                break;
+            }
+        }
+
+        int AssetOfScene(string path)
+        {
+            for (var k = 0; k < Map.assets.Length; k++)
+            {
+                if (Map.assets[k].scene && Map.assets[k].path == path) return k;
+            }
+            return -1;
+        }
+
+        static AsyncOperation LoadScene(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null; // The editor's untitled scene, which has no file to load again
+            var additive = new UnityEngine.SceneManagement.LoadSceneParameters(UnityEngine.SceneManagement.LoadSceneMode.Additive);
+#if UNITY_EDITOR
+            // In Play mode, any scene of the project, in Build Settings or not
+            return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(path, additive);
+#else
+            var loading = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(path, additive);
+            if (loading == null) Debug.LogError($"Purr: the match loaded {path}, which isn't in this build: add it to Build Settings.");
+            return loading;
+#endif
+        }
+
+        // In the editor, the match has the scenes the editor has open as Play starts, of those holding Purr entities,
+        // rather than Build Settings' first: UnityEngine.OpenScene, which the match takes from its first player alone, the
+        // server's as it started. Sent once, as this machine runs the match.
+        //
+        // Not where the one scene of them open is Build Settings' first: the match starts with that scene by itself
+        // (UnityEngine.Begin), so with nothing sent the editor's match is the one a player of this project plays, tick
+        // for tick and hash for hash (unity/tests/players.mjs compares the two).
+        void OpenEditorScenes()
+        {
+            if (openSent || !CanSendScenes()) return;
+            openSent = true;
+            int open = -1, count = 0;
+            foreach (var path in scenesOpen)
+            {
+                var asset = AssetOfScene(path);
+                if (asset < 0) continue;
+                open = asset;
+                count++;
+            }
+            if (count == 1 && open == StartScene())
+            {
+                scenesOpen.Clear();
+                return;
+            }
+            var first = true;
+            foreach (var path in scenesOpen)
+            {
+                var asset = AssetOfScene(path);
+                if (asset < 0) continue;
+                SendScene("UnityEngine.OpenScene", asset, first); // The first: these, and no others
+                first = false;
+            }
+            scenesOpen.Clear();
+        }
+
+        // The scene the match starts with by itself: the first Build Settings has on, as purr reads it for
+        // UnityEngine.Begin (first_build_scene in compiler/cli/unity_assets.c). -1 for none, or one of no entities.
+        int StartScene()
+        {
+#if UNITY_EDITOR
+            foreach (var scene in UnityEditor.EditorBuildSettings.scenes)
+            {
+                if (scene.enabled) return AssetOfScene(scene.path);
+            }
+#endif
+            return -1;
+        }
+
+        bool CanSendScenes() => Application.isEditor && embed != IntPtr.Zero && status.server != 0 && State == PurrSessionState.Connected;
+
+        // UnityEngine.OpenScene for the scene `asset` (none for -1, or where this machine can't).
+        void SendScene(string command, int asset, bool only)
+        {
+            if (asset < 0 || !CanSendScenes()) return;
+            var type = Schema.TypeIndex(command);
+            var t = Schema.Type(type);
+            var assetField = t?.Field("asset");
+            var onlyField = t?.Field("only");
+            if (assetField == null || onlyField == null) return;
+            var value = new byte[Math.Max(1, (int)t.size)];
+            BitConverter.GetBytes(asset).CopyTo(value, (int)assetField.offset);
+            value[onlyField.offset] = (byte)(only ? 1 : 0);
+            fixed (byte* bytes = value) library.Command(embed, (uint)type, 0, 0, bytes, (uint)value.Length);
+        }
+
+        static T Ensure<T>(GameObject on) where T : Component
+        {
+            return on.TryGetComponent<T>(out var had) ? had : on.AddComponent<T>();
+        }
+
+        static float Divide(float a, float b)
+        {
+            return b != 0f ? a / b : a;
+        }
+
+        // The row of the packet's entity `entity` in type `type`'s section this frame, or -1. Asking reads the type
+        // from the match from then on.
+        public int RowOf(int type, int entity)
+        {
+            Ask(type);
+            return Row(type, entity);
+        }
+
+        int Row(int type, int entity)
+        {
+            if ((uint)entity >= (uint)Packet.EntityCount) return -1;
+            var table = RowsOf(type);
+            return table != null ? table[entity] : -1;
+        }
+
+        // Each of the packet's entities' row in type `type`'s section this frame, -1 for an entity without it: made
+        // the first time a frame asks for the type, and null for a type the schema hasn't.
+        int[] RowsOf(int type)
+        {
+            if (Schema == null || (uint)type >= (uint)Schema.types.Length) return null;
+            var count = Packet.EntityCount;
+            if (rows.Length < Schema.types.Length)
+            {
+                Array.Resize(ref rows, Schema.types.Length);
+                Array.Resize(ref rowsAt, Schema.types.Length);
+                Array.Resize(ref rowsLocal, Schema.types.Length);
+                for (var i = 0; i < rowsLocal.Length; i++) rowsLocal[i] = Schema.types[i].kind == "local";
+            }
+            var table = rows[type];
+            // Room to grow into, so entities coming one at a time don't make a table each
+            if (table == null || table.Length < count) table = rows[type] = new int[Math.Max(Math.Max(count, 16), (table?.Length ?? 0) * 2)];
+            if (rowsAt[type] != packetSerial)
+            {
+                rowsAt[type] = packetSerial;
+                for (var i = 0; i < count; i++) table[i] = -1;
+                var n = Packet.Rows((uint)type, out _, out var entities, out _, rowsLocal[type]);
+                for (var k = 0; k < n; k++)
+                {
+                    var e = entities[k];
+                    if (e < (uint)count) table[e] = k;
+                }
+            }
+            return table;
+        }
+
+        // `T`'s component of the packet's entity `entity`: dev.purrnet.simulation.generated's data struct (PurrNet.Simulation.Game.Ball), a struct the
+        // game's C# declares, or a Value (PurrTypeAttribute names its type).
+        // `value` is what was read before (or zero), whose lists, maps, sets, grids and text are filled where they are,
+        // and is left as it was without one. A data struct's local fields ([Local]) are read from its local part's row.
+        internal bool Find<T>(int entity, ref T value)
+        {
+            var type = PurrValue<T>.Index(Schema);
+            if (type < 0 || !Ask(type)) return false;
+            var row = Row(type, entity);
+            if (row < 0) return false;
+            var bytes = Packet.Row((uint)type, row, out _, PurrValue<T>.Local);
+            if (bytes == null) return false;
+            value = PurrValue<T>.Read(Schema, bytes, Schema.types[type].size, Packet, this, value);
+            var local = PurrValue<T>.LocalIndex(Schema);
+            if (local < 0) return true;
+            // Its local fields from its local part's row; none where it has none
+            var localRow = Row(local, entity);
+            value = PurrValue<T>.ReadLocal(localRow >= 0 ? Packet.Row((uint)local, localRow, out _, true) : null, Schema.types[local].size, Packet, this, value);
+            return true;
+        }
+
+        // Whether the packet's entity `entity` has `T`'s component, its value unread
+        internal bool Has<T>(int entity)
+        {
+            var type = PurrValue<T>.Index(Schema);
+            return type >= 0 && Ask(type) && Row(type, entity) >= 0;
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // Scripts writing local state (purr_embed_local_value): a data struct's local fields, or a local singleton whole,
+        // as local code writes them. The match changes through commands alone, so a value one of whose match fields
+        // isn't what the match has is refused whole, and said in the Console. Purr's views see what's written in the
+        // next frame (this frame's ran before scripts' Update, the runner's being first), and what reads it here from
+        // then on has it (the packet is written again for the next read).
+
+        PurrLocalWriter localWriter;
+        bool written; // A write since the packet in hand: the next read writes it again
+        readonly Dictionary<Type, object> now = new Dictionary<Type, object>(); // Of PurrKept<T>: the match's values a write is told apart from
+
+        // What refused Sets said this Play session, each once (the owner's, 2026-12-01): by type and field for a match
+        // field given another value, by type and reason for the rest. A script repeating one every frame says it once;
+        // every refused call still returns false. Started over as a game starts (OnEnable) and as Play does.
+        static readonly HashSet<(Type, string)> refused = new HashSet<(Type, string)>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void RefusedStartOver() => refused.Clear();
+
+        // Whether a refusal of `type` for `reason` is this Play session's first, which the Console is told
+        internal static bool FirstRefusal(Type type, string reason) => refused.Add((type, reason));
+
+        // The reasons a Set is refused, which key what's said once
+        internal const string NoGame = "no game", NoType = "no type", NoLocalSingleton = "no local singleton", NoSingleton = "no singleton",
+                              NothingLocalToWrite = "nothing local", NotWritable = "not writable", NoMatch = "no match",
+                              LocalComponent = "local component", NoComponent = "no component", NotThisFrame = "not this frame",
+                              GameRefused = "game refused", NoEntity = "no entity";
+
+        // The singleton `T` written: a local singleton of the game's whole (in a match or not), or a match singleton's
+        // local fields ([Local]). False, saying why in the Console the first time, where nothing was written: no game
+        // running, a type that's no singleton of the running build's, one with nothing local, no match for a match
+        // singleton's, or a match field given another value than the match has.
+        public bool Set<T>(T value)
+        {
+            if (!Writing<T>(out var type, this)) return false;
+            var laid = Schema.types[type];
+            if (PurrValue<T>.WhollyLocal)
+            {
+                if (laid.kind != "struct" || Array.IndexOf(Schema.singletons, type) >= 0)
+                {
+                    if (FirstRefusal(typeof(T), NoLocalSingleton))
+                    {
+                        Debug.LogError($"Purr: {PurrValue<T>.PurrName} isn't a local singleton of the running build's, so Set<{typeof(T).Name}> wrote nothing", this);
+                    }
+                    return false;
+                }
+                if (!Writable<T>(true)) return false;
+                // What the local state has now, in a match or not, so what C# has no type for stays as it is
+                Ask(type);
+                var current = Packet.Singleton((uint)type, out var stride);
+                return WriteLocal(type, type, default, value, current != null && stride == laid.size ? current : null, true);
+            }
+            if (laid.kind != "singleton")
+            {
+                if (FirstRefusal(typeof(T), NoSingleton))
+                {
+                    Debug.LogError($"Purr: {PurrValue<T>.PurrName} isn't a singleton of the running build's (it's a {laid.kind}): an entity's component is set through its PurrEntity, entity.Set<{typeof(T).Name}>(...)", this);
+                }
+                return false;
+            }
+            var local = PurrValue<T>.LocalIndex(Schema);
+            if (local < 0) return NothingLocal<T>(this);
+            if (!Writable<T>(false)) return false;
+            uint valuesStride = 0;
+            var values = Ask(type) && Packet.InMatch ? Packet.Singleton((uint)type, out valuesStride) : null;
+            if (values == null)
+            {
+                if (FirstRefusal(typeof(T), NoMatch))
+                {
+                    Debug.LogWarning($"Purr: Set<{typeof(T).Name}> was called with no match running, so it wrote nothing: {PurrValue<T>.PurrName} is the match's, with local fields beside it", this);
+                }
+                return false;
+            }
+            // Read into a value of its own, so what `value` holds (a list it read before, say) stays as it is
+            var kept = Now<T>();
+            kept.Value = ReadSingletonValue(type, values, valuesStride, kept.Value);
+            if (MatchChanged(value, kept.Value, this)) return false;
+            var bytes = Packet.Singleton((uint)local, out var localStride, true);
+            return WriteLocal(type, local, default, value, bytes != null && localStride == Schema.types[local].size ? bytes : null, false);
+        }
+
+        PurrKept<T> Now<T>()
+        {
+            if (!now.TryGetValue(typeof(T), out var held)) now[typeof(T)] = held = new PurrKept<T>();
+            return (PurrKept<T>)held;
+        }
+
+        bool Writable<T>(bool whole)
+        {
+            if (PurrValue<T>.Writes(whole)) return true;
+            if (FirstRefusal(typeof(T), NotWritable))
+            {
+                Debug.LogError($"Purr: {typeof(T).Name} can't be written from a script: Set takes a data struct of dev.purrnet.simulation.generated's (PurrNet.Simulation.Game.X), or a struct of the game's own C# that the build's schema has", this);
+            }
+            return false;
+        }
+
+        // ...and an entity's component `T` (PurrEntity.Set): its local fields, the entity's; a local entity's whole
+        internal bool SetComponent<T>(PurrEntity view, int entity, PurrEntityId id, in T value)
+        {
+            if (!Writing<T>(out var type, view)) return false;
+            var laid = Schema.types[type];
+            if (PurrValue<T>.WhollyLocal || laid.kind != "component")
+            {
+                if (FirstRefusal(typeof(T), PurrValue<T>.WhollyLocal ? LocalComponent : NoComponent))
+                {
+                    Debug.LogError(PurrValue<T>.WhollyLocal
+                        ? $"Purr: {PurrValue<T>.PurrName} is local state as a whole ([Local] on it), not a component an entity has, so Set<{typeof(T).Name}> on an entity wrote nothing: a local singleton is written by runner.Set, and a local entity's component is the component's own struct"
+                        : $"Purr: {PurrValue<T>.PurrName} isn't a component of the running build's (it's a {laid.kind}), so Set<{typeof(T).Name}> wrote nothing", view);
+                }
+                return false;
+            }
+            if (view.Local)
+            {
+                // This machine's alone, all of it local: written whole, from what the local entity has now, as local code
+                // sets one
+                if (!Writable<T>(true)) return false;
+                if (!Ask(type) || Row(type, entity) < 0)
+                {
+                    if (FirstRefusal(typeof(T), NotThisFrame))
+                    {
+                        Debug.LogError($"Purr: {view.name}'s local entity has no {PurrValue<T>.PurrName} this frame, so Set<{typeof(T).Name}> wrote nothing", view);
+                    }
+                    return false;
+                }
+                var row = Row(type, entity);
+                var current = row >= 0 ? Packet.Row((uint)type, row, out _) : null;
+                return WriteLocal(type, type, id, value, current, true);
+            }
+            var local = PurrValue<T>.LocalIndex(Schema);
+            if (local < 0) return NothingLocal<T>(view);
+            if (!Writable<T>(false)) return false;
+            if (!Ask(type) || Row(type, entity) < 0)
+            {
+                if (FirstRefusal(typeof(T), NotThisFrame))
+                {
+                    Debug.LogError($"Purr: {view.name}'s entity has no {PurrValue<T>.PurrName} this frame, so Set<{typeof(T).Name}> wrote nothing", view);
+                }
+                return false;
+            }
+            // Read into a value of its own, so what `value` holds (a list it read before, say) stays as it is
+            var kept = Now<T>();
+            Find(entity, ref kept.Value);
+            if (MatchChanged(value, kept.Value, view)) return false;
+            var localRow = Row(local, entity);
+            var bytes = localRow >= 0 ? Packet.Row((uint)local, localRow, out _, true) : null;
+            return WriteLocal(type, local, id, value, bytes, false);
+        }
+
+        // Whether `T` can be written now, with its schema type
+        bool Writing<T>(out int type, UnityEngine.Object context)
+        {
+            type = -1;
+            if (embed == IntPtr.Zero || Schema == null)
+            {
+                if (FirstRefusal(typeof(T), NoGame)) Debug.LogWarning($"Purr: Set<{typeof(T).Name}> was called with no game running, so it wrote nothing", context);
+                return false;
+            }
+            type = PurrValue<T>.Index(Schema);
+            if (type < 0)
+            {
+                if (FirstRefusal(typeof(T), NoType)) Debug.LogError($"Purr: {typeof(T).Name} is no type of the running build's, so Set wrote nothing", context);
+                return false;
+            }
+            return true;
+        }
+
+        static bool NothingLocal<T>(UnityEngine.Object context)
+        {
+            if (FirstRefusal(typeof(T), NothingLocalToWrite))
+            {
+                Debug.LogError($"Purr: {PurrValue<T>.PurrName} has no local fields, so Set<{typeof(T).Name}> has nothing to write: its fields are the match's, which change through a command (a [Command] method of the game's C#, which a script calls)", context);
+            }
+            return false;
+        }
+
+        // Whether one of `value`'s match fields isn't what the match has (`had`, read this frame), which refuses the
+        // whole write (the owner's, 2026-12-01): said once a field
+        static bool MatchChanged<T>(in T value, in T had, UnityEngine.Object context)
+        {
+            var changed = PurrValue<T>.Changed(value, had);
+            if (changed == null) return false;
+            if (FirstRefusal(typeof(T), changed))
+            {
+                var name = PurrValue<T>.PurrName;
+                Debug.LogError($"Purr: {name}.{changed} is the match's, which a script changes through a command, so Set<{typeof(T).Name}> wrote none of the value, its local fields included. Write a [Command] method that changes {changed}, call that, and Set a value whose match fields are as Get reads them.", context);
+            }
+            return true;
+        }
+
+        // `value` written into the local fields `local` (the schema's type), whose bytes now are `current` (null for
+        // none), of the entity `id` (none for a singleton): all of it where `whole`, else its local fields
+        bool WriteLocal<T>(int type, int local, PurrEntityId id, in T value, byte* current, bool whole)
+        {
+            localWriter ??= new PurrLocalWriter(this);
+            var laid = Schema.types[local];
+            var into = localWriter.Begin(current, (int)laid.size, Schema, laid);
+            PurrValue<T>.Write(value, into, laid.size, localWriter, whole);
+            var bytes = localWriter.Bytes(out var size);
+            var ok = library.LocalValue(embed, (uint)local, id.birth, id.lineage, bytes, size) != 0;
+            if (!ok && FirstRefusal(typeof(T), GameRefused))
+            {
+                Debug.LogError($"Purr: the game took none of the {PurrValue<T>.PurrName} a script set: a text that isn't UTF-8, or a value of another build's", this);
+            }
+            for (var i = 0; ok && i < localWriter.ObjectCount; i++) GiveObject(local, localWriter.ObjectOffsets[i], id, localWriter.Objects[i]);
+            written |= ok;
+            return ok;
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // What PurrIdentities asks for the game's simulated classes (CSharp/PurrIdentities.cs): a [Local] field plain C#
+        // wrote, written into its entity's local fields as a script's Set is, with the fields nothing wrote left as
+        // the game has them; and an entity by its handle, shown through a GameObject or not.
+
+        // The packet in hand written again where a script wrote local state since it was, once before a run of writes
+        // that each start from what it has: what one of them leaves alone is then what the game has now. Not while a
+        // reader holds the packet's bytes (Reading): the next ask after it writes it again.
+        internal void LocalFresh()
+        {
+            if (!written || Reading > 0) return;
+            written = false;
+            Reread();
+        }
+
+        // Whether the packet's entity `entity` has the component `type` in the packet in hand, which carries the type
+        // (InPacket): nothing is asked of the match, and nothing read again
+        internal bool HasRow(int type, int entity)
+        {
+            return Row(type, entity) >= 0;
+        }
+
+        // A write of the local fields `local` (the schema's type of a component's local part) of the packet's entity
+        // `entity`: their bytes as the packet in hand has them (zeros for an entity with none there), each text and
+        // container left as it is until something is written there. Null for no such type of the running game.
+        internal byte* LocalBegin(int local, int entity)
+        {
+            if (Schema == null || (uint)local >= (uint)Schema.types.Length) return null;
+            var laid = Schema.types[local];
+            if (laid.kind != "local") return null;
+            var row = Row(local, entity);
+            var current = row >= 0 ? Packet.Row((uint)local, row, out _, true) : null;
+            localWriter ??= new PurrLocalWriter(this);
+            return localWriter.Begin(current, (int)laid.size, Schema, laid);
+        }
+
+        // A text of the write begun: what its field holds
+        internal uint LocalHold(string text)
+        {
+            return localWriter != null ? localWriter.Text(text).handle : 0;
+        }
+
+        // Gives the write begun to the game, for the entity of that handle. False where it took none of it.
+        internal bool LocalSend(int local, ulong birth, ulong lineage)
+        {
+            if (localWriter == null || embed == IntPtr.Zero) return false;
+            var bytes = localWriter.Bytes(out var size);
+            var ok = library.LocalValue(embed, (uint)local, birth, lineage, bytes, size) != 0;
+            written |= ok;
+            return ok;
+        }
+
+        // The GameObject showing the match entity of a handle this frame: null where none does
+        internal PurrEntity ShownAs(ulong birth, ulong lineage)
+        {
+            return shown.TryGetValue(new PurrEntityId { birth = birth, lineage = lineage }, out var view) && !ReferenceEquals(view, null) && view.Row >= 0 ? view : null;
+        }
+
+        // Where the match entity of a handle is among the packet's entities this frame, -1 for one the frame hasn't:
+        // its GameObject's place where one shows it, and else looked up among the packet's entities, which are gone
+        // through once for a packet the first time one no GameObject shows is asked for
+        internal int PlaceOf(ulong birth, ulong lineage)
+        {
+            var id = new PurrEntityId { birth = birth, lineage = lineage };
+            if (shown.TryGetValue(id, out var view) && !ReferenceEquals(view, null) && view.Row >= 0) return view.Row;
+            if (placesAt != packetSerial)
+            {
+                placesAt = packetSerial;
+                places.Clear();
+                var count = Packet.EntityCount;
+                for (var i = 0; i < count; i++)
+                {
+                    var row = Packet.Entity(i);
+                    if (!row.Local) places[row.Key] = i;
+                }
+            }
+            return places.TryGetValue(id, out var place) ? place : -1;
+        }
+
+        readonly Dictionary<PurrEntityId, int> places = new Dictionary<PurrEntityId, int>();
+        int placesAt = -1;
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // Local singletons' components (PurrSingletonComponent, PurrNet.Simulation.Authoring.<Singleton>): set in a scene with no code,
+        // written into the singleton as they come, read back in Play.
+
+        readonly List<PurrSingletonComponent> sameSingleton = new List<PurrSingletonComponent>();
+
+        // Those come since the last frame (the game's start, a scene loading, one enabled) are written, one a singleton:
+        // the one in the active scene, else the first come, a warning naming the rest (the owner's, 2026-12-01). One
+        // edited in the Inspector is written again. Before the frame, so its views see them; the first frame's, from the
+        // singleton's declared defaults where no packet has it yet.
+        void ApplySingletonComponents()
+        {
+            if (!PurrSingletonComponent.Pending || embed == IntPtr.Zero || !live) return;
+            PurrSingletonComponent.Pending = false;
+            var present = PurrSingletonComponent.Present;
+            for (var i = 0; i < present.Count; i++)
+            {
+                var c = present[i];
+                if (c == null) continue;
+                if (c.Applied && c.Edited)
+                {
+                    c.Edited = false;
+                    WriteSingletonComponent(c);
+                    continue;
+                }
+                if (c.Applied) continue;
+                // Those of its singleton: which is written, of those present
+                sameSingleton.Clear();
+                foreach (var other in present)
+                {
+                    if (other != null && other.GetType() == c.GetType()) sameSingleton.Add(other);
+                }
+                PurrSingletonComponent chosen = null;
+                var active = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+                foreach (var other in sameSingleton)
+                {
+                    if (other.gameObject.scene == active && (chosen == null || other.Order < chosen.Order)) chosen = other;
+                }
+                var inActive = chosen != null;
+                if (!inActive)
+                {
+                    foreach (var other in sameSingleton)
+                    {
+                        if (chosen == null || other.Order < chosen.Order) chosen = other;
+                    }
+                }
+                var write = chosen != null && !chosen.Applied;
+                if (write && !WriteSingletonComponent(chosen) && frames == 0)
+                {
+                    PurrSingletonComponent.Pending = true; // The game hadn't its local state yet: the next frame
+                    continue;
+                }
+                foreach (var other in sameSingleton)
+                {
+                    other.Applied = true;
+                    other.Chosen = other == chosen;
+                }
+                if (sameSingleton.Count > 1) WarnSameSingleton(chosen, inActive);
+            }
+        }
+
+        void WarnSameSingleton(PurrSingletonComponent chosen, bool inActive)
+        {
+            var left = new StringBuilder();
+            foreach (var other in sameSingleton)
+            {
+                if (other == chosen) continue;
+                if (left.Length > 0) left.Append(", ");
+                left.Append($"{other.name} in {SceneName(other)}");
+            }
+            Debug.LogWarning($"Purr: {sameSingleton.Count} components set the local singleton {chosen.PurrName}, and one is written: {chosen.name} in " +
+                             $"{SceneName(chosen)}, {(inActive ? "the active scene's" : "the first loaded, as the active scene has none")}. Left out: {left}. " +
+                             "Keep one, or put the one meant in the active scene.", chosen);
+        }
+
+        static string SceneName(Component c) => string.IsNullOrEmpty(c.gameObject.scene.name) ? "no scene" : c.gameObject.scene.name;
+
+        // A local singleton's component's values written into the singleton, whole, as Set writes one: false, saying why the
+        // first time, where nothing was
+        bool WriteSingletonComponent(PurrSingletonComponent c)
+        {
+            var type = SingletonComponentType(c);
+            var laid = Schema.Type(type);
+            if (laid == null)
+            {
+                if (FirstRefusal(c.GetType(), NoLocalSingleton))
+                {
+                    Debug.LogError($"Purr: {c.PurrName} isn't a local singleton of the running build's laid out as {c.GetType().Name} has it, so {c.name}'s wrote nothing: purr writes dev.purrnet.simulation.generated again as it builds the game", c);
+                }
+                return false;
+            }
+            Ask(type);
+            var current = Packet.Singleton((uint)type, out var stride);
+            // The first frame's: the singleton as the game starts it, its declared defaults
+            var defaults = current == null || stride != laid.size ? laid.DefaultBytes() : null;
+            if (stride != laid.size) current = null;
+            localWriter ??= new PurrLocalWriter(this);
+            fixed (byte* start = defaults)
+            {
+                var into = localWriter.Begin(current != null ? current : start, (int)laid.size, Schema, laid);
+                c.WriteValue(into, localWriter);
+            }
+            var bytes = localWriter.Bytes(out var size);
+            var ok = library.LocalValue(embed, (uint)type, 0, 0, bytes, size) != 0;
+            if (!ok)
+            {
+                if (frames > 0 && FirstRefusal(c.GetType(), GameRefused))
+                {
+                    Debug.LogError($"Purr: the game took none of {c.name}'s {c.PurrName}: a text that isn't UTF-8, or a value of another build's", c);
+                }
+                return false;
+            }
+            assets.Type = type;
+            assets.Entity = default;
+            assets.All = true;
+            c.AssetsRun = assetsRun;
+            c.WriteAssets(assets);
+            written = true;
+            return true;
+        }
+
+        // ...now, for its Write: what a script's change of its fields asks
+        internal bool WriteSingletonComponentNow(PurrSingletonComponent c)
+        {
+            if (embed == IntPtr.Zero || Schema == null) return false;
+            Bind();
+            return live && WriteSingletonComponent(c);
+        }
+
+        // The schema's type of a local singleton's component, or -1 for none of the running build's laid out as it is
+        int SingletonComponentType(PurrSingletonComponent c)
+        {
+            if (c.TypeOf == Schema) return c.Type;
+            c.TypeOf = Schema;
+            var type = Schema.TypeIndex(c.PurrName);
+            var laid = Schema.Type(type);
+            c.Type = laid != null && laid.kind == "struct" && Array.IndexOf(Schema.singletons, type) < 0 && laid.size == c.ValueSize ? type : -1;
+            return c.Type;
+        }
+
+        // Each one present, its values this frame (Applied: the one written, or those left out, after its coming); the
+        // one written hands Purr what changed of its Unity textures and objects, as an entity's components do
+        void LiveSingletonComponents(bool read)
+        {
+            if (!read || !live) return;
+            foreach (var c in PurrSingletonComponent.Present)
+            {
+                if (c == null || !c.Applied) continue;
+                var type = SingletonComponentType(c);
+                if (type < 0) continue;
+                var values = Packet.Singleton((uint)type, out var stride);
+                if (values == null || stride != c.ValueSize) continue;
+                Reading++; // A reader: the packet isn't written again under it
+                try { c.ReadLive(values, Packet, this); }
+                finally { Reading--; }
+                if (!c.Chosen) continue;
+                assets.Type = type;
+                assets.Entity = default;
+                assets.All = c.AssetsRun != assetsRun;
+                c.AssetsRun = assetsRun;
+                c.WriteAssets(assets);
+            }
+        }
+
+        // A singleton's value this frame, or false outside a match.
+        public bool TryGetSingleton<T>(out T value) where T : unmanaged
+        {
+            value = default;
+            var type = TypeOf<T>.Index(Schema);
+            if (type < 0 || !Ask(type)) return false;
+            var bytes = Packet.Singleton((uint)type, out var stride, TypeOf<T>.Local);
+            return TypeOf<T>.Read(bytes, stride, out value);
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // Time travel (purr/embed.h): a match this machine runs, recorded from its start, the worlds of its latest
+        // ticks kept. Paused, it runs no tick, and the frames show the tick paused at or one shown again: its
+        // entities, components and singletons in the packet, the GameObjects showing them and Purr's drawing. With
+        // players of other machines in it, it never stops for them: it goes on behind the tick shown, and Resume shows
+        // its latest again. Tick n is the world after n ticks.
+
+        PurrTravel travel;
+
+        // Where time travel is, as of the last frame
+        public PurrTravel Travel => travel;
+
+        public bool TimeTravelOn => timeTravel == PurrTimeTravel.EditorAndPlayers || (timeTravel == PurrTimeTravel.Editor && Application.isEditor);
+
+        // Keeps what timeTravel and keepSeconds say from now on
+        public void KeepTicks()
+        {
+            if (embed != IntPtr.Zero) library.TravelKeep(embed, TimeTravelOn ? Mathf.Max(0.1f, keepSeconds) : 0f);
+        }
+
+        // The match pauses at its latest tick: false when it can't (Travel.Why says why). Showing a recording, it
+        // stops playing.
+        public bool Pause() => TravelCall(() => library.Pause(embed, 1) != 0);
+
+        // The match goes on from its latest tick (whatever's shown), or a recording plays from the tick shown.
+        public bool Resume() => TravelCall(() => library.Pause(embed, 0) != 0);
+
+        // Paused: one tick on, at the next frame at the latest tick; a recording's next tick.
+        public bool Step() => TravelCall(() => library.Step(embed) != 0);
+
+        // Paused or replaying: shows the world after `tick` ticks, from Travel.first to Travel.last.
+        public bool ShowTick(uint tick) => TravelCall(() => library.Show(embed, tick) != 0);
+
+        // Paused: the match goes back to the tick shown and on from there, the ticks after it gone, for the players of
+        // other machines too. Which commands are in it stays as it was, so none comes twice.
+        public bool ContinueFromHere() => TravelCall(() => library.Continue(embed) != 0);
+
+        // The match's recording from its start, as bytes another machine's editor replays (Replay); null with none.
+        public byte[] Recording()
+        {
+            if (embed == IntPtr.Zero) return null;
+            uint size = 0;
+            var bytes = library.Recording(embed, &size);
+            if (bytes == null || size == 0) return null;
+            var copy = new byte[size];
+            Marshal.Copy((IntPtr)bytes, copy, 0, (int)size);
+            return copy;
+        }
+
+        // ...written to a file (a .purrrec by Purr's editor window): false with nothing recorded, or the file unwritten.
+        public bool SaveRecording(string path)
+        {
+            var bytes = Recording();
+            if (bytes == null) return false;
+            try
+            {
+                System.IO.File.WriteAllBytes(path, bytes);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"Purr: can't write the recording to {path}: {e.Message}", this);
+                return false;
+            }
+        }
+
+        // Shows a recording, from its first tick, paused: this build makes each tick again as it's shown, and checks its
+        // world against the recording's (Travel.differs). The match, if any, pauses meanwhile. False, saying why in
+        // Travel.Refused, for bytes that aren't a recording, one of another data layout, or a match that can't pause.
+        public bool Replay(byte[] recording)
+        {
+            if (embed == IntPtr.Zero || recording == null || recording.Length == 0) return false;
+            bool done;
+            fixed (byte* p = recording) done = library.Replay(embed, p, (uint)recording.Length) != 0;
+            fixed (PurrTravel* t = &travel) library.Travel(embed, t);
+            return done;
+        }
+
+        public bool ReplayFile(string path)
+        {
+            byte[] bytes;
+            try
+            {
+                bytes = System.IO.File.ReadAllBytes(path);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"Purr: can't read the recording {path}: {e.Message}", this);
+                return false;
+            }
+            return Replay(bytes);
+        }
+
+        // Back to the match from a recording, paused where it was.
+        public void EndReplay() => TravelCall(() =>
+        {
+            library.ReplayEnd(embed);
+            return true;
+        });
+
+        // A time travel call, and its state read again at once
+        bool TravelCall(Func<bool> call)
+        {
+            if (embed == IntPtr.Zero) return false;
+            var done = call();
+            fixed (PurrTravel* p = &travel) library.Travel(embed, p);
+            return done;
+        }
+
+        // Session calls, as local code's, done at once: false when one can't be asked now. `text` is a room's code
+        // (Join), an address (Connect), a scene's name (Start) or a message (Kick, KickAll, Ban); `number` a port
+        // (Open, Connect) or a player's number (Kick, Ban, Unban). Game C# writes Session.Open() and the rest, in
+        // the simulation's own code or in plain C#, where it is taken at the frame's turn (Ask, below).
+        public bool Request(PurrRequest kind, string text = null, uint number = 0)
+        {
+            if (embed == IntPtr.Zero) return false;
+            if (text == null) return library.Request(embed, (uint)kind, null, number) != 0;
+            var bytes = Encoding.UTF8.GetBytes(text + "\0");
+            fixed (byte* p = bytes) return library.Request(embed, (uint)kind, p, number) != 0;
+        }
+
+        // ---- The match's network from Unity (purr/embed.h, "The match's network from the other program") ----
+
+        // What plain C# asked of the session since the last frame began: Session.Open() and the rest in a method
+        // Unity runs as it is (a button's handler), which PurrNet.Simulation.PlainCSharp hands to the package's
+        // runtime and that to here. Asked now, done at the frame's turn, in the order asked: as this runner's next
+        // frame begins, which is where the same call made in a [View] method of the frame before was done (the end
+        // of that frame), so the frame after the call is the first that runs with it either way. Nothing is
+        // returned: what came of it is this runner's State, Room, Status.reason and Message, and the game's
+        // local Connected and Disconnected handlers hear it as they hear a view's.
+        // notes/unity-transports.md, "Host and Join from a button".
+        struct Asked
+        {
+            public PurrRequest kind;
+            public string member, text;
+            public uint number;
+        }
+
+        readonly List<Asked> sessionAsked = new List<Asked>();
+
+        // How many of plain C#'s session calls wait for the frame's turn
+        public int AskedCount => sessionAsked.Count;
+
+        internal void Ask(PurrRequest kind, string member, string text, uint number)
+        {
+            sessionAsked.Add(new Asked { kind = kind, member = member, text = text, number = number });
+        }
+
+        // The frame's turn: Frame calls it before anything else of a frame
+        void TakeAsked()
+        {
+            // (Nothing of the game's runs inside a request, so none is asked while these are done)
+            for (var i = 0; i < sessionAsked.Count; i++)
+            {
+                var one = sessionAsked[i];
+                if (Request(one.kind, one.text, one.number)) continue;
+                Debug.LogError(
+                    $"Purr: {one.member} was called from plain C# and the game didn't take it at the frame's turn: it isn't running yet " +
+                    "(on the web a game takes requests from its first frame on; PurrRunner.Current.Running says when), or the " +
+                    "player it names is none. Call it again once the game runs.", this);
+            }
+            sessionAsked.Clear();
+        }
+
+        // What carries the game's matches in the place of Purr's own rooms and ports, or null for those. As the
+        // game starts, a runner that was given none takes the IPurrNetwork component beside it, else what
+        // PurrNet.Simulation.Transports finds (a PurrNet transport in the open scenes). Set while the game runs,
+        // it carries the matches opened or joined from then on, and a match that was on the last one ends there,
+        // saying why: nothing would carry it.
+        public IPurrNetwork Network
+        {
+            get => network;
+            set
+            {
+                if (ReferenceEquals(network, value)) return;
+                var last = network;
+                network = value;
+                if (embed == IntPtr.Zero) return;
+                if (last != null)
+                {
+                    NetworkState(out var state);
+                    if (state.ask != (uint)PurrNetworkAsk.Idle)
+                    {
+                        NetworkFailed(state.serial, PurrDisconnect.Failed,
+                            "The match's network was taken away while the match was on it (PurrRunner.Network was set): leave the match first, or set the network before one is opened or joined.");
+                    }
+                    if (!(last is UnityEngine.Object gone) || gone != null) last.Stop(this);
+                }
+                library.NetworkSupply(embed, (byte)(value != null ? 1 : 0), Carries(value));
+            }
+        }
+
+        IPurrNetwork network;
+
+        IPurrNetwork FindOwnNetwork()
+        {
+            // (One that is enabled: as a scene loads, the runner starts before the others' OnEnable, and
+            // isActiveAndEnabled says no until then)
+            foreach (var beside in GetComponents<MonoBehaviour>())
+            {
+                if (beside is IPurrNetwork own && beside.enabled) return own;
+            }
+            return FindNetwork?.Invoke(this);
+        }
+
+        // What a network says it carries, as the embed takes it: 0 for anything, which is 1,200 bytes or more
+        static uint Carries(IPurrNetwork of)
+        {
+            var bytes = of?.Datagram ?? 0;
+            return bytes <= 0 || bytes > ushort.MaxValue ? 0u : (uint)bytes;
+        }
+
+        // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.
+        public void NetworkState(out PurrEmbedNetwork state)
+        {
+            state = default;
+            if (embed == IntPtr.Zero) return;
+            fixed (PurrEmbedNetwork* p = &state) library.Network(embed, p);
+        }
+
+        // Datagrams that arrived on the network `serial` asked for, as records of [u32 peer][u32 size][the datagram,
+        // padded to 4 bytes], `size` bytes of them: how many the match took (purr_embed_network_in).
+        public uint NetworkIn(uint serial, byte[] records, int size)
+        {
+            if (embed == IntPtr.Zero || records == null || size <= 0 || size > records.Length) return 0;
+            fixed (byte* p = records) return library.NetworkIn(embed, serial, p, (uint)size);
+        }
+
+        // The datagrams the match wrote since the last call, as the same records, or null: valid until the next
+        // call of the runner's (purr_embed_network_out).
+        public byte* NetworkOut(out uint size)
+        {
+            uint bytes = 0;
+            var records = embed != IntPtr.Zero ? library.NetworkOut(embed, &bytes) : null;
+            size = records != null ? bytes : 0;
+            return records;
+        }
+
+        // What others join this machine's match by, which Session.room says (purr_embed_network_address).
+        public void NetworkAddress(uint serial, string text)
+        {
+            if (embed == IntPtr.Zero) return;
+            var bytes = Encoding.UTF8.GetBytes((text ?? "") + "\0");
+            fixed (byte* p = bytes) library.NetworkAddress(embed, serial, p);
+        }
+
+        // A connection was made, or ended: hosting, the machine at `peer`; joining, the host
+        // (purr_embed_network_peer). False for a serial that is over and a peer nobody plays from.
+        public bool NetworkPeer(uint serial, uint peer, bool connected)
+        {
+            return embed != IntPtr.Zero && library.NetworkPeer(embed, serial, peer, (byte)(connected ? 1 : 0)) != 0;
+        }
+
+        // The network can't carry the match `serial` asked for: it ends on this machine, and the game's
+        // Disconnected handler hears `reason` and `message` (purr_embed_network_failed). False for a serial that is over.
+        public bool NetworkFailed(uint serial, PurrDisconnect reason, string message)
+        {
+            if (embed == IntPtr.Zero) return false;
+            var bytes = Encoding.UTF8.GetBytes((message ?? "") + "\0");
+            fixed (byte* p = bytes) return library.NetworkFailed(embed, serial, (uint)reason, p) != 0;
+        }
+
+        // Hosting a game whose matches change hands (settings { hostMigration = true; }, which the state's
+        // `migrates` says): the machine at `peer` takes the match over when this one goes, and `where` is what every
+        // player is told to find it by, up to 28 letters and digits that the network of the same code reads back
+        // on each of them (the state's `text`, with `moved`). Null or "" names nobody: a host that goes then ends
+        // its match for everyone, as where matches don't change hands. False for a serial that is over, a game
+        // whose matches don't change hands, text that isn't such a place, and a peer whose player isn't in the
+        // match with its world yet: ask again (purr_embed_network_place).
+        public bool NetworkPlace(uint serial, uint peer, string where)
+        {
+            if (embed == IntPtr.Zero) return false;
+            var bytes = Encoding.UTF8.GetBytes((where ?? "") + "\0");
+            fixed (byte* p = bytes) return library.NetworkPlace(embed, serial, peer, p) != 0;
+        }
+
+        // A command, as local code's Send (PurrNet.Simulation.Game's class of it): to the entity `target` shows, as local code's
+        // entity.Send, or with none to the match. False for one that isn't the running build's, outside a match, text
+        // that can't be sent, or one too big for a command.
+        public bool Send(PurrCommand command, GameObject target = null)
+        {
+            if (command == null || embed == IntPtr.Zero || Schema == null) return false;
+            var type = Schema.TypeIndex(command.PurrName);
+            if (type < 0 || Schema.types[type].kind != "command") return false;
+            writer ??= new PurrCommandWriter(this);
+            writer.Reset();
+            command.Pack(writer);
+            var bytes = writer.Bytes(out var size);
+            if (size < Schema.types[type].size) return false;
+            if (ShowsLocal(target, command.GetType())) return false;
+            var to = EntityOf(target);
+            fixed (byte* p = bytes) return library.Command(embed, (uint)type, to.birth, to.lineage, p, (uint)size) != 0;
+        }
+
+        internal const string LocalTarget = "local target";
+
+        // Whether `target` shows one of this machine's local entities, which no command goes to (a command is the
+        // match's): said once a type this Play
+        bool ShowsLocal(GameObject target, Type command)
+        {
+            if (target == null || !target.TryGetComponent<PurrEntity>(out var view) || view.Runner != this || !view.Showing || !view.Local) return false;
+            if (FirstRefusal(command, LocalTarget))
+            {
+                Debug.LogError($"Purr: {target.name} shows a local entity, which is this machine's and not the match's, so the command {command.Name} wasn't sent: send it to a match entity's GameObject, or to none (the match), and write a local entity's components with its PurrEntity's Set", target);
+            }
+            return true;
+        }
+
+        PurrCommandWriter writer; // Written again by each command sent
+
+        // A command whose value is written in place, as the schema lays it out (the post-processor's code, through
+        // PurrIdentities): begun, its texts held one at a time (each one's handle is what its field holds), and sent
+        // from the `size` bytes at `value`, to the entity or with zeros to the match. Nothing is made for one.
+        internal void CommandBegin()
+        {
+            writer ??= new PurrCommandWriter(this);
+            writer.Reset();
+        }
+
+        internal uint CommandHold(string text) => writer.Text(text).handle;
+
+        internal bool CommandSend(int type, ulong birth, ulong lineage, byte* value, int size)
+        {
+            if (embed == IntPtr.Zero || Schema == null || (uint)type >= (uint)Schema.types.Length || size < Schema.types[type].size) return false;
+            writer.Raw(value, size);
+            var bytes = writer.Bytes(out var packed);
+            fixed (byte* p = bytes) return library.Command(embed, (uint)type, birth, lineage, p, (uint)packed) != 0;
+        }
+
+        // ...to a component's GameObject's entity
+        public bool Send(PurrCommand command, Component target)
+        {
+            return Send(command, target != null ? target.gameObject : null);
+        }
+
+        // A command by its Purr name (Balls.Toss) or its own (Toss, where one command has it), with its payload's values
+        // in its order: what a call of the game's C# (PurrCommands.Toss(...), through PurrNet.Simulation.Commands.Submit) and any
+        // script send, to the entity `target` or with none to the match. Numbers, bools, enums, text, entities
+        // (PurrNet.Simulation.Entity) and structs laid out as Purr has them (vectors, colors, PlayerID) are packed as the schema lays
+        // them out; lists aren't yet. False, saying why, for what can't be sent.
+        public bool SendCommand(string command, PurrEntityId target, object[] values)
+        {
+            if (embed == IntPtr.Zero || Schema == null) return false;
+            var type = CommandType(command);
+            if (type < 0)
+            {
+                Debug.LogError($"Purr: `{command}` is no command of the running build's", this);
+                return false;
+            }
+            var laid = Schema.types[type];
+            values ??= Array.Empty<object>();
+            if (values.Length != laid.fields.Length)
+            {
+                Debug.LogError($"Purr: `{command}` takes {laid.fields.Length} values, and {values.Length} were given", this);
+                return false;
+            }
+            writer ??= new PurrCommandWriter(this);
+            writer.Reset();
+            var bytes = laid.DefaultBytes() ?? new byte[laid.size];
+            for (var i = 0; i < values.Length; i++)
+            {
+                var why = PurrCommandValues.Pack(bytes, laid.fields[i], values[i], writer);
+                if (why == null) continue;
+                Debug.LogError($"Purr: `{command}`'s {laid.fields[i].name} {why}", this);
+                return false;
+            }
+            writer.Raw(bytes);
+            var packed = writer.Bytes(out var size);
+            fixed (byte* p = packed) return library.Command(embed, (uint)type, target.birth, target.lineage, p, (uint)size) != 0;
+        }
+
+        // ...to one of this machine's local entities, which no command goes to (a command is the match's): refused, said once
+        // a command this Play, and false. A match entity's handle is a PurrEntityId, which this never is.
+        public bool SendCommand(string command, PurrLocalEntityId target, object[] values)
+        {
+            if (FirstRefusal(typeof(PurrLocalEntityId), LocalTarget + " " + command))
+            {
+                Debug.LogError($"Purr: `{command}` was sent to a local entity ({target}), which is this machine's and not the match's, so it wasn't sent: send it to a match entity, or to none (the match), and write a local entity's components with its PurrEntity's Set", this);
+            }
+            return false;
+        }
+
+        // A command's value type, by its whole name or, where one command alone has it, its last part
+        int CommandType(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return -1;
+            var found = -1;
+            foreach (var c in Schema.commands)
+            {
+                if (c.name == name) return c.type;
+                if (c.name.EndsWith("." + name, StringComparison.Ordinal)) found = found < 0 ? c.type : -2;
+            }
+            return found >= 0 && Schema.Type(found)?.kind == "command" ? found : -1;
+        }
+
+        // A command's value as the schema lays it out: `T` is its Value (PurrTypeAttribute names it). False for a type
+        // that's no command of the game's, or one holding text or lists.
+        public bool Send<T>(T value) where T : unmanaged
+        {
+            return Send(value, 0, 0);
+        }
+
+        // ...sent to an entity, as local code's entity.Send: its handlers run for that entity.
+        public bool Send<T>(T value, PurrEntityRow target) where T : unmanaged
+        {
+            if (target.Local)
+            {
+                if (FirstRefusal(typeof(T), LocalTarget))
+                {
+                    Debug.LogError($"Purr: a command ({typeof(T).Name}) goes to the match or to a match entity, and this is a local entity, this machine's: nothing was sent", this);
+                }
+                return false;
+            }
+            return Send(value, target.Birth, target.Lineage);
+        }
+
+        bool Send<T>(T value, ulong birth, ulong lineage) where T : unmanaged
+        {
+            if (embed == IntPtr.Zero || Schema == null) return false;
+            var type = TypeOf<T>.Index(Schema);
+            if (type < 0) return false;
+            return library.Command(embed, (uint)type, birth, lineage, &value, (uint)sizeof(T)) != 0;
+        }
+
+        // What `T` is to the schema: a Value of purr's C# (PurrTypeAttribute names its type, laid out as the game's C
+        // is), or a struct of the game's own C# (one it declares, by its name, or its namespace's and name, as the
+        // lowering names it), read field by field where C# lays it out otherwise (PurrLayout)
+        static class TypeOf<T> where T : unmanaged
+        {
+            static PurrSchema seen;
+            static int index = -1;
+            static int[] copies; // PurrLayout's, for a struct of the game's own; null: read whole
+            public static readonly bool Local;
+            static readonly string Name, Qualified;
+            static readonly bool Own;
+
+            static TypeOf()
+            {
+                var attribute = (PurrTypeAttribute)Attribute.GetCustomAttribute(typeof(T), typeof(PurrTypeAttribute));
+                Name = attribute?.Name ?? typeof(T).Name;
+                Local = attribute?.Local ?? false;
+                Own = attribute == null;
+                Qualified = typeof(T).Namespace != null ? typeof(T).Namespace + "." + typeof(T).Name : typeof(T).Name;
+            }
+
+            public static int Index(PurrSchema schema)
+            {
+                if (schema == null) return -1;
+                if (schema != seen)
+                {
+                    seen = schema;
+                    var i = schema.TypeIndex(Name);
+                    if (i < 0 && Own) i = schema.TypeIndex(Qualified);
+                    index = Local && i >= 0 ? schema.types[i].local : i;
+                    copies = Own && index >= 0 ? PurrLayout.Plan(typeof(T), schema, index) : null;
+                }
+                return index;
+            }
+
+            // The schema's value of the type, `stride` bytes, as `T`: false for none, or a Value of another size
+            public static bool Read(byte* bytes, uint stride, out T value)
+            {
+                value = default;
+                if (bytes == null) return false;
+                if (copies == null)
+                {
+                    if (stride != (uint)sizeof(T)) return false;
+                    value = *(T*)bytes;
+                    return true;
+                }
+                T read = default;
+                PurrLayout.Copy(copies, bytes, stride, (byte*)&read);
+                value = read;
+                return true;
+            }
+        }
+    }
+}

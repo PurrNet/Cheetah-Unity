@@ -1,0 +1,21 @@
+{
+    "name": "PurrNet.Simulation.Editor.iOS",
+    "rootNamespace": "PurrNet.Simulation.Editor",
+    "references": [
+        "PurrNet.Simulation.Runtime",
+        "PurrNet.Simulation.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_IOS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

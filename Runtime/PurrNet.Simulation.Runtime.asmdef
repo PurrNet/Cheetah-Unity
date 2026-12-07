@@ -1,0 +1,32 @@
+{
+    "name": "PurrNet.Simulation.Runtime",
+    "rootNamespace": "PurrNet.Simulation.Unity",
+    "references": [
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "1.0.0",
+            "define": "PURR_INPUT_SYSTEM"
+        },
+        {
+            "name": "com.unity.modules.physics",
+            "expression": "1.0.0",
+            "define": "PURR_UNITY_PHYSICS"
+        },
+        {
+            "name": "com.unity.modules.physics2d",
+            "expression": "1.0.0",
+            "define": "PURR_UNITY_PHYSICS2D"
+        }
+    ],
+    "noEngineReferences": false
+}

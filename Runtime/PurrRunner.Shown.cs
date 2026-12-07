@@ -1,0 +1,30 @@
+// What the runner offers the shown lines of a game's simulated classes (Runtime/CSharp/PurrShown.cs, which knows the
+// API those classes are written against and this assembly doesn't): two moments of a frame, and the GameObject of an
+// entity the frame's packet no longer has. In a file of its own: the runner's own file has one word (`partial`) and
+// two calls of it, both in Show.
+// notes/unity.md, Shown lines in Unity.
+
+using System;
+
+namespace PurrNet.Simulation.Unity
+{
+    public sealed unsafe partial class PurrRunner
+    {
+        // Each frame whose packet was read, once the packet's entities have their GameObjects and before the
+        // GameObjects of the entities it hasn't are let go: where a line shown once is played on the object of an
+        // entity that is gone by the frame that hears it (a death's effect), while the object is still that entity's
+        internal static Action<PurrRunner> ViewsLeaving;
+
+        // ...and at the frame's end: its entities placed, their classes' fields stored from the packet, the objects
+        // made this frame awake, the frame's events heard. Where the lines kept true are run and every other line
+        // shown once is played.
+        internal static Action<PurrRunner> ViewsShown;
+
+        // The GameObject that shows the match entity of a handle, in the frame's packet or not: one the packet
+        // hasn't is still here while ViewsLeaving runs (its Seen is false), and gone after. Null for none.
+        internal PurrEntity ViewFor(ulong birth, ulong lineage)
+        {
+            return shown.TryGetValue(new PurrEntityId { birth = birth, lineage = lineage }, out var view) && !ReferenceEquals(view, null) ? view : null;
+        }
+    }
+}

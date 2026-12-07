@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace PurrNet.Simulation.Unity
+{
+    // What `purr unity` writes beside each build as unity.json: the prefabs and
+    // scenes it read from the project, in the numbers of each entity's
+    // UnityEngine.Source { asset, node }, and each node's GameObject as a path of names
+    // from the asset's root ("Body/Arm", "Arm#1" for a second Arm under one
+    // parent; "" for the root, and for a scene's own entity, which no GameObject
+    // is). And the rows of each data type the build baked from the game's
+    // ScriptableObject assets, in their numbers' order from 1: the asset each row is,
+    // by its file's GUID and its ID in the file.
+    [Serializable]
+    public sealed class PurrUnityMap
+    {
+        [Serializable]
+        public sealed class Asset
+        {
+            public string guid;
+            public string path;
+            public bool scene;
+            public string[] nodes;
+        }
+
+        public Asset[] assets = Array.Empty<Asset>();
+
+        // A ScriptableObject class of the game's, whose assets are its data type's rows
+        [Serializable]
+        public sealed class Data
+        {
+            public string type;   // The data type, as the game names it: Game.TurretBlueprint
+            public string @class; // The C# class, as Type.FullName has it
+            public Row[] rows;
+        }
+
+        [Serializable]
+        public sealed class Row
+        {
+            public string guid;
+            public long file;
+            public string name;
+        }
+
+        public Data[] data = Array.Empty<Data>();
+
+        // The time its file had as this was read from it. None (`default`) for a map that is no file's: a player's
+        // own, and what stands in for one that could not be read, which is so stale wherever there is a file.
+        [NonSerialized] public DateTime written;
+
+        // The map `purr unity` left in `folder`, with its file's time. Where there is no file, an empty one with the
+        // time of none: no build wrote one, and there is nothing to ask for again until one does.
+        //
+        // Null, with `why`, where there is a file and it could not be read whole. Another program holds it: purr
+        // writes the map beside the file and renames it over (compiler/cli/build.c), so it is never found half
+        // written, but for the instant of that rename Windows gives the file to no reader, and a program that looks
+        // at what was just written holds it a little longer. Or it has no text, or its text is cut short: a file
+        // written in place, met between two writes. None of these is a build with no prefab and no scene, which is
+        // what an empty map says, and none is given the file's time: whoever asked asks again.
+        internal static PurrUnityMap Read(string folder, out string why)
+        {
+            why = null;
+            var path = Path.Combine(folder, "unity.json");
+            // The time before the text: a file written between the two is then newer than its map says, and read again
+            var written = File.GetLastWriteTimeUtc(path);
+            try
+            {
+                if (!File.Exists(path)) return new PurrUnityMap { written = written };
+                string text;
+                // Shared with whatever else has it or would have it: purr's rename over the file is refused while a
+                // reader holds it without sharing its deletion, and its build would fail for that
+                using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(file)) text = reader.ReadToEnd();
+                var map = string.IsNullOrWhiteSpace(text) ? null : JsonUtility.FromJson<PurrUnityMap>(text);
+                if (map == null)
+                {
+                    why = "it has no text";
+                    return null;
+                }
+                map.assets ??= Array.Empty<Asset>();
+                map.data ??= Array.Empty<Data>();
+                map.written = written;
+                return map;
+            }
+            catch (Exception e)
+            {
+                why = e.Message;
+                return null;
+            }
+        }
+
+        // ...for what reads it once and goes on (a player's build asking which scenes hold entities): the map, or
+        // after saying why it has none, an empty one that is no file's.
+        public static PurrUnityMap Load(string folder)
+        {
+            var map = Read(folder, out var why);
+            if (map != null) return map;
+            Debug.LogWarning($"Purr: can't read {Path.Combine(folder, "unity.json")}: {why}");
+            return new PurrUnityMap();
+        }
+
+        public static PurrUnityMap Parse(string json)
+        {
+            var map = JsonUtility.FromJson<PurrUnityMap>(json) ?? new PurrUnityMap();
+            map.assets ??= Array.Empty<Asset>();
+            map.data ??= Array.Empty<Data>();
+            return map;
+        }
+
+        // Whether `purr unity` has written another since this one.
+        public bool Stale(string folder)
+        {
+            return File.GetLastWriteTimeUtc(Path.Combine(folder, "unity.json")) != written;
+        }
+
+        public Asset Of(int asset)
+        {
+            return (uint)asset < (uint)assets.Length ? assets[asset] : null;
+        }
+
+        // The rows of the ScriptableObject class `fullName` (Type.FullName), or null where the build has none
+        public Data DataOf(string fullName)
+        {
+            foreach (var one in data)
+            {
+                if (one != null && one.@class == fullName) return one;
+            }
+            return null;
+        }
+
+        // The GameObject at `path` under `root` (a prefab's root or instance), or null. A path is names from the root,
+        // "/" between them and "#1" after a second of one name among siblings; a name's own '/', '#' and '\' have a
+        // '\' before them.
+        public static Transform Find(Transform root, string path)
+        {
+            if (root == null) return null;
+            if (string.IsNullOrEmpty(path)) return root;
+            var at = root;
+            foreach (var part in Parts(path))
+            {
+                at = Child(at, part);
+                if (at == null) return null;
+            }
+            return at;
+        }
+
+        // ...in a scene: its first name is one of the scene's roots.
+        public static Transform FindInScene(UnityEngine.SceneManagement.Scene scene, string path)
+        {
+            if (!scene.IsValid() || !scene.isLoaded || string.IsNullOrEmpty(path)) return null;
+            var parts = Parts(path);
+            Split(parts[0], out var name, out var nth);
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                if (root.name != name || nth-- > 0) continue;
+                var at = root.transform;
+                for (var i = 1; i < parts.Count && at != null; i++) at = Child(at, parts[i]);
+                return at;
+            }
+            return null;
+        }
+
+        static Transform Child(Transform parent, string part)
+        {
+            Split(part, out var name, out var nth);
+            for (var i = 0; i < parent.childCount; i++)
+            {
+                var child = parent.GetChild(i);
+                if (child.name == name && nth-- == 0) return child;
+            }
+            return null;
+        }
+
+        // A path's parts, split at each '/' that has no '\' before it, escapes kept.
+        static List<string> Parts(string path)
+        {
+            var parts = new List<string>();
+            var start = 0;
+            for (var i = 0; i < path.Length; i++)
+            {
+                if (path[i] == '\\') i++;
+                else if (path[i] == '/')
+                {
+                    parts.Add(path.Substring(start, i - start));
+                    start = i + 1;
+                }
+            }
+            parts.Add(path.Substring(start));
+            return parts;
+        }
+
+        // A part's name, unescaped, and which of its name among its siblings it is: the number after its last '#'
+        // that has no '\' before it, or 0.
+        static void Split(string part, out string name, out int nth)
+        {
+            nth = 0;
+            var hash = -1;
+            for (var i = 0; i < part.Length; i++)
+            {
+                if (part[i] == '\\') i++;
+                else if (part[i] == '#') hash = i;
+            }
+            var named = part;
+            if (hash > 0 && int.TryParse(part.Substring(hash + 1), out var n))
+            {
+                nth = n;
+                named = part.Substring(0, hash);
+            }
+            var plain = new System.Text.StringBuilder(named.Length);
+            for (var i = 0; i < named.Length; i++)
+            {
+                if (named[i] == '\\' && i + 1 < named.Length) i++;
+                plain.Append(named[i]);
+            }
+            name = plain.ToString();
+        }
+    }
+}
