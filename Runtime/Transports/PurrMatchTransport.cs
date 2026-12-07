@@ -773,6 +773,17 @@ namespace PurrNet.Simulation.Unity
             PurrRunner.FindNetwork = Find;
         }
 
+        // Every loaded and active one of a kind, in no order. Unity 6000.6 has the search with no sort mode and says
+        // the one with it is obsolete; the editors before have that one alone
+        static T[] Loaded<T>() where T : UnityEngine.Object
+        {
+#if UNITY_6000_6_OR_NEWER
+            return UnityEngine.Object.FindObjectsByType<T>();
+#else
+            return UnityEngine.Object.FindObjectsByType<T>(FindObjectsSortMode.None);
+#endif
+        }
+
         static IPurrNetwork Find(PurrRunner runner)
         {
             // One the project placed, wherever it is
@@ -780,7 +791,7 @@ namespace PurrNet.Simulation.Unity
             // no until then: the runner starts before every other component)
             PurrMatchTransport first = null;
             var placed = 0;
-            foreach (var one in UnityEngine.Object.FindObjectsByType<PurrMatchTransport>(FindObjectsSortMode.None))
+            foreach (var one in Loaded<PurrMatchTransport>())
             {
                 if (!one.enabled) continue;
                 first ??= one;
@@ -803,7 +814,7 @@ namespace PurrNet.Simulation.Unity
             if (manager != null) return new PurrManagerNetwork(manager);
             GenericTransport only = null;
             var count = 0;
-            foreach (var t in UnityEngine.Object.FindObjectsByType<GenericTransport>(FindObjectsSortMode.None))
+            foreach (var t in Loaded<GenericTransport>())
             {
                 if (!t.enabled) continue;
                 only = t;
