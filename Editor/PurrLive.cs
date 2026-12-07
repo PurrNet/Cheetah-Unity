@@ -669,11 +669,8 @@ namespace PurrNet.Simulation.Editor
                 Waits(assembly, what, true);
                 return;
             }
-            if (waits.Remove(assembly))
-            {
-                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}",
-                    $"purr: {assembly}'s simulated classes are as the loaded scripts were made for again: its code goes in as it changes");
-            }
+            // Its simulated classes are as the loaded scripts were made for again: its code goes in as it changes
+            waits.Remove(assembly);
             // The code of its simulated methods alone: the editor's build takes it from here
             if (lowered.Add(assembly) && lowered.Count == 1)
             {

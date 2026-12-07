@@ -18,7 +18,8 @@ namespace PurrNet.Simulation.Editor
     // Library/Purr/meshes/<guid>_<fileID>.mesh, its points and triangles as the model's import made them, or .terrain,
     // its heights and holes, beside a .txt of what it was exported from. Before a build, one of the list whose export is
     // missing, or older than its model, its import settings or its TerrainData, is exported; after one, so is one the
-    // build listed that wasn't, and the game is built once more with it (PurrBuild), saying so in a line.
+    // build listed that wasn't, and the game is built once more with it (PurrBuild). Nothing is said of it: the
+    // Console is for what needs fixing.
     //
     // An export is the asset's own numbers, with no arithmetic on them: a mesh's points each once, two being one where
     // every bit of them is the same, and the triangles of its submeshes in their order, a quad two of them, a triangle
@@ -48,11 +49,8 @@ namespace PurrNet.Simulation.Editor
         /// Returns how many it exported; one it can't is said in the Console, and its colliders have no shape in the
         /// simulation.
         /// </summary>
-        internal static int Export() => Export(out _);
-
-        static int Export(out int terrains)
+        internal static int Export()
         {
-            terrains = 0;
             var list = Path.Combine(Folder, Wanted);
             string[] lines;
             try
@@ -71,11 +69,7 @@ namespace PurrNet.Simulation.Editor
                 var terrain = parts.Length == 3 && parts[2] == "terrain";
                 if ((parts.Length != 2 && !terrain) || parts[0].Length != 32
                     || !long.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id)) continue;
-                if (terrain ? ExportTerrain(parts[0], id) : ExportOne(parts[0], id))
-                {
-                    exported++;
-                    if (terrain) terrains++;
-                }
+                if (terrain ? ExportTerrain(parts[0], id) : ExportOne(parts[0], id)) exported++;
             }
             return exported;
         }
@@ -83,15 +77,7 @@ namespace PurrNet.Simulation.Editor
         // After a build: what it listed and wasn't exported is now, and the game is owed a build with it
         internal static void AfterBuild()
         {
-            var exported = Export(out var terrains);
-            if (exported == 0) return;
-            Owed = true;
-            var meshes = exported - terrains;
-            var what = meshes == 0 ? "" : $"{meshes} mesh{(meshes == 1 ? "" : "es")} of the game's MeshColliders";
-            if (terrains > 0)
-                what += (what.Length > 0 ? " and " : "") + $"{terrains} terrain{(terrains == 1 ? "" : "s")} of its TerrainColliders";
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}",
-                $"purr: exported {what} for the simulation (Library/Purr/meshes), and builds the game again with {(exported == 1 ? "it" : "them")}");
+            if (Export() > 0) Owed = true;
         }
 
         static bool ExportOne(string guid, long id)

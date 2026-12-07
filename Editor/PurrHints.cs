@@ -238,8 +238,8 @@ namespace PurrNet.Simulation.Editor
                 var hint = held.First(one => entry.StartsWith(Key(one) + "\n", StringComparison.Ordinal));
                 var text = entry.Substring(entry.IndexOf('\n') + 1);
                 if (PurrBuild.LogLocated(text, hint.file, hint.line, hint.column, false, Identifier(Key(hint)))) continue;
-                // This Unity has no entry with a place that can be taken away: said once, as a line of the log
-                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(hint.file), "{0}", text);
+                // This Unity has no entry with a place that can be taken away: said once, a warning as the entry is
+                Debug.LogFormat(LogType.Warning,LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(hint.file), "{0}", text);
             }
             SessionState.SetString(SaidKey, string.Join(Separator.ToString(), entries));
             Mistakes();

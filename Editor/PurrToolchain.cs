@@ -63,7 +63,6 @@ namespace PurrNet.Simulation.Editor
         enum Phase { Idle, Fetching, Ready, Failed }
 
         const string TaskName = "PurrNet Simulation: fetching purr";
-        const string SaidKey = "PurrNet.Simulation.FetchSaid"; // The Console's line of a fetch was said, this editor session
         const int Megabyte = 1024 * 1024;
 
         // What is fetched, read on the main thread and only read by the fetch's
@@ -124,6 +123,18 @@ namespace PurrNet.Simulation.Editor
         /// <summary>Whether the package's own purr is on this machine.</summary>
         public static bool Installed => archive != null && File.Exists(Command);
 
+        /// <summary>
+        /// Whether the package's own purr builds the game and is on its way: not on this machine yet, with no fetch
+        /// of it failed. The fetch is begun where none is going on, so whoever asks waits for it and has no error
+        /// to say: what is owed is built when it is here (Pump).
+        /// </summary>
+        public static bool Coming()
+        {
+            if (!Wanted || archive == null || Installed || phase == (int)Phase.Failed) return false;
+            if (!Fetching) Begin();
+            return Fetching;
+        }
+
         static string ExecutableName => Application.platform == RuntimePlatform.WindowsEditor ? "purr.exe" : "purr";
 
         // A test's: where the purr is once fetched, and the archive as far as this project has fetched it
@@ -159,7 +170,7 @@ namespace PurrNet.Simulation.Editor
                     where = failure;
                     break;
                 default:
-                    where = $"purr {version}, which builds the game, isn't on this machine yet ({folder}): it is fetched when you press Play or Build now (Project Settings > PurrNet Simulation)";
+                    where = $"purr {version}, which builds the game, isn't on this machine yet ({folder}): the editor fetches it by itself, and Play and Build now (Project Settings > PurrNet Simulation) wait for it";
                     break;
             }
             return null;
@@ -222,10 +233,7 @@ namespace PurrNet.Simulation.Editor
                 thread = new Thread(Run) { IsBackground = true, Name = "PurrNet Simulation: fetching purr" };
                 thread.Start();
             }
-            // Once an editor session: a script reload goes on with the same fetch
-            if (SessionState.GetString(SaidKey, "") == folder) return;
-            SessionState.SetString(SaidKey, folder);
-            Debug.Log($"PurrNet Simulation: fetching purr {version}, which builds the game ({Megabytes(archive.bytes)} MB, once on this machine for this version), into {folder}. Play waits for it.");
+            // Nothing is said in the Console: Background Tasks has its line (Pump), and Play's wait its bar
         }
 
         // Ends the fetch as far as it is: Unity loads the scripts again, or closes. What was fetched stays.

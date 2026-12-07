@@ -230,7 +230,7 @@ namespace PurrNet.Simulation.Editor
                 Debug.LogWarning("purr: " + said + ".\nThis batch run goes on with the scripts as they were compiled; the next editor that opens the project compiles them again.");
                 return false;
             }
-            Debug.Log("purr: " + said + ".\nThe scripts are compiled again for it, once.");
+            // The scripts are compiled again for it, once: nothing of the user's to fix, so nothing is said
             CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
             return true;
         }

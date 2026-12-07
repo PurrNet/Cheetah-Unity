@@ -107,8 +107,16 @@ namespace PurrNet.Simulation.Unity
         byte[] outgoing = new byte[16 * 1024]; // The match's batch, where PurrNet can read it
         ScenesModule scenes;       // PurrNet's scenes on this machine, of this start: the server's, or a client's
         bool scenesSaid;           // The runner was told what PurrNet has loaded
-        readonly HashSet<int> scenesHad = new HashSet<int>(); // The scenes the runner was told of, by their handles
+        readonly HashSet<Scene> scenesHad = new HashSet<Scene>(new SameScene()); // The scenes the runner was told of
         readonly HashSet<string> scenesRefused = new HashSet<string>(); // Said once each
+
+        // A scene by Unity's own `==` and hash, with nothing boxed. Not by its handle, which newer editors make a
+        // SceneHandle whose reading as a whole number is an error (CS0619), where older ones have a whole number
+        sealed class SameScene : IEqualityComparer<Scene>
+        {
+            public bool Equals(Scene a, Scene b) => a == b;
+            public int GetHashCode(Scene scene) => scene.GetHashCode();
+        }
 
         // Where a datagram is read to as PurrNet unpacks it, before the one it came from is known
         static byte[] reading = new byte[4 * 1024];
@@ -452,7 +460,7 @@ namespace PurrNet.Simulation.Unity
         void Came(PurrRunner from, Scene scene)
         {
             if (!scene.IsValid() || !scene.isLoaded) return;
-            scenesHad.Add(scene.handle);
+            scenesHad.Add(scene);
             from.SceneCame(scene);
         }
 
@@ -484,7 +492,7 @@ namespace PurrNet.Simulation.Unity
             var loaded = 0;
             for (var i = 0; i < SceneManager.sceneCount; i++) loaded += SceneManager.GetSceneAt(i).isLoaded ? 1 : 0;
             if (loaded <= 1) return true; // Unity unloads no scene that is the only one
-            scenesHad.Remove(scene.handle);
+            scenesHad.Remove(scene);
             began = scenes.UnloadSceneAsync(scene) != null;
             return true;
         }
@@ -493,7 +501,7 @@ namespace PurrNet.Simulation.Unity
         {
             if (manager == null || scenes == null || !serving) return false;
             if (scenes.TryGetSceneID(scene, out _)) return false; // PurrNet has it still: unloaded by hand
-            return scenesHad.Remove(scene.handle);
+            return scenesHad.Remove(scene);
         }
 
         // ---- What the match asks, and what is asked of it ----

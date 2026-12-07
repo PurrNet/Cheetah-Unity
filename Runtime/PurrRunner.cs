@@ -968,7 +968,9 @@ namespace PurrNet.Simulation.Unity
                     }
                     LastBuildSaid = text;
                 }
-                Debug.LogFormat(type, LogOption.NoStacktrace, this, "{0}", text);
+                // A build the match took in and went on with needs nothing fixed: the editor says it in the Scene and
+                // Game views (PurrBuild.Notify), and the Console has no line of it
+                if (kind != 3) Debug.LogFormat(type, LogOption.NoStacktrace, this, "{0}", text);
                 at += 8 + ((length + 3) & ~3u);
             }
         }

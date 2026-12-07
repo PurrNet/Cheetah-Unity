@@ -79,7 +79,7 @@ namespace PurrNet.Simulation.Editor
         static void Afresh()
         {
             Forget();
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", "purr: the next Play starts the game from its start");
+            PurrBuild.Notify("The next Play starts the game from its start"); // The menu's answer, in the Scene and Game views
         }
 
         [MenuItem(MenuPath, true)]
@@ -131,8 +131,7 @@ namespace PurrNet.Simulation.Editor
             Forget();
             said = "purr: the next Play starts the game from its start, as the match wasn't saved: " + why +
                    " (Project Settings > PurrNet Simulation > Resume the match in the next Play)";
-            SessionState.SetString(SavedKey, said);
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", said);
+            SessionState.SetString(SavedKey, said); // Kept (LastSavedSaid), and not said in the Console: nothing to fix
         }
 
         // A runner's game started in Play, with no frame of it run: the Play's first goes on from the saved match
@@ -162,7 +161,6 @@ namespace PurrNet.Simulation.Editor
                                "Project Settings > PurrNet Simulation > Resume the match in the next Play";
                     SessionState.SetBool(ResumedKey, true);
                     SessionState.SetString(SaidKey, said);
-                    Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, runner, "{0}", said);
                     PurrBuild.Notify("The match goes on from where Play was stopped");
                     return;
                 }
@@ -171,7 +169,7 @@ namespace PurrNet.Simulation.Editor
             Forget();
             var fresh = "purr: Play starts the game from its start, not from where the last Play was stopped: " + why;
             SessionState.SetString(SaidKey, fresh);
-            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, runner, "{0}", fresh);
+            PurrBuild.Notify("Play starts the game from its start: " + why); // Asked to go on, so told why not: over the views
         }
 
         // Why the saved match isn't one to go on with here, or null: what it was saved beside is what there is now

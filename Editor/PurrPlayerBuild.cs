@@ -107,6 +107,7 @@ namespace PurrNet.Simulation.Editor
             var options = context.BuildPlayerOptions;
             var kind = KindOf(options.target);
             Refuse(options.target, kind);
+            PurrToolchain.Wait(); // The package's own purr, where it is still being fetched: the build waits for it
             var purr = PurrSettings.Find(out var where);
             if (purr == null) throw new BuildFailedException("Purr: " + where);
             var folder = FolderOf(kind);

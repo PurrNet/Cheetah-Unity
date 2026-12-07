@@ -45,7 +45,6 @@ namespace PurrNet.Simulation.Editor
         const string PlayKey = "PurrNet.Simulation.Play";         // Play waits for that C# to compile
         const string StateKey = "PurrNet.Simulation.BuildState";  // How the last build went, in a line
         const string HeldKey = "PurrNet.Simulation.ScriptsHeld";  // Unity's script reload is held, by this, until Play ends
-        const string NotesKey = "PurrNet.Simulation.Notes";       // What the build said of the Inspector's listeners, unsaid
         const char Separator = '\u001e';
         const string TaskName = "PurrNet Simulation";
 
@@ -83,12 +82,7 @@ namespace PurrNet.Simulation.Editor
             {
                 unityCompiles = false;
                 Changed(false);
-                // A compile no reload follows (it failed, or the reload waits for Play's end) says them here; one that
-                // a reload follows loses this with the scripts, and the next load says them
-                EditorApplication.delayCall += SayNotes;
             };
-            // What the build said of the Inspector's listeners, now that Unity compiled the file it wrote
-            if (SessionState.GetString(NotesKey, "").Length > 0) EditorApplication.delayCall += SayNotes;
             // The scripts were compiled, or the editor opened: either may have changed what the game is
             due = true;
             // A hold that outlived its Play (the editor's scripts were loaded again some way this doesn't know of)
@@ -226,8 +220,9 @@ namespace PurrNet.Simulation.Editor
             // While the game plays, Unity says it compiles (isCompiling) from a script's change until the scripts are
             // loaded, which is Play's end where they wait for it: asked there is whether its compile goes on now
             if (EditorApplication.isUpdating || (EditorApplication.isPlaying ? unityCompiles : EditorApplication.isCompiling)) return;
-            // The package's own purr is being fetched: what is owed is built when it is here, which it says (Changed)
-            if (PurrToolchain.Fetching && PurrToolchain.Wanted) return;
+            // The package's own purr isn't here yet: it is fetched, begun here where the scripts have only just
+            // loaded, and what is owed is built when it is here, which it says (Changed). Nothing is an error meanwhile.
+            if (PurrToolchain.Coming()) return;
             if (EditorApplication.isPlaying)
             {
                 // The game plays: what changed is built as it would be outside Play, and the match takes the build
@@ -623,24 +618,20 @@ namespace PurrNet.Simulation.Editor
             if (errors.Count == 0) PurrLocalUses.Built();
         }
 
-        enum Kind { Progress, Note, Warning, Error }
+        enum Kind { Progress, Warning, Error }
 
-        // What the build says of the Inspector's listeners it compiles into the simulation or lets go, at the file it
-        // wrote: `Assets/Scripts/PurrListeners.g.cs: note: `Health.onDeath` is now wired to ...`
-        const string ListenersNote = "PurrListeners.g.cs: note: ";
-
-        // A compiler's error or warning says so, and a change of the Inspector's listeners is a note; the rest of what
-        // purr says is progress, and how the build went
+        // A compiler's error or warning says so; the rest of what purr says is progress, how the build went and its
+        // notes (`...PurrListeners.g.cs: note: `Health.onDeath` is now wired to ...`), none of which needs fixing
         static Kind KindOf(string message)
         {
             var first = message.Split('\n')[0];
             if (first.Contains(": error") || first.StartsWith("purr: can't", StringComparison.Ordinal) || first.Contains("FAILED")) return Kind.Error;
-            if (first.Contains(": warning")) return Kind.Warning;
-            return first.Contains(ListenersNote) ? Kind.Note : Kind.Progress;
+            return first.Contains(": warning") ? Kind.Warning : Kind.Progress;
         }
 
-        // The Console is the user's: only what needs fixing goes there. The last build's entries go as this one's
-        // come, so each is there once. `again`: the same ones, said again as Play is refused.
+        // The Console is the user's: only what needs fixing goes there (owner: "No logs should come unless they are
+        // useful"). The last build's entries go as this one's come, so each is there once. `again`: the same ones,
+        // said again as Play is refused.
         static void Say(IList<string> said, bool again)
         {
             RemoveLocated();
@@ -650,13 +641,6 @@ namespace PurrNet.Simulation.Editor
                 if (entry.Length == 0) continue;
                 var message = entry;
                 var kind = KindOf(message);
-                if (kind == Kind.Note)
-                {
-                    // Nothing to fix: one line in the Console once Unity compiled the file the build wrote, as the
-                    // Console's Clear on Recompile (on as Unity comes) takes away what was said before that compile
-                    if (!again) SessionState.SetString(NotesKey, SessionState.GetString(NotesKey, "") + Separator + message);
-                    continue;
-                }
                 var error = kind == Kind.Error;
                 var context = Locate(ref message, out var file, out var line, out var column);
                 if (error && PurrRequirements.Answers(message)) message += "\n(" + PurrRequirements.Offer + ")";
@@ -667,23 +651,6 @@ namespace PurrNet.Simulation.Editor
                 Debug.LogFormat(error ? LogType.Error : LogType.Warning, LogOption.NoStacktrace, context, "{0}", message);
             }
             if (again) Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}", "purr: the game has errors: fix them before Play (they're above)");
-        }
-
-        // What the build said of the Inspector's listeners it compiles into the simulation or lets go, each a line in
-        // the Console at the file it wrote, which stays with the build's own entries gone (it says what changed, once)
-        static void SayNotes()
-        {
-            var notes = SessionState.GetString(NotesKey, "");
-            if (notes.Length == 0 || EditorApplication.isCompiling) return;
-            SessionState.EraseString(NotesKey);
-            foreach (var message in notes.Split(Separator))
-            {
-                var at = message.IndexOf(ListenersNote, StringComparison.Ordinal);
-                if (at < 0) continue;
-                var written = message.Substring(0, at + ListenersNote.Length - ": note: ".Length).Replace('\\', '/');
-                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(written), "{0}",
-                    "purr: " + message.Substring(at + ListenersNote.Length));
-            }
         }
 
         // Unity's own compiler messages (internal, through reflection): an entry with a file and line of its own, as
