@@ -35,4 +35,57 @@ namespace PurrNet.Simulation.Unity
         // The game is ending: send what the match wrote (its goodbyes are in NetworkOut) and stop.
         void Stop(PurrRunner runner);
     }
+
+    // A network that also says when the game starts, and how: PurrNet's connection, on which a machine has no match
+    // before it is a server or a client its server let in. A runner whose network is one waits, with no game
+    // running (PurrRunner.Waiting), and asks each frame.
+    public interface IPurrNetworkStart
+    {
+        // null while nothing starts; else what the game starts with, as the runner's Arguments say it: "--host"
+        // for this machine's own match that takes players, "--join <text>" for another's, "" to play alone.
+        // Asked on the main thread, each frame while the runner waits and once as the game is made.
+        string Start { get; }
+    }
+
+    // A network that loads Unity's scenes too: PurrNet's scene module, which numbers each scene for the networked
+    // objects in it and has a server's players load what the server did. A runner whose network is one loads and
+    // unloads none of the match's scenes itself while that network says they are its own, and is told of each scene
+    // the network has loaded (PurrRunner.SceneCame).
+    public interface IPurrNetworkScenes
+    {
+        // The match has the scene at `path` and no open scene shows it. True: the network sees to it. `began`: it
+        // began loading it on this machine now, and the scene shows the match's as Unity says it loaded; without,
+        // the server's network loads it and this machine's is told, or it can't be loaded and the Console says why.
+        // False: the runner loads it, as with no such network.
+        bool Load(PurrRunner runner, string path, out bool began);
+
+        // The match's scene went, and `scene` showed it. True: the network sees to it. `began`: it began unloading
+        // it here now; without, it stays (the server's network unloads it and this machine's is told, or it is one
+        // the network keeps), and shows the next of the match's scenes that is this one. False: the runner unloads it.
+        bool Unload(PurrRunner runner, UnityEngine.SceneManagement.Scene scene, out bool began);
+
+        // `scene`, which showed one of the match's, was unloaded and the runner didn't ask. True: the network did,
+        // on the machine that runs the match, and the match has that scene no more (UnityEngine.CloseScene). False:
+        // the match still has it, and it is loaded again.
+        bool Unloaded(PurrRunner runner, UnityEngine.SceneManagement.Scene scene);
+    }
+
+    // A network with players of its own: PurrNet's connection, whose PlayerID each player of the match is in plain C#
+    // (PurrRunner.PlayerOf), by the number the network gave as the player was let in. On a network that is none
+    // (a match played alone, a transport by itself) a player's PurrNet id is its place in the match.
+    public interface IPurrNetworkPlayers
+    {
+    }
+
+    // A network with objects of its own on the GameObjects that show the match's entities: PurrNet's
+    // NetworkIdentity components, which that network spawns for the entity's GameObject and despawns as it lets it
+    // go. Called as a GameObject starts and stops showing an entity, never each frame.
+    public interface IPurrNetworkViews
+    {
+        // `view`'s GameObject shows a match entity from now on (view.Entity)
+        void Bound(PurrRunner runner, PurrEntity view);
+
+        // ...and no more: before it sleeps, goes back to a pool or is destroyed. Also as the game ends.
+        void Unbound(PurrRunner runner, PurrEntity view);
+    }
 }

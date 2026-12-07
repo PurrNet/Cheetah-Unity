@@ -52,7 +52,7 @@ namespace PurrNet.Simulation.CodeGen
         const string Space = "PurrNet.Simulation";
         const string Base = Space + ".SimulatedIdentity";
         // IdentityWeave's: how a value is laid out against C#'s
-        const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsList = 16, InLocal = 32;
+        const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsList = 16, InLocal = 32;
         const string ListName = "System.Collections.Generic.List`1";
         const string ShownKinds = "numbers, bools, enums, text, Unity's and Unity.Mathematics' vectors, Entity, references to other simulated classes, the game's ScriptableObject assets, lists of those but text, and structs of them";
 
@@ -80,7 +80,7 @@ namespace PurrNet.Simulation.CodeGen
             public State Of;
             public FieldDefinition[] Path;    // The fields down to it, the class's own first
             public string Name;               // In the schema, a struct's by its path: stats.speed
-            public int Kind = AsNone;         // AsBytes, AsWhole, AsText, AsReference or AsRow: a list's, each element's
+            public int Kind = AsNone;         // AsBytes, AsWhole, AsText, AsReference, AsRow or AsPlayer: a list's, each element's
             public int Size;                  // Its bytes, where they are the same everywhere; -1: asked of the runtime (sizeof)
             public MetadataType Whole;        // An enum's own number
             public TypeReference Type;        // The value's type: a list's, each element's
@@ -638,6 +638,12 @@ namespace PurrNet.Simulation.CodeGen
             size = Number(type.MetadataType);
             if (size > 0) return AsBytes;
             if (type.MetadataType == MetadataType.String) return AsText;
+            // A player: PurrNet's PlayerID in C#, its place in the match in the packet (IdentityWeave.Player, PlaceOf)
+            if (type.Namespace == "PurrNet" && type.Name == "PlayerID" && !type.IsNested)
+            {
+                size = 0;
+                return AsPlayer;
+            }
             if (!type.IsValueType || type.IsGenericInstance || type.IsGenericParameter) return AsNone;
             var found = Resolve(type);
             if (found == null) return AsNone;
@@ -1103,6 +1109,9 @@ namespace PurrNet.Simulation.CodeGen
                         case AsRow:
                             il.Emit(OpCodes.Call, Generic("Row", 2, leaf.Type));
                             break;
+                        case AsPlayer:
+                            il.Emit(OpCodes.Call, Api("Player", 2));
+                            break;
                         default:
                             Current(il, one, leaf);
                             il.Emit(OpCodes.Call, Api("Text", 3));
@@ -1295,6 +1304,13 @@ namespace PurrNet.Simulation.CodeGen
                 il.Emit(OpCodes.Shl);
                 il.Emit(OpCodes.Call, Generic("Row", 2, type));
                 break;
+            case AsPlayer:
+                // IdentityWeave.Player(element, stride << 24): the player PurrNet has at the place the list has there
+                il.Emit(OpCodes.Ldloc, locals.Stride);
+                il.Emit(OpCodes.Ldc_I4, 24);
+                il.Emit(OpCodes.Shl);
+                il.Emit(OpCodes.Call, Api("Player", 2));
+                break;
             default:
                 il.Emit(OpCodes.Ldc_I4_0);
                 had();
@@ -1363,6 +1379,10 @@ namespace PurrNet.Simulation.CodeGen
                         break;
                     case AsRow:
                         il.Emit(OpCodes.Call, Generic("RowOf", 1, leaf.Type));
+                        il.Emit(OpCodes.Call, Api("Whole", 3));
+                        break;
+                    case AsPlayer:
+                        il.Emit(OpCodes.Call, Api("PlaceOf", 1));
                         il.Emit(OpCodes.Call, Api("Whole", 3));
                         break;
                     default:
@@ -1563,6 +1583,14 @@ namespace PurrNet.Simulation.CodeGen
                     il.Emit(OpCodes.Call, Generic("RowOf", 1, value.Parameter.ParameterType));
                     il.Emit(OpCodes.Call, Api("Put", 3, "System.Int64"));
                     break;
+                case AsPlayer:
+                    // IdentityWeave.Put(command, k, IdentityWeave.PlaceOf(value)): the player's place in the match
+                    il.Emit(OpCodes.Ldloc, command);
+                    il.Emit(OpCodes.Ldc_I4, k);
+                    il.Emit(OpCodes.Ldarg, value.Parameter);
+                    il.Emit(OpCodes.Call, Api("PlaceOf", 1));
+                    il.Emit(OpCodes.Call, Api("Put", 3, "System.Int64"));
+                    break;
                 }
             }
             // IdentityWeave.Send(command, this | target | default(Entity));
@@ -1591,7 +1619,8 @@ namespace PurrNet.Simulation.CodeGen
         }
 
         // Whether a parameter is what the match hands a command's code, as the lowering reads it: the World, a query,
-        // a component, a singleton, an input or a scene, and the API's own values but a PlayerID and an Entity
+        // a component, a singleton, an input or a scene, and the API's own values but an Entity (a PlayerID is
+        // PurrNet's, and what the caller sends)
         bool Handed(TypeReference type)
         {
             var element = type.IsGenericInstance ? ((GenericInstanceType)type).ElementType : type;
@@ -1606,7 +1635,7 @@ namespace PurrNet.Simulation.CodeGen
                     if (name.Namespace == Space && (name.Name == "IComponent" || name.Name == "ISingleton" || name.Name == "IInput" || name.Name == "IScene")) return true;
                 }
             }
-            return found.IsValueType && !found.IsEnum && found.Module.Assembly.Name.Name == ApiAssembly && (found.Namespace == Space || found.Namespace == Space + ".Builtins") && found.Name != "PlayerID" && found.Name != "Entity";
+            return found.IsValueType && !found.IsEnum && found.Module.Assembly.Name.Name == ApiAssembly && (found.Namespace == Space || found.Namespace == Space + ".Builtins") && found.Name != "Entity";
         }
 
         void Strings(ILProcessor il, List<string> texts)

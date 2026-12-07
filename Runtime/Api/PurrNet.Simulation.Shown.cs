@@ -252,5 +252,15 @@ namespace PurrNet.Simulation
             int offset = at[value];
             return new Entity((ulong)Marshal.ReadInt64(bytes, offset), (ulong)Marshal.ReadInt64(bytes, offset + 8));
         }
+
+        /// <summary>
+        /// A player, carried as its place in the match: the player PurrNet has there as the world this frame shows
+        /// has it, PurrNet's default (its server) for none.
+        /// </summary>
+        public PlayerID Player(int value)
+        {
+            var host = IdentityHost.Current;
+            return host == null ? default : host.Player((uint)Marshal.ReadInt32(bytes, at[value]));
+        }
     }
 }

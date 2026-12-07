@@ -4,7 +4,8 @@
     "references": [
         "PurrNet.Simulation.Runtime",
         "PurrNet.Simulation.Api",
-        "Unity.Mathematics"
+        "Unity.Mathematics",
+        "PurrNet.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

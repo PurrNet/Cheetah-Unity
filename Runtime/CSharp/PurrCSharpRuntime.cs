@@ -42,6 +42,20 @@ namespace PurrNet.Simulation.Unity
                         ? "there is no enabled PurrRunner (Play makes one for a scene that has simulated classes; a scene without them needs a PurrRunner component on a GameObject), or this was before it started. Call it from Start or later."
                         : "the PurrRunner is there and its game didn't start (the Console says why, above this)."));
             }
+            // A player is named by the id PurrNet has for it (PlainCSharp.Number), and the session by its place in
+            // the match
+            if (kind == (int)PurrRequest.Kick || kind == (int)PurrRequest.Ban || kind == (int)PurrRequest.Unban)
+            {
+                var place = runner.PlaceOf(new PlayerID(number, false));
+                if (place == 0)
+                {
+                    throw new global::System.ArgumentException(
+                        $"{member} was given PurrNet's player {number}, who is no player of the match this machine runs: pass " +
+                        "one the match has (a simulated PlayerID field, read in plain C#; PlayerJoined's player), while it " +
+                        "is in the match.", "player");
+                }
+                number = place;
+            }
             runner.Ask((PurrRequest)kind, member, text, number);
         }
 

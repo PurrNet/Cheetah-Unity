@@ -56,13 +56,14 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte, byte> networkPeerFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte> networkFailedFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte> networkPlaceFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, void> networkSelfFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint> networkInFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> networkOutFn;
         delegate* unmanaged[Cdecl]<uint> abiFn;
         delegate* unmanaged[Cdecl]<IntPtr> builtByFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 41;
+        public const uint Abi = 43;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -283,6 +284,7 @@ namespace PurrNet.Simulation.Unity
             networkPeerFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte, byte>)Find("purr_embed_network_peer");
             networkFailedFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte>)Find("purr_embed_network_failed");
             networkPlaceFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte*, byte>)Find("purr_embed_network_place");
+            networkSelfFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, void>)Find("purr_embed_network_self");
             networkInFn =(delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint>)Find("purr_embed_network_in");
             networkOutFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_network_out");
             builtByFn = (delegate* unmanaged[Cdecl]<IntPtr>)Find("purr_embed_built_by");
@@ -292,7 +294,7 @@ namespace PurrNet.Simulation.Unity
                 || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null
                 || localObjectFn == null || localValueFn == null || checkpointSaveFn == null || checkpointGoFn == null
                 || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
-                || networkFailedFn == null || networkPlaceFn == null || networkInFn == null || networkOutFn == null || builtByFn == null)
+                || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null || builtByFn == null)
             {
                 Debug.LogError($"Purr: {LibraryName} lacks some of purr/embed.h's functions: rebuild it with this purr.");
                 return false;
@@ -360,6 +362,7 @@ namespace PurrNet.Simulation.Unity
         public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => (byte)PurrWebNetworkPeer(serial, peer, connected);
         public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => (byte)PurrWebNetworkFailed(serial, reason, message);
         public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => (byte)PurrWebNetworkPlace(serial, peer, where);
+        public void NetworkSelf(IntPtr embed, uint number) => PurrWebNetworkSelf(number);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => PurrWebNetworkIn(serial, records, size);
         public byte* NetworkOut(IntPtr embed, uint* size) => PurrWebNetworkOut(size);
 
@@ -391,6 +394,7 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern int PurrWebNetworkPeer(uint serial, uint peer, byte connected);
         [DllImport("__Internal")] static extern int PurrWebNetworkFailed(uint serial, uint reason, byte* message);
         [DllImport("__Internal")] static extern int PurrWebNetworkPlace(uint serial, uint peer, byte* where);
+        [DllImport("__Internal")] static extern void PurrWebNetworkSelf(uint number);
         [DllImport("__Internal")] static extern uint PurrWebNetworkIn(uint serial, byte* records, uint size);
         [DllImport("__Internal")] static extern byte* PurrWebNetworkOut(uint* size);
 
@@ -435,6 +439,7 @@ namespace PurrNet.Simulation.Unity
         public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => purr_embed_network_peer(embed, serial, peer, connected);
         public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => purr_embed_network_failed(embed, serial, reason, message);
         public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => purr_embed_network_place(embed, serial, peer, where);
+        public void NetworkSelf(IntPtr embed, uint number) => purr_embed_network_self(embed, number);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => purr_embed_network_in(embed, serial, records, size);
         public byte* NetworkOut(IntPtr embed, uint* size) => purr_embed_network_out(embed, size);
 
@@ -473,6 +478,7 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern byte purr_embed_network_peer(IntPtr embed, uint serial, uint peer, byte connected);
         [DllImport("__Internal")] static extern byte purr_embed_network_failed(IntPtr embed, uint serial, uint reason, byte* message);
         [DllImport("__Internal")] static extern byte purr_embed_network_place(IntPtr embed, uint serial, uint peer, byte* where);
+        [DllImport("__Internal")] static extern void purr_embed_network_self(IntPtr embed, uint number);
         [DllImport("__Internal")] static extern uint purr_embed_network_in(IntPtr embed, uint serial, byte* records, uint size);
         [DllImport("__Internal")] static extern byte* purr_embed_network_out(IntPtr embed, uint* size);
 
@@ -543,6 +549,7 @@ namespace PurrNet.Simulation.Unity
         public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => networkPeerFn(embed, serial, peer, connected);
         public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => networkFailedFn(embed, serial, reason, message);
         public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => networkPlaceFn(embed, serial, peer, where);
+        public void NetworkSelf(IntPtr embed, uint number) => networkSelfFn(embed, number);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => networkInFn(embed, serial, records, size);
         public byte* NetworkOut(IntPtr embed, uint* size) => networkOutFn(embed, size);
 #endif

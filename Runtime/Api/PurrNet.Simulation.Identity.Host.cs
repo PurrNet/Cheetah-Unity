@@ -91,6 +91,11 @@ namespace PurrNet.Simulation
         // The simulated classes on the GameObject that shows `entity` this frame: null where none shows it
         internal abstract SimulatedIdentity[] Beside(Entity entity);
 
+        // The player PurrNet has at a place of the match (PurrNet's server for none), and a PurrNet player's place in
+        // the match (0 for none): what plain C# reads of a simulated PlayerID, and what it hands the match
+        internal abstract PlayerID Player(uint place);
+        internal abstract uint Place(PlayerID player);
+
         // `entity`'s component `T` this frame, a struct of the game's: false, `value` as it was, where it has none
         internal abstract bool Find<T>(Entity entity, ref T value) where T : struct;
 
@@ -488,9 +493,10 @@ namespace PurrNet.Simulation
                 // element is, the schema says by its bytes alone
                 if (kind != "list" || size != 8) return $"is a list in C#, and the running game has it as {Told(kind, size)}";
                 var fits = value == IdentityWeave.AsWhole || value == IdentityWeave.AsRow ? element == 1 || element == 2 || element == 4 || element == 8
+                    : value == IdentityWeave.AsPlayer ? element == 4
                     : value == IdentityWeave.AsReference ? element == 16
                     : element == bytes && element > 0 && element < 128;
-                if (!fits) return $"is a list of {(value == IdentityWeave.AsWhole ? "an enum" : value == IdentityWeave.AsRow ? "assets" : value == IdentityWeave.AsReference ? "references" : bytes + " bytes each")} in C#, and the running game has it as {purr ?? "a list"} of {element} bytes each";
+                if (!fits) return $"is a list of {(value == IdentityWeave.AsWhole ? "an enum" : value == IdentityWeave.AsRow ? "assets" : value == IdentityWeave.AsPlayer ? "players" : value == IdentityWeave.AsReference ? "references" : bytes + " bytes each")} in C#, and the running game has it as {purr ?? "a list"} of {element} bytes each";
                 at = from | element << 24;
                 return null;
             }
@@ -508,6 +514,11 @@ namespace PurrNet.Simulation
             case IdentityWeave.AsRow:
                 // A data type's value is its row's number, as wide as the type's rows need (an enum's, in the schema)
                 if (kind != "enum" || (size != 1 && size != 2 && size != 4)) return $"is an asset of a ScriptableObject of the game's in C#, and the running game has it as {Told(kind, size)}";
+                at = from | size << 24;
+                return null;
+            case IdentityWeave.AsPlayer:
+                // A player is its place in the match, four bytes, which plain C# reads as a whole number
+                if (purr != "PlayerID" || size != 4) return $"is a PlayerID in C#, and the running game has it as {Told(kind, size)}";
                 at = from | size << 24;
                 return null;
             case IdentityWeave.AsReference:
@@ -636,6 +647,7 @@ namespace PurrNet.Simulation
         public const int AsNone = 3;      // What plain C# isn't shown and a call can't pass
         public const int AsReference = 4; // An entity: the simulated class of that type on the GameObject showing it
         public const int AsRow = 5;       // A row of a data type, of the schema's own width: the ScriptableObject asset the build baked it from
+        public const int AsPlayer = 6;    // A player's place in the match: the PlayerID PurrNet has for it
         public const int Value = 15;      // ...those, in a kind
         public const int AsList = 16;     // With one of them: a List<T> of such values
         public const int InLocal = 32;    // The field is [Local]: among the component's local fields
@@ -755,6 +767,26 @@ namespace PurrNet.Simulation
             var assets = IdentityRows<T>.Of(host);
             var number = (ulong)Integer(row, at);
             return number < (ulong)assets.Length ? assets[number] : null;
+        }
+
+        /// <summary>
+        /// A player, by its place in the match at `at` (its offset, its width above) in a row: the player PurrNet has
+        /// there, as the match's world has it this frame. PurrNet's default, its server, for none.
+        /// </summary>
+        public static PlayerID Player(IntPtr row, int at)
+        {
+            var host = IdentityHost.Current;
+            return host == null ? default : host.Player((uint)Integer(row, at));
+        }
+
+        /// <summary>
+        /// The place in the match of a player PurrNet has, for a command or the [Local] fields being written: 0,
+        /// none, for PurrNet's server and for a player the match hasn't.
+        /// </summary>
+        public static long PlaceOf(PlayerID player)
+        {
+            var host = IdentityHost.Current;
+            return host == null ? 0 : host.Place(player);
         }
 
         /// <summary>
@@ -1011,15 +1043,16 @@ namespace PurrNet.Simulation
             if (type < 0 || what != "command") why = $"the running game has no command `{command.Name}`";
             for (var i = 0; why == null && i < command.Fields.Length; i++)
             {
-                if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out _)) why = $"the running game's `{command.Name}` takes no `{command.Fields[i]}`";
+                if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out var purr)) why = $"the running game's `{command.Name}` takes no `{command.Fields[i]}`";
                 else if (offset < 0 || size <= 0 || offset + size > command.Size) why = $"`{command.Fields[i]}` is past the command's value in the running game";
                 else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a value a call from plain C# can't pass yet (numbers, bools, enums, text, vectors, Entity and the game's ScriptableObject assets are passed)";
                 else if (command.Kinds[i] == AsText ? kind != "text" || size != 8
                          : command.Kinds[i] == AsWhole ? (kind != "enum" && kind != "int") || (size != 1 && size != 2 && size != 4 && size != 8)
                          : command.Kinds[i] == AsRow ? kind != "enum" || (size != 1 && size != 2 && size != 4)
+                         : command.Kinds[i] == AsPlayer ? purr != "PlayerID" || size != 4
                          : kind == "text" || kind == "list" || kind == "struct" || size != command.Sizes[i])
                     why = $"`{command.Fields[i]}` is {kind} of {size} bytes in the running game, which isn't what C# passes";
-                else command.At[i] = command.Kinds[i] == AsWhole || command.Kinds[i] == AsRow ? offset | size << 24 : offset;
+                else command.At[i] = command.Kinds[i] == AsWhole || command.Kinds[i] == AsRow || command.Kinds[i] == AsPlayer ? offset | size << 24 : offset;
             }
             if (why == null)
             {

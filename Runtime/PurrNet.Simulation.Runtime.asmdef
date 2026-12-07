@@ -2,7 +2,8 @@
     "name": "PurrNet.Simulation.Runtime",
     "rootNamespace": "PurrNet.Simulation.Unity",
     "references": [
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "PurrNet.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

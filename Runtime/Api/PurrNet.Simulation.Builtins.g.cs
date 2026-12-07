@@ -707,7 +707,7 @@ namespace PurrNet.Simulation
         /// Sends a player on another machine out of the match this machine runs. They get <c>Disconnected</c> with
         /// <c>Kicked</c> and <c>message</c>, and <c>PlayerLeft</c> follows.
         /// </summary>
-        public static void Kick(PlayerID player, string message = "") => PlainCSharp.Ask(PlainCSharp.Kick, "Session.Kick", message, player.Number);
+        public static void Kick(PlayerID player, string message = "") => PlainCSharp.Ask(PlainCSharp.Kick, "Session.Kick", message, PlainCSharp.Number(player));
 
         /// <summary>
         /// Sends every player on another machine out of the match this machine runs, with <c>message</c>.
@@ -717,12 +717,12 @@ namespace PurrNet.Simulation
         /// <summary>
         /// Kicks a player of the match this machine runs and keeps them out for the rest of it.
         /// </summary>
-        public static void Ban(PlayerID player, string message = "") => PlainCSharp.Ask(PlainCSharp.Ban, "Session.Ban", message, player.Number);
+        public static void Ban(PlayerID player, string message = "") => PlainCSharp.Ask(PlainCSharp.Ban, "Session.Ban", message, PlainCSharp.Number(player));
 
         /// <summary>
         /// Lifts <c>Session.Ban</c>: the player can join the match again, as the same player, while it's open.
         /// </summary>
-        public static void Unban(PlayerID player) => PlainCSharp.Ask(PlainCSharp.Unban, "Session.Unban", null, player.Number);
+        public static void Unban(PlayerID player) => PlainCSharp.Ask(PlainCSharp.Unban, "Session.Unban", null, PlainCSharp.Number(player));
 
         /// <summary>
         /// Joins the match in the room with <c>code</c>, its host's <c>Session.room</c>. It leaves the match it's in

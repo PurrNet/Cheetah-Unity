@@ -28,6 +28,10 @@ namespace PurrNet.Simulation
         // can't, its text (a room's code, an address, a message; null for none) and its number (a port, or a player)
         internal static Action<int, string, string, uint> Requests;
 
+        // A player as Session's requests name one from plain C#: PurrNet's id of it, which what takes the request
+        // finds the match's player by (0 for none: PurrNet's server is no player of a match)
+        internal static int Number(PlayerID player) => unchecked((int)(uint)player.id.value);
+
         internal static void Ask(int kind, string member, string text = null, int number = 0)
         {
             var requests = Requests;
@@ -52,9 +56,9 @@ namespace PurrNet.Simulation
             if ((kind == Kick || kind == Ban || kind == Unban) && number == 0)
             {
                 throw new ArgumentException(
-                    $"{member} was given no player: a PlayerID that is its type's default names none. Pass a player of the " +
-                    "match this machine runs, as the simulation's data has it (a component's PlayerID field, read through " +
-                    "its GameObject).", "player");
+                    $"{member} was given no player: a PlayerID that is its type's default is PurrNet's server, which is no " +
+                    "player of a match. Pass a player of the match this machine runs, as the simulation's data has it (a " +
+                    "simulated class's PlayerID field, read in plain C#).", "player");
             }
             requests(kind, member, text, unchecked((uint)number));
         }

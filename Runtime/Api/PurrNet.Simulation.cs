@@ -191,24 +191,9 @@ namespace PurrNet.Simulation
         public override int GetHashCode() => unchecked(birth.GetHashCode() * 397 ^ lineage.GetHashCode());
     }
 
-    // [Serializable] as Entity is: a player of a match that is running, with nothing Unity saves
-    [Serializable]
-    public struct PlayerID : IEquatable<PlayerID>
-    {
-        readonly uint value;
-
-        PlayerID(uint value) => this.value = value;
-
-        // The player's number in its match, 0 for no player: what Session.Kick asks by where plain C# calls it
-        // (PurrNet.Simulation.PlainCSharp.cs)
-        internal int Number => unchecked((int)value);
-
-        public static bool operator ==(PlayerID a, PlayerID b) => a.value == b.value;
-        public static bool operator !=(PlayerID a, PlayerID b) => a.value != b.value;
-        public bool Equals(PlayerID other) => value == other.value;
-        public override bool Equals(object other) => other is PlayerID p && p.value == value;
-        public override int GetHashCode() => (int)value;
-    }
+    // A player of a match is PurrNet's own PlayerID (`using PurrNet;`): there is no type for one here. Simulated
+    // code holds, compares and keys by one; what it reads of one in plain C# is the player PurrNet has
+    // (notes/csharp/players.md).
 
     // What match code does to the world: `using static PurrNet.Simulation.Match;`. A component is a struct that implements
     // IComponent, or a simulated identity (a class, whose `new` here is the component's value).

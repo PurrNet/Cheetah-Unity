@@ -798,8 +798,9 @@ namespace PurrNet.Simulation.Unity
             }
             // A transport beside the runner is the match's, whatever else the scene has
             if (runner.TryGetComponent(out GenericTransport beside) && beside.enabled) return Add(runner, beside);
-            // PurrNet's own manager runs its transport itself: the match has one of its own, named on a Match Transport
-            if (UnityEngine.Object.FindAnyObjectByType<NetworkManager>() != null) return null;
+            // PurrNet's own manager runs its transport itself, and the match goes on its connection
+            var manager = NetworkManager.main != null ? NetworkManager.main : UnityEngine.Object.FindAnyObjectByType<NetworkManager>();
+            if (manager != null) return new PurrManagerNetwork(manager);
             GenericTransport only = null;
             var count = 0;
             foreach (var t in UnityEngine.Object.FindObjectsByType<GenericTransport>(FindObjectsSortMode.None))

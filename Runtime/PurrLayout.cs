@@ -59,8 +59,9 @@ namespace PurrNet.Simulation.Unity
                 var nested = inner != null && field.FieldType.IsValueType && !field.FieldType.IsPrimitive && !field.FieldType.IsEnum &&
                              field.FieldType.Namespace != "UnityEngine" && !IsNullable(field.FieldType);
                 // Text, lists and what holds them are handles in the schema's bytes and references in C#: read and
-                // written by what they hold, never copied into one
-                if (!UnsafeUtility.IsUnmanaged(field.FieldType) && !nested)
+                // written by what they hold, never copied into one. A player the same: the match's place of it in
+                // the schema's bytes, PurrNet's PlayerID in C# (PurrPlayerCodec)
+                if ((!UnsafeUtility.IsUnmanaged(field.FieldType) || field.FieldType == typeof(PlayerID)) && !nested)
                 {
                     var made = held != null ? PurrHeld.Make(field.FieldType, purr.type, purr.element, schema, path + "." + field.Name) : null;
                     if (made == null)
@@ -295,6 +296,10 @@ namespace PurrNet.Simulation.Unity
             {
                 if (purr == "string") made = new PurrTextCodec();
             }
+            else if (cs == typeof(PlayerID))
+            {
+                if (purr == "PlayerID") made = new PurrPlayerCodec();
+            }
             else if (cs.IsGenericType && cs.GetGenericTypeDefinition() == typeof(List<>) && Generic(purr, "List", out var args) && args.Count == 1)
             {
                 var e = cs.GetGenericArguments()[0];
@@ -403,6 +408,30 @@ namespace PurrNet.Simulation.Unity
         }
 
         internal override bool Same(in string a, in string b) => PurrSame.Text(a, b);
+    }
+
+    // A player: the match's place of it (Purr's PlayerID, 4 bytes) read as the player PurrNet has there, and
+    // PurrNet's written as its place (PurrRunner.Players.cs, notes/csharp/players.md)
+    internal sealed unsafe class PurrPlayerCodec : PurrCodec<PlayerID>
+    {
+        [Preserve]
+        public PurrPlayerCodec()
+        {
+            Size = 4;
+        }
+
+        internal override PlayerID Read(byte* at, PurrPacket packet, PurrRunner runner, PlayerID had)
+        {
+            if (at == null) return default;
+            return runner != null ? runner.PlayerOf(*(uint*)at) : PurrRunner.PlayerAt(*(uint*)at);
+        }
+
+        internal override void Write(in PlayerID value, byte* at, PurrLocalWriter writer, int offset)
+        {
+            *(uint*)at = PurrRunner.PlaceAt(value);
+        }
+
+        internal override bool Same(in PlayerID a, in PlayerID b) => a == b;
     }
 
     // A value whose bytes are Purr's as they are (a number, a vector, an entity, an enum)
@@ -783,7 +812,14 @@ namespace PurrNet.Simulation.Unity
                     }
                     return $"is a {field.type}, and a {value.GetType().Name} was given";
                 }
-                // A struct laid out as Purr's is: vectors, colors, quaternions, a PlayerID, an Entity
+                // A player: PurrNet's, sent as its place in the match
+                if (value is PlayerID player)
+                {
+                    if (field.type != "PlayerID" || field.size != 4) return $"is a {field.type}, and a PlayerID was given";
+                    *(uint*)at = PurrRunner.PlaceAt(player);
+                    return null;
+                }
+                // A struct laid out as Purr's is: vectors, colors, quaternions, an Entity
                 var size = System.Runtime.InteropServices.Marshal.SizeOf(value.GetType());
                 if (size != field.size) return $"is a {field.type} of {field.size} bytes, and a {value.GetType().Name} of {size} was given";
                 System.Runtime.InteropServices.Marshal.StructureToPtr(value, (IntPtr)at, false);
@@ -816,12 +852,16 @@ namespace PurrNet.Simulation.Unity
     // What dev.purrnet.simulation.generated's readers call
     public static unsafe class PurrConvert
     {
-        // A value as another type of its size, bit for bit: a layout's Vector2 as Unity.Mathematics' float2, a uint as
-        // a PlayerID
+        // A value as another type of its size, bit for bit: a layout's Vector2 as Unity.Mathematics' float2
         public static To Bits<From, To>(From value) where From : unmanaged where To : unmanaged
         {
             return sizeof(From) == sizeof(To) ? *(To*)&value : default;
         }
+
+        // A player's place in the match as the player PurrNet has there, and back (PurrRunner.Players.cs)
+        public static PlayerID Player(uint place, PurrRunner runner) => runner != null ? runner.PlayerOf(place) : PurrRunner.PlayerAt(place);
+
+        public static uint Place(PlayerID player) => PurrRunner.PlaceAt(player);
 
         // A value of any type of the schema's (Purr's own built-in structs, as PurrNet.Simulation.Api has them) from its bytes
         public static T Value<T>(byte* bytes, uint size, PurrPacket packet, PurrRunner runner)

@@ -292,6 +292,12 @@ var PurrWebLibrary = {
         return x.purr_unity_network_place(serial, peer, at);
     },
 
+    PurrWebNetworkSelf__deps: ['$PurrWeb'],
+    PurrWebNetworkSelf: function (number) {
+        var x = PurrWeb.program();
+        if (x) x.purr_unity_network_self(number);
+    },
+
     PurrWebNetworkIn__deps: ['$PurrWeb'],
     PurrWebNetworkIn: function (serial, records, size) {
         var x = PurrWeb.program();

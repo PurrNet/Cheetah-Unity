@@ -256,6 +256,38 @@ namespace PurrNet.Simulation.Unity
             new GameObject("Purr").AddComponent<PurrRunner>();
         }
 
+        // A project that starts in a scene with no simulated object (a menu) has no runner as Play starts. Where a
+        // network that says when the game starts is there (PurrNet's NetworkManager: NetworkStarts, which the
+        // package's PurrNet assembly sets), one is made as the first scene with simulated objects is loaded, in the
+        // editor and in a player. Simulates is the C# side's: a scene has an object of a simulated class.
+        internal static Func<bool> NetworkStarts;
+        internal static Func<UnityEngine.SceneManagement.Scene, bool> Simulates;
+        // The C# side's too: the nearest object, a component's own or one above it, with a simulated class, or null.
+        // What a network with objects of its own on the match's GameObjects asks (IPurrNetworkViews).
+        internal static Func<Component, GameObject> SimulatedOver;
+        static readonly List<GameObject> laterRoots = new List<GameObject>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void RunnerForLaterScenes()
+        {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= LaterScene;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += LaterScene;
+        }
+
+        static void LaterScene(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            if (!Application.isPlaying || Current != null || NetworkStarts == null || !NetworkStarts()) return;
+            if (FindAnyObjectByType<PurrRunner>() != null) return;
+            var simulated = Simulates != null && Simulates(scene);
+            if (!simulated)
+            {
+                scene.GetRootGameObjects(laterRoots);
+                foreach (var root in laterRoots) simulated |= root.GetComponentInChildren<PurrEntity>(true) != null;
+                laterRoots.Clear();
+            }
+            if (simulated) new GameObject("Purr").AddComponent<PurrRunner>();
+        }
+
         void OnEnable()
         {
             if (Current != null && Current != this)
@@ -267,13 +299,30 @@ namespace PurrNet.Simulation.Unity
                 return;
             }
             Current = this;
+            // The match decides which of the project's scenes are loaded: this goes on whichever it unloads
+            if (Application.isPlaying && transform.parent == null) DontDestroyOnLoad(gameObject);
+            // A network that says when the game starts (PurrNet's connection): nothing runs until it does
+            if (network is UnityEngine.Object gone && gone == null) network = null; // One that was destroyed
+            network ??= FindOwnNetwork();
+            waiting = Application.isPlaying && network is IPurrNetworkStart when && when.Start == null;
+            if (!waiting) Begin();
+        }
+
+        bool waiting; // For the network to say how the game starts
+
+        /// <summary>
+        /// The runner is there and no game runs: its network says when one does (PurrNet's connection, before the
+        /// NetworkManager is a server or a client its server let in, and again after that ended).
+        /// </summary>
+        public bool Waiting => waiting;
+
+        void Begin()
+        {
             PhysicsStart(); // Unity's own physics stopped, unless the project has its own (PurrRunner.Physics.cs)
             Physics2DStart(); // ...and its 2D physics (PurrRunner.Physics2D.cs)
             PurrComponent.StartOver(); // What's read is this runner's to find out
             PurrSingletonComponent.StartOver(); // Local singletons' components a scene has are written into this game
             refused.Clear(); // A game started again says its refused writes again
-            // The match decides which of the project's scenes are loaded: this goes on whichever it unloads
-            if (Application.isPlaying && transform.parent == null) DontDestroyOnLoad(gameObject);
             scenesOpen.Clear();
             scenesStarted.Clear();
             for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
@@ -286,6 +335,8 @@ namespace PurrNet.Simulation.Unity
             sceneOf.Clear();
             sceneLoads.Clear();
             scenesKept.Clear();
+            scenesTold.Clear();
+            scenesClosing.Clear();
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += SceneLoaded;
             UnityEngine.SceneManagement.SceneManager.sceneUnloaded += SceneUnloaded;
             library = PurrLibrary.Open(PurrLibrary.BuildFolder);
@@ -295,6 +346,7 @@ namespace PurrNet.Simulation.Unity
                 return;
             }
             embed = Create();
+            if (embed != IntPtr.Zero && networkSelf != 0) library.NetworkSelf(embed, networkSelf);
             quitHeard = false;
             objects.Clear(); // Another game: its fields hold none of the last one's
             objectIds.Clear();
@@ -359,6 +411,23 @@ namespace PurrNet.Simulation.Unity
             {
                 words.Add("--network");
                 words.Add(Carries(network).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            // ...and how the game starts, where the network says: hosting its match, or in another machine's
+            if (Application.isPlaying && network is IPurrNetworkStart how)
+            {
+                var start = how.Start;
+                if (!string.IsNullOrEmpty(start))
+                {
+                    foreach (var word in new[] { "--host", "--join", "--connect" })
+                    {
+                        for (var i = words.IndexOf(word); i >= 0; i = words.IndexOf(word))
+                        {
+                            var takes = word != "--host" || (i + 1 < words.Count && words[i + 1].Length > 0 && char.IsDigit(words[i + 1][0]));
+                            words.RemoveRange(i, Math.Min(takes ? 2 : 1, words.Count - i));
+                        }
+                    }
+                    words.AddRange(start.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+                }
             }
             // A phone's app's own files are where Unity says: the game's saves go beside Unity's
             if ((Application.platform == RuntimePlatform.Android || Application.platform == RuntimePlatform.IPhonePlayer)
@@ -708,6 +777,14 @@ namespace PurrNet.Simulation.Unity
 
         void OnDisable()
         {
+            if (waiting)
+            {
+                // No game began: nothing to end but the network's own hold on what it hears
+                waiting = false;
+                if (network != null && (!(network is UnityEngine.Object went) || went != null)) network.Stop(this);
+                if (Current == this) Current = null;
+                return;
+            }
             UnityEngine.SceneManagement.SceneManager.sceneLoaded -= SceneLoaded;
             UnityEngine.SceneManagement.SceneManager.sceneUnloaded -= SceneUnloaded;
             foreach (var byId in new[] { shown, shownLocal })
@@ -715,6 +792,7 @@ namespace PurrNet.Simulation.Unity
                 foreach (var view in byId.Values)
                 {
                     if (view == null) continue;
+                    if (byId == shown && network is IPurrNetworkViews shows) shows.Unbound(this, view);
                     view.Waking = false;
                     view.Row = -1;
                     // As Release: one that stays (a scene's, a spawner's) shows none from here, one destroyed knows
@@ -775,8 +853,30 @@ namespace PurrNet.Simulation.Unity
 
         void Update()
         {
+            if (waiting)
+            {
+                if (network is UnityEngine.Object went && went == null) network = null;
+                if (network is IPurrNetworkStart when && when.Start == null) return;
+                waiting = false;
+                Begin();
+                if (!enabled) return;
+            }
             Frame(Time.unscaledDeltaTime);
+            // The network the game started with ended, and the match with it: the game ends too, and the runner
+            // waits for the network again, as it did before the first. Two frames after the match went offline,
+            // so the game's Disconnected handlers have heard why.
+            if (embed != IntPtr.Zero && Application.isPlaying && State == PurrSessionState.Offline
+                && network is IPurrNetworkStart how && how.Start == null)
+            {
+                if (++endedFrames <= 2) return;
+                endedFrames = 0;
+                OnDisable();
+                OnEnable();
+            }
+            else endedFrames = 0;
         }
+
+        int endedFrames; // Frames run since the network that starts the game said nothing does, the match offline
 
         /// <summary>
         /// How many newer builds of the game the match that plays took in and went on with (a game changed while it
@@ -1650,6 +1750,7 @@ namespace PurrNet.Simulation.Unity
                 PhysicsBound(view); // Its Rigidbody kinematic (PurrRunner.Physics.cs)
                 Physics2DBound(view); // ...and its Rigidbody2D (PurrRunner.Physics2D.cs)
                 ViewBound?.Invoke(view);
+                if (!entity.Local && network is IPurrNetworkViews shows) shows.Bound(this, view);
             }
             view.Entity = entity;
             if (entity.Born != 0) view.Born = entity.Born;
@@ -1673,6 +1774,7 @@ namespace PurrNet.Simulation.Unity
         void Release(PurrEntity view)
         {
             if (view == null) return; // Its instance went with its root's entity
+            if (!view.Local && network is IPurrNetworkViews shows) shows.Unbound(this, view);
             view.Waking = false;
             view.Row = -1;
             view.Runner = null;
@@ -1936,6 +2038,10 @@ namespace PurrNet.Simulation.Unity
         // The match's scenes are Purr's to load (owner, 2026-10-22). One loaded by hand while this runs, in the editor or
         // by the game's C#, is local: nothing of it goes to the match, and no entity shows through it. One of the match's
         // that something else unloads is loaded again, as the match still has it.
+        //
+        // Where the network loads scenes (IPurrNetworkScenes: PurrNet's scene module), the match's are loaded and
+        // unloaded by it, and the runner shows each through the instance it is told of (SceneCame): a client's
+        // comes from its server's doing, before or after the match's root does. notes/unity/purrnet-scenes.md.
         readonly Dictionary<SceneRoot, int> sceneRoots = new Dictionary<SceneRoot, int>(); // This frame's roots, and their assets
         readonly Dictionary<SceneRoot, UnityEngine.SceneManagement.Scene> sceneOf = new Dictionary<SceneRoot, UnityEngine.SceneManagement.Scene>();
         readonly List<(SceneRoot root, string path)> sceneLoads = new List<(SceneRoot, string)>(); // Begun, for roots, in order
@@ -1944,6 +2050,11 @@ namespace PurrNet.Simulation.Unity
         readonly List<SceneRoot> scenesGone = new List<SceneRoot>();
         bool openSent;
         readonly List<string> scenesOpen = new List<string>(); // What the editor has open as this started, till that's sent
+        // With a network that loads scenes (IPurrNetworkScenes): the scenes it loaded and unloaded on the machine that
+        // runs the match, till the match is told (UnityEngine.OpenScene, CloseScene), and the roots whose scenes it
+        // unloaded, which aren't loaded again while the match still has them
+        readonly List<(int asset, bool open)> scenesTold = new List<(int, bool)>();
+        readonly HashSet<SceneRoot> scenesClosing = new HashSet<SceneRoot>();
 
         // A scene's root entity, the match's or one of this machine's local entities: the two worlds' handles are
         // namespaces of their own
@@ -1986,6 +2097,8 @@ namespace PurrNet.Simulation.Unity
                 Unload(sceneOf[root]);
                 sceneOf.Remove(root);
             }
+            if (scenesClosing.Count > 0) scenesClosing.RemoveWhere(root => !sceneRoots.ContainsKey(root));
+            var loads = network as IPurrNetworkScenes;
             // What it has that's not shown yet: the match's first, so a scene open as this started is the match's where
             // both have it
             for (var pass = 0; pass < 2; pass++)
@@ -1993,6 +2106,7 @@ namespace PurrNet.Simulation.Unity
                 foreach (var pair in sceneRoots)
                 {
                     if (pair.Key.local != (pass == 1) || sceneOf.ContainsKey(pair.Key) || Loading(pair.Key)) continue;
+                    if (scenesClosing.Contains(pair.Key)) continue;
                     var path = Map.Of(pair.Value).path;
                     var open = Unclaimed(path);
                     if (open.IsValid())
@@ -2000,10 +2114,49 @@ namespace PurrNet.Simulation.Unity
                         sceneOf[pair.Key] = open;
                         continue;
                     }
+                    // The match's are the network's to load where it loads scenes: here, or on the server, whose
+                    // doing reaches this machine (SceneCame). A local root's are this machine's own.
+                    if (!pair.Key.local && loads != null && loads.Load(this, path, out var began))
+                    {
+                        if (began) sceneLoads.Add((pair.Key, path));
+                        continue;
+                    }
                     if (LoadScene(path) != null) sceneLoads.Add((pair.Key, path));
                 }
             }
             OpenEditorScenes();
+            if (scenesTold.Count > 0) TellScenes();
+        }
+
+        // What the network's scenes mean for the match, said once this machine is in it: the one that runs it says
+        // them, and on any other they are nothing to say
+        void TellScenes()
+        {
+            if (embed == IntPtr.Zero || State != PurrSessionState.Connected) return;
+            if (status.server != 0)
+            {
+                foreach (var told in scenesTold) SendScene(told.open ? "UnityEngine.OpenScene" : "UnityEngine.CloseScene", told.asset, false);
+            }
+            scenesTold.Clear();
+        }
+
+        /// <summary>
+        /// A network that loads scenes (IPurrNetworkScenes) has <paramref name="scene"/> loaded on this machine. The
+        /// match's root for that scene, now or when it comes, is shown through it; and on the machine that runs
+        /// the match a scene of simulated objects enters the match, unless the match asked for it.
+        /// </summary>
+        public void SceneCame(UnityEngine.SceneManagement.Scene scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded || embed == IntPtr.Zero) return;
+            foreach (var load in sceneLoads)
+            {
+                if (load.path == scene.path) return; // The match asked: shown as Unity says it loaded (SceneLoaded)
+            }
+            var claimed = false;
+            foreach (var had in sceneOf.Values) claimed |= had == scene;
+            if (!claimed) scenesStarted.Add(scene);
+            var asset = Map != null ? AssetOfScene(scene.path) : -1;
+            if (asset >= 0 && !scenesTold.Contains((asset, true))) scenesTold.Add((asset, true));
         }
 
         bool Loading(SceneRoot root)
@@ -2032,6 +2185,14 @@ namespace PurrNet.Simulation.Unity
         {
             scenesStarted.Remove(scene);
             if (!scene.IsValid() || !scene.isLoaded) return;
+            // A network that loads scenes unloads its own: here, or from the server. One it keeps (the scene its
+            // manager is in) is there for the next root of that scene.
+            if (network is IPurrNetworkScenes loads && loads.Unload(this, scene, out var began))
+            {
+                if (began) sceneUnloads.Add(scene);
+                else scenesStarted.Add(scene);
+                return;
+            }
             // Unity unloads no scene that is the only one loaded, and one on its way in or out is not: it goes once
             // another is loaded (LetKeptGo)
             var staying = 0;
@@ -2132,6 +2293,12 @@ namespace PurrNet.Simulation.Unity
             foreach (var pair in sceneOf)
             {
                 if (pair.Value != scene) continue;
+                // The network's doing, on the machine that runs the match: the match has the scene no more
+                if (!pair.Key.local && network is IPurrNetworkScenes loads && loads.Unloaded(this, scene))
+                {
+                    scenesClosing.Add(pair.Key);
+                    scenesTold.Add((sceneRoots.TryGetValue(pair.Key, out var asset) ? asset : AssetOfScene(scene.path), false));
+                }
                 sceneOf.Remove(pair.Key);
                 break;
             }
@@ -2210,18 +2377,19 @@ namespace PurrNet.Simulation.Unity
 
         bool CanSendScenes() => Application.isEditor && embed != IntPtr.Zero && status.server != 0 && State == PurrSessionState.Connected;
 
-        // UnityEngine.OpenScene for the scene `asset` (none for -1, or where this machine can't).
+        // UnityEngine.OpenScene, or CloseScene, for the scene `asset` (none for -1, or where this machine doesn't run
+        // the match).
         void SendScene(string command, int asset, bool only)
         {
-            if (asset < 0 || !CanSendScenes()) return;
+            if (asset < 0 || embed == IntPtr.Zero || status.server == 0 || State != PurrSessionState.Connected) return;
             var type = Schema.TypeIndex(command);
             var t = Schema.Type(type);
             var assetField = t?.Field("asset");
-            var onlyField = t?.Field("only");
-            if (assetField == null || onlyField == null) return;
+            var onlyField = t?.Field("only"); // (CloseScene has none)
+            if (assetField == null) return;
             var value = new byte[Math.Max(1, (int)t.size)];
             BitConverter.GetBytes(asset).CopyTo(value, (int)assetField.offset);
-            value[onlyField.offset] = (byte)(only ? 1 : 0);
+            if (onlyField != null) value[onlyField.offset] = (byte)(only ? 1 : 0);
             fixed (byte* bytes = value) library.Command(embed, (uint)type, 0, 0, bytes, (uint)value.Length);
         }
 
@@ -3048,6 +3216,71 @@ namespace PurrNet.Simulation.Unity
             var bytes = Encoding.UTF8.GetBytes((where ?? "") + "\0");
             fixed (byte* p = bytes) return library.NetworkPlace(embed, serial, peer, p) != 0;
         }
+
+        // What the network calls this machine's own player, in a match this machine hosts, for a network that has
+        // names of its own for its players (purr_embed_network_self): said whenever it changes, in a game or not, and
+        // kept for the next game. A player of another machine is called by the peer its datagrams are handed in under.
+        public void NetworkSelf(uint number)
+        {
+            if (networkSelf == number) return;
+            networkSelf = number;
+            if (embed != IntPtr.Zero) library.NetworkSelf(embed, number);
+        }
+
+        uint networkSelf;
+
+        // What the host's network calls the match's player `player` (a PlayerID's number: 1 and up), as the world this
+        // frame shows has it on this machine: the match keeps it (the PurrEmbedPlayers every game has, purr/embed.h),
+        // from the tick the player's join is heard, and after it left until the next player of its place joins. False
+        // for a player the match never had, outside a match, and in the first frame it is asked in.
+        public bool PlayerNumber(uint player, out uint number)
+        {
+            number = 0;
+            if (player == 0 || !Numbers()) return false;
+            for (var i = 0; i < numbersCount; i++)
+            {
+                if (numbers[i * 2] != player) continue;
+                number = numbers[i * 2 + 1];
+                return true;
+            }
+            return false;
+        }
+
+        // The match's players and their numbers as this frame's packet has them, in `numbers` (a player, its number):
+        // read once a packet. False outside a match, and in the first frame they are asked in.
+        bool Numbers()
+        {
+            if (Schema == null) return false;
+            if (!ReferenceEquals(numbersSchema, Schema))
+            {
+                numbersSchema = Schema;
+                numbersType = Schema.TypeIndex("PurrEmbedPlayers");
+                var field = numbersType >= 0 ? Schema.Type(numbersType).Field("numbers") : null;
+                numbersAt = field != null ? (int)field.offset : -1;
+                numbersSerial = -1;
+            }
+            if (numbersType < 0 || numbersAt < 0 || !Ask(numbersType)) return false;
+            if (numbersSerial != packetSerial)
+            {
+                numbersSerial = packetSerial;
+                numbersCount = 0;
+                var value = Packet.Singleton((uint)numbersType, out _);
+                byte* keys = null, values = null;
+                var count = value != null ? PurrSetCodec<int>.Counted(Packet, *(uint*)(value + numbersAt), 4, 4, out keys, out values) : 0;
+                if (numbers.Length < count * 2) numbers = new uint[Math.Max(count * 2, numbers.Length * 2)];
+                for (var i = 0; i < count; i++)
+                {
+                    numbers[i * 2] = ((uint*)keys)[i];
+                    numbers[i * 2 + 1] = ((uint*)values)[i];
+                }
+                numbersCount = count;
+            }
+            return true;
+        }
+
+        PurrSchema numbersSchema;
+        int numbersType = -1, numbersAt = -1, numbersSerial = -1, numbersCount;
+        uint[] numbers = new uint[32];
 
         // A command, as local code's Send (PurrNet.Simulation.Game's class of it): to the entity `target` shows, as local code's
         // entity.Send, or with none to the match. False for one that isn't the running build's, outside a match, text

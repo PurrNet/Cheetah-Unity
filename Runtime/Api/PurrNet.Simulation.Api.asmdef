@@ -2,7 +2,8 @@
     "name": "PurrNet.Simulation.Api",
     "rootNamespace": "PurrNet.Simulation",
     "references": [
-        "Unity.Mathematics"
+        "Unity.Mathematics",
+        "PurrNet.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

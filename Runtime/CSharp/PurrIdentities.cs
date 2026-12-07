@@ -48,6 +48,10 @@ namespace PurrNet.Simulation.Unity
                 return index >= 0 ? index : schema.TypeIndex(type.Name);
             }
 
+            internal override PlayerID Player(uint place) => Runner != null ? Runner.PlayerOf(place) : default;
+
+            internal override uint Place(PlayerID player) => Runner != null ? Runner.PlaceOf(player) : 0;
+
             // Asking reads the type from the match from here on: this frame's packet is written again with it the
             // first time, so the first answer is this frame's too
             internal override bool Has(object view, int type)
@@ -380,6 +384,29 @@ namespace PurrNet.Simulation.Unity
             PurrRunner.Stopped = Stopped;
             PurrRunner.ViewsPlaced = Placed;
             PurrRunner.BeforeFrame = Send;
+            PurrRunner.Simulates = Simulates;
+            PurrRunner.SimulatedOver = Over;
+        }
+
+        // The nearest object with a simulated class, `of`'s own or one above it: what a NetworkIdentity on a
+        // simulated object is told by (PurrManagerNetwork's identities)
+        static global::UnityEngine.GameObject Over(global::UnityEngine.Component of)
+        {
+            var over = of != null ? of.GetComponentInParent<SimulatedIdentity>(true) : null;
+            return over != null ? over.gameObject : null;
+        }
+
+        static readonly List<global::UnityEngine.GameObject> sceneRoots = new List<global::UnityEngine.GameObject>();
+
+        // A scene has an object of a simulated class: one a runner is made for where it loads after Play started
+        // (PurrRunner.RunnerForLaterScenes)
+        static bool Simulates(global::UnityEngine.SceneManagement.Scene scene)
+        {
+            var any = false;
+            scene.GetRootGameObjects(sceneRoots);
+            foreach (var root in sceneRoots) any |= root.GetComponentInChildren<SimulatedIdentity>(true) != null;
+            sceneRoots.Clear();
+            return any;
         }
 
         // A scene of simulated classes is a game to play: with no runner of its own, one is made as Play starts from
