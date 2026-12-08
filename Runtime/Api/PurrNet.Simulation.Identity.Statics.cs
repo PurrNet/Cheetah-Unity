@@ -39,6 +39,10 @@ namespace PurrNet.Simulation
         {
         }
 
+        internal override void Fill(int[] slots, int count)
+        {
+        }
+
         internal override void Put(SimulatedIdentity one, IntPtr bytes, ulong wrote)
         {
         }

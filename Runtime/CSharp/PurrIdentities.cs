@@ -352,6 +352,11 @@ namespace PurrNet.Simulation.Unity
             internal int Changing, Resting;
             internal bool Filled; // In the round in hand: the class was gone through, so what it lost and gained is followed
             internal int Fills;   // ...and how many times it was, for the tests to tell a frame that didn't
+            // The instances listed since the class was last gone through, for a pass that goes through the rows that
+            // changed alone (Rowwise) to find each one's row; `AddedOver` where they were too many to list
+            internal readonly List<SimulatedIdentity> Added = new List<SimulatedIdentity>();
+            internal bool AddedOver;
+            internal int Wholes; // How many more times it is gone through whole before its rows are told apart again
 
             internal void Forget()
             {
@@ -388,6 +393,7 @@ namespace PurrNet.Simulation.Unity
             IdentityWeave.Forget(); // ...and nothing it wrote is waiting to be sent
             PurrRunner.ViewBound = Bound;
             PurrRunner.ViewUnbound = Unbound;
+            PurrRunner.ViewDestroyed = Destroyed;
             PurrRunner.SchemaBound = Numbered;
             PurrRunner.Stopped = Stopped;
             PurrRunner.ViewsPlaced = Placed;
@@ -530,6 +536,9 @@ namespace PurrNet.Simulation.Unity
             kept.Moved = true;
             Array.Clear(kept.RowViews, 0, kept.RowViews.Length);
             kept.RowCount = 0;
+            kept.Added.Clear();
+            kept.AddedOver = false;
+            kept.Wholes = 0;
         }
 
         // A GameObject shows a match entity from here on: its simulated classes are that entity's. One of this
@@ -607,6 +616,9 @@ namespace PurrNet.Simulation.Unity
             kept.Here[slot] = !one.lost;
             c.Count = slot + 1;
             kept.Moved = true;
+            // A few are found their rows one by one; a crowd of them is the whole class gone through
+            if (kept.Added.Count < 64 + slot / 4) kept.Added.Add(one);
+            else kept.AddedOver = true;
             listing++;
             return slot;
         }
@@ -674,6 +686,27 @@ namespace PurrNet.Simulation.Unity
                 PurrShown.Untold(one);
             }
             found.Clear();
+        }
+
+        // The runner destroys the GameObject that showed an entity, and its classes aren't told (their OnDisable and
+        // OnDestroy still know the entity): they are out of their classes' lists from here, as a class's whole pass
+        // would find them to be
+        static void Destroyed(PurrEntity view)
+        {
+            if (!(view.Identities is SimulatedIdentity[] beside)) return;
+            for (var i = 0; i < beside.Length; i++)
+            {
+                var one = beside[i];
+                if (ReferenceEquals(one, null)) continue;
+                if (one.above != null && IdentityWeave.Classes.TryGetValue(one.GetType(), out var own))
+                {
+                    for (var k = 0; k < own.Above.Length && k < one.above.Length; k++)
+                    {
+                        if (one.above[k] >= 0) Unlist(own.Above[k], one.above[k], false);
+                    }
+                }
+                if (one.listed != null) Unlist(one.listed, one.slot, false);
+            }
         }
 
         // Takes the instance at `slot` out of its class's list, the last one taking its place. One that was off
@@ -812,8 +845,13 @@ namespace PurrNet.Simulation.Unity
         // machine's own compare. What plain C# itself did to a field or a list the simulation writes is not looked
         // at: it stands until the simulation's own values of the class next change, where it stood until the next
         // frame.
-        static bool Unchanged(PurrRunner runner, IdentityClass c, Followed kept, int n, int count, uint stride, uint* entities, byte* values)
+        //
+        // `rowwise`: something did change, and what the class was last gone through with is kept whole, so the
+        // rows that changed can be told from it (Rowwise). What was kept is then left as it was for that pass to
+        // read, and kept anew after it.
+        static bool Unchanged(PurrRunner runner, IdentityClass c, Followed kept, int n, int count, uint stride, uint* entities, byte* values, out bool rowwise)
         {
+            rowwise = false;
             var still = kept.Shown == runner.ShownSerial;
             kept.Shown = runner.ShownSerial;
             var same = c.FillsOthers ? still && kept.Listing == listing : c.FillsLocal ? still && !kept.Moved : !kept.Moved;
@@ -827,38 +865,57 @@ namespace PurrNet.Simulation.Unity
             var compared = kept.SeenSize >= 0;
             // A class none of whose fields is stored (one plain code runs, asks for or refers to) is gone through
             // for which entities have it alone: its values are whatever they are
-            var alike = Kept(ref kept.Seen, ref kept.SeenSize, values, c.Filling == 0 ? 0 : (long)n * stride);
+            var seenSize = c.Filling == 0 ? 0 : (long)n * stride;
+            // Row by row only for a class whose rows say all it stores: a local field's row is found by the entities'
+            // places, and a reference is answered from every object's classes
+            var rows = FillsRows && compared && !c.FillsLocal && !c.FillsOthers && !kept.AddedOver
+                && kept.SeenSize == (c.Filling == 0 ? 0 : (long)kept.RowCount * c.Size) && kept.PlacesSize == (long)kept.RowCount * 4;
+            var seen = Is(kept.Seen, kept.SeenSize, values, seenSize);
+            var alike = seen;
             if (c.FillsLocal)
             {
                 var locals = runner.Packet.Rows((uint)c.Local, out var localStride, out var localEntities, out var localValues, true);
                 var localSize = locals == 0 ? 0 : (localValues - (byte*)localEntities) + (long)locals * localStride;
                 alike &= Kept(ref kept.SeenLocal, ref kept.SeenLocalSize, (byte*)localEntities, localSize);
             }
-            var placed = Kept(ref kept.Places, ref kept.PlacesSize, (byte*)entities, (long)n * 4);
+            var placed = Is(kept.Places, kept.PlacesSize, (byte*)entities, (long)n * 4);
             if (c.FillsHeld)
             {
-                // Looked at only where the rest says nothing changed: a class gone through without is gone through
-                // once more, the next frame, with them looked at
-                if (alike && same)
+                // Looked at where the rest says nothing changed, and where the rows that did are to be told: a class
+                // gone through whole without is gone through once more, the next frame, with them looked at
+                if ((alike && same) || rows)
                 {
                     var now = Held(runner);
-                    alike = kept.Held == now;
+                    var held = kept.Held == now;
                     kept.Held = now;
+                    alike &= held;
+                    rows &= held; // Other texts and lists: any row's may be others
                 }
                 else kept.Held = -1;
             }
             if (alike) kept.Changing = 0;
-            else if (compared && ++kept.Changing >= Restless)
+            // (a class gone through row by row is counted by how many of its rows changed: Fill)
+            else if (!rows && compared && ++kept.Changing >= Restless)
             {
                 kept.Resting = Resting;
                 kept.Changing = Restless - 1; // Found changed once more when it is compared again, it rests again
             }
-            if (!same || !alike) return false;
-            if (placed && still) return true;
             // An entity was made or destroyed somewhere, or moved in the packet: nothing to a class whose every
-            // row is still shown by the object that showed it
-            return !c.FillsOthers && !c.FillsLocal && Same(runner, kept, n, count, entities);
+            // row is still shown by the object that showed it (Same)
+            if (same && alike && ((placed && still) || (!c.FillsOthers && !c.FillsLocal && Same(runner, kept, n, count, entities))))
+            {
+                if (!placed) Keep(ref kept.Places, ref kept.PlacesSize, (byte*)entities, (long)n * 4);
+                return true;
+            }
+            rowwise = rows;
+            if (rows) return false;
+            if (!seen) Keep(ref kept.Seen, ref kept.SeenSize, values, seenSize);
+            if (!placed) Keep(ref kept.Places, ref kept.PlacesSize, (byte*)entities, (long)n * 4);
+            return false;
         }
+
+        // Off for the tests' measure to hold a pass by the rows that changed against the whole one
+        internal static bool FillsRows = true;
 
         // Whether each of the `n` rows is of an entity the object that showed that row's last time shows
         static bool Same(PurrRunner runner, Followed kept, int n, int count, uint* entities)
@@ -878,20 +935,26 @@ namespace PurrNet.Simulation.Unity
         // are never kept.
         static bool Kept(ref byte[] kept, ref int keptSize, byte* from, long size)
         {
+            if (Is(kept, keptSize, from, size)) return true;
+            Keep(ref kept, ref keptSize, from, size);
+            return false;
+        }
+
+        // ...whether they are, with nothing kept
+        static bool Is(byte[] kept, int keptSize, byte* from, long size)
+        {
+            if (size != keptSize) return false;
+            if (size == 0) return true;
+            fixed (byte* had = kept) return UnsafeUtility.MemCmp(had, from, size) == 0;
+        }
+
+        // ...and kept, whatever was
+        static void Keep(ref byte[] kept, ref int keptSize, byte* from, long size)
+        {
             if (size > int.MaxValue)
             {
                 keptSize = -1;
-                return false;
-            }
-            if (size == keptSize)
-            {
-                if (size == 0) return true;
-                fixed (byte* had = kept)
-                {
-                    if (UnsafeUtility.MemCmp(had, from, size) == 0) return true;
-                    UnsafeUtility.MemCpy(had, from, size);
-                }
-                return false;
+                return;
             }
             if (kept.Length < size) kept = new byte[System.Math.Max((int)size, (int)System.Math.Min(int.MaxValue, kept.Length * 2L))];
             if (size > 0)
@@ -899,7 +962,6 @@ namespace PurrNet.Simulation.Unity
                 fixed (byte* had = kept) UnsafeUtility.MemCpy(had, from, size);
             }
             keptSize = (int)size;
-            return false;
         }
 
         // A count that is the same for two packets whose texts and lists are the same bytes, looked at once a packet
@@ -920,9 +982,35 @@ namespace PurrNet.Simulation.Unity
             if (!runner.InPacket(c.Schema)) return;
             var n = runner.Packet.Rows((uint)c.Schema, out var stride, out var entities, out var values);
             if (n > 0 && stride != (uint)c.Size) return;
-            if (Unchanged(runner, c, kept, n, count, stride, entities, values)) return;
+            if (Unchanged(runner, c, kept, n, count, stride, entities, values, out var rowwise)) return;
+            if (rowwise)
+            {
+                // A class found to have changed all over is gone through whole the next few times it changes,
+                // with nothing tried
+                var went = kept.Wholes > 0 ? 0 : Rowwise(runner, c, kept, n, count, entities, values);
+                if (kept.Wholes > 0) kept.Wholes--;
+                else if (went == 0) kept.Wholes = 4;
+                Keep(ref kept.Seen, ref kept.SeenSize, values, c.Filling == 0 ? 0 : (long)n * stride);
+                Keep(ref kept.Places, ref kept.PlacesSize, (byte*)entities, (long)n * 4);
+                if (went != 0)
+                {
+                    kept.Changing = 0;
+                    // An object gained the class: whatever comes of it (Gain), the class is gone through whole next
+                    if (went == 2) kept.Forget();
+                    return;
+                }
+                // Most of its rows changed: gone through whole, and left uncompared for a while where that goes on
+                if (++kept.Changing >= Restless)
+                {
+                    kept.Resting = Resting;
+                    kept.Changing = Restless - 1;
+                }
+            }
             kept.Filled = true;
             kept.Fills++;
+            Stored += c.Count;
+            kept.Added.Clear();
+            kept.AddedOver = false;
             var views = kept.Views;
             var rows = c.Rows;
             var slots = slotOf;
@@ -974,6 +1062,258 @@ namespace PurrNet.Simulation.Unity
             }
             if (c.FillsLocal) Locals(runner, c, count);
             c.Fill();
+        }
+
+        // How many instances the frames' passes stored the fields of, a whole class's or the changed rows' (the tests)
+        internal static long Stored;
+
+        static int[] some = new int[64]; // The slots of the instances a pass by rows stores
+        static int someCount;
+
+        // The class's pass for a frame in which a few of its rows are others than it was last gone through with: the
+        // frame's rows are walked beside the kept ones, and only an instance whose row's bytes differ, whose entity
+        // came to have the component, or that was listed since is found its row and stored; one whose entity has the
+        // component no more is left with no row, for Follow to switch off. Every other instance is as the whole pass
+        // would leave it: its fields are what its row's bytes said, which they still say.
+        //
+        // Rows are told to be the same one by the object that shows their entity, in the order the packet has them:
+        // where that order is the kept one's, with rows gone from it and come into it, each row is looked at once and
+        // no object is. A row found out of its place costs what a row that changed does, so nothing is assumed of
+        // the order. 0 where a third of the rows would be stored (the whole pass is the cheaper, and what this one
+        // did so far is done again by it); 2 where an object has the component and no instance of the class.
+        static int Rowwise(PurrRunner runner, IdentityClass c, Followed kept, int n, int count, uint* entities, byte* values)
+        {
+            long stride = c.Size;
+            var compares = c.Filling != 0;
+            var was = kept.RowViews;
+            var m = kept.RowCount;
+            var byRow = runner.ByRow;
+            var views = kept.Views;
+            var rows = c.Rows;
+            // Given up where a third of the rows looked at so far were to be stored, past the first few: a class
+            // whose every row changed is found so within some hundred rows
+            var few = System.Math.Max(16, System.Math.Min(256, n / 8));
+            var done = 0;
+            var gainedAt = gained.Count;
+            var ordered = 0;
+            var touched = false;
+            someCount = 0;
+            // Each instance listed since has no row yet, whichever object it is on (one from the pool showed another
+            // entity before, whose row may be where this one's is)
+            var added = kept.Added;
+            for (var a = 0; a < added.Count; a++)
+            {
+                var one = added[a];
+                var slot = SlotOf(one, c);
+                if ((uint)slot >= (uint)c.Count || !ReferenceEquals(c.Shown[slot], one)) continue; // Let go since
+                var view = views[slot];
+                var e = view.Row;
+                if ((uint)e >= (uint)count || !ReferenceEquals(byRow[e], view)) continue;
+                var r = RowAt(runner, c, entities, n, e, ref ordered);
+                rows[slot] = r < 0 ? IntPtr.Zero : (IntPtr)(values + r * stride);
+                if (r >= 0) Some(slot);
+                touched = true;
+            }
+            var first = -1; // The first row another object shows than showed it: from there the rows' objects are kept anew
+            fixed (byte* seen = kept.Seen)
+            {
+                int i = 0, j = 0;
+                while (i < m && j < n)
+                {
+                    // A run of rows each shown by the object that showed it: their bytes are compared, a chunk at a time
+                    var most = System.Math.Min(m - i, n - j);
+                    var run = 0;
+                    for (; run < most; run++)
+                    {
+                        var e = entities[j + run];
+                        if (!ReferenceEquals(e < (uint)count ? byRow[e] : null, was[i + run])) break;
+                    }
+                    for (var k = 0; compares && k < run; k += 16)
+                    {
+                        var chunk = System.Math.Min(16, run - k);
+                        if (UnsafeUtility.MemCmp(seen + (i + k) * stride, values + (j + k) * stride, chunk * stride) == 0) continue;
+                        for (var q = k; q < k + chunk; q++)
+                        {
+                            if (!Differ(seen + (i + q) * stride, values + (j + q) * stride, stride)) continue;
+                            if (++done > few && done > (j + q) / 3) return Whole(gainedAt);
+                            touched |= Came(runner, c, kept, j + q, count, entities, values);
+                        }
+                    }
+                    i += run;
+                    j += run;
+                    if (i >= m || j >= n) break;
+                    if (first < 0) first = j;
+                    if (++done > few && done > j / 3) return Whole(gainedAt);
+                    // The kept row's entity has the component no more, or the frame's row is of one that had none;
+                    // or both, which is also what a row out of its place looks like
+                    var next = entities[j];
+                    var now = next < (uint)count ? byRow[next] : null;
+                    if (i + 1 < m && !ReferenceEquals(now, null) && ReferenceEquals(was[i + 1], now))
+                    {
+                        touched |= Left(runner, c, kept, was[i], n, count, entities, values, ref ordered);
+                        i++;
+                        continue;
+                    }
+                    var after = j + 1 < n ? entities[j + 1] : uint.MaxValue;
+                    if (!ReferenceEquals(was[i], null) && after < (uint)count && ReferenceEquals(byRow[after], was[i]))
+                    {
+                        touched |= Came(runner, c, kept, j, count, entities, values);
+                        j++;
+                        continue;
+                    }
+                    touched |= Left(runner, c, kept, was[i], n, count, entities, values, ref ordered);
+                    touched |= Came(runner, c, kept, j, count, entities, values);
+                    i++;
+                    j++;
+                }
+                if (first < 0 && (i < m || j < n)) first = j;
+                for (; i < m; i++)
+                {
+                    if (++done > few && done > n / 3) return Whole(gainedAt);
+                    touched |= Left(runner, c, kept, was[i], n, count, entities, values, ref ordered);
+                }
+                for (; j < n; j++)
+                {
+                    if (++done > few && done > n / 3) return Whole(gainedAt);
+                    touched |= Came(runner, c, kept, j, count, entities, values);
+                }
+            }
+            if (first >= 0)
+            {
+                if (was.Length < n)
+                {
+                    Array.Resize(ref kept.RowViews, System.Math.Max(n, was.Length * 2));
+                    was = kept.RowViews;
+                }
+                for (var r = first; r < n; r++)
+                {
+                    var e = entities[r];
+                    was[r] = e < (uint)count ? byRow[e] : null;
+                }
+                for (var r = n; r < m; r++) was[r] = null;
+                kept.RowCount = n;
+            }
+            kept.Listing = listing;
+            kept.Moved = false;
+            added.Clear();
+            var gains = gained.Count > gainedAt;
+            if (!touched) return gains ? 2 : 1;
+            kept.Filled = true;
+            kept.Fills++;
+            Stored += someCount;
+            if (someCount > 0) c.Fill(some, someCount);
+            return gains ? 2 : 1;
+        }
+
+        // Whether one row's bytes are others: four at a time here for a row of whole words (a call a row into the
+        // machine's compare costs more than the row), and the machine's for any other
+        static bool Differ(byte* a, byte* b, long size)
+        {
+            if ((size & 3) != 0 || size > 64) return UnsafeUtility.MemCmp(a, b, size) != 0;
+            for (var at = 0L; at < size; at += 4)
+            {
+                if (*(uint*)(a + at) != *(uint*)(b + at)) return true;
+            }
+            return false;
+        }
+
+        // More rows changed than a pass by rows is for: what it found gained is found again by the whole pass
+        static int Whole(int gainedAt)
+        {
+            gained.RemoveRange(gainedAt, gained.Count - gainedAt);
+            return 0;
+        }
+
+        static void Some(int slot)
+        {
+            if (someCount == some.Length) Array.Resize(ref some, some.Length * 2);
+            some[someCount++] = slot;
+        }
+
+        // The frame's row `r` is to be stored: into the instance of the class on the object showing its entity, or
+        // that object gained the class. False for a row no object shows.
+        static bool Came(PurrRunner runner, IdentityClass c, Followed kept, int r, int count, uint* entities, byte* values)
+        {
+            var e = entities[r];
+            if (e >= (uint)count) return false;
+            var view = runner.ByRow[e];
+            if (ReferenceEquals(view, null)) return false;
+            var slot = SlotOn(view, c, kept);
+            if (slot < 0)
+            {
+                gained.Add((c, view));
+                return true;
+            }
+            c.Rows[slot] = (IntPtr)(values + (long)r * c.Size);
+            Some(slot);
+            return true;
+        }
+
+        // The object `view` showed a row that isn't where it was: its entity has the component no more (its
+        // instance is left with no row), or the row is elsewhere (stored from there). Nothing for an object that
+        // shows no entity now: its classes went out of their lists as it was let go.
+        static bool Left(PurrRunner runner, IdentityClass c, Followed kept, PurrEntity view, int n, int count, uint* entities, byte* values, ref int ordered)
+        {
+            if (ReferenceEquals(view, null)) return false;
+            var e = view.Row;
+            if ((uint)e >= (uint)count || !ReferenceEquals(runner.ByRow[e], view)) return false;
+            var slot = SlotOn(view, c, kept);
+            if (slot < 0) return false;
+            var r = RowAt(runner, c, entities, n, e, ref ordered);
+            c.Rows[slot] = r < 0 ? IntPtr.Zero : (IntPtr)(values + (long)r * c.Size);
+            if (r >= 0) Some(slot);
+            return true;
+        }
+
+        // Where `one` is in `c`'s list, as its own class or as one above its own: -1 for neither
+        static int SlotOf(SimulatedIdentity one, IdentityClass c)
+        {
+            if (ReferenceEquals(one.listed, c)) return one.slot;
+            var k = AboveAt(one, c);
+            return k >= 0 ? one.above[k] : -1;
+        }
+
+        // ...and where the instance of `c` on the object `view` is: -1 for an object with none listed
+        static int SlotOn(PurrEntity view, IdentityClass c, Followed kept)
+        {
+            if (!(view.Identities is SimulatedIdentity[] beside)) return -1;
+            for (var pass = 0; pass < 2; pass++)
+            {
+                for (var b = 0; b < beside.Length; b++)
+                {
+                    var one = beside[b];
+                    var slot = pass == 0 ? (ReferenceEquals(one.listed, c) ? one.slot : -1) : SlotOf(one, c);
+                    if ((uint)slot < (uint)c.Count && ReferenceEquals(kept.Views[slot], view)) return slot;
+                }
+            }
+            return -1;
+        }
+
+        // Which of the class's `n` rows is the packet's entity `e`'s, -1 for none: searched where the rows are in
+        // the entities' order, which is looked at once a pass (`ordered`: 0 until then), and else asked of the runner
+        static int RowAt(PurrRunner runner, IdentityClass c, uint* entities, int n, int e, ref int ordered)
+        {
+            if (ordered == 0)
+            {
+                ordered = 1;
+                for (var r = 1; r < n; r++)
+                {
+                    if (entities[r] > entities[r - 1]) continue;
+                    ordered = -1;
+                    break;
+                }
+            }
+            if (ordered < 0) return runner.RowIn(c.Schema, e);
+            int low = 0, high = n - 1;
+            while (low <= high)
+            {
+                var middle = (low + high) >> 1;
+                var at = entities[middle];
+                if (at == (uint)e) return middle;
+                if (at < (uint)e) low = middle + 1;
+                else high = middle - 1;
+            }
+            return -1;
         }
 
         // ...and where each one's local fields are, for a class one of whose [Local] fields plain C# reads: none for

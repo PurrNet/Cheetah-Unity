@@ -236,5 +236,6 @@ namespace PurrNet.Simulation.Unity
         public IntPtr gameName;    // const char *
         public IntPtr relay;       // const char *
         public IntPtr libraryDir;  // const char *: the folder purr writes game-<n> libraries to
+        public IntPtr projectKey;  // const char *: PurrLay's project (Unity's matches go on PurrNet's transports: unset)
     }
 }

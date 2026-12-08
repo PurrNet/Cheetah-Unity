@@ -210,6 +210,10 @@ namespace PurrNet.Simulation.Unity
 
         static uint U32(byte* data, uint at) => *(uint*)(data + at);
 
+        // Every entity's 32 bytes at once (EntityCount of them), for what holds one frame's against the last's
+        internal const int EntityBytes = EntitySize;
+        internal byte* Entities => bytes != null ? bytes + entities : null;
+
         public PurrEntityRow Entity(int i)
         {
             if ((uint)i >= (uint)EntityCount) throw new ArgumentOutOfRangeException(nameof(i));

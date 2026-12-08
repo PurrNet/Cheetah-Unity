@@ -376,6 +376,10 @@ namespace PurrNet.Simulation
         internal abstract void Room(int count);
         internal abstract void Fill();
 
+        // ...and the same for the `count` instances at `slots` alone, from their Rows: for a class with no local
+        // field stored (a frame's pass by the rows that changed)
+        internal abstract void Fill(int[] slots, int count);
+
         // The [Local] fields of `one` that `wrote` names, written into `bytes`, the entity's local fields as the
         // frame has them
         internal abstract void Put(SimulatedIdentity one, IntPtr bytes, ulong wrote);
@@ -560,6 +564,31 @@ namespace PurrNet.Simulation
         {
             if (Filling == 1) Exact(shown, Rows, LocalRows, Count, At);
             else if (Filling == 2) Any(shown, Rows, LocalRows, Count, At);
+        }
+
+        // The fill takes each instance by itself, so those to store are put side by side for it: arrays of the
+        // class's own, kept and grown as the lists are
+        C[] some = Array.Empty<C>();
+        IntPtr[] someRows = Array.Empty<IntPtr>(), someLocal = Array.Empty<IntPtr>();
+
+        internal override void Fill(int[] slots, int count)
+        {
+            if (Filling == 0) return;
+            if (some.Length < count)
+            {
+                var room = System.Math.Max(System.Math.Max(count, 16), some.Length * 2);
+                some = new C[room];
+                someRows = new IntPtr[room];
+                someLocal = new IntPtr[room]; // Zeros: no local field is stored this way
+            }
+            for (var i = 0; i < count; i++)
+            {
+                some[i] = shown[slots[i]];
+                someRows[i] = Rows[slots[i]];
+            }
+            if (Filling == 1) Exact(some, someRows, someLocal, count, At);
+            else Any(some, someRows, someLocal, count, At);
+            Array.Clear(some, 0, count);
         }
 
         internal override void Put(SimulatedIdentity one, IntPtr bytes, ulong wrote)

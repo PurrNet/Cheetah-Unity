@@ -96,6 +96,7 @@ namespace PurrNet.Simulation.Unity
         // last is called only as something changes, never each frame.
         internal static Action<PurrEntity> ViewBound;   // A GameObject shows an entity from now on (its Entity is set)
         internal static Action<PurrEntity> ViewUnbound; // ...and no more
+        internal static Action<PurrEntity> ViewDestroyed; // ...or it is destroyed for showing none, and isn't told so
         internal static Action<PurrRunner> SchemaBound; // The running game's types are numbered, or numbered anew
         internal static Action<PurrRunner> Stopped;     // The game ended
         // Each frame, once the frame's entities have their GameObjects, each where it is, and before one made this
@@ -237,6 +238,127 @@ namespace PurrNet.Simulation.Unity
         PurrEntity[] byRowWas = Array.Empty<PurrEntity>();
         int shownWas;
         int shownSerial;
+
+        // Bytes of a packet kept from one frame for the next to be compared with (a section's, or the entities'): in
+        // memory of its own, which grows to the largest it held and is freed as the game ends
+        struct Kept
+        {
+            IntPtr bytes;
+            long room, size;
+
+            // Whether `size` bytes at `now` are the bytes last kept, which they are from here on
+            public bool Same(byte* now, long size)
+            {
+                if (Is(now, size)) return true;
+                Keep(now, size);
+                return false;
+            }
+
+            // Whether `size` bytes at `now` are the bytes kept, which stay as they are
+            public bool Is(byte* now, long size)
+            {
+                if (now == null) size = 0;
+                return bytes != IntPtr.Zero && size == this.size - 1
+                    && (size == 0 || global::Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCmp(now, (void*)bytes, size) == 0);
+            }
+
+            // Keeps `size` bytes at `now`, whatever was kept
+            public void Keep(byte* now, long size)
+            {
+                if (now == null) size = 0;
+                if (room < size || bytes == IntPtr.Zero)
+                {
+                    var wanted = Math.Max(Math.Max(size, 64), room * 2);
+                    bytes = bytes == IntPtr.Zero ? Marshal.AllocHGlobal((IntPtr)wanted) : Marshal.ReAllocHGlobal(bytes, (IntPtr)wanted);
+                    room = wanted;
+                }
+                if (size > 0) Buffer.MemoryCopy(now, (void*)bytes, room, size);
+                this.size = size + 1; // One more than it holds, so nothing kept yet is no bytes kept
+            }
+
+            // What is kept, and how many bytes of it (-1 with nothing kept yet)
+            public byte* At => (byte*)bytes;
+            public long Held => size - 1;
+
+            public void Free()
+            {
+                if (bytes != IntPtr.Zero) Marshal.FreeHGlobal(bytes);
+                bytes = IntPtr.Zero;
+                room = size = 0;
+            }
+        }
+
+        // A frame whose entities are the last frame's, each with the UnityEngine.Source it had, finds no GameObject
+        // again: each is shown by the one that showed it (notes/unity/frame-unchanged.md, The frame's entities).
+        // `settled`: the last Show went through a packet whole, and nothing since made what it found untrue (a shown
+        // GameObject destroyed, another map, another schema). `unshown`: the rows nothing shows, tried again each frame
+        // as they were (a scene still loading, a view rule added).
+        Kept entitiesKept, sourcesKept;
+        bool settled;
+        readonly List<int> unshown = new List<int>();
+        // How many frames looked up every entity's GameObject, and how many went through them for what is on and off
+        // (PurrRunner.Active.cs): what a test counts, as a frame at rest does neither
+        internal int Finds, ActiveLooks;
+        // ...and how many objects Unity was asked of or written to be placed (Place): none for one that stands
+        internal int Placings;
+        // The frame's Transforms as the last frame placed them (the packet's section of them: each row's entity, then
+        // the values), which the next frame's are held against in the packet's own bytes; whether every shown object
+        // is where that pass put it; and the rows placed every frame whatever their Transform says (PlaceAll)
+        Kept placedKept;
+        bool placedWhole, placingWhole;
+        // ...how many rows that section had, how wide, and whether they were in the order of the packet's entities:
+        // what a frame in which an entity came or went holds its rows against (PlaceCarried)
+        int placedRows;
+        uint placedStride;
+        bool placedOrdered;
+        readonly List<int> placedEachFrame = new List<int>();
+        // The Transform's rows of the packet in hand, while a frame's objects are placed: its values and their size,
+        // each entity's row among them (made when a row is first asked by its entity), and the entities' own rows
+        byte* placeValues, placeEntities;
+        uint placeStride;
+        int[] placeTable;
+        bool placeTabled;
+
+        // A GameObject that showed an entity was destroyed by something else
+        internal void ViewLost() => settled = false;
+
+        // Whether the packet's `count` entities are the ones Show last went through, row for row, each with the
+        // UnityEngine.Source it had; they are what the next frame's are compared with. `carry`: they are not, and the
+        // ones Show last went through are kept beside them (entitiesWas, sourcesWas), for Carry to find the frame's
+        // objects from.
+        bool SameEntities(int count, out bool carry)
+        {
+            carry = false;
+            byte* sources = null;
+            long sourcesSize = 0;
+            var n = 0;
+            uint stride = 0;
+            uint* rowEntities = null;
+            if (sourceType >= 0)
+            {
+                n = Packet.Rows((uint)sourceType, out stride, out rowEntities, out var values);
+                if (n > 0)
+                {
+                    sources = (byte*)rowEntities;
+                    sourcesSize = values - sources + (long)n * stride;
+                }
+            }
+            var size = (long)count * PurrPacket.EntityBytes;
+            if (entitiesKept.Is(Packet.Entities, size) && sourcesKept.Is(sources, sourcesSize)) return settled && count == shownCount;
+            // Both are the frame's from here, whichever differed, and the last frame's are kept one frame more
+            (entitiesKept, entitiesWas) = (entitiesWas, entitiesKept);
+            (sourcesKept, sourcesWas) = (sourcesWas, sourcesKept);
+            entitiesKept.Keep(Packet.Entities, size);
+            sourcesKept.Keep(sources, sourcesSize);
+            sourceRowsWas = sourceRows;
+            sourceStrideWas = sourceStride;
+            sourcesOrderedWas = sourcesOrdered;
+            sourceRows = n;
+            sourceStride = stride;
+            sourcesOrdered = Ordered(rowEntities, n);
+            carry = settled && shownCount == shownWas && entitiesWas.Held == (long)shownCount * PurrPacket.EntityBytes;
+            return false;
+        }
 
         // Which GameObject shows an entity of the project's prefabs and scenes
         public PurrUnityMap Map { get; private set; } = new PurrUnityMap();
@@ -477,6 +599,7 @@ namespace PurrNet.Simulation.Unity
 
         void LoadSchema()
         {
+            settled = false; // Another build's types: each entity's GameObject is found again
             uint size = 0;
             var bytes = library.Schema(embed, &size);
             Schema = bytes == null || size == 0 ? null : PurrSchema.Parse(Encoding.UTF8.GetString(bytes, (int)size));
@@ -691,6 +814,7 @@ namespace PurrNet.Simulation.Unity
 
         void LoadMap()
         {
+            settled = false; // Another map of the prefabs and scenes: each entity's GameObject is found again
             mapSeen = MapSerial;
             // A player's is its build's: this runner's own where a scene was given one, else what the build put in the
             // player's first scene (PurrBuilt), and a file beside the game only where the build left neither
@@ -795,6 +919,8 @@ namespace PurrNet.Simulation.Unity
                     if (byId == shown && network is IPurrNetworkViews shows) shows.Unbound(this, view);
                     view.Waking = false;
                     view.Row = -1;
+                    view.Placed = false;
+                    view.PlacedUnder = null;
                     // As Release: one that stays (a scene's, a spawner's) shows none from here, one destroyed knows
                     // its entity to its end
                     if (Spawner != null && view.MadeFrom != null)
@@ -835,6 +961,24 @@ namespace PurrNet.Simulation.Unity
             if (heardBytes != IntPtr.Zero) Marshal.FreeHGlobal(heardBytes);
             heardBytes = IntPtr.Zero;
             heardRoom = 0;
+            settled = false;
+            unshown.Clear();
+            shownCount = 0;
+            entitiesKept.Free();
+            sourcesKept.Free();
+            entitiesWas.Free();
+            sourcesWas.Free();
+            came.Clear();
+            leaving.Clear();
+            foreach (var view in liveViews) view.LiveListed = null;
+            liveViews.Clear();
+            JobFree();
+            placedKept.Free();
+            placedWhole = false;
+            placedEachFrame.Clear();
+            offKept.Free();
+            activeAll = true;
+            activeTurned.Clear();
             FreeCreated();
             library = null;
             PhysicsStop();
@@ -979,6 +1123,19 @@ namespace PurrNet.Simulation.Unity
         // the frame's entities shown through their GameObjects
         static readonly global::Unity.Profiling.ProfilerMarker frameMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Frame");
         static readonly global::Unity.Profiling.ProfilerMarker showMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show");
+        // The showing's passes, each over every shown entity, for the Profiler and for CrowdTests, which prints them
+        // (ShowPasses names them for a reader)
+        public static readonly string[] ShowPasses = { "Find", "Leaving", "Forget", "Place", "Unitys", "Placed", "Active", "Live", "Hear", "Shown" };
+        static readonly global::Unity.Profiling.ProfilerMarker showFind = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Find");
+        static readonly global::Unity.Profiling.ProfilerMarker showLeaving = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Leaving");
+        static readonly global::Unity.Profiling.ProfilerMarker showForget = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Forget");
+        static readonly global::Unity.Profiling.ProfilerMarker showPlace = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place");
+        static readonly global::Unity.Profiling.ProfilerMarker showUnitys = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Unitys");
+        static readonly global::Unity.Profiling.ProfilerMarker showPlaced = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Placed");
+        static readonly global::Unity.Profiling.ProfilerMarker showActive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Active");
+        static readonly global::Unity.Profiling.ProfilerMarker showLive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Live");
+        static readonly global::Unity.Profiling.ProfilerMarker showHear = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Hear");
+        static readonly global::Unity.Profiling.ProfilerMarker showShown = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown");
         // ...and, where Unity carries the match's network, its two halves around the game's frame
         static readonly global::Unity.Profiling.ProfilerMarker networkMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Network");
 
@@ -1067,22 +1224,63 @@ namespace PurrNet.Simulation.Unity
         {
             using var showing = showMarker.Auto();
             inHearing = heardKept = false;
-            foreach (var view in shown.Values)
-            {
-                view.Seen = false;
-                view.Row = -1;
-            }
-            foreach (var view in shownLocal.Values)
-            {
-                view.Seen = false;
-                view.Row = -1;
-            }
+            showFind.Begin();
             var count = read ? Packet.EntityCount : 0;
-            if (byRow.Length < count) byRow = new PurrEntity[Math.Max(count, byRow.Length * 2)];
-            for (var i = 0; i < count; i++) byRow[i] = null;
-            shownCount = count;
-            FollowScenes(count);
-            for (var i = 0; i < count; i++) ViewOf(i);
+            // The last frame's entities, each shown by the object that showed it: none is looked up again
+            var carry = false;
+            var same = read && SameEntities(count, out carry);
+            var found = false; // A row nothing showed got its GameObject
+            // The frame's entities are not the last frame's, and each object was carried from the row it showed to
+            // the row its entity has now (PurrRunner.Carry.cs): the passes below go to what came, went or differs
+            var carried = false;
+            settled = false;
+            carriedWhole = false;
+            came.Clear();
+            leaving.Clear();
+            if (same)
+            {
+                FollowScenes(count, true);
+                var looked = Lookups; // (Lookups counts the frames with other entities, not what this tries again)
+                var left = 0;
+                for (var k = 0; k < unshown.Count; k++)
+                {
+                    var row = unshown[k];
+                    if (ViewOf(row) == null) unshown[left++] = row;
+                }
+                found = left < unshown.Count;
+                unshown.RemoveRange(left, unshown.Count - left);
+                Lookups = looked;
+            }
+            else
+            {
+                Finds++;
+                carried = carry && CarriesRows && Carry(count);
+            }
+            if (!same && !carried)
+            {
+                // Every entity's object looked up by its handle: the first frame, and one after something made what
+                // the last one found untrue
+                foreach (var view in shown.Values)
+                {
+                    view.Seen = false;
+                    view.Row = -1;
+                }
+                foreach (var view in shownLocal.Values)
+                {
+                    view.Seen = false;
+                    view.Row = -1;
+                }
+                if (byRow.Length < count) byRow = new PurrEntity[Math.Max(count, byRow.Length * 2)];
+                for (var i = 0; i < count; i++) byRow[i] = null;
+                shownCount = count;
+                FollowScenes(count, false);
+                unshown.Clear();
+                for (var i = 0; i < count; i++)
+                {
+                    if (ViewOf(i) == null) unshown.Add(i);
+                }
+            }
+            showFind.End();
             // A GameObject made for an entity may hold components nothing read till now (its prefab's): the frame's
             // packet is written again with them, so they're its entity's values from its first frame
             if (read && SendReads()) Reread();
@@ -1090,37 +1288,60 @@ namespace PurrNet.Simulation.Unity
             // The frame's events are heard from here to the end (HeardPacket): a line shown once of an entity the
             // packet hasn't is played while its GameObject is still that entity's (PurrRunner.Shown.cs)
             inHearing = read;
+            showLeaving.Begin();
             if (read) ViewsLeaving?.Invoke(this);
-            Forget(shown);
-            Forget(shownLocal);
-            for (var i = 0; i < count; i++)
+            showLeaving.End();
+            showForget.Begin();
+            if (carried) Left(); // The ones a carried frame found without an entity
+            else if (!same || found)
             {
-                if (byRow[i] != null) Place(byRow[i], i);
+                Forget(shown); // (With the last frame's entities none went; one found has its room made here)
+                Forget(shownLocal);
             }
+            showForget.End();
+            showPlace.Begin();
+            if (carried) PlaceCarried(count);
+            else PlaceAll(count, same && !found);
+            showPlace.End();
+            showUnitys.Begin();
             LayerPlaced(count); // Each GameObject on its entity's layer, before Awake and Unity's queries see it
             PhysicsPlaced(); // Unity's colliders where the simulation put them (PurrRunner.Physics.cs)
             Physics2DPlaced(); // ...and its 2D colliders (PurrRunner.Physics2D.cs)
-            ShownMoved(count);
+            ShownMoved(count, carried && !carriedWhole ? carriedBelow : 0);
+            showUnitys.End();
+            showPlaced.Begin();
             ViewsPlaced?.Invoke(this);
+            showPlaced.End();
             if (waking.Count > 0) Wake();
-            ActivePlaced(count); // Each GameObject on or off as its entity is (PurrRunner.Active.cs)
+            showActive.Begin();
+            // Each GameObject on or off as its entity is (PurrRunner.Active.cs)
+            ActivePlaced(count, same && !found, carried && !carriedWhole);
+            showActive.End();
+            showLive.Begin();
             Live(count);
             LiveSingletons(read);
             LiveSingletonComponents(read);
+            showLive.End();
+            showHear.Begin();
             if (read) Hear(count);
+            showHear.End();
+            showShown.Begin();
             if (read) ViewsShown?.Invoke(this); // The lines kept true, and the others shown once
+            showShown.End();
             inHearing = heardKept = false;
+            settled = read; // (A GameObject destroyed in this very Show said so before here: its entity went)
         }
 
         // Moves ShownSerial where the frame's entities are not shown by the GameObjects the last frame's were, row for
-        // row: a reference compared for each entity, in a frame that already found each one's GameObject by its handle
-        void ShownMoved(int count)
+        // row: a reference compared for each entity, in a frame that already found each one's GameObject by its handle.
+        // The rows before `from` are known to be the last frame's (a carried frame's).
+        void ShownMoved(int count, int from)
         {
             var moved = count != shownWas;
             if (byRowWas.Length < byRow.Length) Array.Resize(ref byRowWas, byRow.Length);
             for (var i = count; i < shownWas; i++) byRowWas[i] = null;
             shownWas = count;
-            for (var i = 0; i < count; i++)
+            for (var i = from; i < count; i++)
             {
                 var view = byRow[i];
                 if (ReferenceEquals(view, byRowWas[i])) continue;
@@ -1159,16 +1380,37 @@ namespace PurrNet.Simulation.Unity
             if (count == 0 || !live) return;
             liveFrame++;
             for (var b = 0; b < liveComponents.Length; b++) LiveOf(b, count);
-            // A component the entity lost: only the GameObjects holding more than the entity has are looked through.
-            // One of a type the packet doesn't carry is neither written nor taken away.
-            for (var i = 0; i < count; i++)
+            // A component the entity lost: only the GameObjects that hold a Purr component are gone through
+            // (liveViews), and only those holding more than the entity has are looked through. One of a type the
+            // packet doesn't carry is neither written nor taken away.
+            for (var k = liveViews.Count - 1; k >= 0; k--)
             {
-                var view = byRow[i];
-                if (view == null) continue;
+                var view = liveViews[k];
+                var shows = (uint)view.Row < (uint)count && ReferenceEquals(byRow[view.Row], view);
+                if (!ReferenceEquals(view.Runner, this) || view.LiveCount == 0 || (!shows && view == null))
+                {
+                    // Let go, without a component now, or destroyed: listed again as it next holds one here
+                    view.LiveListed = null;
+                    liveViews[k] = liveViews[liveViews.Count - 1];
+                    liveViews.RemoveAt(liveViews.Count - 1);
+                    continue;
+                }
+                if (!shows) continue;
                 if (view.LiveUnreadAt != sentSerial) view.CountUnread(this, sentSerial);
                 var seen = view.LiveSeenAt == liveFrame ? view.LiveSeen : 0;
                 if (seen + view.LiveUnread != view.LiveCount) view.DropStale(liveFrame, this);
             }
+        }
+
+        // The shown GameObjects that hold a Purr component (PurrEntity.AddLive lists one as it gets its first): what
+        // Live goes through for a component its entity lost, where it went through every shown object
+        readonly List<PurrEntity> liveViews = new List<PurrEntity>();
+
+        internal void LiveHeld(PurrEntity view)
+        {
+            if (ReferenceEquals(view.LiveListed, this)) return;
+            view.LiveListed = this;
+            liveViews.Add(view);
         }
 
         // The packet's rows of the `b`th bound component into its entities' GameObjects' components
@@ -1730,6 +1972,7 @@ namespace PurrNet.Simulation.Unity
             if (byRow[row] != null) return byRow[row];
             var entity = Packet.Entity(row);
             var byId = entity.Local ? shownLocal : shown;
+            Lookups++;
             if (byId.TryGetValue(entity.Key, out var view) && view != null && !Same(view, entity, row))
             {
                 // A rollback gave the handle to another entity: the GameObject is the other one's
@@ -1760,6 +2003,7 @@ namespace PurrNet.Simulation.Unity
             view.Row = row;
             view.Seen = true;
             byRow[row] = view;
+            came.Add(view);
             return view;
         }
 
@@ -1781,6 +2025,8 @@ namespace PurrNet.Simulation.Unity
             view.Waking = false;
             view.Row = -1;
             view.Runner = null;
+            view.Placed = false; // Where it goes from here isn't where the runner put it
+            view.PlacedUnder = null;
             // Its classes are told it shows none once it's asleep: their OnDisable still knows which entity it was. One
             // destroyed isn't told at all, so its OnDisable and OnDestroy know too.
             if (view.Authored)
@@ -1796,6 +2042,7 @@ namespace PurrNet.Simulation.Unity
                 Home(view);
                 Spawner.Release(from, view.gameObject);
                 if (view != null) ViewUnbound?.Invoke(view);
+                else ViewDestroyed?.Invoke(view);
                 return;
             }
             if (from != null && pool)
@@ -1808,6 +2055,7 @@ namespace PurrNet.Simulation.Unity
                 ViewUnbound?.Invoke(view);
                 return;
             }
+            ViewDestroyed?.Invoke(view);
             Destroy(view.gameObject);
         }
 
@@ -1875,6 +2123,8 @@ namespace PurrNet.Simulation.Unity
             SourceOf(row, out view.SourceAsset, out view.SourceNode);
             view.Born = entity.Born;
             view.PlacedAt = -1;
+            view.Placed = false;
+            view.PlacedUnder = null;
             view.ActiveKnown = false; // (PurrRunner.Active.cs)
             return view;
         }
@@ -1972,35 +2222,242 @@ namespace PurrNet.Simulation.Unity
         void Place(PurrEntity view, int row)
         {
             if (view.PlacedAt == frames) return;
-            view.PlacedAt = frames;
-            Physics2DSwitched(view, row); // Its 2D collider as the game's code turned it (PurrRunner.Physics2D.cs)
-            var entity = view.Entity;
-            var parent = entity.HasParent && entity.Parent < (uint)Packet.EntityCount ? byRow[entity.Parent] : null;
-            if (parent != null) Place(parent, (int)entity.Parent);
-            var under = parent != null ? parent.transform : null;
-            if (!view.Authored && view.transform.parent != under)
+            byte* value = null;
+            if (placeValues != null)
             {
-                view.transform.SetParent(under, false);
+                if (!placeTabled)
+                {
+                    placeTable = RowsOf(transformType);
+                    placeTabled = true;
+                }
+                var r = placeTable != null ? placeTable[row] : -1;
+                if (r >= 0) value = placeValues + (long)r * placeStride;
+            }
+            Place(view, row, value);
+        }
+
+        // Places the frame's objects. A frame whose entities are the last frame's (`quiet`) holds the packet's
+        // Transforms against the last frame's where they lie, and goes to an object only for a row that differs: a
+        // crowd that stands costs one comparison of the section, and one object in it that moves costs its own write
+        // and the comparisons of the rows beside it. Any other frame goes through every object.
+        void PlaceAll(int count, bool quiet)
+        {
+            placeTable = null;
+            placeTabled = false;
+            placeValues = null;
+            placeStride = 0;
+            if (count == 0)
+            {
+                JobEnd(false);
+                placedWhole = false;
+                return;
+            }
+            placeEntities = Packet.Entities;
+            uint* rowEntities = null;
+            var n = transformType >= 0 ? Packet.Rows((uint)transformType, out placeStride, out rowEntities, out placeValues) : 0;
+            if (n == 0) placeValues = null;
+            var head = n > 0 ? placeValues - (byte*)rowEntities : 0; // The rows' entities, before their values
+            var size = n > 0 ? head + (long)n * placeStride : 0;
+            if (quiet && placedWhole && size == placedKept.Held)
+            {
+                var kept = placedKept.At;
+                if (size > 0 && global::Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCmp(rowEntities, kept, size) != 0)
+                {
+                    // The same entities with a Transform, or every object is gone through
+                    if (global::Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCmp(rowEntities, kept, head) != 0) quiet = false;
+                    // By a job where thousands moved (PurrRunner.Jobs.cs), else each by the main thread
+                    else if (!JobPlaced(count, n, rowEntities, kept + head, head)) PlaceMoved(count, n, rowEntities, kept + head);
+                }
+                if (quiet)
+                {
+                    jobStable++;
+                    for (var k = 0; k < placedEachFrame.Count; k++)
+                    {
+                        var row = placedEachFrame[k];
+                        var view = byRow[row];
+                        if (view != null) Place(view, row);
+                    }
+                    return;
+                }
+            }
+            JobEnd(false); // While the rows kept are still what each object was written
+            placedWhole = false;
+            placedEachFrame.Clear();
+            placingWhole = true;
+            for (var i = 0; i < count; i++)
+            {
+                if (byRow[i] != null) Place(byRow[i], i);
+            }
+            placingWhole = false;
+            Placed((byte*)rowEntities, size, n, placeStride);
+        }
+
+        // The frame's Transforms are what every shown object was placed by: kept for the next frame's to be held
+        // against (`rows`: the section's `n` rows, each's entity and then the values, `size` bytes)
+        void Placed(byte* rows, long size, int n, uint stride)
+        {
+            placedKept.Keep(rows, size);
+            placedRows = n;
+            placedStride = stride;
+            placedOrdered = Ordered((uint*)rows, n);
+            placedWhole = true;
+        }
+
+        // The objects of the rows whose Transform is not the last frame's (`was`: the values kept of it), which are
+        // the frame's from here on. Rows are held against each other some at a time, and one at a time only where
+        // some of those differ.
+        void PlaceMoved(int count, int n, uint* rowEntities, byte* was)
+        {
+            const int Some = 64;
+            var stride = (long)placeStride;
+            for (var from = 0; from < n; from += Some)
+            {
+                var rows = Math.Min(Some, n - from);
+                var now = placeValues + from * stride;
+                var then = was + from * stride;
+                if (global::Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCmp(now, then, rows * stride) == 0) continue;
+                for (var k = 0; k < rows; k++)
+                {
+                    var value = now + k * stride;
+                    if (SameBytes(value, then + k * stride, stride)) continue;
+                    var e = rowEntities[from + k];
+                    if (e >= (uint)count) continue;
+                    var view = byRow[e];
+                    if (view != null) PlaceRow(view, (int)e, value, then + k * stride);
+                }
+                Buffer.MemoryCopy(now, then, rows * stride, rows * stride);
+            }
+        }
+
+        // Places the object of a row whose Transform (`value`) is not the one kept of its entity (`last`; null: it
+        // had none). An object placed before by its own row, under the parent it has (the caller's to know: a quiet
+        // frame's entities are the last frame's, each with the parent it had, and a carried frame placed the ones
+        // under another object before it came here): what was written to it is the row kept, so what differs from
+        // that is written, with nothing else asked. Any other object goes the long way.
+        void PlaceRow(PurrEntity view, int row, byte* value, byte* last)
+        {
+            if (last == null || !view.Placed || !view.PlacedRow || view.Collides2D)
+            {
+                Place(view, row, value);
+                return;
+            }
+            if (view.PlacedAt == frames) return; // (Placed already: the long way, or as the parent of one that went it)
+            view.PlacedAt = frames;
+            var went = !Same12(value + transformPosition, last + transformPosition)
+                || !Same12(value + transformRotation, last + transformRotation)
+                || ((uint*)(value + transformRotation))[3] != ((uint*)(last + transformRotation))[3];
+            var grew = !Same12(value + transformScale, last + transformScale);
+            if (!went && !grew) return; // (Bytes of the row that aren't its placement)
+            Placings++;
+            var written = view.Self;
+            if (ReferenceEquals(written, null)) written = view.Self = view.transform;
+            if (!view.Moved || view.Collides) Leave(view, written);
+            if (went)
+            {
+                view.PlacedPosition = *(Vector3*)(value + transformPosition);
+                view.PlacedTurn = *(Quaternion*)(value + transformRotation);
+                written.SetLocalPositionAndRotation(view.PlacedPosition, view.PlacedTurn);
+            }
+            if (grew)
+            {
+                view.PlacedSize = *(Vector3*)(value + transformScale);
+                written.localScale = view.PlacedSize;
+            }
+        }
+
+        // Whether twelve bytes are the same: three floats, as the bits they are
+        static bool Same12(byte* a, byte* b)
+        {
+            return *(ulong*)a == *(ulong*)b && *(uint*)(a + 8) == *(uint*)(b + 8);
+        }
+
+        static bool SameBytes(byte* a, byte* b, long size)
+        {
+            long i = 0;
+            for (; i + 4 <= size; i += 4)
+            {
+                if (*(uint*)(a + i) != *(uint*)(b + i)) return false;
+            }
+            for (; i < size; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+            return true;
+        }
+
+        // ...with `value`, the entity's Transform in the packet, or null where it has none
+        void Place(PurrEntity view, int row, byte* value)
+        {
+            if (view.PlacedAt == frames) return;
+            view.PlacedAt = frames;
+            if (placingWhole && view.Collides2D) placedEachFrame.Add(row); // (Its collider's switch is read every frame)
+            Physics2DSwitched(view, row); // Its 2D collider as the game's code turned it (PurrRunner.Physics2D.cs)
+            var over = ((uint*)(placeEntities + (long)row * PurrPacket.EntityBytes))[6]; // Its parent, among the packet's entities
+            var parent = over < (uint)Packet.EntityCount ? byRow[over] : null;
+            if (parent != null) Place(parent, (int)over);
+            else parent = null; // (One that was destroyed is none)
+            // The entity's Transform this frame, where it has one. Purr is left-handed, y up, z forward, as Unity: the
+            // same numbers
+            Vector3 at = default, size = default;
+            Quaternion turn = default;
+            if (value != null)
+            {
+                var p = (float*)(value + transformPosition);
+                var q = (float*)(value + transformRotation);
+                var s = (float*)(value + transformScale);
+                at = new Vector3(p[0], p[1], p[2]);
+                turn = new Quaternion(q[0], q[1], q[2], q[3]);
+                size = new Vector3(s[0], s[1], s[2]);
+            }
+            // The simulation's place is the only one a simulated object has (owner, 2026-12-08: "we dont really need to
+            // change the unity position at all, we only need it for the view side"; a view that moves one is refused,
+            // PCS0553). So what the runner wrote is what is there, and Unity is asked nothing: an object the simulation
+            // didn't move since the last frame costs these comparisons, and one it moved is written without what is
+            // there being read first. What moves a simulated object from outside (an Animator on it, a tween, a hand in
+            // the Scene view) is not put back until the simulation next moves it.
+            if (view.Placed && ReferenceEquals(view.PlacedUnder, parent) && view.PlacedRow == (value != null))
+            {
+                if (value == null) return;
+                var went = at.x != view.PlacedPosition.x || at.y != view.PlacedPosition.y || at.z != view.PlacedPosition.z
+                    || turn.x != view.PlacedTurn.x || turn.y != view.PlacedTurn.y || turn.z != view.PlacedTurn.z || turn.w != view.PlacedTurn.w;
+                var grew = size.x != view.PlacedSize.x || size.y != view.PlacedSize.y || size.z != view.PlacedSize.z;
+                if (!went && !grew) return;
+                Placings++;
+                var written = view.Self;
+                if (ReferenceEquals(written, null)) written = view.Self = view.transform;
+                Leave(view, written);
+                if (went) written.SetLocalPositionAndRotation(at, turn);
+                if (grew) written.localScale = size;
+                view.PlacedPosition = at;
+                view.PlacedTurn = turn;
+                view.PlacedSize = size;
+                return;
+            }
+            // Its first frame here, or under another object than the last: Unity is asked where it is
+            Placings++;
+            view.Placed = false;
+            var under = parent != null ? parent.transform : null;
+            var moved = view.transform;
+            var above = moved.parent;
+            if (!view.Authored && above != under)
+            {
+                moved.SetParent(under, false);
+                above = moved.parent;
                 // Out of the pool's root, which is the runner's and outlives scenes: into the scene that's active
                 if (under == null && view.Waking)
                 {
                     UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(view.gameObject, UnityEngine.SceneManagement.SceneManager.GetActiveScene());
                 }
             }
-            if (transformType < 0) return;
-            var r = Row(transformType, row);
-            if (r < 0) return;
-            var value = Packet.Row((uint)transformType, r, out _);
-            if (value == null) return;
-            var p = (float*)(value + transformPosition);
-            var q = (float*)(value + transformRotation);
-            var s = (float*)(value + transformScale);
-            // Purr is left-handed, y up, z forward, as Unity: the same numbers
-            var at = new Vector3(p[0], p[1], p[2]);
-            var turn = new Quaternion(q[0], q[1], q[2], q[3]);
-            var size = new Vector3(s[0], s[1], s[2]);
-            var moved = view.transform;
-            if (moved.parent == under)
+            if (value == null)
+            {
+                // No Transform of the simulation's: where Unity's files have it under its parent, which is settled
+                view.Placed = true;
+                view.PlacedRow = false;
+                view.PlacedUnder = parent;
+                return;
+            }
+            if (above == under)
             {
                 // Written only where it isn't there already: an entity that stays put leaves its Transform, and what
                 // Unity keeps by it (static batches, physics, children), untouched
@@ -2017,8 +2474,17 @@ namespace PurrNet.Simulation.Unity
                     Leave(view, moved);
                     moved.localScale = size;
                 }
+                view.Placed = true;
+                view.PlacedRow = true;
+                view.PlacedUnder = parent;
+                view.PlacedPosition = at;
+                view.PlacedTurn = turn;
+                view.PlacedSize = size;
                 return;
             }
+            // A scene's or a prefab's object that isn't its parent entity's child in Unity: placed through the objects
+            // between them, which Unity or the game may move, so every frame
+            if (placingWhole) placedEachFrame.Add(row);
             Leave(view, moved);
             if (under != null)
             {
@@ -2079,15 +2545,36 @@ namespace PurrNet.Simulation.Unity
             public static bool operator !=(SceneRoot a, SceneRoot b) => !a.Equals(b);
         }
 
-        void FollowScenes(int count)
+        // `same`: the frame's entities are the last frame's, each with the UnityEngine.Source it had, and so are
+        // the scenes' roots among them
+        void FollowScenes(int count, bool same)
         {
             if (sourceType < 0) return;
-            sceneRoots.Clear();
-            for (var i = 0; i < count; i++)
+            if (!same)
             {
-                if (!SourceOf(i, out var asset, out var node) || node != 0) continue;
-                var a = Map.Of(asset);
-                if (a != null && a.scene) sceneRoots[new SceneRoot(Packet.Entity(i))] = asset;
+                sceneRoots.Clear();
+                if (count > 0 && sourcesOrdered)
+                {
+                    // The Sources' own rows, which are in the entities' order: the entities without one are not asked
+                    var n = Packet.Rows((uint)sourceType, out var stride, out var entities, out var values);
+                    for (var k = 0; k < n; k++)
+                    {
+                        var value = values + k * (long)stride;
+                        if (*(int*)(value + sourceNode) != 0 || entities[k] >= (uint)count) continue;
+                        var asset = *(int*)(value + sourceAsset);
+                        var a = Map.Of(asset);
+                        if (a != null && a.scene) sceneRoots[new SceneRoot(Packet.Entity((int)entities[k]))] = asset;
+                    }
+                }
+                else
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        if (!SourceOf(i, out var asset, out var node) || node != 0) continue;
+                        var a = Map.Of(asset);
+                        if (a != null && a.scene) sceneRoots[new SceneRoot(Packet.Entity(i))] = asset;
+                    }
+                }
             }
             // What the match, or this machine's local code, had and has no more
             scenesGone.Clear();
@@ -2708,6 +3195,12 @@ namespace PurrNet.Simulation.Unity
         internal bool HasRow(int type, int entity)
         {
             return Row(type, entity) >= 0;
+        }
+
+        // ...and which of the type's rows it is, -1 for none
+        internal int RowIn(int type, int entity)
+        {
+            return Row(type, entity);
         }
 
         // A write of the local fields `local` (the schema's type of a component's local part) of the packet's entity

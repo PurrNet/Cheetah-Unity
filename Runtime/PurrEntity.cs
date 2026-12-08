@@ -54,6 +54,15 @@ namespace PurrNet.Simulation.Unity
         internal bool Moved;
         internal Vector3 HomeAt, HomeSize;
         internal Quaternion HomeTurn;
+        // Where the runner last put the GameObject for its entity, as a child of its parent entity's object (or at the
+        // root): under which entity's object, whether its entity had a Transform, and that Transform. A frame whose
+        // packet has the same asks Unity nothing of the object, and one with another Transform writes it without
+        // reading what is there (PurrRunner.Place). False until the runner has placed it so, and once it is let go.
+        internal bool Placed, PlacedRow;
+        internal PurrEntity PlacedUnder;
+        internal Vector3 PlacedPosition, PlacedSize;
+        internal Quaternion PlacedTurn;
+        [NonSerialized] internal Transform Self; // Its own Transform, asked of Unity once (PurrRunner.Place)
         // The runner set the GameObject's layer to its entity's (simulated code set `gameObject.layer`), and the layer
         // its prefab or its scene gave it, put back as it is let go (PurrRunner.Layers.cs)
         internal bool LayerMoved;
@@ -192,6 +201,23 @@ namespace PurrNet.Simulation.Unity
         {
             PurrHearing.Forget(hearing);
             PurrHearing.Forget(hearingVerified);
+            // Destroyed while it shows an entity (by a script, or with its scene): the runner looks for each entity's
+            // GameObject again. One the runner itself lets go of shows none by now.
+            if (Runner != null) Runner.ViewLost();
+        }
+
+        // Turned on or off while it shows an entity, itself or with an object above it: the runner looks at it once
+        // more, where it otherwise looks only at an object whose entity's flag changed (PurrRunner.Active.cs)
+        internal bool ActiveAsked;
+
+        void OnEnable()
+        {
+            if (Runner != null) Runner.ActiveTurned(this);
+        }
+
+        void OnDisable()
+        {
+            if (Runner != null) Runner.ActiveTurned(this);
         }
 
         // Whether anything here hears events of `kind`, as predicted or once verified
@@ -222,6 +248,8 @@ namespace PurrNet.Simulation.Unity
         // of the runner's LiveUnreadAt'th set of what's read: those stay as they are, the entity's or not
         internal int LiveUnread;
         internal int LiveUnreadAt = -1;
+        // The runner that goes through it each frame for a component its entity lost: one that holds a component
+        [NonSerialized] internal PurrRunner LiveListed;
         // Its component that makes the entity a part of another's body, if it has one: where its shapes are is asked of
         // it each frame (PurrParts)
         internal IPurrPart Part;
@@ -248,6 +276,7 @@ namespace PurrNet.Simulation.Unity
             liveKinds[LiveCount] = kind;
             LiveCount++;
             LiveUnreadAt = -1;
+            if (Runner != null) Runner.LiveHeld(this); // Gone through each frame from here (PurrRunner.Live)
             component.Beside = this;
             if (component is IPurrPart part) Part = part;
         }
