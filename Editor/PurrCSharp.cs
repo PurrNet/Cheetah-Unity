@@ -23,9 +23,54 @@ namespace PurrNet.Simulation.Editor
         static PurrCSharp()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            EnsureLanguageVersion();
             // As the scripts load, so a batch run (a build server's, a test run) compiles again before its work
             Check();
             CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += Check;
+        }
+
+        // Generic attributes (`[On<Events.Spawned>]`, `[Before<Player>]`, `[With<Owner>]`) require C# 11
+        // (`-langversion:preview` in Unity 6000.0's compiler). Ensure `Assets/csc.rsp` and any game `.asmdef` folder
+        // under Assets referencing PurrNet.Simulation.Api has `-langversion:preview`.
+        static void EnsureLanguageVersion()
+        {
+            var project = PurrSettings.ProjectFolder;
+            var assets = Path.Combine(project, "Assets");
+            if (!Directory.Exists(assets)) return;
+            var dirs = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { assets };
+            foreach (var assembly in CompilationPipeline.GetAssemblies())
+            {
+                if (PackageAssemblies.Contains(assembly.name) || !assembly.assemblyReferences.Any(r => r.name == "PurrNet.Simulation.Api")) continue;
+                var asmdef = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.name);
+                if (string.IsNullOrEmpty(asmdef)) continue;
+                var full = Path.GetFullPath(Path.Combine(project, asmdef));
+                if (!full.StartsWith(assets, System.StringComparison.OrdinalIgnoreCase)) continue;
+                var dir = Path.GetDirectoryName(full);
+                if (!string.IsNullOrEmpty(dir)) dirs.Add(dir);
+            }
+            var changed = false;
+            foreach (var dir in dirs)
+            {
+                var rsp = Path.Combine(dir, "csc.rsp");
+                try
+                {
+                    if (!File.Exists(rsp))
+                    {
+                        File.WriteAllText(rsp, "-langversion:preview\n");
+                        changed = true;
+                        continue;
+                    }
+                    var text = File.ReadAllText(rsp);
+                    if (text.IndexOf("-langversion:", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    var sep = text.Length == 0 || text.EndsWith("\n") ? "" : "\n";
+                    File.WriteAllText(rsp, text + sep + "-langversion:preview\n");
+                    changed = true;
+                }
+                catch (IOException) { }
+                catch (System.UnauthorizedAccessException) { }
+            }
+            if (changed && !EditorApplication.isCompiling)
+                EditorApplication.delayCall += () => AssetDatabase.Refresh();
         }
 
         // The package's assemblies and the generated package's, which hold no game code: the analyzer skips them by

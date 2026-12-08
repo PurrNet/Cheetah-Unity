@@ -760,124 +760,6 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// This machine is in a match: a local event.
-    /// </summary>
-    [Local]
-    public struct Connected : IEvent
-    {
-    }
-
-    /// <summary>
-    /// This machine left a match, or was sent out of it: a local event.
-    /// </summary>
-    [Local]
-    public struct Disconnected : IEvent
-    {
-        public DisconnectReason reason;
-
-        /// <summary>
-        /// A kick's or a ban's message.
-        /// </summary>
-        public string message;
-    }
-
-    /// <summary>
-    /// Sent to each entity as it's spawned, and to a scene's entity as the scene loads.
-    /// </summary>
-    public struct EarlySpawned : IEvent
-    {
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears EarlySpawned in its &lt;c&gt;On(EarlySpawned e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnEarlySpawned : IOn<EarlySpawned> { }
-
-    /// <summary>
-    /// Sent to each entity as it's destroyed.
-    /// </summary>
-    public struct Destroyed : IEvent
-    {
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears Destroyed in its &lt;c&gt;On(Destroyed e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnDestroyed : IOn<Destroyed> { }
-
-    /// <summary>
-    /// Sent to the world as a player joins the match.
-    /// </summary>
-    public struct PlayerJoined : IEvent
-    {
-        public PlayerID player;
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears PlayerJoined in its &lt;c&gt;On(PlayerJoined e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnPlayerJoined : IOn<PlayerJoined> { }
-
-    /// <summary>
-    /// Sent to the world as a player leaves the match.
-    /// </summary>
-    public struct PlayerLeft : IEvent
-    {
-        public PlayerID player;
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears PlayerLeft in its &lt;c&gt;On(PlayerLeft e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnPlayerLeft : IOn<PlayerLeft> { }
-
-    /// <summary>
-    /// Sent to a match entity (or the match) whose local fields are going, for local handlers to let go of what they
-    /// hold.
-    /// </summary>
-    [Local]
-    public struct Forgotten : IEvent
-    {
-    }
-
-    /// <summary>
-    /// Sent as an entity becomes visible to this machine.
-    /// </summary>
-    public struct Shown : IEvent
-    {
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears Shown in its &lt;c&gt;On(Shown e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnShown : IOn<Shown> { }
-
-    /// <summary>
-    /// Sent as an entity stops being visible to this machine.
-    /// </summary>
-    public struct Hidden : IEvent
-    {
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears Hidden in its &lt;c&gt;On(Hidden e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnHidden : IOn<Hidden> { }
-
-    /// <summary>
-    /// Sent to each entity once every EarlySpawned of the entities made with it has run, and what those recorded: a
-    /// scene's, once all of its entities' have.
-    /// </summary>
-    public struct Spawned : IEvent
-    {
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears Spawned in its &lt;c&gt;On(Spawned e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnSpawned : IOn<Spawned> { }
-
-    /// <summary>
     /// A key's or a button's state, each tick.
     /// </summary>
     public struct Button
@@ -1152,46 +1034,6 @@ namespace PurrNet.Simulation
         public int status;
         public global::System.Collections.Generic.List<byte> body;
     }
-
-    /// <summary>
-    /// What Storage.Load asked the server's store for, as it comes back in a later tick: sent to the entity the load
-    /// named, or to the world. <c>found</c> is false, and <c>bytes</c> empty, where the store has nothing under the
-    /// key. <c>failed</c> is true where what's under it couldn't be read: not the same as nothing there, so a game
-    /// doesn't make it afresh and save over it.
-    /// </summary>
-    public struct Loaded : IEvent
-    {
-        public string key;
-        public global::System.Collections.Generic.List<byte> bytes;
-        public bool found;
-        public bool failed;
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears Loaded in its &lt;c&gt;On(Loaded e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnLoaded : IOn<Loaded> { }
-
-    /// <summary>
-    /// What Storage.List found in the server's store, as it comes back in a later tick: sent to the entity the listing
-    /// named, or to the world. <c>keys</c> are the keys that start with <c>prefix</c>, past <c>after</c> where the
-    /// listing went on after one, sorted by their bytes: 1,024 at the most, and <c>more</c> is true where there are
-    /// keys past the last, which a listing after it has. <c>failed</c> is true where the store couldn't be listed, and
-    /// <c>keys</c> is then empty.
-    /// </summary>
-    public struct Listed : IEvent
-    {
-        public string prefix;
-        public string after;
-        public global::System.Collections.Generic.List<string> keys;
-        public bool more;
-        public bool failed;
-    }
-
-    /// <summary>
-    /// A simulated class that has it hears Listed in its &lt;c&gt;On(Listed e)&lt;/c&gt;.
-    /// </summary>
-    public interface IOnListed : IOn<Listed> { }
 
     /// <summary>
     /// What <c>await Storage.List(prefix)</c> gives a match task: the keys, as a Listed event has them, and whether
@@ -4590,6 +4432,123 @@ namespace PurrNet.Simulation
         /// the rest go.
         /// </summary>
         public static void Resize<T>(this global::System.Collections.Generic.List<T> list, int count) => throw PlainCSharp.Simulated("ListExtensions.Resize");
+    }
+
+    /// <summary>Built-in simulation events, handled with <c>[On&lt;Events.Spawned&gt;]</c>.</summary>
+    public static partial class Events
+    {
+        /// <summary>
+        /// This machine is in a match: a local event.
+        /// </summary>
+        [Local]
+        public struct Connected : IEvent
+        {
+        }
+
+        /// <summary>
+        /// This machine left a match, or was sent out of it: a local event.
+        /// </summary>
+        [Local]
+        public struct Disconnected : IEvent
+        {
+            public DisconnectReason reason;
+
+            /// <summary>
+            /// A kick's or a ban's message.
+            /// </summary>
+            public string message;
+        }
+
+        /// <summary>
+        /// Sent to each entity as it's spawned, and to a scene's entity as the scene loads.
+        /// </summary>
+        public struct EarlySpawned : IEvent
+        {
+        }
+
+        /// <summary>
+        /// Sent to each entity as it's destroyed.
+        /// </summary>
+        public struct Destroyed : IEvent
+        {
+        }
+
+        /// <summary>
+        /// Sent to the world as a player joins the match.
+        /// </summary>
+        public struct PlayerJoined : IEvent
+        {
+            public PlayerID player;
+        }
+
+        /// <summary>
+        /// Sent to the world as a player leaves the match.
+        /// </summary>
+        public struct PlayerLeft : IEvent
+        {
+            public PlayerID player;
+        }
+
+        /// <summary>
+        /// Sent to a match entity (or the match) whose local fields are going, for local handlers to let go of what
+        /// they hold.
+        /// </summary>
+        [Local]
+        public struct Forgotten : IEvent
+        {
+        }
+
+        /// <summary>
+        /// Sent as an entity becomes visible to this machine.
+        /// </summary>
+        public struct Shown : IEvent
+        {
+        }
+
+        /// <summary>
+        /// Sent as an entity stops being visible to this machine.
+        /// </summary>
+        public struct Hidden : IEvent
+        {
+        }
+
+        /// <summary>
+        /// Sent to each entity once every EarlySpawned of the entities made with it has run, and what those recorded: a
+        /// scene's, once all of its entities' have.
+        /// </summary>
+        public struct Spawned : IEvent
+        {
+        }
+
+        /// <summary>
+        /// What Storage.Load asked the server's store for, as it comes back in a later tick: sent to the entity the
+        /// load named, or to the world. <c>found</c> is false, and <c>bytes</c> empty, where the store has nothing
+        /// under the key. <c>failed</c> is true where what's under it couldn't be read: not the same as nothing there,
+        /// so a game doesn't make it afresh and save over it.
+        /// </summary>
+        public struct Loaded : IEvent
+        {
+            public string key;
+            public global::System.Collections.Generic.List<byte> bytes;
+            public bool found;
+            public bool failed;
+        }
+
+        /// <summary>
+        /// What Storage.List found in the server's store, as it comes back in a later tick: sent to the entity the
+        /// listing named, or to the world. <c>keys</c> are the keys that start with <c>prefix</c>, past <c>after</c>
+        /// where the listing went on after one, sorted by their bytes: 1,024 at the most, and <c>more</c> is true where
+        /// there are keys past the last, which a listing after it has. <c>failed</c> is true where the store couldn't
+        /// be listed, and <c>keys</c> is then empty.
+        /// </summary>
+        public struct Listed : IEvent
+        {
+            public string prefix;
+            public string after;
+            public global::System.Collections.Generic.List<string> keys;
+            public bool more;
+            public bool failed;
+        }
     }
 
     // Not declared here, and why:

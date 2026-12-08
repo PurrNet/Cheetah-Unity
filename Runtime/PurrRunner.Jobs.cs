@@ -6,8 +6,9 @@
 // object where the match has it, as before.
 //
 // The array costs more to make than a frame of it saves, and a job costs something for every object in it, moved or
-// not: so it is made only for a crowd whose entities stayed the same for some frames, used only in a frame in which
-// enough of its objects moved, and let go with the first frame whose entities are others.
+// not: so it is made only once some frames were placed without going through every object, used only in a frame
+// in which enough of its objects moved, and kept in step with the shown objects through a frame in which an entity
+// came or went (an object taken out or put in is a third of a microsecond, where the array made anew is hundreds).
 
 using System;
 using Unity.Collections;
@@ -31,35 +32,35 @@ namespace PurrNet.Simulation.Unity
 
         // A job is worth scheduling from this many moved objects and a quarter of those it holds (it looks at each
         // one it holds, and a thousand objects are written no faster by a job than by the main thread; measured:
-        // notes/optimize-later/unity-frame.md); the array is made once the Transform section's entities stayed the
-        // same this many frames, twice as many each time one was let go younger than `JobLives` frames, up to
-        // `JobLong`
-        const int JobFew = 1000, JobSettled = 4, JobLives = 16, JobLong = 512;
+        // notes/optimize-later/unity-frame.md); the array is made once this many frames were placed without going
+        // through every object, twice as many each time one was let go younger than `JobLives` frames, up to
+        // `JobLong`; and an object that first moved after it was made is put in it, this many a frame at most
+        const int JobFew = 1000, JobSettled = 4, JobLives = 16, JobLong = 512, JobAdds = 512;
 
         TransformAccessArray jobAccess;     // The objects a job writes, in no order of the packet's
         bool jobValid;                      // ...which are the kept section's rows `jobRows`, while this holds
         PurrEntity[] jobViews = Array.Empty<PurrEntity>(); // Each one's view
         Transform[] jobScratch;             // Their Transforms as the array is made, as many as it holds
         int* jobRows;                       // Each one's row in the Transform section
+        int* jobRowsWas;                    // ...and in a carried frame, the row it had in the last frame's
         ulong* jobMask;                     // By the section's row: a job writes it
-        int jobRoom, jobMaskRoom, jobCount, jobSection;
+        int jobRoom, jobMaskRoom, jobCount, jobSection, jobAdded;
         long jobHead;                       // Where the kept section's values start
-        int jobStable;                      // The frames in a row whose Transform section had the last one's entities
+        int jobStable;                      // The frames placed in a row without going through every object
         int jobNeed = JobSettled, jobBuiltAt, jobUnworthy;
 
         struct PlaceJob : IJobParallelForTransform
         {
             [NativeDisableUnsafePtrRestriction] public byte* now, then;
-            [NativeDisableUnsafePtrRestriction] public int* rows;
+            [NativeDisableUnsafePtrRestriction] public int* rows, rowsThen;
             public long stride;
             public int position, rotation, scale;
 
-            // As PlaceRow: what differs from the row kept is written, and nothing else is asked
+            // As PlaceRow: what differs from the row kept of its entity is written, and nothing else is asked
             public void Execute(int index, TransformAccess transform)
             {
-                var at = rows[index] * stride;
-                var value = now + at;
-                var last = then + at;
+                var value = now + rows[index] * stride;
+                var last = then + rowsThen[index] * stride;
                 var went = !Same12(value + position, last + position) || !Same12(value + rotation, last + rotation)
                     || ((uint*)(value + rotation))[3] != ((uint*)(last + rotation))[3];
                 var grew = !Same12(value + scale, last + scale);
@@ -106,18 +107,52 @@ namespace PurrNet.Simulation.Unity
             var mine = (int)((long)jobCount * differ / looked);
             if (mine < JobFew + jobCount / 4) return false;
 
+            jobAdded = 0;
+            var slow = JobRun(placeValues, was, jobRows, mine);
+            // The rows no job writes, and the frame's values kept
+            var missed = PlaceBut(count, n, rowEntities, was);
+            if (slow) JobSlowEnd();
+            // Objects that could be a job's and weren't put in it (more than a frame puts in): made again
+            else if (jobValid && missed > 256 + jobCount / 4) JobEnd(true);
+            return true;
+        }
+
+        // The job over the objects of the array: the frame's rows (`now`, by `jobRows`) against the ones kept of
+        // their entities (`then`, by `rowsThen`), `mine` of them estimated to differ. True where it was no faster
+        // than the main thread's write three frames in a row: the caller lets the array go, once the rows kept are
+        // the frame's (JobSlowEnd)
+        bool JobRun(byte* now, byte* then, int* rowsThen, int mine)
+        {
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             new PlaceJob
             {
-                now = placeValues, then = was, rows = jobRows, stride = stride,
+                now = now, then = then, rows = jobRows, rowsThen = rowsThen, stride = placeStride,
                 position = transformPosition, rotation = transformRotation, scale = transformScale,
             }.Schedule(jobAccess).Complete();
             var took = System.Diagnostics.Stopwatch.GetTimestamp() - started;
             JobFrames++;
             JobTicks += took;
             Placings += mine;
+            // Held against 0.12 microseconds an object, which the main thread's write is: a job that is no faster
+            // (every object under one root is one thread's; a machine with few threads) is let go for long
+            if (took * 25_000_000L > mine * 3L * System.Diagnostics.Stopwatch.Frequency) return ++jobUnworthy >= 3;
+            jobUnworthy = 0;
+            return false;
+        }
 
-            // The rows no job writes, and the frame's values kept
+        void JobSlowEnd()
+        {
+            JobEnd(false);
+            jobNeed = JobLong;
+            JobSlow++;
+        }
+
+        // The objects of rows `0` to `n` of the Transform section that no job writes, each against the row kept of
+        // it (`was`), and those rows kept as the frame's; an object that could be a job's is put in the array. How
+        // many could and weren't (more than a frame puts in).
+        int PlaceBut(int count, int n, uint* rowEntities, byte* was)
+        {
+            var stride = (long)placeStride;
             var missed = 0;
             for (var from = 0; from < n; from += 64)
             {
@@ -136,37 +171,36 @@ namespace PurrNet.Simulation.Unity
                     var view = byRow[e];
                     if (view == null) continue;
                     PlaceRow(view, (int)e, value, then + k * stride);
-                    if (JobTakes(view)) missed++;
+                    if (JobTakes(view) && view.JobAt < 0 && !JobAdd(view, from + k)) missed++;
                 }
                 Buffer.MemoryCopy(now, then, rows * stride, rows * stride);
             }
-            // Held against 0.12 microseconds an object, which the main thread's write is: a job that is no faster
-            // (every object under one root is one thread's; a machine with few threads) is let go for long
-            if (took * 25_000_000L > mine * 3L * System.Diagnostics.Stopwatch.Frequency)
-            {
-                if (++jobUnworthy >= 3)
-                {
-                    JobEnd(false);
-                    jobNeed = JobLong;
-                    JobSlow++;
-                }
-            }
-            else jobUnworthy = 0;
-            // Objects that could be a job's and aren't in its array (they first moved after it was made): made again
-            if (jobValid && missed > 256 + jobCount / 4) JobEnd(true);
-            return true;
+            return missed;
         }
 
-        // The array of the objects a job may write, of the frame's Transform section
-        void JobBuild(int count, int n, uint* rowEntities, long head)
+        // Room in the arrays beside the job's for `need` objects, what they hold kept
+        void JobRoomFor(int need)
         {
-            if (jobViews.Length < n) jobViews = new PurrEntity[Math.Max(n, jobViews.Length * 2)];
-            if (jobRoom < n)
+            if (jobViews.Length < need) Array.Resize(ref jobViews, Math.Max(need, jobViews.Length * 2));
+            if (jobRoom >= need) return;
+            var room = Math.Max(need, jobRoom * 2);
+            var rows = (int*)UnsafeUtility.Malloc((long)room * 4, 4, Allocator.Persistent);
+            var rowsWas = (int*)UnsafeUtility.Malloc((long)room * 4, 4, Allocator.Persistent);
+            if (jobRows != null)
             {
-                if (jobRows != null) UnsafeUtility.Free(jobRows, Allocator.Persistent);
-                jobRoom = Math.Max(n, jobRoom * 2);
-                jobRows = (int*)UnsafeUtility.Malloc((long)jobRoom * 4, 4, Allocator.Persistent);
+                UnsafeUtility.MemCpy(rows, jobRows, (long)jobCount * 4);
+                UnsafeUtility.MemCpy(rowsWas, jobRowsWas, (long)jobCount * 4);
+                UnsafeUtility.Free(jobRows, Allocator.Persistent);
+                UnsafeUtility.Free(jobRowsWas, Allocator.Persistent);
             }
+            jobRows = rows;
+            jobRowsWas = rowsWas;
+            jobRoom = room;
+        }
+
+        // The bits of the section's `n` rows, none set
+        void JobMaskFor(int n)
+        {
             var words = (n + 63) >> 6;
             if (jobMaskRoom < words)
             {
@@ -175,6 +209,14 @@ namespace PurrNet.Simulation.Unity
                 jobMask = (ulong*)UnsafeUtility.Malloc((long)jobMaskRoom * 8, 8, Allocator.Persistent);
             }
             UnsafeUtility.MemClear(jobMask, (long)words * 8);
+        }
+
+        // The array of the objects a job may write, of the frame's Transform section
+        void JobBuild(int count, int n, uint* rowEntities, long head)
+        {
+            jobCount = 0;
+            JobRoomFor(n);
+            JobMaskFor(n);
             var found = 0;
             for (var r = 0; r < n; r++)
             {
@@ -187,7 +229,7 @@ namespace PurrNet.Simulation.Unity
             }
             if (found < JobFew)
             {
-                // Too few for a job: not looked for again until the section stayed as it is for twice as long
+                // Too few for a job: not looked for again until twice as many frames were placed so
                 Array.Clear(jobViews, 0, found);
                 jobNeed = Math.Min(jobNeed * 2, JobLong);
                 jobStable = 0;
@@ -200,6 +242,7 @@ namespace PurrNet.Simulation.Unity
                 var self = view.Self;
                 if (ReferenceEquals(self, null)) self = view.Self = view.transform;
                 jobScratch[k] = self;
+                view.JobAt = k;
                 jobMask[jobRows[k] >> 6] |= 1UL << (jobRows[k] & 63);
             }
             jobAccess = new TransformAccessArray(jobScratch);
@@ -213,28 +256,119 @@ namespace PurrNet.Simulation.Unity
             JobBuilds++;
         }
 
-        // The frame's Transform section isn't the one the array was made for (or the array is to be made again,
-        // `again`): the array is let go. What a job wrote to each object is the row kept of it, which is what its
-        // view is told it was placed by, so the long way holds the next value against that (Place).
+        // An object that first moved after the array was made, just written at the section's row `row`: put in it,
+        // where the frame has room for that. False where it hasn't.
+        bool JobAdd(PurrEntity view, int row)
+        {
+            if (!jobValid || jobAdded >= JobAdds || row >= jobSection) return false;
+            jobAdded++;
+            JobRoomFor(jobCount + 1);
+            var self = view.Self;
+            if (ReferenceEquals(self, null)) self = view.Self = view.transform;
+            jobAccess.Add(self);
+            jobViews[jobCount] = view;
+            jobRows[jobCount] = row;
+            view.JobAt = jobCount++;
+            jobMask[row >> 6] |= 1UL << (row & 63);
+            return true;
+        }
+
+        // The object at `at` in the array taken out of it (the last one takes its place), its view told the row it
+        // was last written by (JobEnd), which is the kept section's `jobRows[at]` while that section is the one the
+        // array is of
+        void JobDropAt(int at)
+        {
+            var view = jobViews[at];
+            JobSettle(view, jobRows[at]);
+            view.JobAt = -1;
+            jobAccess.RemoveAtSwapBack(at);
+            var last = --jobCount;
+            if (at != last)
+            {
+                jobViews[at] = jobViews[last];
+                jobRows[at] = jobRows[last];
+                jobRowsWas[at] = jobRowsWas[last];
+                jobViews[at].JobAt = at;
+            }
+            jobViews[last] = null;
+        }
+
+        // A view told the row of the kept section it was last written by, which is what the long way (Place) holds
+        // the next value against
+        void JobSettle(PurrEntity view, int row)
+        {
+            if (!view.Placed || !view.PlacedRow) return; // Let go since: where it goes isn't the runner's
+            if (!placedWhole || placedRows != jobSection || (uint)row >= (uint)placedRows) return;
+            var value = placedKept.At + jobHead + row * (long)placedStride;
+            view.PlacedPosition = *(Vector3*)(value + transformPosition);
+            view.PlacedTurn = *(Quaternion*)(value + transformRotation);
+            view.PlacedSize = *(Vector3*)(value + transformScale);
+        }
+
+        // A carried frame (PurrRunner.Carry.cs): each object the array holds moved to the row its entity has in the
+        // frame's section of `n` rows (`sectionNew`: the last frame's `nWas` rows' places in it, -1 for one that
+        // went), and those whose entity went, whose object is another, or which are no longer a job's taken out.
+        // `jobRowsWas` keeps the rows they had, for the job to hold the frame's against. The section the array is
+        // of is the frame's once the frame's rows are kept (JobCarried).
+        void JobCarry(int count, int n, uint* rowEntities, int[] sectionNew, int nWas)
+        {
+            for (var at = 0; at < jobCount;)
+            {
+                var view = jobViews[at];
+                var was = jobRows[at];
+                var k = (uint)was < (uint)nWas ? sectionNew[was] : -1;
+                var e = k >= 0 ? rowEntities[k] : uint.MaxValue;
+                if (e >= (uint)count || !ReferenceEquals(byRow[e], view) || !JobTakes(view))
+                {
+                    JobDropAt(at); // (The last one, not looked at yet, takes its place)
+                    continue;
+                }
+                jobRowsWas[at] = was;
+                jobRows[at] = k;
+                at++;
+            }
+            JobMaskFor(n);
+            for (var at = 0; at < jobCount; at++) jobMask[jobRows[at] >> 6] |= 1UL << (jobRows[at] & 63);
+        }
+
+        // ...and once the frame's rows are kept: the array is of them, or let go where it holds too few or was no
+        // faster (`slow`)
+        void JobCarried(int n, long head, bool slow)
+        {
+            jobSection = n;
+            jobHead = head;
+            if (slow) JobSlowEnd();
+            else if (jobCount < JobFew) JobEnd(true);
+        }
+
+        // How many of the array's objects differ from the rows kept of them, by one in sixteen: a carried frame's,
+        // whose rows are others than the last frame's
+        int JobMoved(byte* now, byte* then)
+        {
+            var stride = (long)placeStride;
+            int looked = 0, differ = 0;
+            for (var at = 5; at < jobCount; at += 16)
+            {
+                looked++;
+                if (!SameBytes(now + jobRows[at] * stride, then + jobRowsWas[at] * stride, stride)) differ++;
+            }
+            return looked == 0 ? 0 : (int)((long)jobCount * differ / looked);
+        }
+
+        // The frame goes through every object, or the array is to be made again (`again`): the array is let go.
+        // What a job wrote to each object is the row kept of it, which is what its view is told it was placed by,
+        // so the long way (Place) holds the next value against that.
         void JobEnd(bool again)
         {
             if (!again) jobStable = 0;
             if (!jobValid) return;
             jobValid = false;
             if (!again) jobNeed = frames - jobBuiltAt < JobLives ? Math.Min(jobNeed * 2, JobLong) : JobSettled;
-            if (placedWhole && placedRows == jobSection)
+            for (var k = 0; k < jobCount; k++)
             {
-                var values = placedKept.At + jobHead;
-                var stride = (long)placedStride;
-                for (var k = 0; k < jobCount; k++)
-                {
-                    var view = jobViews[k];
-                    if (!view.Placed || !view.PlacedRow) continue; // Let go since: where it goes isn't the runner's
-                    var value = values + jobRows[k] * stride;
-                    view.PlacedPosition = *(Vector3*)(value + transformPosition);
-                    view.PlacedTurn = *(Quaternion*)(value + transformRotation);
-                    view.PlacedSize = *(Vector3*)(value + transformScale);
-                }
+                var view = jobViews[k];
+                JobSettle(view, jobRows[k]);
+                view.JobAt = -1;
             }
             Array.Clear(jobViews, 0, jobCount);
             jobCount = 0;
@@ -245,14 +379,19 @@ namespace PurrNet.Simulation.Unity
         void JobFree()
         {
             jobValid = false;
+            for (var k = 0; k < jobCount; k++)
+            {
+                if (!ReferenceEquals(jobViews[k], null)) jobViews[k].JobAt = -1;
+            }
             Array.Clear(jobViews, 0, jobViews.Length);
             jobCount = 0;
             jobStable = 0;
             jobNeed = JobSettled;
             if (jobAccess.isCreated) jobAccess.Dispose();
             if (jobRows != null) UnsafeUtility.Free(jobRows, Allocator.Persistent);
+            if (jobRowsWas != null) UnsafeUtility.Free(jobRowsWas, Allocator.Persistent);
             if (jobMask != null) UnsafeUtility.Free(jobMask, Allocator.Persistent);
-            jobRows = null;
+            jobRows = jobRowsWas = null;
             jobMask = null;
             jobRoom = jobMaskRoom = 0;
         }

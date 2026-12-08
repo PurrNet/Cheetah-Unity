@@ -2021,6 +2021,7 @@ namespace PurrNet.Simulation.Unity
         void Release(PurrEntity view)
         {
             if (view == null) return; // Its instance went with its root's entity
+            if (view.JobAt >= 0 && jobValid) JobDropAt(view.JobAt); // No job writes it from here (PurrRunner.Jobs.cs)
             if (!view.Local && network is IPurrNetworkViews shows) shows.Unbound(this, view);
             view.Waking = false;
             view.Row = -1;

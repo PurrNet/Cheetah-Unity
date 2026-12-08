@@ -53,7 +53,7 @@ namespace PurrNet.Simulation.CodeGen
             {
                 if (a.AttributeType.Namespace != Space) continue;
                 var name = a.AttributeType.Name;
-                if (name == "SimulateAttribute" || name == "OnAttribute" || name == "ViewAttribute") return true;
+                if (name == "SimulateAttribute" || name == "OnAttribute`1" || name == "ViewAttribute") return true;
             }
             return false;
         }

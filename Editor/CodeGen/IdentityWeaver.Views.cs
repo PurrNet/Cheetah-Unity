@@ -84,7 +84,13 @@ namespace PurrNet.Simulation.CodeGen
                             $"{identity.Type.Name}.{view.Method} was compiled twice and not alike: {why}. The record is what the lowering wrote as Unity compiled {module.Assembly.Name.Name} (Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json): compile the scripts again (right-click a script of {module.Assembly.Name.Name} > Reimport)");
                         continue;
                     }
-                    var made = new ViewCall { Class = identity.Type, Said = view, Method = method, Event = view.Heard ? module.ImportReference(Bare(method.Parameters[0].ParameterType)) : null };
+                    var heardEvent = view.Heard ? HeardEventType(method) : null;
+                    if (view.Heard && heardEvent == null)
+                    {
+                        Say(true, method, null, $"{identity.Type.Name}.{view.Method} has no `[On<T>]` event type");
+                        continue;
+                    }
+                    var made = new ViewCall { Class = identity.Type, Said = view, Method = method, Event = heardEvent != null ? module.ImportReference(heardEvent) : null };
                     made.Call = Call(identity.Type, made, view.Heard ? heard++ : views++);
                     viewCalls.Add(made);
                     changed = true;
@@ -92,10 +98,28 @@ namespace PurrNet.Simulation.CodeGen
             }
         }
 
+        static TypeReference HeardEventType(MethodDefinition method)
+        {
+            if (method.HasCustomAttributes)
+                foreach (var a in method.CustomAttributes)
+                    if (a.AttributeType is GenericInstanceType g && g.ElementType.Name == "OnAttribute`1" && g.ElementType.Namespace == Space && g.GenericArguments.Count == 1)
+                        return g.GenericArguments[0];
+            return method.Parameters.Count > 0 ? Bare(method.Parameters[0].ParameterType) : null;
+        }
+
+        static bool TakesEventParam(IdentityFacts.View view) =>
+            view.Heard && view.Takes.Count > 0 && (view.Takes[0] == "event" || view.Takes[0] == "in event");
+
         // What makes the compiled method another than the one the facts say: null where it is the same
         string Unlike(MethodDefinition method, IdentityFacts.View view)
         {
             if (method.ReturnType.MetadataType != MetadataType.Void) return "it returns a value";
+            if (view.Heard)
+            {
+                var attrEvent = HeardEventType(method);
+                if (attrEvent == null) return "it has no `[On<T>]` event type";
+                if (attrEvent.FullName.Replace('/', '+') != view.Event) return $"it hears `{attrEvent.FullName}`, and the record says `{view.Event}`";
+            }
             for (var i = 0; i < view.Takes.Count; i++)
             {
                 var takes = view.Takes[i];
@@ -146,7 +170,8 @@ namespace PurrNet.Simulation.CodeGen
             var end = Instruction.Create(OpCodes.Ret);
             var entity = module.ImportReference(api.GetType(Base).Properties.First(p => p.Name == "entity").GetMethod);
             var handed = new List<VariableDefinition>();
-            for (var i = view.Said.Heard ? 1 : 0; i < view.Said.Takes.Count; i++)
+            var takesEvent = TakesEventParam(view.Said);
+            for (var i = takesEvent ? 1 : 0; i < view.Said.Takes.Count; i++)
             {
                 var takes = view.Said.Takes[i];
                 var what = takes.StartsWith("in ", StringComparison.Ordinal) ? takes.Substring(3) : takes;
@@ -188,7 +213,7 @@ namespace PurrNet.Simulation.CodeGen
             for (var i = 0; i < view.Said.Takes.Count; i++)
             {
                 var by = view.Said.Takes[i].StartsWith("in ", StringComparison.Ordinal);
-                if (view.Said.Heard && i == 0)
+                if (takesEvent && i == 0)
                 {
                     if (by) il.Emit(OpCodes.Ldarga_S, call.Parameters[1]);
                     else il.Emit(OpCodes.Ldarg_1);

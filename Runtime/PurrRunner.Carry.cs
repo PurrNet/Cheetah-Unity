@@ -35,6 +35,9 @@ namespace PurrNet.Simulation.Unity
         readonly List<PurrEntity> leaving = new List<PurrEntity>(); // ...and those whose entity the frame hasn't
         readonly List<int> eachWas = new List<int>();
         bool[] placeHit = Array.Empty<bool>();
+        // A carried frame's Transform section against the last frame's: for each row, the row its entity had (-1:
+        // none), and for each of the last frame's, the row its entity has (-1: none)
+        int[] sectionOld = Array.Empty<int>(), sectionNew = Array.Empty<int>();
         // How many entities' objects were looked up by their handle in the frames whose entities were not the last
         // frame's (Finds): what a test counts, as a frame in which one came among thousands looks up a few
         internal int Lookups;
@@ -278,7 +281,6 @@ namespace PurrNet.Simulation.Unity
                 PlaceAll(count, false);
                 return;
             }
-            JobEnd(false); // The rows after the first that differs are others': a job's array is of the last frame's
             placeTable = null;
             placeTabled = false;
             placeStride = stride;
@@ -317,34 +319,72 @@ namespace PurrNet.Simulation.Unity
             // against each other as a quiet frame's are
             var from = Lower(rowEntities, n, (uint)below);
             var fromWas = Lower(old, nWas, (uint)below);
-            if (from == fromWas && (from == 0 || UnsafeUtility.MemCmp(rowEntities, old, (long)from * 4) == 0))
-            {
-                if (from > 0) PlaceMoved(count, from, rowEntities, oldValues);
-            }
-            else from = fromWas = 0;
-            // ...and each one after, against the row its entity had
+            if (from != fromWas || (from > 0 && UnsafeUtility.MemCmp(rowEntities, old, (long)from * 4) != 0)) from = fromWas = 0;
+            // ...and for each one after, the last frame's row its entity had (`sectionOld`), and where each of those
+            // is now (`sectionNew`)
             if (placeHit.Length < nWas) placeHit = new bool[Math.Max(nWas, placeHit.Length * 2)];
-            for (var q = fromWas; q < nWas; q++) placeHit[q] = false;
+            if (sectionNew.Length < nWas) sectionNew = new int[Math.Max(nWas, sectionNew.Length * 2)];
+            if (sectionOld.Length < n) sectionOld = new int[Math.Max(n, sectionOld.Length * 2)];
+            for (var q = 0; q < fromWas; q++) sectionNew[q] = q;
+            for (var q = fromWas; q < nWas; q++)
+            {
+                placeHit[q] = false;
+                sectionNew[q] = -1;
+            }
             var ko = fromWas;
             for (var k = from; k < n; k++)
             {
+                var at = -1;
                 var e = rowEntities[k];
-                if (e >= (uint)count) continue;
-                var r = e < (uint)below ? (int)e : rowWas[e];
-                byte* last = null;
+                var r = e >= (uint)count ? -1 : e < (uint)below ? (int)e : rowWas[e];
                 if (r >= 0)
                 {
                     if (ko >= nWas || old[ko] != (uint)r) ko = Lower(old, nWas, (uint)r);
                     if (ko < nWas && old[ko] == (uint)r)
                     {
-                        last = oldValues + ko * (long)stride;
-                        placeHit[ko++] = true;
+                        at = ko;
+                        placeHit[ko] = true;
+                        sectionNew[ko++] = k;
                     }
                 }
+                sectionOld[k] = at;
+            }
+            // By a job where thousands of the objects it holds moved, its array moved to the frame's rows
+            // (PurrRunner.Jobs.cs): it holds what the last frame's did but for those whose entity went
+            var byJob = false;
+            var slow = false;
+            if (jobValid && !PlacesByJob) JobEnd(true);
+            if (jobValid)
+            {
+                jobAdded = 0;
+                JobCarry(count, n, rowEntities, sectionNew, nWas);
+                var mine = JobMoved(values, oldValues);
+                if (jobCount >= JobFew && mine >= JobFew + jobCount / 4)
+                {
+                    slow = JobRun(values, oldValues, jobRowsWas, mine);
+                    byJob = true;
+                }
+            }
+            // The rows before the first that differs, as a quiet frame's
+            if (from > 0)
+            {
+                if (byJob) PlaceBut(count, from, rowEntities, oldValues);
+                else PlaceMoved(count, from, rowEntities, oldValues);
+            }
+            // ...and each one after, against the row its entity had
+            for (var k = from; k < n; k++)
+            {
+                var e = rowEntities[k];
+                if (e >= (uint)count) continue;
+                if (byJob && (jobMask[k >> 6] >> (k & 63) & 1) != 0) continue;
+                var q = sectionOld[k];
+                var last = q >= 0 ? oldValues + q * (long)stride : null;
                 var value = values + k * (long)stride;
                 if (last != null && SameBytes(value, last, stride)) continue;
                 var view = byRow[e];
-                if (view != null) PlaceRow(view, (int)e, value, last);
+                if (view == null) continue;
+                PlaceRow(view, (int)e, value, last);
+                if (jobValid && view.JobAt < 0 && JobTakes(view)) JobAdd(view, k);
             }
             // An entity that had a Transform and has none now
             for (var q = fromWas; q < nWas; q++)
@@ -357,6 +397,7 @@ namespace PurrNet.Simulation.Unity
             }
             placingWhole = false;
             Placed((byte*)rowEntities, size, n, stride);
+            if (jobValid) JobCarried(n, head, slow);
         }
     }
 }

@@ -20,64 +20,64 @@ namespace PurrNet.Simulation.Unity
         static void Register()
         {
 #if PURR_UNITY_PHYSICS
-            PurrTypes.Data<Touched>("Box3D.Touched", (bytes, packet, runner, had) =>
+            PurrTypes.Data<Events.Touched>("Box3D.Touched", (bytes, packet, runner, had) =>
             {
                 var at = touched3D.Of(runner, "Box3D.Touched");
-                return at == null ? default : new Touched
+                return at == null ? default : new Events.Touched
                 {
                     other = Shown(runner, bytes, at[0]), collider = PartOf<Collider>(runner, bytes, at[2]),
                     thisCollider = PartOf<Collider>(runner, bytes, at[1]), trigger = Bool(bytes, at[3]),
                 };
             });
-            PurrTypes.Data<Parted>("Box3D.Parted", (bytes, packet, runner, had) =>
+            PurrTypes.Data<Events.Parted>("Box3D.Parted", (bytes, packet, runner, had) =>
             {
                 var at = parted3D.Of(runner, "Box3D.Parted");
-                return at == null ? default : new Parted
+                return at == null ? default : new Events.Parted
                 {
                     other = Shown(runner, bytes, at[0]), collider = PartOf<Collider>(runner, bytes, at[2]),
                     thisCollider = PartOf<Collider>(runner, bytes, at[1]), trigger = Bool(bytes, at[3]),
                 };
             });
-            PurrTypes.Data<Hit>("Box3D.Hit", (bytes, packet, runner, had) =>
+            PurrTypes.Data<Events.Hit>("Box3D.Hit", (bytes, packet, runner, had) =>
             {
                 var at = hit3D.Of(runner, "Box3D.Hit");
-                return at == null ? default : new Hit
+                return at == null ? default : new Events.Hit
                 {
                     other = Shown(runner, bytes, at[0]), point = Vector3At(bytes, at[1]), normal = Vector3At(bytes, at[2]), speed = Float(bytes, at[3]),
                 };
             });
-            PurrTypes.Data<JointBroke>("Box3D.JointBroke", (bytes, packet, runner, had) =>
+            PurrTypes.Data<Events.JointBroke>("Box3D.JointBroke", (bytes, packet, runner, had) =>
             {
                 var at = broke3D.Of(runner, "Box3D.JointBroke");
-                return at == null ? default : new JointBroke
+                return at == null ? default : new Events.JointBroke
                 {
                     other = Shown(runner, bytes, at[0]), force = Vector3At(bytes, at[1]), torque = Vector3At(bytes, at[2]),
                 };
             });
 #endif
 #if PURR_UNITY_PHYSICS2D
-            PurrTypes.Data<Touched2D>("Box2D.Touched", (bytes, packet, runner, had) =>
+            PurrTypes.Data<Events.Touched2D>("Box2D.Touched", (bytes, packet, runner, had) =>
             {
                 var at = touched2D.Of(runner, "Box2D.Touched");
-                return at == null ? default : new Touched2D
+                return at == null ? default : new Events.Touched2D
                 {
                     other = Shown(runner, bytes, at[0]), collider = PartOf<Collider2D>(runner, bytes, at[2]),
                     thisCollider = PartOf<Collider2D>(runner, bytes, at[1]), trigger = Bool(bytes, at[3]),
                 };
             });
-            PurrTypes.Data<Parted2D>("Box2D.Parted", (bytes, packet, runner, had) =>
+            PurrTypes.Data<Events.Parted2D>("Box2D.Parted", (bytes, packet, runner, had) =>
             {
                 var at = parted2D.Of(runner, "Box2D.Parted");
-                return at == null ? default : new Parted2D
+                return at == null ? default : new Events.Parted2D
                 {
                     other = Shown(runner, bytes, at[0]), collider = PartOf<Collider2D>(runner, bytes, at[2]),
                     thisCollider = PartOf<Collider2D>(runner, bytes, at[1]), trigger = Bool(bytes, at[3]),
                 };
             });
-            PurrTypes.Data<Hit2D>("Box2D.Hit", (bytes, packet, runner, had) =>
+            PurrTypes.Data<Events.Hit2D>("Box2D.Hit", (bytes, packet, runner, had) =>
             {
                 var at = hit2D.Of(runner, "Box2D.Hit");
-                return at == null ? default : new Hit2D
+                return at == null ? default : new Events.Hit2D
                 {
                     other = Shown(runner, bytes, at[0]), collider = PartOf<Collider2D>(runner, bytes, at[2]),
                     thisCollider = PartOf<Collider2D>(runner, bytes, at[1]), point = Vector2At(bytes, at[3]),

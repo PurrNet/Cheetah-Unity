@@ -156,7 +156,7 @@ namespace PurrNet.Simulation.CodeGen
             {
                 foreach (var method in type.Methods)
                 {
-                    if (Marked(method, "SimulateAttribute") || Marked(method, "OnAttribute") || Marked(method, "ViewAttribute") || Marked(method, "CommandAttribute") || Implemented(method)) lowered.Add(method);
+                    if (Marked(method, "SimulateAttribute") || Marked(method, "OnAttribute`1") || Marked(method, "ViewAttribute") || Marked(method, "CommandAttribute")) lowered.Add(method);
                 }
             }
             Unlower(); // The [View] and [On, Local] methods that are plain C# (IdentityWeaver.Views.cs)
@@ -542,29 +542,6 @@ namespace PurrNet.Simulation.CodeGen
             string.IsNullOrEmpty(Outermost(type).Namespace) ? type.Name : Outermost(type).Namespace + "." + type.Name;
 
         // Whether a class is SimulatedIdentity's, directly or under another class that is (a Harvester under a Unit)
-        // A method that implements IOn<T>'s On or IOnTick's OnTick (Runtime/Api/PurrNet.Simulation.cs): the
-        // simulation's, as a marked one is (the lowering's ImplementedMark, notes/csharp/events.md)
-        bool Implemented(MethodDefinition method)
-        {
-            if (method.IsStatic || method.Parameters.Count != 1 || !(method.Name == "On" || method.Name == "OnTick")) return false;
-            var heard = method.Parameters[0].ParameterType.FullName;
-            var type = method.DeclaringType;
-            for (var depth = 0; type != null && depth < 64; depth++)
-            {
-                foreach (var face in type.Interfaces)
-                {
-                    var it = face.InterfaceType;
-                    if (it.Namespace != Space) continue;
-                    if (method.Name == "OnTick" && it.Name == "IOnTick" && heard == "System.Single") return true;
-                    if (method.Name == "On" && it is GenericInstanceType g && g.ElementType.Name == "IOn`1" && g.GenericArguments[0].FullName == heard) return true;
-                }
-                var above = type.BaseType;
-                if (above == null || above.FullName == Base || above.FullName == "UnityEngine.MonoBehaviour" || above.FullName == "System.Object") return false;
-                type = Resolve(above);
-            }
-            return false;
-        }
-
         bool Simulated(TypeDefinition type)
         {
             for (var depth = 0; type != null && depth < 64; depth++)

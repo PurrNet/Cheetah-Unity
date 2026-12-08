@@ -23,83 +23,39 @@ namespace PurrNet.Simulation
     /// <c>Assets/Scripts/Move.cs</c>: a folder is among the files beside it, by its name), then a script's methods
     /// from its top to its bottom. Upper and lower case are one in a path, so the order is the same on Windows,
     /// macOS and Linux. Moving or renaming a script can therefore change the order: where it matters, say it with
-    /// <see cref="BeforeAttribute"/>, <see cref="AfterAttribute"/> or <see cref="StageAttribute"/>, which hold
-    /// wherever the script is. Unity's Script Execution Order takes no part.
+    /// <see cref="BeforeAttribute"/>, <see cref="AfterAttribute"/>, <see cref="BeforeAttribute{T}"/>,
+    /// <see cref="AfterAttribute{T}"/> or <see cref="StageAttribute"/>, which hold wherever the script is. Unity's
+    /// Script Execution Order takes no part.
     /// </para>
     /// <para>
-    /// A simulated class's own tick is <see cref="IOnTick"/>'s: <c>public void OnTick(float delta)</c>, with
-    /// <c>IOnTick</c> on the class. A method under one of Unity's names, <c>Update</c>, <c>FixedUpdate</c> or
-    /// <c>LateUpdate</c>, is the simulation's too once it has this mark, and Unity does not call it; an <c>Update</c>
-    /// that <c>OnTick</c> would run as is an error that says so (PCS0584). Unlike Unity's, each runs once a tick,
-    /// whatever the frame rate, and <c>Time.deltaTime</c> in them is the tick's length. <c>LateUpdate</c> runs after
-    /// every <c>Update</c> and <c>FixedUpdate</c> of the tick, as Unity runs it after every object's <c>Update</c> of
-    /// the frame.
+    /// Inside a simulated class, <c>Time.deltaTime</c> is the tick's length, whatever the frame rate. Name the method
+    /// anything other than Unity's own messages (<c>[Simulate] void Move()</c>, <c>[Simulate] void OnTick()</c>):
+    /// <c>[Simulate] void Update()</c> is an error that says so (PCS0584). To run before or after every normal tick,
+    /// write <c>[Simulate, Before(Stages.Tick)]</c> or <c>[Simulate, After(Stages.Tick)]</c>; after the physics step,
+    /// <c>[Simulate, After(Stages.Physics)]</c>; after another class's tick, <c>[Simulate, After&lt;Player&gt;]</c>.
     /// </para>
     /// </summary>
     [AttributeUsage(AttributeTargets.Method)] public sealed class SimulateAttribute : Attribute { }
 
-    /// <summary>
-    /// The simulation runs this method when the event of its first parameter happens.
-    /// <para>
-    /// Several methods that hear one event run in the order they are written: the scripts by their path from the
-    /// project's folder, then a script's methods from its top to its bottom (see <see cref="SimulateAttribute"/>).
-    /// </para>
-    /// <para>
-    /// A simulated class hears its entity's own life so, as Unity's messages of the same moments run:
-    /// <c>[On] void OnEarlySpawned(EarlySpawned e)</c> as the entity is spawned (Unity's <c>Awake</c>),
-    /// <c>[On] void OnEnabled(Enabled e)</c> as it is spawned on and each time it or the script is turned on
-    /// (<c>OnEnable</c>), <c>[On] void OnSpawned(Spawned e)</c> once every <c>EarlySpawned</c> handler of the entities
-    /// spawned with it has run and before its first tick (<c>Start</c>), <c>[On] void OnDisabled(Disabled e)</c> each
-    /// time it or the script is turned off and as it is destroyed while on (<c>OnDisable</c>), and
-    /// <c>[On] void OnDestroyed(Destroyed e)</c> as it is destroyed (<c>OnDestroy</c>). An object made off hears
-    /// <c>EarlySpawned</c> and <c>Spawned</c> as it is first turned on, and one never on no <c>Destroyed</c>, as
-    /// Unity's do. Unlike Unity's messages, they are the entity's and not the component's: a component added to an
-    /// entity later, or taken off it, runs none of them. A method under one of Unity's names with this mark needs no
-    /// event, and Unity does not call it; one whose handler would run as it does is an error that says so (PCS0584).
-    /// A handler may wait: as a coroutine (<c>[On] IEnumerator OnSpawned(Spawned e)</c>, each <c>yield</c> a wait in
-    /// the match's time: <c>new WaitForSeconds(1)</c> is whole ticks, the same on every machine) or as
-    /// <c>async PurrTask</c>.
-    /// </para>
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Method)] public sealed class OnAttribute : Attribute { }
     [AttributeUsage(AttributeTargets.Method)] public sealed class ViewAttribute : Attribute { }
 
-    /// <summary>
-    /// A simulated class that has it hears <typeparamref name="T"/> in its <c>On(T e)</c>, as it would in
-    /// <c>[On] void AnyName(T e)</c>: the same handler, under the name <c>On</c>. Each event has its own of these,
-    /// <c>IOnSpawned</c> for <c>IOn&lt;Spawned&gt;</c>, so that typing <c>IOn</c> lists the events. Nothing calls
-    /// <c>On</c> through the interface: the simulation reads it as the build lowers the class.
-    /// </summary>
-    public interface IOn<T> where T : struct, IEvent
+    /// <summary>Built-in simulation events, handled with <c>[On&lt;Events.Spawned&gt;]</c>.</summary>
+    public static partial class Events
     {
-        [On] void On(T e);
-    }
+        /// <summary>
+        /// The object, or this script of it, turned on: as it is spawned on, and each time <c>SetActive(true)</c> turns it
+        /// on or <c>enabled = true</c> the script, as Unity's <c>OnEnable</c> runs (<c>[On&lt;Events.Enabled&gt;] void OnEnabled()</c>).
+        /// It holds nothing. The simulation keeps no event of this name: the build writes the handler as it writes
+        /// <c>OnEnable</c>'s.
+        /// </summary>
+        public struct Enabled : IEvent { }
 
-    /// <summary>
-    /// The object, or this script of it, turned on: as it is spawned on, and each time <c>SetActive(true)</c> turns it
-    /// on or <c>enabled = true</c> the script, as Unity's <c>OnEnable</c> runs (<c>[On] void OnEnabled(Enabled e)</c>).
-    /// It holds nothing. The simulation keeps no event of this name: the build writes the handler as it writes
-    /// <c>OnEnable</c>'s.
-    /// </summary>
-    public struct Enabled : IEvent { }
-
-    /// <summary>
-    /// The object, or this script of it, turned off: each time <c>SetActive(false)</c> turns it off or
-    /// <c>enabled = false</c> the script, and as it is destroyed while on, as Unity's <c>OnDisable</c> runs
-    /// (<c>[On] void OnDisabled(Disabled e)</c>). It holds nothing, and is written as <c>OnDisable</c>'s handler is.
-    /// </summary>
-    public struct Disabled : IEvent { }
-
-    public interface IOnEnabled : IOn<Enabled> { }
-    public interface IOnDisabled : IOn<Disabled> { }
-
-    /// <summary>
-    /// A simulated class that has it runs its <c>OnTick</c> every tick, as it would a <c>[Simulate]</c> method:
-    /// <c>delta</c> is the tick's length, what <c>Time.deltaTime</c> is there.
-    /// </summary>
-    public interface IOnTick
-    {
-        [Simulate] void OnTick(float delta);
+        /// <summary>
+        /// The object, or this script of it, turned off: each time <c>SetActive(false)</c> turns it off or
+        /// <c>enabled = false</c> the script, and as it is destroyed while on, as Unity's <c>OnDisable</c> runs
+        /// (<c>[On&lt;Events.Disabled&gt;] void OnDisabled()</c>). It holds nothing, and is written as <c>OnDisable</c>'s handler is.
+        /// </summary>
+        public struct Disabled : IEvent { }
     }
 
     // Entity filters of a system, handler or view, of a query's row struct, or of one query parameter

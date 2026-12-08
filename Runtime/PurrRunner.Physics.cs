@@ -251,15 +251,17 @@ namespace PurrNet.Simulation.Unity
                 if (message == null || !touchSaid.Add(type)) continue;
                 var collision = message.StartsWith("OnCollision", StringComparison.Ordinal);
                 var stay = message.EndsWith("Stay", StringComparison.Ordinal);
+                var exit = message.EndsWith("Exit", StringComparison.Ordinal);
                 var given = collision ? "Collision collision" : "Collider other";
                 var enter = collision ? "OnCollisionEnter" : "OnTriggerEnter";
+                var mark = exit ? "On<Events.Parted>" : "On<Events.Touched>";
                 var write = stay
-                    ? $"The simulation sends a touch as it starts and as it ends: `[On, Local] void {enter}({given})` and `{(collision ? "OnCollisionExit" : "OnTriggerExit")}` in"
-                    : $"Write it as `[On, Local] void {message}({given})` in";
+                    ? $"The simulation sends a touch as it starts and as it ends: `[On<Events.Touched>, Local] void {enter}({given})` and `[On<Events.Parted>, Local] void {(collision ? "OnCollisionExit" : "OnTriggerExit")}({given})` in"
+                    : $"Write it as `[{mark}, Local] void {message}({given})` in";
                 Debug.LogWarning($"Purr: {type.Name}.{message} on {on.name} never runs for the simulation's touches: the simulation's physics moves {view.name}, "
                                  + "and Unity's physics sends a touch only of what it moves itself (an object with a Rigidbody of Unity's own). "
                                  + $"{write} {SimulatedClassOn(view.gameObject)}: it runs as this machine's simulation sees the touch, for what only shows it (a sound, a spark); "
-                                 + "marked `[On]`, it is the game's, on every machine. Said once a class", script);
+                                 + $"marked `[{mark}]`, it is the game's, on every machine. Said once a class", script);
             }
             touchScripts.Clear();
         }

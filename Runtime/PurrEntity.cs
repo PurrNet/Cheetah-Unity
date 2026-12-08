@@ -63,6 +63,9 @@ namespace PurrNet.Simulation.Unity
         internal Vector3 PlacedPosition, PlacedSize;
         internal Quaternion PlacedTurn;
         [NonSerialized] internal Transform Self; // Its own Transform, asked of Unity once (PurrRunner.Place)
+        // Where it is in the array of objects a job writes (PurrRunner.Jobs.cs), or -1: while it is there, what was
+        // last written to it is the row the runner kept, not PlacedPosition, PlacedTurn and PlacedSize
+        [NonSerialized] internal int JobAt = -1;
         // The runner set the GameObject's layer to its entity's (simulated code set `gameObject.layer`), and the layer
         // its prefab or its scene gave it, put back as it is let go (PurrRunner.Layers.cs)
         internal bool LayerMoved;

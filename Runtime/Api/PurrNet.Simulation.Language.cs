@@ -15,7 +15,7 @@ namespace PurrNet.Simulation
     [AttributeUsage(AttributeTargets.Parameter)] public sealed class SenderAttribute : Attribute { }
 
     // A handler's event as the server confirmed it, or a query row's binding from the confirmed world.
-    [AttributeUsage(AttributeTargets.Parameter | AttributeTargets.Field)] public sealed class VerifiedAttribute : Attribute { }
+    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Parameter | AttributeTargets.Field)] public sealed class VerifiedAttribute : Attribute { }
 
     // A query row's binding as the tick started.
     [AttributeUsage(AttributeTargets.Field)] public sealed class PreviousAttribute : Attribute { }
@@ -36,6 +36,20 @@ namespace PurrNet.Simulation
     // ---- Order ----
     // With none of these, two methods that touch the same things run in the order they are written: the scripts by
     // their path from the project's folder, then a script's methods from top to bottom (SimulateAttribute says how).
+
+    /// <summary>
+    /// Landmarks in the tick for <see cref="BeforeAttribute"/> and <see cref="AfterAttribute"/>:
+    /// <c>[Simulate, Before(Stages.Tick)]</c> runs before every normal <c>[Simulate]</c> method,
+    /// <c>[Simulate, After(Stages.Tick)]</c> runs after every normal <c>[Simulate]</c> method (replaces <c>LateUpdate</c>),
+    /// and <c>[Simulate, After(Stages.Physics)]</c> runs after the physics step.
+    /// </summary>
+    public enum Stages
+    {
+        /// <summary>Every normal <c>[Simulate]</c> method of the tick.</summary>
+        Tick,
+        /// <summary>The tick's physics step (3D and/or 2D).</summary>
+        Physics,
+    }
 
     /// <summary>
     /// The part of the tick this method runs in, whatever script it is written in and wherever that script is.
