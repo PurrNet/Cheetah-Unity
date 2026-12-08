@@ -12,7 +12,7 @@ namespace PurrNet.Simulation.Unity
         // The schema's UnityEngine.InactiveSelf, read from the match from its binding on; -1 where it has none
         int inactiveSelfType = -1;
 
-        // Whether the build has parts of bodies (Box3D.Part, Box2D.Part: a collider of an object under a Rigidbody),
+        // Whether the build has parts of bodies (Box3D.Part, Box2D.Part: a collider of an object under a PurrRigidbody),
         // whose objects the simulation turns off are looked at as they go off (PartsOff)
         bool partsBaked;
 
@@ -65,7 +65,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         // ---------------------------------------------------------------------------------------------------------------
-        // A collider in the body of a Rigidbody above the object the simulation turns off (on it, or under it): the
+        // A collider in the body of a PurrRigidbody above the object the simulation turns off (on it, or under it): the
         // packages take a part's shapes out of the world only with its body, so the simulation keeps the collider in the
         // body while it is off, touching and weighing, where Unity takes it out (notes/csharp-front-end.md, physics gap 1).
         // Said once for each object turned so, as it first goes off, with what to write; the build says the same of one
@@ -88,7 +88,7 @@ namespace PurrNet.Simulation.Unity
             turned.GetComponentsInChildren(false, partColliders);
             foreach (var collider in partColliders)
             {
-                var body = collider.GetComponentInParent<global::UnityEngine.Rigidbody>();
+                var body = PurrBodyClass != null ? collider.GetComponentInParent(PurrBodyClass) : null;
                 if (body != null && !body.transform.IsChildOf(above))
                 {
                     PartSaid(turned, collider, body.gameObject, "Collider");
@@ -100,7 +100,7 @@ namespace PurrNet.Simulation.Unity
             turned.GetComponentsInChildren(false, partColliders2D);
             foreach (var collider in partColliders2D)
             {
-                var body = collider.GetComponentInParent<global::UnityEngine.Rigidbody2D>();
+                var body = PurrBody2DClass != null ? collider.GetComponentInParent(PurrBody2DClass) : null;
                 if (body != null && !body.transform.IsChildOf(above))
                 {
                     PartSaid(turned, collider, body.gameObject, "Collider2D");
@@ -116,7 +116,7 @@ namespace PurrNet.Simulation.Unity
             partsSaid.Add(turned);
             var whose = collider.gameObject == turned ? "its " + kind : collider.gameObject.name + "'s " + kind + " under it";
             global::UnityEngine.Debug.LogWarning(
-                $"Purr: the simulation turned {turned.name} off, and {whose} is in the body of {body.name}'s Rigidbody{(kind == "Collider2D" ? "2D" : "")} above it: " +
+                $"Purr: the simulation turned {turned.name} off, and {whose} is in the body of {body.name}'s PurrRigidbody{(kind == "Collider2D" ? "2D" : "")} above it: " +
                 "the simulation keeps that collider in the body while the object is off, where it touches and weighs, and Unity " +
                 $"takes it out. Where it must stop touching, turn the collider off as well, in a class of that object's own " +
                 $"(`GetComponent<{kind}>().enabled = false;`), which leaves its mass in the body", turned);

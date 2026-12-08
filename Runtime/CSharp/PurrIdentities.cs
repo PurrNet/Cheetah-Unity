@@ -220,7 +220,15 @@ namespace PurrNet.Simulation.Unity
                 global::UnityEngine.Debug.LogError(message, about as global::UnityEngine.Object);
             }
 
-            // The match's body of the object a Rigidbody is on (IdentityBodies): the object's PurrEntity, where it shows
+            // Whether the object `of` is on shows an entity of this game this frame (the package's physics components'
+            // writes from plain C#, which the match's own are left by: PurrKept)
+            internal override bool Shows(global::UnityEngine.Component of)
+            {
+                var runner = Runner;
+                return runner != null && of != null && of.TryGetComponent<PurrEntity>(out var view) && view.Runner == runner && view.Row >= 0;
+            }
+
+            // The match's body of the object a PurrRigidbody is on: the object's PurrEntity, where it shows
             // an entity of this game this frame, and that entity's Body as the frame's packet has it
             internal override bool Body(global::UnityEngine.Component of, out IdentityBody body)
             {

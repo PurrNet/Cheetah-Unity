@@ -318,8 +318,8 @@ namespace PurrNet.Simulation.Unity
 
         void Begin()
         {
-            PhysicsStart(); // Unity's own physics stopped, unless the project has its own (PurrRunner.Physics.cs)
-            Physics2DStart(); // ...and its 2D physics (PurrRunner.Physics2D.cs)
+            PhysicsStart(); // What the mirror keeps of a game, begun again (PurrRunner.Physics.cs)
+            Physics2DStart(); // ...and of its 2D (PurrRunner.Physics2D.cs)
             PurrComponent.StartOver(); // What's read is this runner's to find out
             PurrSingletonComponent.StartOver(); // Local singletons' components a scene has are written into this game
             refused.Clear(); // A game started again says its refused writes again
@@ -609,7 +609,7 @@ namespace PurrNet.Simulation.Unity
             if (bound == Schema && boundTypes == PurrTypes.Version) return;
             bound = Schema;
             boundTypes = PurrTypes.Version;
-            live = Schema != null && PurrTypes.Hash == Schema.Hash;
+            live = Schema != null && PurrTypes.Hash == Schema.TypesHash;
             assetsRun++; // Another layout's fields are elsewhere: what Unity holds for them is handed again
             singletons.Clear();
             typeOfKind.Clear();
@@ -1749,8 +1749,9 @@ namespace PurrNet.Simulation.Unity
                 view.CollectLive();
                 byId[entity.Key] = view;
                 view.Entity = entity;
-                PhysicsBound(view); // Its Rigidbody kinematic (PurrRunner.Physics.cs)
-                Physics2DBound(view); // ...and its Rigidbody2D (PurrRunner.Physics2D.cs)
+                var unitys = UnitysPhysics(view); // UnityOnlyPhysics', or a Rigidbody's of Unity's own: left as it is
+                PhysicsBound(view, unitys); // Its colliders as the mirror has them (PurrRunner.Physics.cs)
+                Physics2DBound(view, unitys); // ...and its 2D colliders (PurrRunner.Physics2D.cs)
                 ViewBound?.Invoke(view);
                 if (!entity.Local && network is IPurrNetworkViews shows) shows.Bound(this, view);
             }

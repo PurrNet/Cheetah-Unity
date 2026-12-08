@@ -151,14 +151,18 @@ namespace PurrNet.Simulation
         // Says what went wrong in the Console, about `about` (a UnityEngine.Object, or null)
         internal abstract void Say(string message, object about);
 
-        // The match's body of the object `of` (a Rigidbody) is on, where that object shows an entity the simulation's
-        // physics moves (the Box3D package's Body, as the frame has it): what plain C# reads of the Rigidbody, and what
-        // its writes leave alone (IdentityBodies). False for any other, which is Unity's own.
+        // The match's body of the object `of` (a PurrRigidbody) is on, where that object shows an entity the
+        // simulation's physics moves (the Box3D package's Body, as the frame has it): what plain C# reads of the
+        // PurrRigidbody. False for any other.
         internal virtual bool Body(global::UnityEngine.Component of, out IdentityBody body)
         {
             body = default;
             return false;
         }
+
+        // Whether the object `of` is on shows an entity of the running game this frame: what a write from plain C# to
+        // one of the package's physics components (PurrRigidbody2D, a PurrHingeJoint) is left undone for (PurrKept)
+        internal virtual bool Shows(global::UnityEngine.Component of) => false;
 
         // Moves as the build's data rows may be other assets (another map of the build's): what IdentityRows<T> keeps
         // of a class is asked again
@@ -228,7 +232,7 @@ namespace PurrNet.Simulation
         }
     }
 
-    // What the match has of a simulated object's body, as plain C# reads it through its Rigidbody (IdentityHost.Body):
+    // What the match has of a simulated object's body, as plain C# reads it through its PurrRigidbody (IdentityHost.Body):
     // the Box3D package's Body as the frame has it, in Unity's types
     internal struct IdentityBody
     {

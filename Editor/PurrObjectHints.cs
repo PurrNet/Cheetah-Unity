@@ -168,10 +168,11 @@ namespace PurrNet.Simulation.Editor
         // Kinds
 
         // The names asked of purr: every kind of Unity's components this editor has but scripts, by its class's name
-        // (which is how Unity's files key them), and the package's two scripts purr reads
+        // (which is how Unity's files key them), and the package's scripts purr reads
         static List<string> Names()
         {
             var names = new SortedSet<string>(StringComparer.Ordinal) { nameof(PurrEntity), nameof(UnityOnlyPhysics) };
+            names.UnionWith(PurrTwins);
             foreach (var type in TypeCache.GetTypesDerivedFrom<Component>())
             {
                 if (type.IsGenericType || typeof(MonoBehaviour).IsAssignableFrom(type)) continue;
@@ -397,8 +398,30 @@ namespace PurrNet.Simulation.Editor
 
         static readonly List<Component> components = new List<Component>();
 
-        // The kinds the bake reads of an object's components, as the record lists them: Unity's physics by its kind's
-        // name, PurrEntity, UnityOnlyPhysics. Sorted, so two lists of one object compare as sets
+        // The package's own physics components (Runtime/Api, where the project has Unity's physics modules): the
+        // simulation's body and joints, each named Purr and Unity's name, which purr reads as the kind of that name,
+        // and answers and records by its class's name (purr_twins, compiler/cli/unity_assets.c). Unity's own
+        // Rigidbody, Rigidbody2D and joints are Unity's physics', and none of the match's
+        static readonly string[] PurrTwins =
+        {
+            "PurrRigidbody", "PurrHingeJoint", "PurrFixedJoint", "PurrSpringJoint", "PurrCharacterJoint", "PurrConfigurableJoint",
+            "PurrRigidbody2D", "PurrHingeJoint2D", "PurrFixedJoint2D", "PurrDistanceJoint2D", "PurrSpringJoint2D",
+            "PurrSliderJoint2D", "PurrWheelJoint2D", "PurrFrictionJoint2D",
+        };
+
+        // The kind of Unity's one of them is read as (PurrHingeJoint: "HingeJoint"), and null of any other component
+        static string TwinKind(Component c)
+        {
+            if (c == null) return null;
+            var type = c.GetType();
+            return type.Namespace == "PurrNet.Simulation" && Array.IndexOf(PurrTwins, type.Name) >= 0 ? type.Name.Substring(4) : null;
+        }
+
+        static bool IsPurrBody(Component c) => TwinKind(c) is string kind && (kind == nameof(Rigidbody) || kind == nameof(Rigidbody2D));
+
+        // The kinds the bake reads of an object's components, as the record lists them: Unity's colliders by their
+        // kind's name, the package's body and joints by their class's, a Rigidbody of Unity's own (which keeps the
+        // object's physics Unity's), PurrEntity, UnityOnlyPhysics. Sorted, so two lists of one object compare as sets
         static List<string> RecordedKinds(GameObject go)
         {
             var found = new List<string>();
@@ -408,6 +431,7 @@ namespace PurrNet.Simulation.Editor
                 if (c == null) continue;
                 var name = c.GetType().Name;
                 if (c is PurrEntity) found.Add(name);
+                else if (TwinKind(c) != null) found.Add(name);
                 else if (c is MonoBehaviour && !(c is UnityOnlyPhysics)) continue;
                 else if (kinds != null && kinds.TryGetValue(name, out var kind) && (kind.physics || kind.keeps)) found.Add(name);
             }
@@ -589,6 +613,14 @@ namespace PurrNet.Simulation.Editor
             return go.GetComponentInParent<UnityOnlyPhysics>(true);
         }
 
+        // The Rigidbody or Rigidbody2D of Unity's own on the object or above it, or null: Unity's physics has what is
+        // on its object and under it, and the match none of it (physics_unity_only, compiler/cli/unity_physics.inc)
+        static Component UnitysBody(GameObject go)
+        {
+            Component body = go.GetComponentInParent<Rigidbody>(true);
+            return body != null ? body : go.GetComponentInParent<Rigidbody2D>(true);
+        }
+
         static bool SettingOn(Component c, string setting)
         {
             if (string.IsNullOrEmpty(setting)) return true;
@@ -611,8 +643,8 @@ namespace PurrNet.Simulation.Editor
                         var classes = (r.classes ?? Array.Empty<string>()).Select(ShortName).ToList();
                         said.Add(classes.Count == 1 ? $"its simulated class {classes[0]}" : classes.Count > 1 ? $"its simulated classes {string.Join(", ", classes)}" : "its simulated class");
                         break;
-                    case "body": said.Add(BodyReason(r.body, r.bodyAbove, "Rigidbody")); break;
-                    case "body2d": said.Add(BodyReason(r.body2d, r.body2dAbove, "Rigidbody2D")); break;
+                    case "body": said.Add(BodyReason(r.body, r.bodyAbove, "PurrRigidbody")); break;
+                    case "body2d": said.Add(BodyReason(r.body2d, r.body2dAbove, "PurrRigidbody2D")); break;
                     case "children": said.Add("the game's code asks what is under it"); break;
                     case "named": said.Add("the game's code finds it by name"); break;
                 }
@@ -642,6 +674,7 @@ namespace PurrNet.Simulation.Editor
             var why = r?.why ?? Array.Empty<string>();
             var off = known && why.Contains("off");
             var keptBy = KeptBy(go);
+            var unitys = UnitysBody(go);
             go.GetComponents(components);
             var present = components.Where(c => c != null).ToList();
 
@@ -677,15 +710,15 @@ namespace PurrNet.Simulation.Editor
                         reasons.Add("its PurrEntity");
                         placed = true;
                     }
-                    else if (c is MonoBehaviour && !(c is UnityOnlyPhysics))
+                    else if (c is MonoBehaviour && !(c is UnityOnlyPhysics) && TwinKind(c) == null)
                     {
                         if (IdentityOf(c.GetType()) == 0) continue;
                         reasons.Add($"its simulated class {c.GetType().Name}");
                         placed = true;
                     }
-                    else if (kinds != null && kinds.TryGetValue(c.GetType().Name, out var kind) && kind.physics && kind.word == "simulated" && keptBy == null)
+                    else if (kinds != null && kinds.TryGetValue(c.GetType().Name, out var kind) && kind.physics && kind.word == "simulated" && keptBy == null && unitys == null)
                     {
-                        if (c is Rigidbody || c is Rigidbody2D || c is CharacterController)
+                        if (c is CharacterController || IsPurrBody(c))
                         {
                             reasons.Add($"its {c.GetType().Name}");
                             placed = true;
@@ -710,7 +743,7 @@ namespace PurrNet.Simulation.Editor
             {
                 var type = c.GetType();
                 var name = type.Name;
-                if (c is MonoBehaviour && !(c is PurrEntity) && !(c is UnityOnlyPhysics))
+                if (c is MonoBehaviour && !(c is PurrEntity) && !(c is UnityOnlyPhysics) && TwinKind(c) == null)
                 {
                     var identity = IdentityOf(type);
                     hint.rows.Add(identity == 0
@@ -739,6 +772,11 @@ namespace PurrNet.Simulation.Editor
                 else if (kind.physics && keptBy != null)
                 {
                     row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = $"kept Unity's by the UnityOnlyPhysics on {(keptBy.gameObject == go ? "this object" : keptBy.name)}" };
+                }
+                else if (kind.physics && unitys != null)
+                {
+                    var kept = unitys.GetType().Name;
+                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = $"left to Unity's physics by the {kept} on {(unitys.gameObject == go ? "this object" : unitys.name)}, a body of Unity's own: the match's is a Purr{kept}" };
                 }
                 else if (off && (kind.word == "simulated" || kind.word == "left"))
                 {
@@ -782,8 +820,8 @@ namespace PurrNet.Simulation.Editor
             }
 
             // Shown where the simulation has something to say: an entity, something it takes or leaves out, or physics
-            // a UnityOnlyPhysics keeps Unity's
-            hint.shown = hint.entity == PurrHintEntity.Yes || hint.entityAmber || read && keptBy != null
+            // a UnityOnlyPhysics or a Rigidbody of Unity's own keeps Unity's
+            hint.shown = hint.entity == PurrHintEntity.Yes || hint.entityAmber || read && (keptBy != null || unitys != null)
                          || hint.rows.Any(row => row.word != PurrHintWord.Unity);
             if (!hint.shown) return hint;
             hint.notTaken = hint.entityAmber || hint.rows.Any(row => row.word == PurrHintWord.NotTaken);

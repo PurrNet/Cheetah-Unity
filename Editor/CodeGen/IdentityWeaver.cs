@@ -18,10 +18,6 @@
 //   - each method the simulation runs ([Simulate], [On], [View]) renamed, so Unity sends it no message by its name:
 //     `[Simulate] void Update()` is the simulation's alone (IdentityMessages.cs).
 //
-// And in every plain method of the assembly, a class of the game's or not: a call of a Rigidbody's member that
-// IdentityBodies has a method for made a call of it, which answers from the match's body where the Rigidbody is a
-// simulated object's (IdentityWeaver.Bodies.cs).
-//
 // The woven code calls PurrNet.Simulation.IdentityWeave (Runtime/Api/PurrNet.Simulation.Identity.Host.cs), and says
 // each class to it as the assembly loads. This file and IdentityFacts.cs use Mono.Cecil alone, so they are tested
 // outside Unity (unity/tests/weaver); PurrPostProcessor.cs is Unity's way in. notes/unity.md, The post-processor.
@@ -153,7 +149,6 @@ namespace PurrNet.Simulation.CodeGen
             commandType = api?.GetType(Space + ".IdentityCommand");
             fillType = api?.GetType(Space + ".IdentityFill`1");
             putType = api?.GetType(Space + ".IdentityPut`1");
-            bodies = api?.GetType(Space + ".IdentityBodies"); // Plain C#'s calls of a Rigidbody (IdentityWeaver.Bodies.cs)
             // An API from before the post-processor, or from before it wrote this: nothing to call
             if (weave == null || commandType == null || fillType == null || putType == null) return false;
 
@@ -773,7 +768,7 @@ namespace PurrNet.Simulation.CodeGen
                 {
                     if (called.HasThis && called.Parameters.Count == 0 && called.Name.StartsWith("get_", StringComparison.Ordinal) && IsIdentity(called.DeclaringType))
                         Reads(method, instruction, called.DeclaringType, "<" + called.Name.Substring(4) + ">k__BackingField");
-                    else if (!Body(instruction, called)) Asks(method, instruction, called);
+                    else Asks(method, instruction, called);
                 }
             }
             if (wrote == null) return;
@@ -1695,15 +1690,15 @@ namespace PurrNet.Simulation.CodeGen
             {
                 // A component that is a class is a simulated class, which Unity can require; a struct is the
                 // simulation's alone, and the bake's to check. Box3D's Body is what the class's code reads of its
-                // object's Rigidbody (Lowerer.Unity.Physics.cs), which the bake makes it from: Unity's own class is
-                // the one to require. Box2D's Body is its Rigidbody2D, the same way (Lowerer.Unity.Physics2D.cs), and
-                // Box3D's CharacterController Unity's (Lowerer.Unity.Controller.cs), whose capsule and filter the bake
-                // writes with it
+                // object's PurrRigidbody (Lowerer.Unity.Physics.cs), which the bake makes it from: the package's class
+                // is the one to require, and never Unity's Rigidbody, which is Unity's physics' own. Box2D's Body is
+                // its PurrRigidbody2D, the same way (Lowerer.Unity.Physics2D.cs), and Box3D's CharacterController
+                // Unity's (Lowerer.Unity.Controller.cs), whose capsule and filter the bake writes with it
                 string name;
                 if (needed == "Box3D.Body")
-                    name = "UnityEngine.Rigidbody";
+                    name = PurrBodyType;
                 else if (needed == "Box2D.Body")
-                    name = "UnityEngine.Rigidbody2D";
+                    name = PurrBody2DType;
                 else if (needed == "Box3D.CharacterController")
                     name = "UnityEngine.CharacterController";
                 else if (!facts.ClassOfComponent.TryGetValue(needed, out name))
@@ -1790,6 +1785,8 @@ namespace PurrNet.Simulation.CodeGen
                 changed = true;
             }
         }
+
+        const string PurrBodyType = "PurrNet.Simulation.PurrRigidbody", PurrBody2DType = "PurrNet.Simulation.PurrRigidbody2D";
 
         // Whether `above` is a class `type` derives from
         bool Above(TypeDefinition type, TypeDefinition above)

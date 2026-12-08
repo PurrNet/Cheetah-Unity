@@ -162,6 +162,44 @@ namespace PurrNet.Simulation.Unity
             return null;
         }
 
+        // The path FindInScene finds `at` by, of an object of the scene whose roots are `roots` (as
+        // Scene.GetRootGameObjects gives them): what the map's nodes of that scene are compared with, to ask whether an
+        // object is one of them without finding each node.
+        internal static string PathInScene(Transform at, List<GameObject> roots)
+        {
+            var parts = new List<string>();
+            for (var t = at; t != null; t = t.parent)
+            {
+                var name = t.name;
+                var nth = 0; // Which of its name it is among its siblings, as Child and FindInScene count them
+                if (t.parent != null)
+                {
+                    for (int i = 0, index = t.GetSiblingIndex(); i < index; i++)
+                    {
+                        if (t.parent.GetChild(i).name == name) nth++;
+                    }
+                }
+                else
+                {
+                    foreach (var root in roots)
+                    {
+                        if (root.transform == t) break;
+                        if (root.name == name) nth++;
+                    }
+                }
+                var part = new System.Text.StringBuilder(name.Length + 4);
+                foreach (var c in name)
+                {
+                    if (c == '/' || c == '#' || c == '\\') part.Append('\\');
+                    part.Append(c);
+                }
+                if (nth > 0) part.Append('#').Append(nth);
+                parts.Add(part.ToString());
+            }
+            parts.Reverse();
+            return string.Join("/", parts);
+        }
+
         static Transform Child(Transform parent, string part)
         {
             Split(part, out var name, out var nth);

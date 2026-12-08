@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace PurrNet.Simulation.Unity
 {
-    // The match's body of an entity, as plain C# reads it through the object's Rigidbody (PurrRunner.BodyOf)
+    // The match's body of an entity, as plain C# reads it through the object's PurrRigidbody (PurrRunner.BodyOf)
     internal struct PurrBody
     {
         internal Vector3 Velocity, AngularVelocity, Position, CenterOfMass;
@@ -14,53 +14,67 @@ namespace PurrNet.Simulation.Unity
         internal float LinearDamping, AngularDamping, Mass;
     }
 
-    // How a simulated object's colliders follow it for Unity's own physics (PurrRunner.physicsMirror)
+    // What Unity's own physics sees of the match's objects (PurrRunner.physicsMirror)
     public enum PhysicsMirror
     {
-        // Colliders turned off: Unity's physics doesn't see the simulation's objects, and they cost it nothing
+        // Nothing the match moves: the colliders of an object with a PurrRigidbody, a PurrRigidbody2D or a
+        // CharacterController (on it or above it) are turned off, and cost Unity's physics nothing. A collider with
+        // no body is scenery, the match's and Unity's both, and is left as it is: Unity's own bodies land on it
         Off,
-        // Colliders on, and Unity's physics told where they are as a query or a step of its own asks
+        // Every collider on, and Unity's physics told where the moved ones are as a query or a step of its own asks
         // (Physics.autoSyncTransforms, while the game runs): a frame no plain script queries pays nothing for them
         WhenAsked,
-        // Colliders on, and Unity's physics told where they are once each frame that moved one
+        // Every collider on, and Unity's physics told where the moved ones are once each frame that moved one
         // (Physics.SyncTransforms()): the Physics Debugger right every frame, for a cost in each frame that moved one
         EveryFrame,
     }
 
-    // The simulation's physics as Unity sees it (notes/unity.md, "Unity's own Rigidbody and colliders"). A simulated
-    // object's Rigidbody and colliders are the match's (purr unity baked them into the Box3D package's components), and
-    // Unity's own physics must never move it: as a GameObject first shows an entity its Rigidbody is made kinematic,
-    // with no interpolation. The mirror (WhenAsked by default) then keeps its colliders where the simulation has them
-    // for what asks Unity's physics: a plain script's Physics.Raycast, Unity's own step of UnityOnlyPhysics' bodies,
-    // and the Physics Debugger (EveryFrame for it to be right in a frame nothing queried). Off, a simulated object's
-    // colliders are turned off and cost Unity nothing. An object with UnityOnlyPhysics, or under one, is left as it
-    // is. While the game runs Unity's simulation is the runner's to step (Physics.simulationMode is Script), which it
-    // does in its FixedUpdate while an object with UnityOnlyPhysics is enabled, and not otherwise: a project with none
-    // pays nothing for it, and no OnTrigger or OnCollision message comes from Unity's step of the simulation's
-    // objects. `unityPhysics` leaves Unity's simulation as the project has it, for physics of its own that no
-    // UnityOnlyPhysics marks.
+    // The simulation's physics as Unity sees it (notes/unity/physics-runner.md). The match's bodies are the package's
+    // own components (PurrRigidbody, PurrRigidbody2D, which purr unity bakes into the Box3D and Box2D packages'), so
+    // no object of the match has a body of Unity's, and Unity's physics is the project's: the runner never sets how
+    // it steps, never steps it and touches no Rigidbody. What the two share is Unity's colliders, which are the
+    // match's shapes and Unity's physics' own too, and the mirror says what Unity's physics sees of them. Off (the
+    // default), the colliders of what the match moves are turned off as an object first shows its entity, and
+    // scenery's are left, for Unity's own bodies (debris, a ragdoll) to land on. WhenAsked and EveryFrame leave every
+    // collider on and keep Unity's physics told where the moved ones are, for a plain script's Physics.Raycast and
+    // the Physics Debugger. An object with UnityOnlyPhysics, or with a Rigidbody of Unity's own, on it or above it, is
+    // Unity's physics' and left as it is.
     public sealed unsafe partial class PurrRunner
     {
-        [Tooltip("How simulated objects' colliders follow them for Unity's own physics. When Asked: Unity is told where they are as a plain Physics.Raycast (or another query) or Unity's own step asks, and a frame that asks nothing pays nothing. Every Frame: told in each frame that moved one, for the Physics Debugger to be right every frame, at a cost in each such frame. Off: their colliders are turned off, Unity's physics doesn't see them, and they cost it nothing")]
-        public PhysicsMirror physicsMirror = PhysicsMirror.WhenAsked;
+        [Tooltip("What Unity's own physics sees of the match's objects. Off: the colliders of objects with a PurrRigidbody, a PurrRigidbody2D or a CharacterController are turned off and cost Unity's physics nothing; colliders with no body (scenery) stay on, so Unity's own Rigidbodies land on them. When Asked: every collider stays on, and Unity is told where the moved ones are as a plain Physics.Raycast (or another query) or Unity's own step asks, so a frame that asks nothing pays nothing. Every Frame: told in each frame that moved one, for the Physics Debugger to be right every frame, at a cost in each such frame")]
+        public PhysicsMirror physicsMirror = PhysicsMirror.Off;
 
-        [Tooltip("Leave Unity's own physics stepping as the project has it, for Rigidbodies of its own that no UnityOnlyPhysics marks. Off, Unity's physics steps only while an object with UnityOnlyPhysics is enabled (the runner steps it then), and costs nothing otherwise")]
-        public bool unityPhysics;
+        // Whether the object is Unity's physics' own: UnityOnlyPhysics, or a Rigidbody or Rigidbody2D of Unity's, on
+        // it or above it, which purr unity left out of the match with all under it. Asked once as it first shows an
+        // entity, and nothing of its colliders is touched. A project with neither of Unity's physics modules has no
+        // collider, and asks nothing
+        static bool UnitysPhysics(PurrEntity view)
+        {
+#if PURR_UNITY_PHYSICS || PURR_UNITY_PHYSICS2D
+            if (view.GetComponentInParent<UnityOnlyPhysics>(true) != null) return true;
+#endif
+#if PURR_UNITY_PHYSICS
+            if (view.GetComponentInParent<Rigidbody>(true) != null) return true;
+#endif
+#if PURR_UNITY_PHYSICS2D
+            if (view.GetComponentInParent<Rigidbody2D>(true) != null) return true;
+#endif
+            return false;
+        }
 
         // ---------------------------------------------------------------------------------------------------------------
-        // The match's body of an entity, for plain C#'s reads of its Rigidbody (PurrNet.Simulation.IdentityBodies,
-        // through the identity host): the Box3D package's Body as the frame's packet has it, its fields found by name in
-        // the running game's schema once a schema. Asking reads the Body from the match from then on (the packet is
-        // written again with it the first time), so a game no plain C# reads a Rigidbody of pays nothing for it.
-
+        // The match's body of an entity, for plain C#'s reads of its PurrRigidbody (through the identity host): the
+        // Box3D package's Body as the frame's packet has it, its fields found by name in the running game's schema once
+        // a schema. Asking reads the Body from the match from then on (the packet is written again with it the first
+        // time), so a game no plain C# reads a body of pays nothing for it.
         PurrSchema bodySchema;
         int bodyType = -1, bodyVelocity, bodyAngularVelocity, bodyPosition, bodyRotation, bodyKind, bodyKindSize, bodyGravity,
             bodyLinearDamping, bodyAngularDamping, bodyAsleep, bodyMass, bodyAutomaticCenter, bodyCenter;
 
         const int BodyKinematic = 1; // Box3D.BodyType's Kinematic: Static, Kinematic, Dynamic
 
-        // The packet's entity `entity`'s Body: false where it has none (an object no Rigidbody or collider of which was
-        // baked, as one UnityOnlyPhysics keeps Unity's), or the running game's Body isn't laid out as the package's
+        // The packet's entity `entity`'s Body: false where it has none (an object no PurrRigidbody or collider of which
+        // was baked, as one UnityOnlyPhysics keeps Unity's), or the running game's Body isn't laid out as the package's
         internal bool BodyOf(int entity, out PurrBody body)
         {
             body = default;
@@ -127,8 +141,10 @@ namespace PurrNet.Simulation.Unity
 #if PURR_UNITY_PHYSICS
         // An object with a collider was placed this frame, as Leave hears before each write: one runner runs at a time
         static bool physicsPlaced;
-        bool physicsModeSet, physicsSyncSet, physicsSyncBefore;
-        SimulationMode physicsModeBefore;
+        bool physicsSyncSet, physicsSyncBefore;
+
+        // The package's body, found by name: it is the API's (Runtime/Api), which this assembly doesn't reference
+        static readonly Type PurrBodyClass = Type.GetType("PurrNet.Simulation.PurrRigidbody, PurrNet.Simulation.Api");
 
         void PhysicsStart()
         {
@@ -136,18 +152,11 @@ namespace PurrNet.Simulation.Unity
 #if UNITY_EDITOR
             touchSaid.Clear();
 #endif
-            if (unityPhysics || physicsModeSet || !Application.isPlaying) return;
-            physicsModeBefore = Physics.simulationMode;
-            physicsModeSet = true;
-            Physics.simulationMode = SimulationMode.Script;
         }
 
         void PhysicsStop()
         {
             PhysicsSyncWhenAsked(false);
-            if (!physicsModeSet) return;
-            physicsModeSet = false;
-            Physics.simulationMode = physicsModeBefore;
         }
 
         // Unity syncing moved colliders itself before a query or a step, as WhenAsked has it, and as the project had it
@@ -167,37 +176,28 @@ namespace PurrNet.Simulation.Unity
             physicsSyncSet = on;
         }
 
-        // Unity's own physics, for what UnityOnlyPhysics keeps Unity's, stepped as Unity would have: at each of its
-        // fixed steps, while one is enabled (FixedUpdate, with the 2D's: PurrRunner.Physics2D.cs)
-        void PhysicsStep()
-        {
-            if (physicsModeSet && UnityOnlyPhysics.Enabled > 0) Physics.Simulate(Time.fixedDeltaTime);
-        }
+        static readonly List<Collider> boundColliders = new List<Collider>();
 
-        // A GameObject shows an entity from now on: its Rigidbody kinematic, and its colliders the mirror's or off
-        void PhysicsBound(PurrEntity view)
+        // A GameObject shows an entity from now on: its colliders the mirror's, or, Off, turned off where the match
+        // moves them (a body on the object or above it, whose part a collider under it is). `unitys`: UnitysPhysics
+        void PhysicsBound(PurrEntity view, bool unitys)
         {
             view.Collides = false;
-            if (view.GetComponentInParent<UnityOnlyPhysics>(true) != null) return;
+            if (unitys) return;
 #if UNITY_EDITOR
             PhysicsUnheard(view);
 #endif
-            if (view.TryGetComponent<Rigidbody>(out var body))
-            {
-                // A kinematic body takes no continuous mode but speculation, which Unity would say each time
-                if (body.collisionDetectionMode == CollisionDetectionMode.Continuous || body.collisionDetectionMode == CollisionDetectionMode.ContinuousDynamic)
-                    body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
-                body.isKinematic = true;
-                body.interpolation = RigidbodyInterpolation.None;
-            }
             if (physicsMirror != PhysicsMirror.Off)
             {
                 view.Collides = view.GetComponentInChildren<Collider>(true) != null;
                 return;
             }
-            foreach (var collider in view.GetComponents<Collider>()) collider.enabled = false;
+            if ((PurrBodyClass == null || view.GetComponentInParent(PurrBodyClass, true) == null) && view.GetComponentInParent<CharacterController>(true) == null)
+                return; // Scenery: Unity's physics' too
+            view.GetComponents(boundColliders);
+            foreach (var collider in boundColliders) collider.enabled = false;
+            boundColliders.Clear();
         }
-
         static void PhysicsMoved(PurrEntity view)
         {
             if (view.Collides) physicsPlaced = true;
@@ -217,7 +217,7 @@ namespace PurrNet.Simulation.Unity
         // A plain script's touch message on a simulated object, said in the editor's Console as the object first shows
         // its entity, once a class each game, with the script to click: the simulation's physics moves the object, so
         // Unity's never finds it touching anything and never sends the message (only an object Unity's own physics
-        // moves, under UnityOnlyPhysics, touching it would). A simulated class's own is the lowering's to say
+        // moves, a Rigidbody of Unity's own, touching it would). A simulated class's own is the lowering's to say
         // (PCS0909), and what is marked is renamed (IdentityMessages), so neither is looked at here. Only the scene
         // says which object a script is on, which no compile knows: so it is said here, and costs the editor alone.
         static readonly string[] TouchMessages = { "OnCollisionEnter", "OnCollisionExit", "OnCollisionStay", "OnTriggerEnter", "OnTriggerExit", "OnTriggerStay" };
@@ -229,7 +229,7 @@ namespace PurrNet.Simulation.Unity
         static void PhysicsUnheard(PurrEntity view)
         {
             view.GetComponentsInChildren(true, touchColliders);
-            var simulated = view.TryGetComponent<Rigidbody>(out _);
+            var simulated = PurrBodyClass != null && view.TryGetComponent(PurrBodyClass, out _);
             foreach (var collider in touchColliders)
             {
                 if (collider.GetComponentInParent<PurrEntity>(true) != view) continue; // Another entity's
@@ -257,7 +257,7 @@ namespace PurrNet.Simulation.Unity
                     ? $"The simulation sends a touch as it starts and as it ends: `[On, Local] void {enter}({given})` and `{(collision ? "OnCollisionExit" : "OnTriggerExit")}` in"
                     : $"Write it as `[On, Local] void {message}({given})` in";
                 Debug.LogWarning($"Purr: {type.Name}.{message} on {on.name} never runs for the simulation's touches: the simulation's physics moves {view.name}, "
-                                 + "and Unity's physics sends a touch only of what it moves itself (an object with UnityOnlyPhysics). "
+                                 + "and Unity's physics sends a touch only of what it moves itself (an object with a Rigidbody of Unity's own). "
                                  + $"{write} {SimulatedClassOn(view.gameObject)}: it runs as this machine's simulation sees the touch, for what only shows it (a sound, a spark); "
                                  + "marked `[On]`, it is the game's, on every machine. Said once a class", script);
             }
@@ -299,23 +299,12 @@ namespace PurrNet.Simulation.Unity
         }
 #endif
 #else
-        // A project without Unity's physics module has no Rigidbody or collider
+        // A project without Unity's physics module has no collider
         void PhysicsStart() { }
         void PhysicsStop() { }
-        void PhysicsStep() { }
-        void PhysicsBound(PurrEntity view) { }
+        void PhysicsBound(PurrEntity view, bool unitys) { }
         static void PhysicsMoved(PurrEntity view) { }
         void PhysicsPlaced() { }
-#endif
-
-#if PURR_UNITY_PHYSICS || PURR_UNITY_PHYSICS2D
-        // Unity's own physics and 2D physics, stepped for UnityOnlyPhysics: a project with neither module has no
-        // FixedUpdate for Unity to call
-        void FixedUpdate()
-        {
-            PhysicsStep();
-            Physics2DStep();
-        }
 #endif
     }
 }

@@ -11,6 +11,10 @@ namespace PurrNet.Simulation.Unity
     {
         public uint abi;
         public string hash;   // 16 hex digits: what every view packet of this game says
+        // 16 hex digits, of the game's types alone (its structs, enums, events, components and singletons): what the
+        // game's C# was written from says the same (PurrTypes.Hash). An object of a scene given another set of
+        // components makes another game, and another `hash`, of the same types
+        public string typesHash;
         public string game;
         public int tickRate;
         public PurrSchemaType[] types = Array.Empty<PurrSchemaType>();
@@ -22,15 +26,17 @@ namespace PurrNet.Simulation.Unity
         public string[] scenes = Array.Empty<string>();
 
         [NonSerialized] Dictionary<string, int> byName;
-        [NonSerialized] ulong parsedHash;
+        [NonSerialized] ulong parsedHash, parsedTypesHash;
 
         public ulong Hash => parsedHash;
+        public ulong TypesHash => parsedTypesHash;
 
         public static PurrSchema Parse(string json)
         {
             var schema = JsonUtility.FromJson<PurrSchema>(json);
             if (schema == null) return null;
             schema.parsedHash = ulong.TryParse(schema.hash, System.Globalization.NumberStyles.HexNumber, null, out var h) ? h : 0;
+            schema.parsedTypesHash = ulong.TryParse(schema.typesHash, System.Globalization.NumberStyles.HexNumber, null, out var t) ? t : 0;
             schema.byName = new Dictionary<string, int>();
             schema.placed = new bool[schema.types.Length];
             // A component's local placement has its component's name, which names the component: the packet's sections,

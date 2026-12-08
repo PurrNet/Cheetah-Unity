@@ -2,38 +2,31 @@ using UnityEngine;
 
 namespace PurrNet.Simulation.Unity
 {
-    // The simulation's 2D physics as Unity sees it (notes/unity.md, "Unity's own 2D physics"), as PurrRunner.Physics.cs
-    // has the 3D: a simulated object's Rigidbody2D and 2D colliders are the match's (purr unity baked them into the
-    // Box2D package's components), and Unity's own 2D physics must never move it. As a GameObject first shows an entity
-    // its Rigidbody2D is made kinematic, with no interpolation, and the simulation's place and turn are shown on its
-    // Transform. The mirror (physicsMirror, the 3D's setting) keeps its 2D colliders where the simulation has them for
-    // what asks Unity's 2D physics (a plain script's Physics2D.Raycast, Unity's own step of UnityOnlyPhysics' bodies,
-    // the Physics Debugger), or turns them off. While the game runs Unity's 2D simulation is the runner's to step
-    // (Physics2D.simulationMode is Script), which it does in its FixedUpdate while an object with UnityOnlyPhysics is
-    // enabled, and not otherwise. `unityPhysics` leaves it as the project has it.
+    // The simulation's 2D physics as Unity sees it (notes/unity/physics-runner.md), as PurrRunner.Physics.cs has the
+    // 3D: the match's 2D body is the package's PurrRigidbody2D (purr unity bakes it into the Box2D package's), no
+    // object of the match has a Rigidbody2D, and Unity's 2D physics is the project's, which the runner neither sets
+    // nor steps. The mirror (physicsMirror, the 3D's setting) says what Unity's 2D physics sees of the match's 2D
+    // colliders: Off, those of what the match moves are turned off and scenery's are left; WhenAsked and EveryFrame
+    // leave all on and keep Unity told where the moved ones are (a plain script's Physics2D.Raycast, the Physics
+    // Debugger).
     public sealed unsafe partial class PurrRunner
     {
 #if PURR_UNITY_PHYSICS2D
         // An object with a 2D collider was placed this frame, as Leave hears before each write
         static bool physics2dPlaced;
-        bool physics2dModeSet, physics2dSyncSet, physics2dSyncBefore;
-        SimulationMode2D physics2dModeBefore;
+        bool physics2dSyncSet, physics2dSyncBefore;
+
+        // The package's 2D body, found by name, as the 3D's is
+        static readonly System.Type PurrBody2DClass = System.Type.GetType("PurrNet.Simulation.PurrRigidbody2D, PurrNet.Simulation.Api");
 
         void Physics2DStart()
         {
             physics2dPlaced = false;
-            if (unityPhysics || physics2dModeSet || !Application.isPlaying) return;
-            physics2dModeBefore = Physics2D.simulationMode;
-            physics2dModeSet = true;
-            Physics2D.simulationMode = SimulationMode2D.Script;
         }
 
         void Physics2DStop()
         {
             Physics2DSyncWhenAsked(false);
-            if (!physics2dModeSet) return;
-            physics2dModeSet = false;
-            Physics2D.simulationMode = physics2dModeBefore;
         }
 
         // Unity syncing moved 2D colliders itself before a query or a step, as WhenAsked has it, and as the project had
@@ -52,23 +45,14 @@ namespace PurrNet.Simulation.Unity
             physics2dSyncSet = on;
         }
 
-        // Unity's own 2D physics, for what UnityOnlyPhysics keeps Unity's, stepped as Unity would have: at each of its
-        // fixed steps, while one is enabled
-        void Physics2DStep()
-        {
-            if (physics2dModeSet && UnityOnlyPhysics.Enabled > 0) Physics2D.Simulate(Time.fixedDeltaTime);
-        }
+        static readonly System.Collections.Generic.List<Collider2D> bound2DColliders = new System.Collections.Generic.List<Collider2D>();
 
-        // A GameObject shows an entity from now on: its Rigidbody2D kinematic, and its 2D colliders the mirror's or off
-        void Physics2DBound(PurrEntity view)
+        // A GameObject shows an entity from now on: its 2D colliders the mirror's, or, Off, turned off where the match
+        // moves them (a PurrRigidbody2D on the object or above it). `unitys`: UnitysPhysics
+        void Physics2DBound(PurrEntity view, bool unitys)
         {
             view.Collides2D = false;
-            if (view.GetComponentInParent<UnityOnlyPhysics>(true) != null) return;
-            if (view.TryGetComponent<Rigidbody2D>(out var body))
-            {
-                body.bodyType = RigidbodyType2D.Kinematic;
-                body.interpolation = RigidbodyInterpolation2D.None;
-            }
+            if (unitys) return;
             if (physicsMirror != PhysicsMirror.Off)
             {
                 view.Collides2D = view.GetComponentInChildren<Collider2D>(true) != null;
@@ -76,7 +60,10 @@ namespace PurrNet.Simulation.Unity
                 if (view.Collides2D) Want(FilterName);
                 return;
             }
-            foreach (var collider in view.GetComponents<Collider2D>()) collider.enabled = false;
+            if (PurrBody2DClass == null || view.GetComponentInParent(PurrBody2DClass, true) == null) return; // Scenery: Unity's physics' too
+            view.GetComponents(bound2DColliders);
+            foreach (var collider in bound2DColliders) collider.enabled = false;
+            bound2DColliders.Clear();
         }
 
         const string FilterName = "Box2D.CollisionFilter";
@@ -143,11 +130,10 @@ namespace PurrNet.Simulation.Unity
             if (physicsMirror == PhysicsMirror.EveryFrame) Physics2D.SyncTransforms();
         }
 #else
-        // A project without Unity's 2D physics module has no Rigidbody2D or 2D collider
+        // A project without Unity's 2D physics module has no 2D collider
         void Physics2DStart() { }
         void Physics2DStop() { }
-        void Physics2DStep() { }
-        void Physics2DBound(PurrEntity view) { }
+        void Physics2DBound(PurrEntity view, bool unitys) { }
         void Physics2DSwitched(PurrEntity view, int row) { }
         static void Physics2DHome(PurrEntity view) { }
         static void Physics2DMoved(PurrEntity view) { }
