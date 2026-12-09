@@ -9,6 +9,7 @@ namespace PurrNet.Simulation
     [AddComponentMenu("PurrNet Simulation/Purr Spring Joint")]
     public sealed class PurrSpringJoint : PurrJoint
     {
+        private protected override string Settings => "Box3D.DistanceJoint";
         [SerializeField] float m_Spring = 10f;
         [SerializeField] float m_Damper = 0.2f;
         [SerializeField] float m_MinDistance;

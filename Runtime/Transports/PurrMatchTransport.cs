@@ -447,45 +447,10 @@ namespace PurrNet.Simulation.Unity
             return Place(endpoint.address, port != 0 ? port : endpoint.port);
         }
 
-        protected static string Place(string address, ushort port)
-        {
-            var hex = port.ToString("x4", CultureInfo.InvariantCulture);
-            if (string.IsNullOrEmpty(address)) return null;
-            // (Digits alone are an ID, though IPAddress would read a small enough number as an address)
-            if ((address.IndexOf('.') >= 0 || address.IndexOf(':') >= 0) && System.Net.IPAddress.TryParse(address, out var ip))
-            {
-                if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
-                if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return null;
-                var b = ip.GetAddressBytes();
-                return "4" + hex + b[0].ToString("x2", CultureInfo.InvariantCulture) + b[1].ToString("x2", CultureInfo.InvariantCulture)
-                           + b[2].ToString("x2", CultureInfo.InvariantCulture) + b[3].ToString("x2", CultureInfo.InvariantCulture);
-            }
-            if (address.Length > 23) return null;
-            foreach (var c in address)
-            {
-                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return null;
-            }
-            return "n" + hex + address;
-        }
+        protected static string Place(string address, ushort port) => PurrMigrationPlace.Place(address, port);
 
         // What Place wrote: false for anything else
-        protected static bool Placed(string where, out string address, out ushort port)
-        {
-            address = null;
-            port = 0;
-            if (string.IsNullOrEmpty(where)) return false;
-            if (where == "r") return true;
-            if (where.Length < 6 || !ushort.TryParse(where.Substring(1, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out port)) return false;
-            if (where[0] == 'n')
-            {
-                address = where.Substring(5);
-                return true;
-            }
-            if (where[0] != '4' || where.Length != 13
-                || !uint.TryParse(where.Substring(5), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var ip)) return false;
-            address = string.Format(CultureInfo.InvariantCulture, "{0}.{1}.{2}.{3}", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
-            return true;
-        }
+        protected static bool Placed(string where, out string address, out ushort port) => PurrMigrationPlace.Placed(where, out address, out port);
 
         // A match that changed hands, before a frame: what waits on time. Its new host may not listen yet when a
         // player first reaches for it (each machine learns of the move in its own frame), so a connection that was

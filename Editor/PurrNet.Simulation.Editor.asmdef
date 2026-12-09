@@ -18,6 +18,11 @@
             "name": "com.unity.modules.terrain",
             "expression": "1.0.0",
             "define": "PURR_UNITY_TERRAIN"
+        },
+        {
+            "name": "com.unity.modules.animation",
+            "expression": "1.0.0",
+            "define": "PURR_UNITY_ANIMATION"
         }
     ],
     "noEngineReferences": false

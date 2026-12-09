@@ -19,7 +19,8 @@ namespace PurrNet.Simulation.Editor
     // its heights and holes, beside a .txt of what it was exported from. Before a build, one of the list whose export is
     // missing, or older than its model, its import settings or its TerrainData, is exported; after one, so is one the
     // build listed that wasn't, and the game is built once more with it (PurrBuild). Nothing is said of it: the
-    // Console is for what needs fixing.
+    // Console is for what needs fixing. The list's `animator` lines, a PurrAnimator's controller on its avatar, are
+    // PurrAnimators' to export, and its `model` lines, a model's objects an instance of it adds to, PurrModels'.
     //
     // An export is the asset's own numbers, with no arithmetic on them: a mesh's points each once, two being one where
     // every bit of them is the same, and the triangles of its submeshes in their order, a quad two of them, a triangle
@@ -63,14 +64,40 @@ namespace PurrNet.Simulation.Editor
                 return 0;
             }
             var exported = 0;
+            var clips = new HashSet<string>(); // A clip two controllers play is sampled once a pass (PurrAnimators)
+            Dictionary<string, List<long>> shapes = null;
             foreach (var line in lines)
             {
                 var parts = line.Split(' ');
+                if (parts.Length == 5 && parts[2] == "animator")
+                {
+#if PURR_UNITY_ANIMATION
+                    if (parts[0].Length == 32 && parts[3].Length == 32
+                        && long.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var controller)
+                        && long.TryParse(parts[4], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var avatar)
+                        && PurrAnimators.Export(parts[0], controller, parts[3], avatar, clips)) exported++;
+#endif
+                    continue;
+                }
+                if (parts.Length == 3 && parts[2] == "model")
+                {
+                    if (parts[0].Length == 32 && PurrModels.Export(parts[0])) exported++;
+                    continue;
+                }
                 var terrain = parts.Length == 3 && parts[2] == "terrain";
-                if ((parts.Length != 2 && !terrain) || parts[0].Length != 32
+                var shaped = parts.Length == 3 && parts[2] == PurrShapes2D.Word;
+                if ((parts.Length != 2 && !terrain && !shaped) || parts[0].Length != 32
                     || !long.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id)) continue;
-                if (terrain ? ExportTerrain(parts[0], id) : ExportOne(parts[0], id)) exported++;
+                if (shaped)
+                {
+                    // A scene's tilemaps and composites, each scene opened once (PurrShapes2D)
+                    shapes ??= new Dictionary<string, List<long>>();
+                    if (!shapes.TryGetValue(parts[0], out var ids)) shapes[parts[0]] = ids = new List<long>();
+                    ids.Add(id);
+                }
+                else if (terrain ? ExportTerrain(parts[0], id) : ExportOne(parts[0], id)) exported++;
             }
+            if (shapes != null) exported += PurrShapes2D.Export(Folder, shapes);
             return exported;
         }
 

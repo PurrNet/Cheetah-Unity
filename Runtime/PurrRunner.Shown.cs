@@ -20,6 +20,16 @@ namespace PurrNet.Simulation.Unity
         // shown once is played.
         internal static Action<PurrRunner> ViewsShown;
 
+        // Version of active plain-C# event subscriptions (PurrEvents / SimulatedIdentity.Subscribe): moves when an
+        // event type gains its first subscriber or loses its last, so SendReads updates purr_embed_view_want.
+        internal static Func<int> ViewsHearingVersion;
+
+        // Marks each schema event type currently subscribed via PurrEvents or SimulatedIdentity.Subscribe in `bits`
+        // (SendReads), so zero event data is serialized when no subscriber is registered.
+        internal static Action<PurrRunner, ulong[]> ViewsMarkHeard;
+
+        internal void MarkRead(ulong[] bits, int type) => Mark(bits, type);
+
         // The GameObject that shows the match entity of a handle, in the frame's packet or not: one the packet
         // hasn't is still here while ViewsLeaving runs (its Seen is false), and gone after. Null for none.
         internal PurrEntity ViewFor(ulong birth, ulong lineage)

@@ -1,18 +1,23 @@
-// Unity's side of a simulated class's [View] and [On, Local] methods: plain C# on its objects, which the lowering
-// writes no Purr for (notes/csharp/views.md). The post-processor writes a call of each into the class and says it to
-// IdentityWeave as the assembly loads (PurrNet.Simulation.Identity.Views.cs); this is what calls them.
+// Unity's side of a simulated class's [View] and [On, Local] methods, and plain-C# event subscriptions
+// (PurrEvents.Subscribe<T> and SimulatedIdentity.Subscribe<T>): plain C# on this machine, which the lowering
+// writes no Purr for (notes/csharp/views.md). The post-processor writes a call of each [View]/[On, Local] into
+// the class and says it to IdentityWeave as the assembly loads (PurrNet.Simulation.Identity.Views.cs); this is
+// what calls them and dispatches subscribed events.
 //
 //  - An [On, Local] is called as this machine hears its event: for the predicted hearing, which the engine gives once
 //    whatever the rollbacks, or with [Verified] once the server confirmed the tick. An event sent to an entity is
 //    heard by the object of the class on the GameObject showing it (an entity gone by the frame that hears its event,
-//    a death, is heard before its GameObject is let go); one sent to the world, by every object of the class that
-//    shows an entity. What was heard is read from the frame's packet once, and handed to each.
+//    a death, Destroyed or Hidden, is heard before its GameObject is let go); one sent to the world, by every object
+//    of the class that shows an entity. What was heard is read from the frame's packet once, and handed to each.
+//  - Plain-C# subscriptions (PurrEvents.Subscribe<T> for world/global/any-event, identity.Subscribe<T> for one
+//    entity) drive PurrRunner's purr_embed_view_want dynamically via HearingVersion/MarkHeard so zero event data is
+//    serialized when no subscriber is registered, and dispatch without per-frame allocations.
 //  - A [View] is called at the end of every frame, for each object of its class that shows an entity and is on
 //    (its GameObject active and the script enabled, as Unity's Update), after the frame's fields are stored and the
 //    frame's events heard.
 //
-// A frame costs what is called: a game with no such method tests one count, and a frame that hears none of their
-// events looks at no record twice. A dedicated server's build calls none (PurrShown.Plays). notes/unity.md.
+// A frame costs what is called: a game with no such method or subscription tests one count, and a frame that hears
+// none of their events looks at no record twice. A dedicated server's build calls none (PurrShown.Plays).
 
 using System;
 using System.Collections.Generic;
@@ -37,18 +42,46 @@ namespace PurrNet.Simulation.Unity
             internal bool Gone; // That one confirmed after its entity's GameObject was let go heard nowhere: once a game
         }
 
+        // An active plain-C# subscription channel resolved against the running game's schema
+        struct Subscribed
+        {
+            internal IdentityEventChannel Channel;
+            internal uint Size;
+        }
+
+        const byte FlagWorld = 1;
+        const byte FlagEntityStay = 2;
+        const byte FlagGlobal = 4;
+
         static PurrRunner running;
         static Viewing[] viewings = Array.Empty<Viewing>();
         static Hearing[][] byType = Array.Empty<Hearing[]>(); // By the schema's type: what hears that event, null for none
+        static Subscribed[] subscribedByType = Array.Empty<Subscribed>(); // By the schema's type: active PurrEvents/identity subscriptions
+        static int[] subscribedTypes = Array.Empty<int>();                // Active schema type indices in subscribedByType
+        static int subscribedCount;
+        static int subscribedVersion = -1;
         // By the frame's heard record: the GameObject of the entity it was sent to, which hears it at the frame's end,
-        // or `all` for one sent to the world. Found once a frame, before the gone are let go
+        // and flags for world/staying-entity/global dispatch. Found once a frame, before the gone are let go.
         static PurrEntity[] heardBy = Array.Empty<PurrEntity>();
-        static bool[] all = Array.Empty<bool>();
+        static byte[] dispatchFlags = Array.Empty<byte>();
         static int heardCount;
         static readonly List<IdentityClass> found = new List<IdentityClass>();
 
         // The tests: [On, Local] calls made, and [View] calls
         internal static int Heard, Viewed;
+
+        // Play starts (with domain reload disabled, nothing from the last Play stays subscribed)
+        internal static void Reset()
+        {
+            IdentityEvents.ResetAll();
+            IdentityEvents.OnException = LogException;
+            Stopped();
+        }
+
+        static void LogException(Exception thrown, object context)
+        {
+            global::UnityEngine.Debug.LogException(thrown, context as global::UnityEngine.Object);
+        }
 
         // The game ended, or a Play starts
         internal static void Stopped()
@@ -56,9 +89,61 @@ namespace PurrNet.Simulation.Unity
             running = null;
             viewings = Array.Empty<Viewing>();
             byType = Array.Empty<Hearing[]>();
+            ClearSubscribedTable();
+            subscribedVersion = -1;
+            IdentityEvents.ClearAllEntities();
             Array.Clear(heardBy, 0, heardBy.Length);
+            Array.Clear(dispatchFlags, 0, dispatchFlags.Length);
             heardCount = 0;
             Heard = Viewed = 0;
+        }
+
+        static void ClearSubscribedTable()
+        {
+            for (var i = 0; i < subscribedCount; i++)
+            {
+                var t = subscribedTypes[i];
+                if ((uint)t < (uint)subscribedByType.Length) subscribedByType[t] = default;
+            }
+            subscribedCount = 0;
+        }
+
+        // What PurrRunner.SendReads checks once a frame (one int compare) to know whether plain-C# subscriptions changed
+        internal static int HearingVersion() => IdentityEvents.Version;
+
+        // Marks each schema event type that currently has an active plain-C# subscription in PurrRunner's view-want bitset
+        internal static void MarkHeard(PurrRunner runner, ulong[] bits)
+        {
+            if (runner != running || !PurrShown.Plays) return;
+            if (IdentityEvents.Version != subscribedVersion) SyncSubscriptions(runner);
+            for (var i = 0; i < subscribedCount; i++) runner.MarkRead(bits, subscribedTypes[i]);
+        }
+
+        // Resolves every active IdentityEventChannel against the running game's schema. Only runs when an event type
+        // gains its first subscriber or loses its last (or when the schema binds anew).
+        static void SyncSubscriptions(PurrRunner runner)
+        {
+            ClearSubscribedTable();
+            subscribedVersion = IdentityEvents.Version;
+            if (!PurrShown.Plays || IdentityEvents.ActiveCount == 0) return;
+            var host = IdentityHost.Current;
+            var schema = runner.Schema;
+            if (host == null || schema == null) return;
+            var total = schema.types.Length;
+            if (subscribedByType.Length < total) subscribedByType = new Subscribed[total];
+            var channels = IdentityEvents.Channels;
+            for (var i = 0; i < channels.Count; i++)
+            {
+                var channel = channels[i];
+                if (!channel.HasAny) continue;
+                var type = channel.Find(host, out var size);
+                if (type < 0 || type >= total) continue;
+                if (subscribedByType[type].Channel != null) continue;
+                subscribedByType[type] = new Subscribed { Channel = channel, Size = size };
+                if (subscribedCount == subscribedTypes.Length)
+                    Array.Resize(ref subscribedTypes, subscribedTypes.Length == 0 ? 8 : subscribedTypes.Length * 2);
+                subscribedTypes[subscribedCount++] = type;
+            }
         }
 
         // The running game's classes were found (PurrIdentities.Find): the classes each method runs for, and the
@@ -68,8 +153,12 @@ namespace PurrNet.Simulation.Unity
             running = runner;
             viewings = Array.Empty<Viewing>();
             byType = Array.Empty<Hearing[]>();
+            ClearSubscribedTable();
+            subscribedByType = Array.Empty<Subscribed>();
+            subscribedVersion = -1;
             heardCount = 0;
             if (!PurrShown.Plays) return;
+            IdentityEvents.OnException ??= LogException;
             var host = IdentityHost.Current;
             var schema = runner.Schema;
             if (host == null || schema == null) return;
@@ -98,6 +187,7 @@ namespace PurrNet.Simulation.Unity
                 }
                 runner.Want(schema.types[type].name);
             }
+            SyncSubscriptions(runner);
         }
 
         // The classes of the running game whose objects run a method of `declared`: its own and those under it, each
@@ -115,11 +205,13 @@ namespace PurrNet.Simulation.Unity
         }
 
         // Before the GameObjects of the entities the frame's packet hasn't are let go: each heard event's object is
-        // found, and the ones about to go hear theirs now
+        // found, and the ones about to go hear theirs now (including Destroyed, Hidden, and death-tick events)
         internal static void Leaving(PurrRunner runner)
         {
             heardCount = 0;
-            if (runner != running || byType.Length == 0) return;
+            if (runner != running || !PurrShown.Plays) return;
+            if (IdentityEvents.Version != subscribedVersion) SyncSubscriptions(runner);
+            if (byType.Length == 0 && subscribedCount == 0) return;
             // The frame's events as it first heard them, taken again after each method (PurrRunner.HeardPacket): one
             // that has the packet written again leaves them, and their places here, where they were
             var count = runner.HeardPacket.HeardCount;
@@ -128,30 +220,45 @@ namespace PurrNet.Simulation.Unity
             {
                 var room = count > heardBy.Length * 2 ? count : heardBy.Length * 2;
                 heardBy = new PurrEntity[room];
-                all = new bool[room];
+                dispatchFlags = new byte[room];
             }
             heardCount = count;
             for (var i = 0; i < count; i++)
             {
                 heardBy[i] = null;
-                all[i] = false;
+                dispatchFlags[i] = 0;
                 var record = runner.HeardPacket.Heard(i);
-                if (record.Type >= (uint)byType.Length) continue;
-                var hearings = byType[record.Type];
-                if (hearings == null || !Hears(hearings, record.Verified)) continue;
+                var hearings = record.Type < (uint)byType.Length ? byType[record.Type] : null;
+                var wantsHearing = hearings != null && Hears(hearings, record.Verified);
+                var sub = record.Type < (uint)subscribedByType.Length ? subscribedByType[record.Type] : default;
+                var wantsGlobal = sub.Channel != null && sub.Channel.HasGlobal(record.Verified);
+                var wantsEntity = sub.Channel != null && sub.Channel.HasEntity(record.Verified);
+                if (!wantsHearing && !wantsGlobal && !wantsEntity) continue;
+                if (wantsGlobal) dispatchFlags[i] |= FlagGlobal;
                 if ((record.TargetBirth | record.TargetLineage) == 0)
                 {
-                    all[i] = true;
+                    if (wantsHearing) dispatchFlags[i] |= FlagWorld;
                     continue;
                 }
+                if (!wantsHearing && !wantsEntity) continue;
                 var view = runner.ViewFor(record.TargetBirth, record.TargetLineage);
                 if (ReferenceEquals(view, null))
                 {
-                    if (record.Verified) Lost(hearings);
+                    if (record.Verified && wantsHearing) Lost(hearings);
                     continue;
                 }
-                if (view.Seen) heardBy[i] = view;
-                else Hear(runner, hearings, record, view);
+                if (view.Seen)
+                {
+                    heardBy[i] = view;
+                    dispatchFlags[i] |= FlagEntityStay;
+                }
+                else
+                {
+                    if (wantsHearing) Hear(runner, hearings, record, view);
+                    if (runner != running) return;
+                    if (wantsEntity) HearSubscribedEntity(runner, sub, record, view);
+                    if (runner != running) return;
+                }
             }
         }
 
@@ -176,7 +283,8 @@ namespace PurrNet.Simulation.Unity
             }
         }
 
-        // At the frame's end: the events of the objects that stay, in the order they were sent, then every [View]
+        // At the frame's end: the events of the objects that stay and global subscriptions, in the order they were sent,
+        // then every [View]
         internal static void Shown(PurrRunner runner)
         {
             if (runner != running) return;
@@ -184,18 +292,48 @@ namespace PurrNet.Simulation.Unity
             heardCount = 0;
             for (var i = 0; i < count; i++)
             {
+                var flags = dispatchFlags[i];
                 var view = heardBy[i];
-                var whole = all[i];
-                if (ReferenceEquals(view, null) && !whole) continue;
+                if (flags == 0) continue;
+                dispatchFlags[i] = 0;
                 heardBy[i] = null;
-                all[i] = false;
                 var record = runner.HeardPacket.Heard(i);
                 // (A method's own code may have ended the game: nothing more is called then)
-                if (runner != running || record.Type >= (uint)byType.Length) return;
-                var hearings = byType[record.Type];
-                if (hearings == null) continue;
-                if (whole) HearAll(runner, hearings, record);
-                else Hear(runner, hearings, record, view);
+                if (runner != running) return;
+                if ((flags & FlagWorld) != 0)
+                {
+                    var hearings = record.Type < (uint)byType.Length ? byType[record.Type] : null;
+                    if (hearings != null) HearAll(runner, hearings, record);
+                }
+                else if ((flags & FlagEntityStay) != 0 && !ReferenceEquals(view, null))
+                {
+                    var hearings = record.Type < (uint)byType.Length ? byType[record.Type] : null;
+                    if (hearings != null) Hear(runner, hearings, record, view);
+                }
+                if (runner != running) return;
+                if (IdentityEvents.Version != subscribedVersion) SyncSubscriptions(runner);
+                if (record.Type >= (uint)subscribedByType.Length) continue;
+                var sub = subscribedByType[record.Type];
+                if (sub.Channel == null) continue;
+                var doEntity = (flags & FlagEntityStay) != 0 && !ReferenceEquals(view, null) && sub.Channel.HasEntity(record.Verified);
+                var doGlobal = (flags & FlagGlobal) != 0 && sub.Channel.HasGlobal(record.Verified);
+                if (!doEntity && !doGlobal) continue;
+                var beside = doEntity && view != null ? view.Identities as SimulatedIdentity[] : null;
+                var runEntity = beside != null;
+                if (!runEntity && !doGlobal) continue;
+                var host = IdentityHost.Current;
+                var bytes = runner.HeardPacket.HeardValue(record, sub.Size);
+                if (bytes == null || host == null) continue;
+                sub.Channel.Read(host, (IntPtr)bytes, sub.Size);
+                try
+                {
+                    if (runEntity) sub.Channel.DispatchEntity(beside, record.Verified);
+                    if (doGlobal && runner == running) sub.Channel.DispatchGlobal(record.Verified);
+                }
+                finally
+                {
+                    sub.Channel.Forget();
+                }
             }
             for (var v = 0; v < viewings.Length && runner == running; v++)
             {
@@ -218,6 +356,25 @@ namespace PurrNet.Simulation.Unity
                         }
                     }
                 }
+            }
+        }
+
+        static void HearSubscribedEntity(PurrRunner runner, in Subscribed sub, in PurrHeard record, PurrEntity view)
+        {
+            if (sub.Channel == null || !sub.Channel.HasEntity(record.Verified)) return;
+            var beside = view.Identities as SimulatedIdentity[];
+            if (beside == null || view == null) return;
+            var host = IdentityHost.Current;
+            var bytes = runner.HeardPacket.HeardValue(record, sub.Size);
+            if (bytes == null || host == null) return;
+            sub.Channel.Read(host, (IntPtr)bytes, sub.Size);
+            try
+            {
+                sub.Channel.DispatchEntity(beside, record.Verified);
+            }
+            finally
+            {
+                sub.Channel.Forget();
             }
         }
 

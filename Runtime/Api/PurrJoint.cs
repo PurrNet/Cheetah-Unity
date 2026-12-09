@@ -7,9 +7,9 @@
 // members, so simulated code reaches it as Unity's: `GetComponent<PurrHingeJoint>().useMotor = true`
 // (compiler/csharp/Lowering/Lowerer.Unity.Physics.Joints.Code.cs).
 //
-// In plain C# a member reads what the Inspector has, not the match's joint as the frame has it, and what the match
-// alone knows (a hinge's angle, the force a joint holds) reads zero; a write while the match has the object is left
-// undone and said once (PurrKept). notes/unity/purr-joints.md.
+// In plain C# a member reads what the Inspector has, and what the match alone knows (a hinge's angle, the force a joint
+// holds) is the frame's, where the object shows an entity of the running game (IdentityHost.Joint3D), and zero where
+// not; a write while the match has the object is left undone and said once (PurrKept). notes/unity/purr-joints.md.
 
 #if PURR_UNITY_PHYSICS
 using System;
@@ -66,9 +66,24 @@ namespace PurrNet.Simulation
         public float breakTorque { get => m_BreakTorque; set => Set(ref m_BreakTorque, value, "breakTorque"); }
         public bool enableCollision { get => m_EnableCollision; set => Set(ref m_EnableCollision, value, "enableCollision"); }
 
-        // What the joint holds its bodies with, which the match alone knows: simulated code reads it, plain C# zero
-        public Vector3 currentForce => default;
-        public Vector3 currentTorque => default;
+        // The package's component of this kind ("Box3D.RevoluteJoint"; null for a configurable joint, whose settings
+        // choose it): what the match's joint of it is found by (IdentityHost.Joint3D)
+        private protected abstract string Settings { get; }
+
+        // The match's joint of this component, where its object shows an entity of the running game and the joint is
+        // there (not broken, not destroyed)
+        private protected bool Held(out IdentityJoint3D joint)
+        {
+            joint = default;
+            var host = IdentityHost.Current;
+            return host != null && host.Joint3D(this, Settings, out joint);
+        }
+
+        // What the joint held its bodies with, as the match has it: over the last step where the joint is measured (a
+        // finite Break Force or Torque, or simulated code that reads these: Box3D.Measured, as simulated code reads
+        // them), and otherwise as Box3D's last substep left it; zero where the match hasn't the joint
+        public Vector3 currentForce => Held(out var j) ? (j.Measured ? j.MeasuredForce : j.Force) : default;
+        public Vector3 currentTorque => Held(out var j) ? (j.Measured ? j.MeasuredTorque : j.Torque) : default;
 
         // Unity's Joint's members the simulation's joints have nothing for: here so that code written for Unity's says
         // why where it is simulated (PCS0533). The two scales are saved, and purr unity says so of one that isn't 1

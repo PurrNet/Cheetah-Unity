@@ -4,8 +4,9 @@
 // has no body for the object. Its members are Unity's Rigidbody2D's, under the same names: simulated code reaches it
 // as `GetComponent<PurrRigidbody2D>()`, lowered as Unity's is (compiler/csharp/Lowering/Lowerer.Unity.Physics2D.cs).
 //
-// In plain C# a member reads what the Inspector has and where the object is shown, not the match's body as the frame
-// has it (its velocities read zero); a write while the match has the object is left undone and said once (PurrKept).
+// In plain C# a member reads the match's body as the frame has it, where the object shows an entity of the running
+// game (IdentityHost.Body2D), and what the Inspector has and where the object is shown where not; a write while the
+// match has the object is left undone and said once (PurrKept).
 // purr finds it by its script's GUID (this file's .meta: unity_assets.h), and reads its fields by the names Unity's
 // Rigidbody2D saves its own under, which is why they are spelled so. notes/unity/purr-rigidbody.md.
 
@@ -47,17 +48,30 @@ namespace PurrNet.Simulation
             m_AngularDamping = Mathf.Max(0f, m_AngularDamping);
         }
 
+        // The match's body of this object, where it shows an entity of the running game
+        bool Shown(out IdentityBody2D body)
+        {
+            body = default;
+            var host = IdentityHost.Current;
+            return host != null && host.Body2D(this, out body);
+        }
+
+        const float Degrees = 57.2957795f;
+
+        // Box2D.BodyType's Static, Kinematic, Dynamic as Unity's
+        static RigidbodyType2D TypeOf(int type) => type == 0 ? RigidbodyType2D.Static : type == 1 ? RigidbodyType2D.Kinematic : RigidbodyType2D.Dynamic;
+
         // Whether the match has this object's body, which a write of `member` from plain C# leaves as it is: said once
         // a member, each game (PurrKept)
         bool Kept(string member, bool call = true) => PurrKept.Kept(this, "PurrRigidbody2D", member, call);
         void Set<T>(ref T field, T value, string member) => PurrKept.Set(this, "PurrRigidbody2D", member, ref field, value);
 
-        public RigidbodyType2D bodyType { get => m_BodyType; set => Set(ref m_BodyType, value, "bodyType"); }
-        public bool simulated { get => m_Simulated; set => Set(ref m_Simulated, value, "simulated"); }
+        public RigidbodyType2D bodyType { get => Shown(out var b) ? TypeOf(b.Type) : m_BodyType; set => Set(ref m_BodyType, value, "bodyType"); }
+        public bool simulated { get => Shown(out var b) ? !b.Paused : m_Simulated; set => Set(ref m_Simulated, value, "simulated"); }
         public float mass { get => m_Mass; set => Set(ref m_Mass, Mathf.Clamp(value, LeastMass, MostMass), "mass"); }
-        public float linearDamping { get => m_LinearDamping; set => Set(ref m_LinearDamping, Mathf.Max(0f, value), "linearDamping"); }
-        public float angularDamping { get => m_AngularDamping; set => Set(ref m_AngularDamping, Mathf.Max(0f, value), "angularDamping"); }
-        public float gravityScale { get => m_GravityScale; set => Set(ref m_GravityScale, value, "gravityScale"); }
+        public float linearDamping { get => Shown(out var b) ? b.LinearDamping : m_LinearDamping; set => Set(ref m_LinearDamping, Mathf.Max(0f, value), "linearDamping"); }
+        public float angularDamping { get => Shown(out var b) ? b.AngularDamping : m_AngularDamping; set => Set(ref m_AngularDamping, Mathf.Max(0f, value), "angularDamping"); }
+        public float gravityScale { get => Shown(out var b) ? b.GravityScale : m_GravityScale; set => Set(ref m_GravityScale, value, "gravityScale"); }
         public RigidbodySleepMode2D sleepMode { get => m_SleepingMode; set => Set(ref m_SleepingMode, value, "sleepMode"); }
         public CollisionDetectionMode2D collisionDetectionMode { get => m_CollisionDetection; set => Set(ref m_CollisionDetection, value, "collisionDetectionMode"); }
         public RigidbodyConstraints2D constraints { get => m_Constraints; set => Set(ref m_Constraints, value, "constraints"); }
@@ -68,13 +82,14 @@ namespace PurrNet.Simulation
             set => Set(ref m_Constraints, value ? m_Constraints | RigidbodyConstraints2D.FreezeRotation : m_Constraints & ~RigidbodyConstraints2D.FreezeRotation, "freezeRotation");
         }
 
-        // Where the object is shown; how it moves is the match's, which simulated code reads and plain C# reads zero of
-        public Vector2 position { get => transform.position; set => Kept("position", false); }
-        public float rotation { get => transform.eulerAngles.z; set => Kept("rotation", false); }
-        public Vector2 linearVelocity { get => default; set => Kept("linearVelocity", false); }
-        public float linearVelocityX { get => 0f; set => Kept("linearVelocityX", false); }
-        public float linearVelocityY { get => 0f; set => Kept("linearVelocityY", false); }
-        public float angularVelocity { get => 0f; set => Kept("angularVelocity", false); }
+        // Where the match's body is and how it moves (degrees, as Unity's); of one no match has, where the object is
+        // shown, and no speed
+        public Vector2 position { get => Shown(out var b) ? b.Position : (Vector2)transform.position; set => Kept("position", false); }
+        public float rotation { get => Shown(out var b) ? b.Angle * Degrees : transform.eulerAngles.z; set => Kept("rotation", false); }
+        public Vector2 linearVelocity { get => Shown(out var b) ? b.Velocity : default; set => Kept("linearVelocity", false); }
+        public float linearVelocityX { get => Shown(out var b) ? b.Velocity.x : 0f; set => Kept("linearVelocityX", false); }
+        public float linearVelocityY { get => Shown(out var b) ? b.Velocity.y : 0f; set => Kept("linearVelocityY", false); }
+        public float angularVelocity { get => Shown(out var b) ? b.Spin * Degrees : 0f; set => Kept("angularVelocity", false); }
         public Vector2 centerOfMass { get => default; set => Kept("centerOfMass", false); }
         public Vector2 worldCenterOfMass => transform.TransformPoint(centerOfMass);
 
@@ -120,9 +135,11 @@ namespace PurrNet.Simulation
         public Vector2 GetVector(Vector2 vector) => transform.InverseTransformDirection(vector);
         public Vector2 GetRelativeVector(Vector2 relativeVector) => transform.TransformDirection(relativeVector);
 
+        // Whether the match's body is asleep
+        public bool IsSleeping() => Shown(out var b) && b.Asleep;
+        public bool IsAwake() => !IsSleeping();
+
         // What the match alone knows of the body, which simulated code asks and plain C# is handed nothing of
-        public bool IsSleeping() => false;
-        public bool IsAwake() => true;
         public Vector2 GetPointVelocity(Vector2 point) => default;
         public Vector2 GetRelativePointVelocity(Vector2 relativePoint) => default;
         public bool IsTouching(Collider2D collider) => false;

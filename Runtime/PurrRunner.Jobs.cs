@@ -74,7 +74,7 @@ namespace PurrNet.Simulation.Unity
         // kept for when it is let go), and with nothing of the physics' that a move tells (PlaceRow's long way)
         static bool JobTakes(PurrEntity view)
         {
-            return view.Placed && view.PlacedRow && view.Moved && !view.Collides && !view.Collides2D;
+            return view.Placed && view.PlacedRow && view.Moved && !view.Collides && !view.Collides2D && !view.PosedByAnimator;
         }
 
         // A quiet frame's moved objects, by a job where enough of them moved: the `n` rows of the Transform section

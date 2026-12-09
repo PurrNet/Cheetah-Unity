@@ -618,7 +618,13 @@ namespace PurrNet.Simulation.Editor
         static Component UnitysBody(GameObject go)
         {
             Component body = go.GetComponentInParent<Rigidbody>(true);
-            return body != null ? body : go.GetComponentInParent<Rigidbody2D>(true);
+            if (body != null) return body;
+            // ...but the Static Rigidbody2D a CompositeCollider2D requires, which keeps nothing Unity's
+            for (var at = go.transform; at != null; at = at.parent)
+            {
+                if (at.TryGetComponent<Rigidbody2D>(out var flat) && !PurrBodies.HoldsAComposite(flat)) return flat;
+            }
+            return null;
         }
 
         static bool SettingOn(Component c, string setting)

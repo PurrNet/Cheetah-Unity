@@ -160,6 +160,40 @@ namespace PurrNet.Simulation
             return false;
         }
 
+        // ...and the match's 3D joint of the component `joint` (a PurrHingeJoint...), held by `settings` (the package's
+        // component of its kind, "Box3D.RevoluteJoint"; null for a PurrConfigurableJoint, whose kind its settings choose):
+        // the Box3D package's Joint, its Measured and its two bodies, as the frame has them. False where the match has no
+        // such joint (one broken, destroyed, or never joined)
+        internal virtual bool Joint3D(global::UnityEngine.Component joint, string settings, out IdentityJoint3D held)
+        {
+            held = default;
+            return false;
+        }
+
+#if PURR_UNITY_ANIMATION
+        // The match's animator of the object `of` (a PurrAnimator) is on, where that object shows an entity the
+        // Animator package plays: `into` filled with its Animated as the frame has it, once a frame. False for any other.
+        internal virtual bool Animated(global::UnityEngine.Component of, IdentityAnimated into) => false;
+#endif
+
+        // ...and the match's 2D body (the Box2D package's Body) of the object `of` (a PurrRigidbody2D) is on: what plain
+        // C# reads of the PurrRigidbody2D. False for any other.
+        internal virtual bool Body2D(global::UnityEngine.Component of, out IdentityBody2D body)
+        {
+            body = default;
+            return false;
+        }
+
+        // ...and the match's 2D joint of the component `joint` (a PurrHingeJoint2D...), held by `settings` (the
+        // package's component of its kind, "Box2D.RevoluteJoint"; of a distance joint, `sprung` 1 for a spring's, 0
+        // for a DistanceJoint2D's, -1 for any other kind): the Box2D package's Joint and its two bodies, as the frame
+        // has them. False where the match has no such joint (one broken, destroyed, or never joined)
+        internal virtual bool Joint2D(global::UnityEngine.Component joint, string settings, int sprung, out IdentityJoint2D held)
+        {
+            held = default;
+            return false;
+        }
+
         // Whether the object `of` is on shows an entity of the running game this frame: what a write from plain C# to
         // one of the package's physics components (PurrRigidbody2D, a PurrHingeJoint) is left undone for (PurrKept)
         internal virtual bool Shows(global::UnityEngine.Component of) => false;
@@ -172,6 +206,27 @@ namespace PurrNet.Simulation
         // rows' numbers: the first, 0, is none (null), and an asset the running program can't load is null. Null
         // where the build has no row of the class. Asked once a class for each `Baked`.
         internal virtual global::UnityEngine.Object[] Assets(Type type) => null;
+
+        // The match player place (1 and up, 0 when unowned) of the entity `view` shows, and this machine's local
+        // player place in the match (0 when none).
+        internal virtual uint OwnerPlace(object view) => 0;
+        internal virtual uint LocalPlace() => 0;
+
+        internal static PlayerID OwnerOf(SimulatedIdentity identity)
+        {
+            var host = Current;
+            if (host == null || identity.view == null) return default;
+            var place = host.OwnerPlace(identity.view);
+            return place == 0 ? default : host.Player(place);
+        }
+
+        internal static bool IsOwnerOf(SimulatedIdentity identity)
+        {
+            var host = Current;
+            if (host == null || identity.view == null) return false;
+            var local = host.LocalPlace();
+            return local != 0 && host.OwnerPlace(identity.view) == local;
+        }
 
         internal static bool Has<T>(SimulatedIdentity identity)
         {
@@ -240,6 +295,37 @@ namespace PurrNet.Simulation
         internal global::UnityEngine.Quaternion Rotation;
         internal bool Kinematic, Gravity, Asleep, AutomaticCenterOfMass;
         internal float LinearDamping, AngularDamping, Mass;
+    }
+
+    // ...and of one of its joints (IdentityHost.Joint3D): the package's Joint, `B` the object's own body and `A` the
+    // connected one's (or the joint's own static body, of one to the world), as purr unity bakes it; and its Measured
+    // (what it held over the last step, Unity's currentForce and currentTorque) where it has one
+    internal struct IdentityJoint3D
+    {
+        internal IdentityBody A, B;
+        internal global::UnityEngine.Vector3 AnchorA, AnchorB, Force, Torque, MeasuredForce, MeasuredTorque;
+        internal global::UnityEngine.Quaternion RotationA, RotationB;
+        internal bool Enabled, Measured;
+    }
+
+    // What the match has of a simulated object's 2D body, as plain C# reads it through its PurrRigidbody2D
+    // (IdentityHost.Body2D): the Box2D package's Body as the frame has it. Angles in radians, as the package's
+    internal struct IdentityBody2D
+    {
+        internal global::UnityEngine.Vector2 Position, Velocity;
+        internal float Angle, Spin, GravityScale, LinearDamping, AngularDamping;
+        internal int Type; // Box2D.BodyType: Static, Kinematic, Dynamic
+        internal bool Asleep, Paused;
+    }
+
+    // ...and of one of its 2D joints (IdentityHost.Joint2D): the package's Joint, and the bodies it holds, `A` the
+    // object's own and `B` the connected one's (or the joint's own static body, of one to the world)
+    internal struct IdentityJoint2D
+    {
+        internal IdentityBody2D A, B;
+        internal global::UnityEngine.Vector2 AnchorA, AnchorB, Force;
+        internal float AngleA, AngleB, Torque;
+        internal bool Enabled;
     }
 
     // The assets of a ScriptableObject class of the game's that are rows of its data type, as the host last gave them:

@@ -9,6 +9,7 @@ namespace PurrNet.Simulation
     [AddComponentMenu("PurrNet Simulation/Purr Friction Joint 2D")]
     public sealed class PurrFrictionJoint2D : PurrAnchoredJoint2D
     {
+        private protected override string Settings => "Box2D.MotorJoint";
         [SerializeField] float m_MaxForce = 1f;
         [SerializeField] float m_MaxTorque = 1f;
 

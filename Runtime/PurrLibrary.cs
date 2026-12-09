@@ -48,6 +48,7 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> logFn;
         delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void> viewWantFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte> viewAgainFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte> lateViewsFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint, byte> localObjectFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte> localValueFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void> networkSupplyFn;
@@ -64,7 +65,7 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, void> reloadCheckFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 45;
+        public const uint Abi = 46;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -277,6 +278,7 @@ namespace PurrNet.Simulation.Unity
             logFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_log");
             viewWantFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void>)Find("purr_embed_view_want");
             viewAgainFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_view_again");
+            lateViewsFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_late_views");
             localObjectFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint, byte>)Find("purr_embed_local_object");
             localValueFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_local_value");
             networkSupplyFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void>)Find("purr_embed_network_supply");
@@ -293,7 +295,7 @@ namespace PurrNet.Simulation.Unity
             if (createFn == null || destroyFn == null || frameFn == null || statusFn == null || requestFn == null || backgroundFn == null
                 || viewFn == null || schemaFn == null || commandFn == null
                 || travelFn == null || travelKeepFn == null || pauseFn == null || stepFn == null || showFn == null
-                || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null
+                || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null || lateViewsFn == null
                 || localObjectFn == null || localValueFn == null || checkpointSaveFn == null || checkpointGoFn == null
                 || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
                 || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null
@@ -326,6 +328,7 @@ namespace PurrNet.Simulation.Unity
         // `prefabs` bits, those shown by the prefab they're the root of
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) => PurrWebViewWant(bits, types, prefabs);
         public byte ViewAgain(IntPtr embed) => (byte)PurrWebViewAgain();
+        public byte LateViews(IntPtr embed) => (byte)PurrWebLateViews();
         public byte* Schema(IntPtr embed, uint* size) => PurrWebSchema(size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             (byte)PurrWebCommand(type, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
@@ -379,6 +382,7 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern byte* PurrWebView(uint* size);
         [DllImport("__Internal")] static extern void PurrWebViewWant(ulong* bits, uint types, uint prefabs);
         [DllImport("__Internal")] static extern int PurrWebViewAgain();
+        [DllImport("__Internal")] static extern int PurrWebLateViews();
         [DllImport("__Internal")] static extern byte* PurrWebSchema(uint* size);
         [DllImport("__Internal")] static extern int PurrWebCommand(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern void PurrWebTravel(PurrTravel* travel, int size);
@@ -434,6 +438,7 @@ namespace PurrNet.Simulation.Unity
             purr_embed_view_want(embed, bits, types, bits != null ? bits + ((types + 63) >> 6) : null,
                                  bits != null && prefabs > 0 ? bits + ((types + 63) >> 6) * 2 : null, prefabs);
         public byte ViewAgain(IntPtr embed) => purr_embed_view_again(embed);
+        public byte LateViews(IntPtr embed) => purr_embed_late_views(embed);
         public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
             purr_embed_local_object(embed, type, offset, birth, lineage, item);
         public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
@@ -475,6 +480,7 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern byte* purr_embed_log(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern void purr_embed_view_want(IntPtr embed, ulong* bits, uint types, ulong* local, ulong* prefabs, uint prefabCount);
         [DllImport("__Internal")] static extern byte purr_embed_view_again(IntPtr embed);
+        [DllImport("__Internal")] static extern byte purr_embed_late_views(IntPtr embed);
         [DllImport("__Internal")] static extern byte purr_embed_local_object(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item);
         [DllImport("__Internal")] static extern byte purr_embed_local_value(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size);
         [DllImport("__Internal")] static extern void purr_embed_network_supply(IntPtr embed, byte supplied, uint datagram);
@@ -522,6 +528,9 @@ namespace PurrNet.Simulation.Unity
             viewWantFn(embed, bits, types, bits != null ? bits + ((types + 63) >> 6) : null, bits != null && prefabs > 0 ? bits + ((types + 63) >> 6) * 2 : null, prefabs);
         // The last frame's packet written again with what's wanted now, for View to give: 0 where it can't be
         public byte ViewAgain(IntPtr embed) => viewAgainFn(embed);
+        // The game's [Embed] views run after the scripts' own of the frame, and the packet written again with what
+        // they made: 0 where none ran
+        public byte LateViews(IntPtr embed) => lateViewsFn(embed);
         public byte* Schema(IntPtr embed, uint* size) => schemaFn(embed, size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             commandFn(embed, type, birth, lineage, value, size);

@@ -6,9 +6,11 @@
 // Unity saves its own (m_ConnectedRigidBody, m_Motor.m_MotorSpeed...), so purr unity bakes one as it bakes Unity's
 // (compiler/cli/unity_joints2d.inc, found by its script's GUID: unity_assets.h), and Unity's members.
 //
-// The simulation's code reaches no 2D joint yet, Unity's or these: they are set in the Inspector. In plain C# a member
-// reads what the Inspector has, and what the match alone knows (a hinge's angle, a joint's reaction) reads zero; a
-// write while the match has the object is left undone and said once (PurrKept). notes/unity/purr-joints.md.
+// Simulated code reaches one as Unity's code does (`GetComponent<PurrHingeJoint2D>()`, lowered by
+// compiler/csharp/Lowering/Lowerer.Unity.Physics2D.Joints.cs). In plain C# a member reads what the Inspector has, and
+// what the match alone knows (a hinge's angle, a joint's reaction) is the frame's, where the object shows an entity of
+// the running game (IdentityHost.Joint2D), and zero where not; a write while the match has the object is left undone
+// and said once (PurrKept). notes/unity/purr-joints.md.
 
 #if PURR_UNITY_PHYSICS2D
 using System;
@@ -54,11 +56,66 @@ namespace PurrNet.Simulation
         public float breakTorque { get => m_BreakTorque; set => Set(ref m_BreakTorque, value, "breakTorque"); }
         public JointBreakAction2D breakAction { get => m_BreakAction; set => Set(ref m_BreakAction, value, "breakAction"); }
 
-        // What the joint holds its bodies with, which the match alone knows: plain C# reads zero
-        public Vector2 reactionForce => default;
-        public float reactionTorque => 0f;
-        public Vector2 GetReactionForce(float timeStep) => default;
-        public float GetReactionTorque(float timeStep) => 0f;
+        // The package's component of this kind ("Box2D.RevoluteJoint"), and of a distance joint whether it's a spring's
+        // (1) or not (0): what the match's joint of it is found by (IdentityHost.Joint2D)
+        private protected abstract string Settings { get; }
+        private protected virtual int Sprung => -1;
+
+        // The match's joint of this component, where its object shows an entity of the running game and the joint is
+        // there (not broken, not destroyed)
+        private protected bool Held(out IdentityJoint2D joint)
+        {
+            joint = default;
+            var host = IdentityHost.Current;
+            return host != null && host.Joint2D(this, Settings, Sprung, out joint);
+        }
+
+        private protected const float Degrees = 57.2957795f;
+
+        // An angle in radians as one from -pi to pi
+        private protected static float Wrap(float radians) => MathF.Atan2(MathF.Sin(radians), MathF.Cos(radians));
+
+        // The connected end's turn from the object's frame, in degrees (a hinge's jointAngle), and how fast
+        private protected static float AngleOf(in IdentityJoint2D j) => Wrap(j.B.Angle + j.AngleB - j.A.Angle - j.AngleA) * Degrees;
+        private protected static float SpinOf(in IdentityJoint2D j) => (j.B.Spin - j.A.Spin) * Degrees;
+
+        // How far the connected end is along the joint's line on the object's body, and how fast, as Box2D works them out
+        // (a slider's and a wheel's)
+        private protected static float TranslationOf(in IdentityJoint2D j) => Along(j, out _, out _, out _, out _, out _, out _);
+
+        private protected static float LinearSpeedOf(in IdentityJoint2D j)
+        {
+            Along(j, out var dx, out var dy, out var ax, out var ay, out var rAx, out var rAy);
+            float rBx = Turned(j.B.Angle, j.AnchorB, out var rBy);
+            float vAx = j.A.Velocity.x - j.A.Spin * rAy, vAy = j.A.Velocity.y + j.A.Spin * rAx;
+            float vBx = j.B.Velocity.x - j.B.Spin * rBy, vBy = j.B.Velocity.y + j.B.Spin * rBx;
+            return dx * -j.A.Spin * ay + dy * j.A.Spin * ax + ax * (vBx - vAx) + ay * (vBy - vAy);
+        }
+
+        static float Along(in IdentityJoint2D j, out float dx, out float dy, out float ax, out float ay, out float rAx, out float rAy)
+        {
+            rAx = Turned(j.A.Angle, j.AnchorA, out rAy);
+            float rBx = Turned(j.B.Angle, j.AnchorB, out var rBy);
+            dx = j.B.Position.x + rBx - j.A.Position.x - rAx;
+            dy = j.B.Position.y + rBy - j.A.Position.y - rAy;
+            ax = MathF.Cos(j.A.Angle + j.AngleA);
+            ay = MathF.Sin(j.A.Angle + j.AngleA);
+            return dx * ax + dy * ay;
+        }
+
+        static float Turned(float angle, Vector2 v, out float y)
+        {
+            float c = MathF.Cos(angle), s = MathF.Sin(angle);
+            y = s * v.x + c * v.y;
+            return c * v.x - s * v.y;
+        }
+
+        // What the joint held its bodies with over the match's last step; zero where the match hasn't it. The step is
+        // the match's, whatever `timeStep` says
+        public Vector2 reactionForce => Held(out var j) ? j.Force : default;
+        public float reactionTorque => Held(out var j) ? j.Torque : 0f;
+        public Vector2 GetReactionForce(float timeStep) => reactionForce;
+        public float GetReactionTorque(float timeStep) => reactionTorque;
     }
 
     // ...and Unity's AnchoredJoint2D, which every kind the simulation has is

@@ -513,6 +513,18 @@ namespace PurrNet.Simulation.Unity
             foreach (var peer in players) Try(() => manager.Send(new PlayerID(peer, false), said), manager);
         }
 
+        // A machine that took a match over (host migration) is PurrNet's server now: the identities on the
+        // GameObjects already showing entities wait to be spawned as the server's, and told to its players
+        void RebindIdentities()
+        {
+            if (held.Count == 0) return;
+            if (runner != null) AskOwners(runner);
+            foreach (var group in held.Values)
+            {
+                if (!group.let && !group.spawned) Wait(group);
+            }
+        }
+
         // The game ends: nothing of it is PurrNet's any more
         void ForgetIdentities()
         {

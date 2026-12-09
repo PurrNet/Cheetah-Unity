@@ -198,7 +198,7 @@ namespace PurrNet.Simulation.CodeGen
             foreach (var identity in ordered) Stamp(identity);
             foreach (var identity in ordered) Save(identity);
             Views();
-            if (ordered.Count > 0 || readElsewhere.Count > 0 || asked.Count > 0 || written.Count > 0 || StaticsSaid) Registration();
+            if (ordered.Count > 0 || readElsewhere.Count > 0 || asked.Count > 0 || written.Count > 0 || StaticsSaid || subscribedEvents.Count > 0) Registration();
             // Last, so all of the above knew each method by the name its source has: Unity is left none of the
             // simulation's methods to send a message to (IdentityMessages.cs)
             // (A [View] or [On, Local] that is plain C# keeps its name: plain C# may call it)
@@ -745,7 +745,11 @@ namespace PurrNet.Simulation.CodeGen
                 {
                     if (called.HasThis && called.Parameters.Count == 0 && called.Name.StartsWith("get_", StringComparison.Ordinal) && IsIdentity(called.DeclaringType))
                         Reads(method, instruction, called.DeclaringType, "<" + called.Name.Substring(4) + ">k__BackingField");
-                    else Asks(method, instruction, called);
+                    else
+                    {
+                        Asks(method, instruction, called);
+                        SubscribedEvent(called);
+                    }
                 }
             }
             if (wrote == null) return;

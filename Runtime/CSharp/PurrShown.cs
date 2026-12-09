@@ -79,7 +79,9 @@ namespace PurrNet.Simulation.Unity
         {
             // With the last Play's statics kept (no domain reload), nothing of it is waiting
             Stopped();
-            PurrViews.Stopped();
+            PurrViews.Reset();
+            PurrRunner.ViewsHearingVersion = PurrViews.HearingVersion;
+            PurrRunner.ViewsMarkHeard = PurrViews.MarkHeard;
             // The classes' [View] and [On, Local] methods are called after the frame's shown lines (PurrViews.cs)
             PurrRunner.ViewsLeaving = runner =>
             {

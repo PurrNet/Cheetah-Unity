@@ -9,14 +9,15 @@ namespace PurrNet.Simulation
     [AddComponentMenu("PurrNet Simulation/Purr Fixed Joint 2D")]
     public sealed class PurrFixedJoint2D : PurrAnchoredJoint2D
     {
+        private protected override string Settings => "Box2D.WeldJoint";
         [SerializeField] float m_DampingRatio;
         [SerializeField] float m_Frequency;
 
         public float dampingRatio { get => m_DampingRatio; set => Set(ref m_DampingRatio, value, "dampingRatio"); }
         public float frequency { get => m_Frequency; set => Set(ref m_Frequency, value, "frequency"); }
 
-        // The angle between the two bodies as the joint was made, which the match alone knows: plain C# reads zero
-        public float referenceAngle => 0f;
+        // The angle between the two bodies as the joint was made, as the match has it (zero where it hasn't the joint)
+        public float referenceAngle => Held(out var j) ? Wrap(j.AngleA - j.AngleB) * Degrees : 0f;
     }
 }
 #endif

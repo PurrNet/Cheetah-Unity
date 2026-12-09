@@ -9,6 +9,8 @@ namespace PurrNet.Simulation
     [AddComponentMenu("PurrNet Simulation/Purr Spring Joint 2D")]
     public sealed class PurrSpringJoint2D : PurrAnchoredJoint2D
     {
+        private protected override string Settings => "Box2D.DistanceJoint";
+        private protected override int Sprung => 1;
         [SerializeField] bool m_AutoConfigureDistance = true;
         [SerializeField] float m_Distance = 1f;
         [SerializeField] float m_DampingRatio;

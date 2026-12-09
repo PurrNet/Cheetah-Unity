@@ -31,7 +31,7 @@ namespace PurrNet.Simulation.Unity
     public static unsafe partial class PurrIdentities
     {
         // What the API's members and the woven code ask (PurrNet.Simulation.Identity.Host.cs): the running game's
-        sealed class Host : IdentityHost
+        sealed partial class Host : IdentityHost
         {
             internal PurrRunner Runner;
             IntPtr scratch; // Where a command's value is written, until it is sent
@@ -220,6 +220,18 @@ namespace PurrNet.Simulation.Unity
                 global::UnityEngine.Debug.LogError(message, about as global::UnityEngine.Object);
             }
 
+            internal override uint OwnerPlace(object view)
+            {
+                var shown = view as PurrEntity;
+                var runner = shown != null ? shown.Runner : null;
+                return runner != null && shown.Row >= 0 ? runner.OwnerPlaceOf(shown.Row) : 0;
+            }
+
+            internal override uint LocalPlace()
+            {
+                return Runner != null ? Runner.Status.player : 0;
+            }
+
             // Whether the object `of` is on shows an entity of this game this frame (the package's physics components'
             // writes from plain C#, which the match's own are left by: PurrKept)
             internal override bool Shows(global::UnityEngine.Component of)
@@ -248,6 +260,102 @@ namespace PurrNet.Simulation.Unity
                 body.Mass = shown.Mass;
                 body.AutomaticCenterOfMass = shown.AutomaticCenterOfMass;
                 body.CenterOfMass = shown.CenterOfMass;
+                return true;
+            }
+
+            static IdentityBody Of(in PurrBody shown) => new IdentityBody
+            {
+                Velocity = shown.Velocity, AngularVelocity = shown.AngularVelocity, Position = shown.Position, Rotation = shown.Rotation,
+                Kinematic = shown.Kinematic, Gravity = shown.Gravity, Asleep = shown.Asleep, LinearDamping = shown.LinearDamping,
+                AngularDamping = shown.AngularDamping, Mass = shown.Mass, AutomaticCenterOfMass = shown.AutomaticCenterOfMass, CenterOfMass = shown.CenterOfMass,
+            };
+
+            static readonly List<global::UnityEngine.MonoBehaviour> jointsOn = new List<global::UnityEngine.MonoBehaviour>();
+
+            // Whether a component is one of the package's 3D joints (a PurrJoint's), found by its base class's name: the
+            // API's, which this assembly doesn't reference
+            static bool IsJoint3D(object c) => c != null && c.GetType().BaseType?.FullName == "PurrNet.Simulation.PurrJoint";
+
+            // ...and of a 3D joint component: the object's joint of its kind, the one of its place among the object's
+            // components of that class (purr unity bakes every one, in the Inspector's order), and its bodies, as the
+            // frame's packet has them. A PurrConfigurableJoint (`settings` null, its kind its settings') is found among
+            // all the object's joints, after those of the other four classes, which the bake writes first
+            internal override bool Joint3D(global::UnityEngine.Component joint, string settings, out IdentityJoint3D held)
+            {
+                held = default;
+                var runner = Runner;
+                if (runner == null || joint == null || !joint.TryGetComponent<PurrEntity>(out var view) || view.Runner != runner || view.Row < 0) return false;
+                joint.GetComponents(jointsOn);
+                var nth = 0;
+                var before = true;
+                foreach (var beside in jointsOn)
+                {
+                    if (ReferenceEquals(beside, joint)) before = false;
+                    else if (beside.GetType() == joint.GetType()) nth += before ? 1 : 0;
+                    else if (settings == null && IsJoint3D(beside)) nth++; // Every joint of another class, before or after
+                }
+                jointsOn.Clear();
+                if (!runner.Joint3DOf(view.Row, settings, nth, out var shown)) return false;
+                held.A = Of(shown.A);
+                held.B = Of(shown.B);
+                held.AnchorA = shown.AnchorA;
+                held.AnchorB = shown.AnchorB;
+                held.RotationA = shown.RotationA;
+                held.RotationB = shown.RotationB;
+                held.Force = shown.Force;
+                held.Torque = shown.Torque;
+                held.MeasuredForce = shown.MeasuredForce;
+                held.MeasuredTorque = shown.MeasuredTorque;
+                held.Enabled = shown.Enabled;
+                held.Measured = shown.Measured;
+                return true;
+            }
+
+            // ...and of a PurrRigidbody2D: that entity's Box2D Body as the frame's packet has it
+            internal override bool Body2D(global::UnityEngine.Component of, out IdentityBody2D body)
+            {
+                body = default;
+                var runner = Runner;
+                if (runner == null || of == null || !of.TryGetComponent<PurrEntity>(out var view) || view.Runner != runner || view.Row < 0) return false;
+                if (!runner.Body2DOf(view.Row, out var shown)) return false;
+                body = Of(shown);
+                return true;
+            }
+
+            static IdentityBody2D Of(in PurrBody2D shown) => new IdentityBody2D
+            {
+                Position = shown.Position, Velocity = shown.Velocity, Angle = shown.Angle, Spin = shown.Spin, GravityScale = shown.GravityScale,
+                LinearDamping = shown.LinearDamping, AngularDamping = shown.AngularDamping, Type = shown.Type, Asleep = shown.Asleep, Paused = shown.Paused,
+            };
+
+            static readonly List<global::UnityEngine.Component> jointsBeside = new List<global::UnityEngine.Component>();
+
+            // ...and of a 2D joint component: the object's joint of its kind, the one of its place among the object's
+            // components of that kind that are on (purr unity bakes a joint that's on, in the Inspector's order), and
+            // its bodies, as the frame's packet has them
+            internal override bool Joint2D(global::UnityEngine.Component joint, string settings, int sprung, out IdentityJoint2D held)
+            {
+                held = default;
+                var runner = Runner;
+                if (runner == null || joint == null || !joint.TryGetComponent<PurrEntity>(out var view) || view.Runner != runner || view.Row < 0) return false;
+                joint.GetComponents(joint.GetType(), jointsBeside);
+                var nth = 0;
+                foreach (var beside in jointsBeside)
+                {
+                    if (ReferenceEquals(beside, joint)) break;
+                    if (beside is global::UnityEngine.Behaviour on && on.enabled) nth++;
+                }
+                jointsBeside.Clear();
+                if (!runner.Joint2DOf(view.Row, settings, sprung, nth, out var shown)) return false;
+                held.A = Of(shown.A);
+                held.B = Of(shown.B);
+                held.AnchorA = shown.AnchorA;
+                held.AnchorB = shown.AnchorB;
+                held.AngleA = shown.AngleA;
+                held.AngleB = shown.AngleB;
+                held.Force = shown.Force;
+                held.Torque = shown.Torque;
+                held.Enabled = shown.Enabled;
                 return true;
             }
 
@@ -684,6 +792,7 @@ namespace PurrNet.Simulation.Unity
                 one.beside = null;
                 one.wrote = 0;
                 PurrShown.Untold(one);
+                IdentityEvents.Clear(one);
             }
             found.Clear();
         }
@@ -706,6 +815,7 @@ namespace PurrNet.Simulation.Unity
                     }
                 }
                 if (one.listed != null) Unlist(one.listed, one.slot, false);
+                IdentityEvents.Clear(one);
             }
         }
 

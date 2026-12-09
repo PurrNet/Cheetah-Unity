@@ -174,6 +174,26 @@ namespace PurrNet.Simulation.Editor
         }
     }
 
+    // Project-wide simulation settings kept in ProjectSettings/PurrSimulationProject.asset (checked into source
+    // control). Not written to disk unless changed and saved in Project Settings > PurrNet Simulation.
+    [FilePath("ProjectSettings/PurrSimulationProject.asset", FilePathAttribute.Location.ProjectFolder)]
+    public sealed class PurrProjectSettings : ScriptableSingleton<PurrProjectSettings>
+    {
+        [Tooltip("The PurrNet project public key for standalone PurrRunner rooms on PurrLay (when no PurrNet transport carries the match); empty to use PurrServices' linked project key or PurrLay's shared test relay.")]
+        public string projectKey = "";
+
+        public void Save()
+        {
+            Save(true);
+        }
+
+        [InitializeOnLoadMethod]
+        static void Hook()
+        {
+            PurrNet.Simulation.Unity.PurrRunner.FindProjectKey = () => instance.projectKey;
+        }
+    }
+
     sealed class PurrSettingsProvider : SettingsProvider
     {
         PurrSettingsProvider() : base("Project/PurrNet Simulation", SettingsScope.Project)
@@ -208,6 +228,21 @@ namespace PurrNet.Simulation.Editor
             {
                 settings.Save();
                 PurrObjectHintsGUI.Changed();
+            }
+            var project = PurrProjectSettings.instance;
+            EditorGUI.BeginChangeCheck();
+            project.projectKey = EditorGUILayout.DelayedTextField(new GUIContent("PurrLay project key", "The PurrNet project public key for standalone PurrRunner rooms on PurrLay (when no PurrNet transport carries the match); kept in ProjectSettings and carried into player builds. Empty: uses PurrServices' linked project key when present, else PurrLay's shared test relay."), project.projectKey);
+            if (EditorGUI.EndChangeCheck())
+            {
+                project.Save();
+            }
+            if (string.IsNullOrWhiteSpace(project.projectKey))
+            {
+                var linked = PurrNet.Simulation.Unity.PurrProjectKey.FromPurrServices(false);
+                if (!string.IsNullOrEmpty(linked))
+                {
+                    EditorGUILayout.HelpBox("PurrLay rooms will use the project key linked in PurrServices.", MessageType.Info);
+                }
             }
             var purr = PurrSettings.Find(out var where);
             EditorGUILayout.HelpBox(purr != null ? $"purr: {purr} ({where})" : where, purr != null ? MessageType.Info : MessageType.Warning);

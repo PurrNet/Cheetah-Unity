@@ -20,12 +20,14 @@ namespace PurrNet.Simulation.Unity
         public List<PurrPrefabLink> prefabs = new List<PurrPrefabLink>();
         public List<PurrAssetLink> assets = new List<PurrAssetLink>();
         [HideInInspector] public string map = "";
+        [HideInInspector] public string projectKey = "";
 
         // What the running player's build said: null in the editor, and in a player built without the package's
         // build processor
         internal static List<PurrPrefabLink> Prefabs;
         internal static List<PurrAssetLink> Assets;
         internal static string Map;
+        internal static string ProjectKey;
         static Dictionary<(string, long), Object> assetByKey; // Assets by GUID and ID, made as the first is asked for
 
         void Awake()
@@ -34,6 +36,7 @@ namespace PurrNet.Simulation.Unity
             Assets = assets;
             assetByKey = null;
             Map = map;
+            ProjectKey = projectKey;
         }
 
         // The asset of `guid` and `file` (its ID in its file) a data row was baked from: among those the player's

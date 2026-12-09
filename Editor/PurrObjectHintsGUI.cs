@@ -104,7 +104,7 @@ namespace PurrNet.Simulation.Editor
             var any = false;
             foreach (var id in taking)
             {
-#if UNITY_6000_4_OR_NEWER
+#if UNITY_6000_3_OR_NEWER // 6.3 made InstanceIDToObject obsolete; its instance ID is an EntityId there
                 var go = EditorUtility.EntityIdToObject(id) as GameObject;
 #else
                 var go = EditorUtility.InstanceIDToObject(id) as GameObject;

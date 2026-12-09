@@ -412,6 +412,7 @@ namespace PurrNet.Simulation.Editor
             SceneManager.MoveGameObjectToScene(held, scene);
             var built = held.AddComponent<PurrBuilt>();
             built.map = text;
+            built.projectKey = PurrProjectKey.ResolveForBuild(PurrProjectSettings.instance.projectKey) ?? "";
             var map = PurrUnityMap.Parse(text.Length > 0 ? text : "{}");
             foreach (var asset in map.assets)
             {

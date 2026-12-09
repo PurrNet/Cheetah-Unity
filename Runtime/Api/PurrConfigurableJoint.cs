@@ -10,6 +10,9 @@ namespace PurrNet.Simulation
     [AddComponentMenu("PurrNet Simulation/Purr Configurable Joint")]
     public sealed class PurrConfigurableJoint : PurrJoint
     {
+        // Its kind is its settings' (a weld, a hinge, a ball, a slider, a distance or a filter: unity_joints.inc), so
+        // its joint is found among all the object's (IdentityHost.Joint3D)
+        private protected override string Settings => null;
         [SerializeField] Vector3 m_SecondaryAxis = Vector3.up;
         [SerializeField] ConfigurableJointMotion m_XMotion = ConfigurableJointMotion.Free;
         [SerializeField] ConfigurableJointMotion m_YMotion = ConfigurableJointMotion.Free;

@@ -44,6 +44,20 @@ namespace PurrNet.Simulation.CodeGen
         }
 
         readonly List<ViewCall> viewCalls = new List<ViewCall>();
+        readonly List<TypeReference> subscribedEvents = new List<TypeReference>();
+        readonly HashSet<string> subscribedEventsSeen = new HashSet<string>();
+
+        // Plain-C# PurrEvents.Subscribe<T> / SimulatedIdentity.Subscribe<T>: remember concrete event types so
+        // Registration emits IdentityWeave.Subscribed<T>() for IL2CPP/AOT safety.
+        void SubscribedEvent(MethodReference called)
+        {
+            if (!(called is GenericInstanceMethod generic) || generic.GenericArguments.Count != 1 || called.Name != "Subscribe") return;
+            var on = called.DeclaringType.FullName;
+            if (on != Space + ".PurrEvents" && on != Base) return;
+            var ev = generic.GenericArguments[0];
+            if (ev.IsGenericParameter || !ev.IsValueType) return;
+            if (subscribedEventsSeen.Add(ev.FullName)) subscribedEvents.Add(module.ImportReference(ev));
+        }
 
         // Before anything is read of the assembly's code: the methods the facts name are no method the simulation runs
         void Unlower()
@@ -235,33 +249,39 @@ namespace PurrNet.Simulation.CodeGen
             return made;
         }
 
-        // As the assembly loads, after the classes: IdentityWeave.View(typeof(C), "Show", <Purr>View0) and
-        // IdentityWeave.Heard<Hit>(typeof(C), "ShowHit", false, <Purr>Heard0)
+        // As the assembly loads, after the classes: IdentityWeave.View(typeof(C), "Show", <Purr>View0),
+        // IdentityWeave.Heard<Hit>(typeof(C), "ShowHit", false, <Purr>Heard0), and IdentityWeave.Subscribed<T>()
         void SayViews(ILProcessor il, MethodReference typeOf)
         {
-            if (viewCalls.Count == 0) return;
-            var viewType = api.GetType(Space + ".IdentityView");
-            var heardType = api.GetType(Space + ".IdentityHeard`1");
-            foreach (var view in viewCalls)
+            if (viewCalls.Count > 0)
             {
-                il.Emit(OpCodes.Ldtoken, view.Class);
-                il.Emit(OpCodes.Call, typeOf);
-                il.Emit(OpCodes.Ldstr, view.Said.Method);
-                if (view.Said.Heard) il.Emit(view.Said.Verified ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
-                TypeReference delegateType = module.ImportReference(viewType);
-                if (view.Said.Heard)
+                var viewType = api.GetType(Space + ".IdentityView");
+                var heardType = api.GetType(Space + ".IdentityHeard`1");
+                foreach (var view in viewCalls)
                 {
-                    var made = new GenericInstanceType(module.ImportReference(heardType));
-                    made.GenericArguments.Add(view.Event);
-                    delegateType = made;
+                    il.Emit(OpCodes.Ldtoken, view.Class);
+                    il.Emit(OpCodes.Call, typeOf);
+                    il.Emit(OpCodes.Ldstr, view.Said.Method);
+                    if (view.Said.Heard) il.Emit(view.Said.Verified ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+                    TypeReference delegateType = module.ImportReference(viewType);
+                    if (view.Said.Heard)
+                    {
+                        var made = new GenericInstanceType(module.ImportReference(heardType));
+                        made.GenericArguments.Add(view.Event);
+                        delegateType = made;
+                    }
+                    var constructor = new MethodReference(".ctor", module.TypeSystem.Void, delegateType) { HasThis = true };
+                    constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
+                    constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.IntPtr));
+                    il.Emit(OpCodes.Ldnull);
+                    il.Emit(OpCodes.Ldftn, view.Call);
+                    il.Emit(OpCodes.Newobj, constructor);
+                    il.Emit(OpCodes.Call, view.Said.Heard ? Generic("Heard", 4, view.Event) : Api("View", 3));
                 }
-                var constructor = new MethodReference(".ctor", module.TypeSystem.Void, delegateType) { HasThis = true };
-                constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
-                constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.IntPtr));
-                il.Emit(OpCodes.Ldnull);
-                il.Emit(OpCodes.Ldftn, view.Call);
-                il.Emit(OpCodes.Newobj, constructor);
-                il.Emit(OpCodes.Call, view.Said.Heard ? Generic("Heard", 4, view.Event) : Api("View", 3));
+            }
+            foreach (var ev in subscribedEvents)
+            {
+                il.Emit(OpCodes.Call, Generic("Subscribed", 0, ev));
             }
         }
     }

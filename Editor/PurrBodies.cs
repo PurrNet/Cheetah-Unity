@@ -164,13 +164,21 @@ namespace PurrNet.Simulation.Editor
         // Whether a UnityOnlyPhysics on its object or above it keeps it Unity's
         static bool Kept(Component c) => c.GetComponentInParent<UnityOnlyPhysics>(true) != null;
 
+        /// <summary>
+        /// Whether a component is a Static Rigidbody2D beside a CompositeCollider2D: Unity requires it of the composite
+        /// and it moves nothing, so the object is the simulation's static scenery as it is, with no body of the
+        /// package's (physics_unitys_own, compiler/cli/unity_physics.inc; notes/unity/physics2d-tilemaps.md).
+        /// </summary>
+        internal static bool HoldsAComposite(Component c) =>
+            c is Rigidbody2D body && body.bodyType == RigidbodyType2D.Static && body.TryGetComponent<CompositeCollider2D>(out _);
+
         // Unity's components of the kinds named, on the object and (asked) under it, that no UnityOnlyPhysics keeps
         // Unity's
         static void Of(GameObject root, string[] kinds, List<Component> found, bool under)
         {
             foreach (var c in under ? root.GetComponentsInChildren<Component>(true) : root.GetComponents<Component>())
             {
-                if (c == null || !Is(c, kinds) || Kept(c)) continue;
+                if (c == null || !Is(c, kinds) || Kept(c) || HoldsAComposite(c)) continue;
                 if (!found.Contains(c)) found.Add(c); // (one object selected with one above it is read twice)
             }
         }

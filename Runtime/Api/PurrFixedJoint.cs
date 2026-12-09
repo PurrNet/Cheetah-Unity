@@ -10,6 +10,7 @@ namespace PurrNet.Simulation
     [AddComponentMenu("PurrNet Simulation/Purr Fixed Joint")]
     public sealed class PurrFixedJoint : PurrJoint
     {
+        private protected override string Settings => "Box3D.WeldJoint";
     }
 }
 #endif

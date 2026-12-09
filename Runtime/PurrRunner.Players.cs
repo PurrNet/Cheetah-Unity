@@ -38,6 +38,28 @@ namespace PurrNet.Simulation.Unity
             return 0;
         }
 
+        // The match player place (1 and up, 0 when unowned) in the entity's Owner component, as this frame's packet
+        // has it. Subscribes Owner via purr_embed_view_want on the first read and allocates nothing.
+        internal uint OwnerPlaceOf(int entity)
+        {
+            if (entity < 0 || Schema == null) return 0;
+            if (!ReferenceEquals(ownerSchema, Schema))
+            {
+                ownerSchema = Schema;
+                ownerType = Schema.TypeIndex("Owner");
+                var field = ownerType >= 0 ? Schema.Type(ownerType).Field("player") : null;
+                ownerAt = field != null && field.size >= 4 ? (int)field.offset : -1;
+            }
+            if (ownerType < 0 || ownerAt < 0 || !Ask(ownerType)) return 0;
+            var row = Row(ownerType, entity);
+            if (row < 0) return 0;
+            var bytes = Packet.Row((uint)ownerType, row, out var size);
+            return bytes != null && ownerAt + 4 <= size ? *(uint*)(bytes + ownerAt) : 0;
+        }
+
+        PurrSchema ownerSchema;
+        int ownerType = -1, ownerAt = -1;
+
         // The same for what has no runner in hand (a codec that writes, the API's own calls): the running game's
         internal static PlayerID PlayerAt(uint place)
         {

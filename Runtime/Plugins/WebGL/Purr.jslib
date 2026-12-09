@@ -36,7 +36,7 @@ var PurrWebLibrary = {
         },
     },
 
-    // PurrEmbedDesc on wasm32: game, pack, packSize, tickRate, argc, argv, gameName, relay, libraryDir
+    // PurrEmbedDesc on wasm32: game, pack, packSize, tickRate, argc, argv, gameName, relay, libraryDir, projectKey
     PurrWebCreate__deps: ['$PurrWeb'],
     PurrWebCreate: function (desc) {
         var purr = window.Purr;
@@ -44,11 +44,12 @@ var PurrWebLibrary = {
             console.error('purr: the page has no Purr program: PurrNet Simulation\'s build processor puts purr-game.js in the page as the player builds.');
             return 0;
         }
-        var argc = HEAP32[(desc >> 2) + 4], argv = HEAP32[(desc >> 2) + 5], relay = HEAP32[(desc >> 2) + 7];
+        var argc = HEAP32[(desc >> 2) + 4], argv = HEAP32[(desc >> 2) + 5], relay = HEAP32[(desc >> 2) + 7], projectKey = HEAP32[(desc >> 2) + 9];
         var args = [];
         for (var i = 1; i < argc; i++) args.push(UTF8ToString(HEAP32[(argv >> 2) + i]));
         purr.arguments = args;
         if (relay) purr.relay = UTF8ToString(relay);
+        if (projectKey) purr.projectKey = UTF8ToString(projectKey);
         if (!PurrWeb.started) {
             PurrWeb.started = true;
             purr.start();
@@ -107,6 +108,13 @@ var PurrWebLibrary = {
     PurrWebViewAgain: function () {
         var x = PurrWeb.program();
         return x ? x.purr_unity_view_again() : 0;
+    },
+
+    // The game's [Embed] views run after the scripts' own, and the packet written again with what they made
+    PurrWebLateViews__deps: ['$PurrWeb'],
+    PurrWebLateViews: function () {
+        var x = PurrWeb.program();
+        return x && x.purr_unity_late_views ? x.purr_unity_late_views() : 0;
     },
 
     PurrWebSchema__deps: ['$PurrWeb'],

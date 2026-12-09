@@ -10,6 +10,7 @@ namespace PurrNet.Simulation
     [AddComponentMenu("PurrNet Simulation/Purr Character Joint")]
     public sealed class PurrCharacterJoint : PurrJoint
     {
+        private protected override string Settings => "Box3D.SphericalJoint";
         [SerializeField] Vector3 m_SwingAxis = Vector3.up;
         [SerializeField] LimitSpring m_TwistLimitSpring;
         [SerializeField] SoftLimit m_LowTwistLimit = new SoftLimit { limit = -20f };

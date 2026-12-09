@@ -61,6 +61,9 @@ namespace PurrNet.Simulation.Unity
         [Tooltip("Another relay's address; empty for Purr's")]
         public string relay = "";
 
+        [Tooltip("The PurrNet project public key for rooms on PurrLay (when no PurrNet transport carries the match); empty to use the project's linked key (Project Settings or PurrServices), or PurrLay's shared test relay")]
+        public string projectKey = "";
+
         [Tooltip("Keep the GameObject of an entity that goes, inactive, for the next entity of its prefab: reset what Unity alone keeps on it (an Animator's state, particles) in OnDisable or OnEnable")]
         public bool pool = true;
 
@@ -111,9 +114,18 @@ namespace PurrNet.Simulation.Unity
         // frame wakes: where the classes' fields plain C# reads are stored, so every Awake, OnEnable and Update of
         // the frame reads this frame's values
         internal static Action<PurrRunner> ViewsPlaced;
+        // Each frame, once the frame's entities' GameObjects are where they are: the bones of each object with a
+        // PurrAnimator set to the pose this machine worked out of what the match plays (PurrAnimatorsShown)
+        internal static Action<PurrRunner> AnimatorsPlaced;
+        // Each frame, once every [View] and the frame's other plain C# views ran (ViewsShown): where what they asked of
+        // the game for the same frame is given to it, and the game's [Embed] views run on it (LateViews). The
+        // PurrAnimators' IK goals of a [View] (PurrAnimatorsShown.Late); with none set it returns at once.
+        internal static Action<PurrRunner> AfterViews;
         // What carries the matches of a runner that was given no network and has none beside it:
         // PurrNet.Simulation.Transports says, where the project has PurrNet's package (a transport in the scene)
         internal static Func<PurrRunner, IPurrNetwork> FindNetwork;
+        // Project-wide PurrLay project key from Project Settings (Editor/PurrSettings.cs), when no explicit key is set
+        internal static Func<string> FindProjectKey;
         // Each frame before the game's own, with the last frame's packet in hand: where the [Local] fields plain C#
         // wrote since are written into the simulation (LocalBegin, LocalSend), so the frame's views run with them.
         // With nothing written it returns at once.
@@ -129,6 +141,8 @@ namespace PurrNet.Simulation.Unity
         public bool Running => embed != IntPtr.Zero;
 
         public PurrSessionState State => (PurrSessionState)status.state;
+        // The PurrLay project key handed to the running embed, or "" for none ($PURR_PROJECT_KEY or shared test relay)
+        public string EffectiveProjectKey { get; private set; } = "";
 
         // The room's code, where the match is in one: the same string until it changes, so a UI can read it each frame
         public string Room
@@ -231,7 +245,7 @@ namespace PurrNet.Simulation.Unity
         bool sentAll = true; // The packet in hand has everything: nothing was said before it was written
         int sentSerial;      // Moves as what the packet in hand carries does
         bool readsStale = true;
-        int enabledSeen = -1, hearingSeen = -1, singletonsSeen = -1;
+        int enabledSeen = -1, hearingSeen = -1, viewsHearingSeen = -1, singletonsSeen = -1;
         bool everythingSeen;
         bool[] asked = Array.Empty<bool>(); // The types a script asked for, read from then on...
         int[] askedAt = Array.Empty<int>(); // ...the packet each was last written again for...
@@ -379,6 +393,12 @@ namespace PurrNet.Simulation.Unity
 
         // Play in the editor from a scene of Purr entities with no runner of its own (a level, opened alone): one is
         // made, which runs the match with the scenes open.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetProjectKeyCache()
+        {
+            PurrProjectKey.ResetCache();
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void RunnerForOpenScenes()
         {
@@ -577,6 +597,8 @@ namespace PurrNet.Simulation.Unity
                 strings.Add(p);
                 return p;
             }
+            var key = network == null ? PurrProjectKey.Resolve(projectKey) : PurrProjectKey.Clean(projectKey);
+            EffectiveProjectKey = key ?? "";
             var argv = Marshal.AllocHGlobal(IntPtr.Size * words.Count);
             strings.Add(argv);
             {
@@ -592,6 +614,7 @@ namespace PurrNet.Simulation.Unity
                     pack = library.Pack,
                     packSize = (UIntPtr)library.PackSize,
                     libraryDir = library.Game != IntPtr.Zero ? IntPtr.Zero : Str(PurrLibrary.BuildFolder),
+                    projectKey = string.IsNullOrEmpty(key) ? IntPtr.Zero : Str(key),
                 };
                 return library.Create(&desc);
             }
@@ -929,6 +952,7 @@ namespace PurrNet.Simulation.Unity
                     view.Row = -1;
                     view.Placed = false;
                     view.PlacedUnder = null;
+                    view.PosedByAnimator = false;
                     // As Release: one that stays (a scene's, a spawner's) shows none from here, one destroyed knows
                     // its entity to its end
                     if (Spawner != null && view.MadeFrom != null)
@@ -988,6 +1012,7 @@ namespace PurrNet.Simulation.Unity
             activeAll = true;
             activeTurned.Clear();
             FreeCreated();
+            EffectiveProjectKey = "";
             library = null;
             PhysicsStop();
             Physics2DStop();
@@ -1321,6 +1346,7 @@ namespace PurrNet.Simulation.Unity
             PhysicsPlaced(); // Unity's colliders where the simulation put them (PurrRunner.Physics.cs)
             Physics2DPlaced(); // ...and its 2D colliders (PurrRunner.Physics2D.cs)
             ShownMoved(count, carried && !carriedWhole ? carriedBelow : 0);
+            AnimatorsPlaced?.Invoke(this); // Each PurrAnimator's bones in the match's pose (PurrAnimatorsShown)
             showUnitys.End();
             showPlaced.Begin();
             ViewsPlaced?.Invoke(this);
@@ -1340,6 +1366,7 @@ namespace PurrNet.Simulation.Unity
             showHear.End();
             showShown.Begin();
             if (read) ViewsShown?.Invoke(this); // The lines kept true, and the others shown once
+            if (read) AfterViews?.Invoke(this); // What they asked of the game for this frame (PurrAnimatorsShown.Late)
             showShown.End();
             inHearing = heardKept = false;
             settled = read; // (A GameObject destroyed in this very Show said so before here: its entity went)
@@ -1489,8 +1516,9 @@ namespace PurrNet.Simulation.Unity
         {
             if (Schema == null || embed == IntPtr.Zero) return false;
             var rulesChanged = RulesChanged();
+            var viewsHearing = ViewsHearingVersion != null ? ViewsHearingVersion() : 0;
             if (!readsStale && readsSaid && !rulesChanged && enabledSeen == PurrComponent.EnabledVersion && hearingSeen == PurrHearing.Version
-                && everythingSeen == readEverything && singletonsSeen == PurrSingletonComponent.Version)
+                && viewsHearingSeen == viewsHearing && everythingSeen == readEverything && singletonsSeen == PurrSingletonComponent.Version)
             {
                 return false;
             }
@@ -1498,6 +1526,7 @@ namespace PurrNet.Simulation.Unity
             singletonsSeen = PurrSingletonComponent.Version;
             enabledSeen = PurrComponent.EnabledVersion;
             hearingSeen = PurrHearing.Version;
+            viewsHearingSeen = viewsHearing;
             everythingSeen = readEverything;
             var types = Schema.types.Length;
             var words = (types + 63) >> 6;
@@ -1543,6 +1572,8 @@ namespace PurrNet.Simulation.Unity
                             (liveEvents[i].valueKind != null && PurrHearing.Heard(liveEvents[i].valueKind))) Mark(next, i);
                     }
                 }
+                // Active plain-C# event subscriptions (PurrEvents / SimulatedIdentity.Subscribe)
+                ViewsMarkHeard?.Invoke(this, next);
                 // A local singleton's component in a scene shows its live values
                 foreach (var component in PurrSingletonComponent.Present) Mark(next, Schema.TypeIndex(component.PurrName));
             }
@@ -1616,11 +1647,19 @@ namespace PurrNet.Simulation.Unity
         // The frame's packet written again with what's read now, and read: its entities are where they were, and what
         // it had it has. False where the embed couldn't (the next frame's packet has what's read), and while a reader
         // holds the packet's bytes (Reading).
-        bool Reread()
+        bool Reread() => Reread(false);
+
+        // ...or, `late`, once the game's [Embed] views ran after the frame's plain C# views (purr_embed_late_views), on
+        // the local state they wrote for them (LocalBegin, LocalSend): what those views made is in it. False where none
+        // ran.
+        internal bool LateViews() => Reread(true);
+
+        bool Reread(bool late)
         {
             if (Reading > 0 || embed == IntPtr.Zero) return false;
             if (inHearing && !heardKept) KeepHeard();
-            if (library.ViewAgain(embed) == 0) return false;
+            if ((late ? library.LateViews(embed) : library.ViewAgain(embed)) == 0) return false;
+            if (late) written = false; // Written again from the game's local state, what was written since included
             uint size = 0;
             var bytes = library.View(embed, &size);
             packetSerial++;
@@ -2041,6 +2080,7 @@ namespace PurrNet.Simulation.Unity
             view.Runner = null;
             view.Placed = false; // Where it goes from here isn't where the runner put it
             view.PlacedUnder = null;
+            view.PosedByAnimator = false;
             // Its classes are told it shows none once it's asleep: their OnDisable still knows which entity it was. One
             // destroyed isn't told at all, so its OnDisable and OnDestroy know too.
             if (view.Authored)
@@ -2139,6 +2179,7 @@ namespace PurrNet.Simulation.Unity
             view.PlacedAt = -1;
             view.Placed = false;
             view.PlacedUnder = null;
+            view.PosedByAnimator = false;
             view.ActiveKnown = false; // (PurrRunner.Active.cs)
             return view;
         }
@@ -2350,6 +2391,11 @@ namespace PurrNet.Simulation.Unity
         // that is written, with nothing else asked. Any other object goes the long way.
         void PlaceRow(PurrEntity view, int row, byte* value, byte* last)
         {
+            if (view.PosedByAnimator)
+            {
+                view.PlacedAt = frames;
+                return;
+            }
             if (last == null || !view.Placed || !view.PlacedRow || view.Collides2D)
             {
                 Place(view, row, value);
@@ -2410,6 +2456,15 @@ namespace PurrNet.Simulation.Unity
             var parent = over < (uint)Packet.EntityCount ? byRow[over] : null;
             if (parent != null) Place(parent, (int)over);
             else parent = null; // (One that was destroyed is none)
+            if (view.PosedByAnimator)
+            {
+                // A bone of a PurrAnimator above it: PurrAnimatorsShown sets its Transform each frame, so don't
+                // overwrite it with the baked child entity's Transform first
+                view.Placed = true;
+                view.PlacedRow = false;
+                view.PlacedUnder = parent;
+                return;
+            }
             // The entity's Transform this frame, where it has one. Purr is left-handed, y up, z forward, as Unity: the
             // same numbers
             Vector3 at = default, size = default;
@@ -3235,6 +3290,14 @@ namespace PurrNet.Simulation.Unity
         internal uint LocalHold(string text)
         {
             return localWriter != null ? localWriter.Text(text).handle : 0;
+        }
+
+        // ...and `size` bytes of a list of the write begun, zeros, at `at` until the next: what its field holds
+        internal uint LocalReserve(int size, out byte* at)
+        {
+            var handle = localWriter.Reserve(size, out var place);
+            at = localWriter.HeldAt(place);
+            return handle;
         }
 
         // Gives the write begun to the game, for the entity of that handle. False where it took none of it.

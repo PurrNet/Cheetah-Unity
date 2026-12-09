@@ -25,6 +25,31 @@ namespace PurrNet.Simulation
         public Entity entity => shown;
 
         /// <summary>
+        /// The player who owns this entity, or <c>default</c> when unowned. In simulated code this reads the entity's
+        /// <c>Owner</c> component; in plain C# (<c>[View]</c>, <c>[On&lt;T&gt;, Local]</c>, <c>View(() =&gt; ...)</c>,
+        /// <c>Update</c>) it reads the match's <c>Owner</c> for the entity this object shows and maps it to PurrNet's
+        /// <c>PlayerID</c>.
+        /// </summary>
+        public PlayerID owner => IdentityHost.OwnerOf(this);
+
+        /// <summary>
+        /// Whether this machine's local player owns this entity. Plain C# only (<c>[View]</c>,
+        /// <c>[On&lt;T&gt;, Local]</c>, <c>View(() =&gt; ...)</c>, <c>Update</c>): refused in simulated code because
+        /// simulated code runs identically on every machine.
+        /// </summary>
+        public bool isOwner => IdentityHost.IsOwnerOf(this);
+
+        /// <summary>
+        /// Gives ownership of this entity to <paramref name="player"/> (attaches or updates its <c>Owner</c> component).
+        /// Right after <c>Instantiate</c> or <c>Spawn</c>, this attaches <c>Owner</c> as part of spawning the entity;
+        /// on an existing entity, it applies at the end of the tick.
+        /// </summary>
+        public void GiveOwnership(PlayerID player) => throw Simulated("GiveOwnership");
+
+        /// <summary>Removes ownership of this entity (removes its <c>Owner</c> component at the end of the tick).</summary>
+        public void RemoveOwnership() => throw Simulated("RemoveOwnership");
+
+        /// <summary>
         /// Whether the entity has the component. At the top of a method the simulation calls,
         /// <c>if (!HasComponent&lt;T&gt;()) return;</c> is the method's filter: it runs for the entities that have one.
         /// In plain C# it is asked of the entity this object shows, this frame: false while it shows none.
@@ -76,8 +101,11 @@ namespace PurrNet.Simulation
             public static float t => throw Simulated("Time.t");
         }
 
-        /// <summary>Sends an event to the world, handled at the end of the tick.</summary>
-        protected static void Send<T>(T value) where T : struct, IEvent => Match.Send(value);
+        /// <summary>
+        /// Sends an event to this entity, handled at the end of the tick. For a world-wide broadcast to all listeners
+        /// in the match, call <c>Match.Send(value)</c>.
+        /// </summary>
+        public void Send<T>(T value) where T : struct, IEvent => throw Simulated("Send");
 
         /// <summary>
         /// This machine's lines inside simulated code: <c>View(() => { animator.SetTrigger("Hit"); hitSound.Play(); });</c>.

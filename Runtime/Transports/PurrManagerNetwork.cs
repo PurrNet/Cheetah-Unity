@@ -75,6 +75,10 @@ namespace PurrNet.Simulation.Unity
         public PurrNetworkAsk Doing => doing;
         public bool Up => up;
         public NetworkManager Manager => manager;
+        // Hosting a game whose matches change hands: one of its players is named to take the match over
+        public bool Named => named;
+        // The match it carries changed hands: its host went, and it goes on here or on the machine this one joined
+        public bool Moved => moved;
 
         const int Longest = 1200;  // PURR_NET_MTU: no session takes a longer datagram
         const int Around = 8;      // What a broadcast puts around one: its type (4 bytes) and the length above
@@ -97,6 +101,24 @@ namespace PurrNet.Simulation.Unity
         bool heard;                // A client: its server said there is a match to join
         bool told;                 // A server: its players were told there is one
         bool threw;
+        bool moved;          // The asking is of a match that changed hands: its host went
+        bool migrates;       // The game's matches change hands (settings { hostMigration = true; })
+        bool routes;         // Hosting: the manager's transport says how a player's machine is reached
+        bool named;          // Hosting: a player is named to take the match over...
+        uint successor;      // ...its PurrNet player id
+        float nameAt;        // When to ask again, where nobody could be named
+        bool warnedNoRoutes; // Warned once that the manager's transport doesn't support host migration
+        string moveAddress;  // Moved: target host address (null for PurrTransport room)
+        ushort movePort;     // Moved: target host port (0 for none)
+        bool moveStarted;    // Moved: StartHost / StartClient was called for this attempt
+        float moveAt;        // Moved: earliest time to start or retry StartHost / StartClient
+        bool moveClaimed;    // Moved Host on PurrTransport: relay claim completed
+        System.Threading.Tasks.Task<MigrationJoinInfo> claim; // Moved Host on PurrTransport: relay claim in flight
+        float claimAt;       // ...when to ask again after host_connected, 0 for never
+        PlayerID lastLocalPlayer; // Client's PurrNet PlayerID before disconnect, for ClaimHostMigrationAsync
+        ITransport rawHeard;      // Transport subscribed to for client disconnect reason during Join
+        bool hasClientDisconnect;
+        DisconnectReason clientDisconnect;
         PurrNetworkAsk wanted;     // What was asked of the session, until it is what the match asks
         float wantedAt;
         Channel channel = Channel.Unreliable;
@@ -238,6 +260,7 @@ namespace PurrNet.Simulation.Unity
             runner = from;
             if (manager == null) return;
             Listen();
+            if (moved && !up) Move();
             Look();
             // What PurrNet calls this machine's own player, which a match it hosts tells every machine: a client's is
             // told by its server, by the id its datagrams come under
@@ -266,6 +289,7 @@ namespace PurrNet.Simulation.Unity
             Flush(from);
             from.NetworkState(out var state);
             if (state.serial != acted) Follow(ref state);
+            if (migrates && !named && up && doing == PurrNetworkAsk.Host) Name(from);
             Ask(from, ref state);
         }
 
@@ -290,9 +314,17 @@ namespace PurrNet.Simulation.Unity
                 manager.onClientConnectionState -= ClientState;
             }
             listening = false;
+            HearTransport(null);
             Scenes(null);
             doing = PurrNetworkAsk.Idle;
             up = said = told = heard = false;
+            moved = migrates = routes = named = moveStarted = moveClaimed = warnedNoRoutes = false;
+            successor = 0;
+            nameAt = moveAt = claimAt = 0;
+            moveAddress = null;
+            movePort = 0;
+            claim = null;
+            lastLocalPlayer = default;
             ended.Clear();
             players.Clear();
             acted = 0;
@@ -313,6 +345,7 @@ namespace PurrNet.Simulation.Unity
                     Scenes(null);
                     players.Clear();
                     told = false;
+                    named = false;
                     if (doing == PurrNetworkAsk.Host)
                     {
                         ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
@@ -328,14 +361,22 @@ namespace PurrNet.Simulation.Unity
                 {
                     Scenes(null);
                     heard = false;
-                    if (doing == PurrNetworkAsk.Join)
+                    if (doing == PurrNetworkAsk.Join && (!moved || up))
                     {
-                        ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.ServerLeft,
+                        var reason = PurrDisconnect.ServerLeft;
+                        if (migrates && hasClientDisconnect && clientDisconnect != DisconnectReason.Timeout && clientDisconnect != DisconnectReason.ServerRequest)
+                            reason = PurrDisconnect.Left;
+                        else if (migrates && hasClientDisconnect && clientDisconnect == DisconnectReason.Timeout)
+                            reason = PurrDisconnect.TimedOut;
+                        ended.Add(new End { serial = acted, match = true, reason = reason,
                                             message = "PurrNet's connection to the server ended, and the match was on it." });
                     }
+                    hasClientDisconnect = false;
                 }
             }
-            var now = doing == PurrNetworkAsk.Host ? serving : doing == PurrNetworkAsk.Join && joining;
+            if (joins && manager.isLocalPlayerReady) lastLocalPlayer = manager.localPlayer;
+            var ready = !moved || moveStarted;
+            var now = ready && (doing == PurrNetworkAsk.Host ? (serving && (!moved || OwnReady)) : doing == PurrNetworkAsk.Join && joining);
             if (now && !up) up = true;
             else if (!now && up) up = said = false;
             // A server's players hear of its match as it takes them, and that it takes none as that ends
@@ -350,6 +391,7 @@ namespace PurrNet.Simulation.Unity
             if (manager.TryGetModule<BroadcastModule>(asServer, out var broadcasts)) broadcasts.RegisterImmediateType<PurrMatchDatagram>();
             var t = manager.rawTransport;
             if (t != null) channel = Pick(t);
+            HearTransport(asServer ? null : t);
             threw = false;
             Scenes(manager.TryGetModule<ScenesModule>(asServer, out var module) ? module : null);
             if (!asServer)
@@ -368,6 +410,27 @@ namespace PurrNet.Simulation.Unity
             players.Clear();
             var all = manager.players;
             for (var i = 0; i < all.Count; i++) Joined(all[i], false, true);
+            RebindIdentities();
+        }
+
+        void HearTransport(ITransport raw)
+        {
+            if (ReferenceEquals(rawHeard, raw))
+            {
+                hasClientDisconnect = false;
+                return;
+            }
+            if (rawHeard != null) rawHeard.onDisconnected -= ClientDisconnected;
+            rawHeard = raw;
+            hasClientDisconnect = false;
+            if (rawHeard != null) rawHeard.onDisconnected += ClientDisconnected;
+        }
+
+        void ClientDisconnected(Connection who, DisconnectReason reason, bool asServer)
+        {
+            if (asServer || doing != PurrNetworkAsk.Join) return;
+            hasClientDisconnect = true;
+            clientDisconnect = reason;
         }
 
         void Tell(bool open)
@@ -386,8 +449,13 @@ namespace PurrNet.Simulation.Unity
         void Say(PurrRunner from)
         {
             said = true;
-            if (doing == PurrNetworkAsk.Host) from.NetworkAddress(acted, Place);
-            else from.NetworkPeer(acted, 0, true);
+            if (doing == PurrNetworkAsk.Host)
+            {
+                from.NetworkAddress(acted, Place);
+                return;
+            }
+            if (moved) from.NetworkAddress(acted, Place);
+            from.NetworkPeer(acted, 0, true);
         }
 
         // What the match wrote goes out now
@@ -508,10 +576,45 @@ namespace PurrNet.Simulation.Unity
 
         void Follow(ref PurrEmbedNetwork state)
         {
+            var wasMoved = moved;
+            var wasDoing = doing;
+            var wasUp = up;
             acted = state.serial;
             doing = (PurrNetworkAsk)state.ask;
             up = said = false;
+            moved = state.moved != 0;
+            migrates = state.migrates != 0;
+            routes = named = moveStarted = moveClaimed = false;
+            successor = 0;
+            nameAt = moveAt = claimAt = 0;
+            moveAddress = null;
+            movePort = 0;
+            claim = null;
             incomingSize = 0;
+            if (doing == PurrNetworkAsk.Idle)
+            {
+                // A migration attempt timed out or was left before finishing: cancel any in-flight PurrNet connect/host
+                if (wasMoved && !wasUp && manager != null)
+                {
+                    if (manager.clientState == ConnectionState.Connecting) manager.StopClient();
+                    if (wasDoing == PurrNetworkAsk.Host && manager.serverState == ConnectionState.Connecting) manager.StopServer();
+                }
+                return;
+            }
+            if (moved)
+            {
+                if (!PurrMigrationPlace.Placed(state.Text, out moveAddress, out movePort))
+                {
+                    doing = PurrNetworkAsk.Idle;
+                    moved = false;
+                    ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
+                                        message = $"The match's host left it to another machine, at a place this build's PurrManagerNetwork can't read ('{state.Text}'): every player of a match needs the same build of the game." });
+                    return;
+                }
+                if (doing == PurrNetworkAsk.Host) CheckRoutes();
+                Move();
+                return;
+            }
             if (doing == PurrNetworkAsk.Host && !serving)
             {
                 doing = PurrNetworkAsk.Idle;
@@ -526,13 +629,234 @@ namespace PurrNet.Simulation.Unity
                                         ? "The match is on PurrNet's connection, and this machine is PurrNet's server: its own match is the one others join."
                                         : "The match is on PurrNet's connection, and PurrNet has no connection to a server yet: start the NetworkManager as a client (StartClient) and the match is joined with it." });
             }
+            if (doing == PurrNetworkAsk.Host) CheckRoutes();
             if (doing != PurrNetworkAsk.Idle) up = true;
+        }
+
+        // ---- A match that changes hands (settings { hostMigration = true; }) ----
+        //
+        // While hosting, this names one of PurrNet's players and where its machine can take the match over
+        // (NetworkPlace). When the server stops or leaves, the embed asks the named player to host at that place and
+        // the others to join it (`moved`): this coordinates PurrNet's NetworkManager (StopClient, ClaimHostMigrationAsync
+        // for PurrTransport, transport target update, StartHost / StartClient) while the simulation waits.
+
+        void CheckRoutes()
+        {
+            var t = manager != null ? manager.transport : null;
+            var net = manager != null ? (manager.rawTransport ?? (t != null ? t.transport : null)) : null;
+            routes = t is PurrTransport || (net is IHostMigrationPeerEndpointTransport says && says.supportsPeerHostMigration);
+            if (migrates && !routes && !warnedNoRoutes)
+            {
+                warnedNoRoutes = true;
+                var name = t != null ? t.GetType().Name : "none";
+                Debug.LogWarning($"Purr: the game's matches change hands when their host leaves (settings {{ hostMigration = true; }}), and {name} doesn't say " +
+                                 "how its players' machines are reached, so this match ends for everyone when its host goes. Carry it on UDP Transport or Purr Transport.", manager);
+            }
+        }
+
+        // Hosting: names the first connected player whose machine others can reach and whom the match takes
+        void Name(PurrRunner from)
+        {
+            if (!routes || manager == null) return;
+            var now = Time.realtimeSinceStartup;
+            if (now < nameAt) return;
+            nameAt = now + 0.25f;
+            var t = manager.transport;
+            var net = manager.rawTransport ?? (t != null ? t.transport : null);
+            PlayersManager playersModule = null;
+            if (!(t is PurrTransport)) manager.TryGetModule(true, out playersModule);
+            var all = manager.players;
+            for (var i = 0; i < all.Count; i++)
+            {
+                var player = all[i];
+                if (player.isBot || (manager.isClient && manager.localPlayer == player)) continue;
+                var peer = (uint)player.id.value;
+                if (!players.Contains(peer)) continue;
+                string where;
+                try
+                {
+                    where = Where(t, net, playersModule, player);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e, manager);
+                    routes = false;
+                    return;
+                }
+                if (where == null || !from.NetworkPlace(acted, peer, where)) continue;
+                named = true;
+                successor = peer;
+                return;
+            }
+        }
+
+        // Encodes how other players reach `player`'s machine once it hosts (same 1..28 char format as PurrMatchTransport)
+        protected virtual string Where(GenericTransport t, ITransport net, PlayersManager playersModule, PlayerID player)
+        {
+            if (t is PurrTransport) return "r";
+            if (playersModule == null || !(net is IHostMigrationPeerEndpointTransport says) || !says.supportsPeerHostMigration) return null;
+            if (!playersModule.TryGetConnection(player, out var conn)) return null;
+            if (!says.TryGetPeerMigrationEndpoint(conn, out var endpoint) || !endpoint.isValid) return null;
+            var hostPort = t is UDPTransport udp ? udp.serverPort : (ushort)0;
+            return PurrMigrationPlace.Place(endpoint.address, hostPort != 0 ? hostPort : endpoint.port);
+        }
+
+        // Coordinates PurrNet's NetworkManager handover during a `moved` asking: disconnects any leftover connection,
+        // claims a PurrTransport relay room if hosting on one, configures the transport's target, and starts host or
+        // client (retrying every 0.5 s while the match waits its 30 s migration window).
+        void Move()
+        {
+            if (manager == null || !moved || up) return;
+            var now = Time.realtimeSinceStartup;
+            if (doing == PurrNetworkAsk.Host)
+            {
+                if (!moveStarted)
+                {
+                    if (manager.clientState == ConnectionState.Connected || manager.clientState == ConnectionState.Connecting)
+                    {
+                        manager.StopClient();
+                        return;
+                    }
+                    if (manager.clientState != ConnectionState.Disconnected) return;
+                    if (manager.transport is PurrTransport relay && !moveClaimed)
+                    {
+                        if (claim == null)
+                        {
+                            if (now >= claimAt) Claim(relay);
+                            return;
+                        }
+                        if (!claim.IsCompleted) return;
+                        var asked = claim;
+                        claim = null;
+                        if (asked.IsFaulted || asked.IsCanceled)
+                        {
+                            var why = asked.Exception != null ? asked.Exception.GetBaseException() : null;
+                            if (why is RelayMigrationRejectedException refused && refused.code == "host_connected")
+                            {
+                                claimAt = now + 1f;
+                                return;
+                            }
+                            doing = PurrNetworkAsk.Idle;
+                            moved = false;
+                            ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
+                                                message = $"The relay didn't hand over the match's room ({relay.roomName}): {(why != null ? why.Message : "the request was cancelled")}" });
+                            return;
+                        }
+                        moveClaimed = true;
+                    }
+                    if (now < moveAt) return;
+                    try
+                    {
+                        ConfigureMigrationTarget(manager.transport, moveAddress, movePort, true);
+                        moveStarted = true;
+                        moveAt = now + 0.5f;
+                        manager.StartHost();
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(e, manager);
+                        doing = PurrNetworkAsk.Idle;
+                        moved = false;
+                        ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
+                                            message = $"PurrNet's NetworkManager threw as it took the match over: {e.Message}" });
+                    }
+                    return;
+                }
+                if (manager.serverState == ConnectionState.Disconnected && !manager.isServer)
+                {
+                    moveStarted = false;
+                    moveAt = Math.Max(moveAt, now + 0.5f);
+                }
+                return;
+            }
+            if (doing != PurrNetworkAsk.Join) return;
+            if (!moveStarted)
+            {
+                if (manager.isServer || manager.serverState != ConnectionState.Disconnected)
+                {
+                    if (manager.serverState == ConnectionState.Connected || manager.serverState == ConnectionState.Connecting) manager.StopServer();
+                    return;
+                }
+                if (manager.clientState == ConnectionState.Connected || manager.clientState == ConnectionState.Connecting)
+                {
+                    manager.StopClient();
+                    return;
+                }
+                if (manager.clientState != ConnectionState.Disconnected) return;
+                if (now < moveAt) return;
+                try
+                {
+                    ConfigureMigrationTarget(manager.transport, moveAddress, movePort, false);
+                    moveStarted = true;
+                    moveAt = now + 0.5f;
+                    manager.StartClient();
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e, manager);
+                    doing = PurrNetworkAsk.Idle;
+                    moved = false;
+                    ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
+                                        message = $"PurrNet's NetworkManager threw as it reached for the match's new host: {e.Message}" });
+                }
+                return;
+            }
+            if (manager.clientState == ConnectionState.Disconnected && !manager.isClient)
+            {
+                moveStarted = false;
+                moveAt = Math.Max(moveAt, now + 0.5f);
+            }
+        }
+
+        void Claim(PurrTransport relay)
+        {
+            claimAt = 0;
+            var who = !lastLocalPlayer.isServer ? lastLocalPlayer : new PlayerID(runner != null ? (ulong)runner.Status.player : 0ul, false);
+            claim = relay.ClaimHostMigrationAsync(who);
+        }
+
+        // Updates the manager's transport target before StartHost / StartClient during host migration.
+        protected virtual void ConfigureMigrationTarget(GenericTransport t, string address, ushort port, bool asHost)
+        {
+            if (t == null || t is PurrTransport) return;
+            if (t is UDPTransport udp)
+            {
+                if (asHost)
+                {
+                    if (port != 0) udp.serverPort = port;
+                    udp.address = "127.0.0.1";
+                }
+                else
+                {
+                    if (!string.IsNullOrEmpty(address)) udp.address = address;
+                    if (port != 0) udp.serverPort = port;
+                }
+                return;
+            }
+            // Custom IHostMigrationPeerEndpointTransport (e.g. SteamTransport): set address/port if exposed
+            if (!asHost && !string.IsNullOrEmpty(address)) SetTransportMember(t, "address", address);
+            if (port != 0) SetTransportMember(t, "serverPort", port);
+        }
+
+        static void SetTransportMember<T>(GenericTransport t, string name, T value)
+        {
+            const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+            var type = t.GetType();
+            var prop = type.GetProperty(name, Flags);
+            if (prop != null && prop.CanWrite && prop.PropertyType == typeof(T))
+            {
+                prop.SetValue(t, value, null);
+                return;
+            }
+            var field = type.GetField(name, Flags);
+            if (field != null && !field.IsInitOnly && field.FieldType == typeof(T)) field.SetValue(t, value);
         }
 
         // A server's match takes players while the server runs; a client is in its server's match once the server
         // says it has one
         void Ask(PurrRunner from, ref PurrEmbedNetwork state)
         {
+            if (moved && !up) return;
             var want = serving ? PurrNetworkAsk.Host : joining && heard ? PurrNetworkAsk.Join : PurrNetworkAsk.Idle;
             if (want == PurrNetworkAsk.Idle || (PurrNetworkAsk)state.ask == want)
             {
@@ -586,6 +910,7 @@ namespace PurrNet.Simulation.Unity
             if (!asServer) return;
             var peer = (uint)player.id.value;
             if (!players.Remove(peer)) return;
+            if (named && peer == successor) named = false; // Another is named after this frame
             Unobserve(player);
             // Said after the frame that reads what arrived before it went, as a transport's connection is
             if (doing == PurrNetworkAsk.Host) ended.Add(new End { serial = acted, peer = peer });
@@ -610,7 +935,7 @@ namespace PurrNet.Simulation.Unity
         {
             if (asServer || news.ask) return;
             heard = news.open;
-            if (!news.open && doing == PurrNetworkAsk.Join)
+            if (!news.open && doing == PurrNetworkAsk.Join && !moved && !migrates)
             {
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Ended,
                                     message = "The server's match ended." });

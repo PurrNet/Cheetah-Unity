@@ -14,6 +14,17 @@ namespace PurrNet.Simulation.Unity
         internal float LinearDamping, AngularDamping, Mass;
     }
 
+    // ...and one of its joints, as plain C# reads it through the joint's component (PurrRunner.Joint3DOf): the Box3D
+    // package's Joint and the two bodies it holds, `B` the object's own and `A` the connected one's (or the joint's own
+    // static body, of one to the world), as purr unity bakes a joint; and its Measured where it has one
+    internal struct PurrJoint3DRead
+    {
+        internal PurrBody A, B;
+        internal Vector3 AnchorA, AnchorB, Force, Torque, MeasuredForce, MeasuredTorque;
+        internal Quaternion RotationA, RotationB;
+        internal bool Enabled, Measured;
+    }
+
     // What Unity's own physics sees of the match's objects (PurrRunner.physicsMirror)
     public enum PhysicsMirror
     {
@@ -114,15 +125,17 @@ namespace PurrNet.Simulation.Unity
         void BodyLaid()
         {
             bodySchema = Schema;
-            bodyType = -1;
+            bodyType = joint3DType = measured3DType = -1;
+            joint3DFound.Clear();
             var index = Schema.TypeIndex("Box3D.Body");
             var t = Schema.Type(index);
             if (t == null) return;
+            // A field of the type `type` (any, where it's null: an Entity's) and `size`
             bool Laid(string name, string type, uint size, out int offset)
             {
                 var f = t.Field(name);
                 offset = f != null ? (int)f.offset : 0;
-                return f != null && f.type == type && f.size == size && f.offset + size <= t.size;
+                return f != null && (type == null || f.type == type) && f.size == size && f.offset + size <= t.size;
             }
             var kind = t.Field("type");
             if (kind == null || kind.kind != "enum" || (kind.size != 1 && kind.size != 2 && kind.size != 4) || kind.offset + kind.size > t.size) return;
@@ -136,6 +149,99 @@ namespace PurrNet.Simulation.Unity
                 || !Laid("centerOfMass", "float3", 12, out bodyCenter))
                 return;
             bodyType = index;
+            index = Schema.TypeIndex("Box3D.Joint");
+            t = Schema.Type(index);
+            if (t == null) return;
+            if (!Laid("a", null, 16, out joint3DA) || !Laid("b", null, 16, out joint3DB) || !Laid("anchorA", "float3", 12, out joint3DAnchorA)
+                || !Laid("anchorB", "float3", 12, out joint3DAnchorB) || !Laid("rotationA", "quaternion", 16, out joint3DRotationA)
+                || !Laid("rotationB", "quaternion", 16, out joint3DRotationB) || !Laid("enabled", "bool", 1, out joint3DEnabled)
+                || !Laid("force", "float3", 12, out joint3DForce) || !Laid("torque", "float3", 12, out joint3DTorque))
+                return;
+            joint3DType = index;
+            index = Schema.TypeIndex("Box3D.Measured");
+            t = Schema.Type(index);
+            if (t == null) return;
+            if (!Laid("force", "float3", 12, out measured3DForce) || !Laid("torque", "float3", 12, out measured3DTorque)) return;
+            measured3DType = index;
+        }
+
+        // ---------------------------------------------------------------------------------------------------------------
+        // The match's 3D joints, for plain C#'s reads of a PurrHingeJoint's angle and velocity and a PurrJoint's
+        // currentForce and currentTorque, as Joint2DOf has the 2D's: the Box3D package's Joint, its Measured, and its two
+        // bodies as the frame's packet has them, laid out with the Body (BodyLaid). Asking reads the types from the match
+        // from then on, so a game no plain C# reads a joint of pays nothing for them.
+        int joint3DType = -1, joint3DA, joint3DB, joint3DAnchorA, joint3DAnchorB, joint3DRotationA, joint3DRotationB, joint3DEnabled,
+            joint3DForce, joint3DTorque;
+        int measured3DType = -1, measured3DForce, measured3DTorque;
+
+        // Where each joint plain C# read was found in the packet, looked at again first next time (as joint2DFound)
+        readonly Dictionary<(int entity, string settings, int nth), int> joint3DFound = new();
+
+        // The `nth` (from 0) joint of the object the packet's entity `entity` is whose settings are `settings` (the
+        // package's component of the kind: "Box3D.RevoluteJoint"), or of any kind where it's null: an entity under the
+        // object's whose Joint's `b` is the object, as purr unity bakes a joint, in the packet's order. False where
+        // there's none (one the bake didn't join, one broken or destroyed), or the running game hasn't the package's types
+        internal bool Joint3DOf(int entity, string settings, int nth, out PurrJoint3DRead joint)
+        {
+            joint = default;
+            if (Schema == null || (uint)entity >= (uint)Packet.EntityCount) return false;
+            if (bodySchema != Schema) BodyLaid();
+            if (joint3DType < 0 || bodyType < 0) return false;
+            var kind = settings != null ? Schema.TypeIndex(settings) : -1;
+            if ((settings != null && kind < 0) || !Ask(joint3DType) || !Ask(bodyType) || (kind >= 0 && !Ask(kind))) return false;
+            if (measured3DType >= 0 && !Ask(measured3DType)) return false;
+            var own = Packet.Entity(entity);
+            var key = (entity, settings, nth);
+            var at = -1;
+            byte* found = null;
+            if (joint3DFound.TryGetValue(key, out var was) && (found = Joint3DAt(was, entity, own, kind)) != null) at = was;
+            if (found == null)
+            {
+                var count = Packet.EntityCount;
+                for (var i = 0; i < count && found == null; i++)
+                {
+                    var j = Joint3DAt(i, entity, own, kind);
+                    if (j == null || nth-- > 0) continue;
+                    found = j;
+                    at = i;
+                    joint3DFound[key] = i;
+                }
+                if (found == null) return false;
+            }
+            var a = PlaceOf(((ulong*)(found + joint3DA))[0], ((ulong*)(found + joint3DA))[1]);
+            if (!BodyOf(entity, out joint.B) || a < 0 || !BodyOf(a, out joint.A)) return false;
+            joint.AnchorA = BodyVector(found + joint3DAnchorA);
+            joint.AnchorB = BodyVector(found + joint3DAnchorB);
+            var q = (float*)(found + joint3DRotationA);
+            joint.RotationA = new Quaternion(q[0], q[1], q[2], q[3]);
+            q = (float*)(found + joint3DRotationB);
+            joint.RotationB = new Quaternion(q[0], q[1], q[2], q[3]);
+            joint.Enabled = found[joint3DEnabled] != 0;
+            joint.Force = BodyVector(found + joint3DForce);
+            joint.Torque = BodyVector(found + joint3DTorque);
+            var mr = measured3DType >= 0 ? Row(measured3DType, at) : -1;
+            var m = mr >= 0 ? Packet.Row((uint)measured3DType, mr, out _) : null;
+            if (m != null)
+            {
+                joint.Measured = true;
+                joint.MeasuredForce = BodyVector(m + measured3DForce);
+                joint.MeasuredTorque = BodyVector(m + measured3DTorque);
+            }
+            return true;
+        }
+
+        // The packet's entity `i`'s Joint where it is a joint of the object `entity` (`own`) with the settings `kind`
+        // (any where it's -1): under it, its `b` the object
+        byte* Joint3DAt(int i, int entity, PurrEntityRow own, int kind)
+        {
+            if ((uint)i >= (uint)Packet.EntityCount) return null;
+            var row = Packet.Entity(i);
+            if (row.Parent != (uint)entity || row.Local) return null;
+            var at = Row(joint3DType, i);
+            if (at < 0 || (kind >= 0 && Row(kind, i) < 0)) return null;
+            var j = Packet.Row((uint)joint3DType, at, out _);
+            if (j == null || ((ulong*)(j + joint3DB))[0] != own.Birth || ((ulong*)(j + joint3DB))[1] != own.Lineage) return null;
+            return j;
         }
 
 #if PURR_UNITY_PHYSICS

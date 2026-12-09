@@ -1,0 +1,904 @@
+#if PURR_UNITY_ANIMATION
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using PurrNet.Simulation.Unity;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+
+namespace PurrNet.Simulation.Editor
+{
+    // The AnimatorControllers of the game's PurrAnimators, exported for the match's animator (packages/animator,
+    // notes/unity/purr-animator.md, "The export"). A build lists each controller on an avatar a PurrAnimator of its
+    // scenes and prefabs has (Library/Purr/meshes/wanted.txt, `<controller guid> <fileID> animator <avatar guid>
+    // <fileID>`), and this writes, in Library/Purr/animators/, the pair's controller as a row of the package's
+    // Controller (<pair>.purr) with what it was exported from and the clips it plays (<pair>.txt), and each clip
+    // sampled on the avatar's model (<clip>.clip, PURRCLIP) with its row (<clip>.purr). As PurrMeshes: before a build
+    // what is missing or stale, after one what the build listed that wasn't, and the game is built again with it.
+    // Nothing is said of it: the Console is for what needs fixing.
+    static class PurrAnimators
+    {
+        const uint Version = 1;
+
+        // Each clip sampled this often a second at least, or at its own rate where that is higher (Provisional): a
+        // fighting game's 60 ticks a second each read a sample of their own
+        internal const float LeastRate = 60;
+
+        static string Folder => Path.Combine(PurrLibrary.BuildFolder, "animators");
+
+        // A Unity object's ID in its file as a name has it: a negative one as `n` and its digits
+        internal static string Id(long id) => id < 0 ? "n" + (-id).ToString(CultureInfo.InvariantCulture) : id.ToString(CultureInfo.InvariantCulture);
+
+        internal static string PairName(string controllerGuid, long controllerId, string avatarGuid, long avatarId) =>
+            $"{controllerGuid}_{Id(controllerId)}_{avatarGuid}_{Id(avatarId)}";
+
+        static string ObjectName(UnityEngine.Object o) =>
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(o, out string guid, out long id) ? guid + "_" + Id(id) : null;
+
+        /// <summary>
+        /// Exports the pair of a line of the build's list where its export is missing or stale; `done` has the clips
+        /// exported in this pass, which another pair that plays them doesn't export again. Whether it exported.
+        /// </summary>
+        internal static bool Export(string controllerGuid, long controllerId, string avatarGuid, long avatarId, HashSet<string> done)
+        {
+            var controllerPath = AssetDatabase.GUIDToAssetPath(controllerGuid);
+            var avatarPath = AssetDatabase.GUIDToAssetPath(avatarGuid);
+            if (string.IsNullOrEmpty(controllerPath)) return false; // Not in the project: the build says so at its PurrAnimator
+            var pair = PairName(controllerGuid, controllerId, avatarGuid, avatarId);
+            var controller = Find<RuntimeAnimatorController>(controllerPath, controllerId);
+            var avatar = string.IsNullOrEmpty(avatarPath) ? null : Find<Avatar>(avatarPath, avatarId);
+            if (controller == null)
+            {
+                Cant($"the controller {Id(controllerId)} of {controllerPath}", "the editor finds no AnimatorController of that ID there",
+                    "Give the PurrAnimator its Controller again");
+                return false;
+            }
+            if (avatar == null)
+            {
+                Cant($"{controller.name} ({controllerPath})", "its PurrAnimator has no Avatar the editor finds, and the controller's clips are sampled on the avatar's model",
+                    "Give the PurrAnimator its model's Avatar");
+                return false;
+            }
+            var model = AssetDatabase.LoadMainAssetAtPath(avatarPath) as GameObject;
+            if (model == null)
+            {
+                Cant($"{controller.name} ({controllerPath})", $"its Avatar {avatar.name} is in {avatarPath}, which has no model to sample the clips on",
+                    "Give the PurrAnimator the Avatar of the model it animates (an FBX's, or a prefab's that has the avatar in it)");
+                return false;
+            }
+            var from = $"PURRANIM {Version} " + Dependencies(controller, avatarPath);
+            if (Current(pair, from)) return false;
+            try
+            {
+                Directory.CreateDirectory(Folder);
+                var written = Write(controller, avatar, model, avatarGuid, avatarId, done, out var clips);
+                File.WriteAllText(Path.Combine(Folder, pair + ".purr"), $"data Animator.Controller K_{pair}\n{written}");
+                File.WriteAllText(Path.Combine(Folder, pair + ".txt"), $"{from}\nclips {string.Join(" ", clips)}\n");
+            }
+            catch (Exception e)
+            {
+                Cant($"{controller.name} ({controllerPath})", e.Message, "Look at what the message says");
+                return false;
+            }
+            return true;
+        }
+
+        static T Find<T>(string path, long id) where T : UnityEngine.Object
+        {
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                if (o is T t && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(t, out string _, out long local) && local == id) return t;
+            }
+            return null;
+        }
+
+        static void Cant(string what, string why, string fix)
+        {
+            Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
+                $"purr: can't export {what} for the simulation ({why}), so its PurrAnimators play nothing there. {fix}");
+        }
+
+        // What the export is of: the controller's file (and an override's base's), the avatar's and each clip's, by
+        // Unity's dependency hash of each
+        static string Dependencies(RuntimeAnimatorController controller, string avatarPath)
+        {
+            var hash = new Hash128();
+            var files = new SortedSet<string>(StringComparer.Ordinal) { avatarPath };
+            for (var c = controller; c != null; c = (c as AnimatorOverrideController)?.runtimeAnimatorController)
+            {
+                files.Add(AssetDatabase.GetAssetPath(c));
+                if (!(c is AnimatorOverrideController)) break;
+            }
+            foreach (var clip in controller.animationClips)
+            {
+                if (clip != null) files.Add(AssetDatabase.GetAssetPath(clip));
+            }
+            foreach (var file in files)
+            {
+                if (string.IsNullOrEmpty(file)) continue;
+                hash.Append(file);
+                var h = AssetDatabase.GetAssetDependencyHash(file);
+                hash.Append(ref h);
+            }
+            return hash.ToString();
+        }
+
+        // Whether the pair's export says it is of what it is now, and each clip it plays is there
+        static bool Current(string pair, string from)
+        {
+            try
+            {
+                var beside = Path.Combine(Folder, pair + ".txt");
+                if (!File.Exists(Path.Combine(Folder, pair + ".purr")) || !File.Exists(beside)) return false;
+                var lines = File.ReadAllLines(beside);
+                if (lines.Length < 2 || lines[0] != from || !lines[1].StartsWith("clips", StringComparison.Ordinal)) return false;
+                foreach (var clip in lines[1].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (clip == "clips") continue;
+                    if (!File.Exists(Path.Combine(Folder, clip + ".clip")) || !File.Exists(Path.Combine(Folder, clip + ".purr"))) return false;
+                }
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        // ---------------------------------------------------------------------------------------------------- text
+
+        // A float as Purr reads it back to the same bits: the fewest digits that do, an exponent small (no -0, no
+        // NaN or infinity, which no row holds)
+        internal static string Num(float v)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v) || v == 0) return "0";
+            var s = v.ToString("R", CultureInfo.InvariantCulture);
+            if (float.Parse(s, CultureInfo.InvariantCulture) != v) s = v.ToString("G9", CultureInfo.InvariantCulture);
+            return s.Replace('E', 'e');
+        }
+
+        static string Int(int v) => v.ToString(CultureInfo.InvariantCulture);
+
+        static string Bool(bool v) => v ? "true" : "false";
+
+        static string Text(string s)
+        {
+            var b = new StringBuilder("\"");
+            foreach (var ch in s ?? "")
+            {
+                switch (ch)
+                {
+                    case '"': b.Append("\\\""); break;
+                    case '\\': b.Append("\\\\"); break;
+                    case '\n': b.Append("\\n"); break;
+                    case '\r': b.Append("\\r"); break;
+                    case '\t': b.Append("\\t"); break;
+                    default: b.Append(ch < ' ' ? ' ' : ch); break;
+                }
+            }
+            return b.Append('"').ToString();
+        }
+
+        static string V3(Vector3 v) => $"float3({Num(v.x)}, {Num(v.y)}, {Num(v.z)})";
+
+        static string Q(Quaternion q) => $"quaternion({Num(q.x)}, {Num(q.y)}, {Num(q.z)}, {Num(q.w)})";
+
+        static string List(List<string> items) => items.Count == 0 ? "[]" : "[" + string.Join(", ", items) + "]";
+
+        // ---------------------------------------------------------------------------------------------------- the controller
+
+        // The controller as the package's tables have it (animator.purr's Controller), its fields in their order
+        sealed class Tables
+        {
+            internal readonly List<string> parameters = new List<string>(), parameterNames = new List<string>();
+            internal readonly List<string> layers = new List<string>(), layerNames = new List<string>();
+            internal readonly List<string> machines = new List<string>();
+            internal readonly List<string> states = new List<string>(), stateNames = new List<string>(), statePaths = new List<string>(), stateTags = new List<string>();
+            internal readonly List<string> transitions = new List<string>(), conditions = new List<string>();
+            internal readonly List<string> motions = new List<string>(), children = new List<string>();
+            internal readonly List<string> syncedMotions = new List<string>();
+            internal readonly List<string> bones = new List<string>(), boneNames = new List<string>();
+            internal readonly List<string> masks = new List<string>(), human = new List<string>();
+        }
+
+        // Each part of the controller by its number in its table
+        sealed class Numbers
+        {
+            internal readonly Dictionary<string, int> parameters = new Dictionary<string, int>();
+            internal readonly Dictionary<AnimatorStateMachine, int> machines = new Dictionary<AnimatorStateMachine, int>();
+            internal readonly List<(AnimatorStateMachine machine, int layer, string path)> machineList = new List<(AnimatorStateMachine, int, string)>();
+            internal readonly Dictionary<AnimatorState, int> states = new Dictionary<AnimatorState, int>();
+            internal readonly List<(AnimatorState state, int machine, int layer, string path)> stateList = new List<(AnimatorState, int, int, string)>();
+            internal readonly Dictionary<Motion, int> motions = new Dictionary<Motion, int>();
+            internal readonly Dictionary<AnimationClip, AnimationClip> overrides = new Dictionary<AnimationClip, AnimationClip>();
+            internal readonly List<AnimationClip> clips = new List<AnimationClip>();
+        }
+
+        // The row's body, `{ ... }`, and the clips it plays by their names; each clip sampled and written once a pass
+        static string Write(RuntimeAnimatorController runtime, Avatar avatar, GameObject model, string avatarGuid, long avatarId, HashSet<string> done, out List<string> clipNames)
+        {
+            var n = new Numbers();
+            var controller = Resolve(runtime, n.overrides);
+            if (controller == null) throw new InvalidOperationException($"{runtime.name} is no AnimatorController, nor an override of one");
+            var t = new Tables();
+            var skeleton = Skeleton.Of(model, avatar);
+            // Parameters
+            foreach (var p in controller.parameters)
+            {
+                var kind = p.type switch
+                {
+                    AnimatorControllerParameterType.Float => "Float",
+                    AnimatorControllerParameterType.Int => "Int",
+                    AnimatorControllerParameterType.Bool => "Bool",
+                    _ => "Trigger",
+                };
+                var value = p.type switch
+                {
+                    AnimatorControllerParameterType.Float => p.defaultFloat,
+                    AnimatorControllerParameterType.Int => p.defaultInt,
+                    _ => p.defaultBool ? 1f : 0f,
+                };
+                if (!n.parameters.ContainsKey(p.name)) n.parameters[p.name] = t.parameters.Count;
+                t.parameters.Add($"Animator.Parameter {{ kind = Animator.ParameterKind.{kind}, value = {Num(value)}, hash = {Int(p.nameHash)} }}");
+                t.parameterNames.Add(Text(p.name));
+            }
+            // Every layer's state machines and states numbered first, as transitions name them
+            var layers = controller.layers;
+            for (var i = 0; i < layers.Length; i++)
+            {
+                if (layers[i].syncedLayerIndex >= 0 || layers[i].stateMachine == null) continue;
+                Number(layers[i].stateMachine, -1, i, layers[i].name, n);
+            }
+            // Machines: their parents, default states, Entry and the way out of their node in their parent
+            foreach (var (machine, _, _) in n.machineList)
+            {
+                var parent = -1;
+                foreach (var (other, _, _) in n.machineList)
+                {
+                    foreach (var child in other.stateMachines)
+                    {
+                        if (child.stateMachine == machine) parent = n.machines[other];
+                    }
+                }
+                var firstEntry = t.transitions.Count;
+                var entries = Transitions(machine.entryTransitions, n, t);
+                var firstOut = t.transitions.Count;
+                var outs = parent >= 0 ? Transitions(n.machineList[parent].machine.GetStateMachineTransitions(machine), n, t) : 0;
+                var defaultState = machine.defaultState != null && n.states.TryGetValue(machine.defaultState, out var d) ? d : -1;
+                t.machines.Add($"Animator.Machine {{ parent = {Int(parent)}, defaultState = {Int(defaultState)}, firstEntry = {Int(firstEntry)}, entries = {Int(entries)}, firstOut = {Int(firstOut)}, outs = {Int(outs)} }}");
+            }
+            // States
+            foreach (var (state, machine, _, path) in n.stateList)
+            {
+                var motion = MotionIndex(state.motion, n, t);
+                var first = t.transitions.Count;
+                var count = Transitions(state.transitions, n, t);
+                t.states.Add("Animator.State { " +
+                             $"machine = {Int(machine)}, motion = {Int(motion)}, speed = {Num(state.speed)}, " +
+                             $"speedParameter = {Int(Parameter(state.speedParameterActive, state.speedParameter, n))}, cycleOffset = {Num(state.cycleOffset)}, " +
+                             $"cycleOffsetParameter = {Int(Parameter(state.cycleOffsetParameterActive, state.cycleOffsetParameter, n))}, mirror = {Bool(state.mirror)}, " +
+                             $"mirrorParameter = {Int(Parameter(state.mirrorParameterActive, state.mirrorParameter, n))}, " +
+                             $"timeParameter = {Int(Parameter(state.timeParameterActive, state.timeParameter, n))}, firstTransition = {Int(first)}, transitions = {Int(count)}, " +
+                             $"hash = {Int(Animator.StringToHash(state.name))}, pathHash = {Int(Animator.StringToHash(path))}, tagHash = {Int(Animator.StringToHash(state.tag ?? ""))} }}");
+                t.stateNames.Add(Text(state.name));
+                t.statePaths.Add(Text(path));
+                t.stateTags.Add(Text(state.tag ?? ""));
+            }
+            // Layers: Any State's transitions (its machines' all, the root's first), a mask, a synced layer's motions
+            for (var i = 0; i < layers.Length; i++)
+            {
+                var l = layers[i];
+                var synced = l.syncedLayerIndex >= 0 && l.syncedLayerIndex < layers.Length && layers[l.syncedLayerIndex].stateMachine != null ? l.syncedLayerIndex : -1;
+                var root = synced >= 0 ? layers[synced].stateMachine : l.stateMachine;
+                var machine = root != null && n.machines.TryGetValue(root, out var m) ? m : -1;
+                var firstAny = t.transitions.Count;
+                var anys = 0;
+                if (synced < 0)
+                {
+                    foreach (var (sm, layer, _) in n.machineList)
+                    {
+                        if (layer == i) anys += Transitions(sm.anyStateTransitions, n, t);
+                    }
+                }
+                var firstMask = l.avatarMask != null ? t.masks.Count : -1;
+                if (l.avatarMask != null) skeleton.Mask(l.avatarMask, t.masks);
+                var firstSynced = t.syncedMotions.Count;
+                if (synced >= 0)
+                {
+                    foreach (var (state, _, layer, _) in n.stateList)
+                        t.syncedMotions.Add(Int(layer == synced ? MotionIndex(l.GetOverrideMotion(state), n, t) : -1));
+                }
+                var weight = i == 0 ? 1f : l.defaultWeight;
+                var blending = l.blendingMode == AnimatorLayerBlendingMode.Additive ? "Additive" : "Override";
+                t.layers.Add("Animator.Layer { " +
+                             $"weight = {Num(weight)}, blending = Animator.LayerBlending.{blending}, machine = {Int(machine)}, firstAny = {Int(firstAny)}, anys = {Int(anys)}, " +
+                             $"firstMask = {Int(firstMask)}, synced = {Int(synced)}, syncedTiming = {Bool(synced >= 0 && l.syncedLayerAffectsTiming)}, " +
+                             $"firstSyncedMotion = {Int(firstSynced)}, hash = {Int(Animator.StringToHash(l.name))} }}");
+                t.layerNames.Add(Text(l.name));
+            }
+            skeleton.Write(t);
+            // The clips, each sampled on the model once a pass
+            clipNames = new List<string>();
+            var rows = new Dictionary<AnimationClip, string>();
+            foreach (var clip in n.clips)
+            {
+                var name = ClipName(clip, avatarGuid, avatarId);
+                rows[clip] = name;
+                if (!clipNames.Contains(name)) clipNames.Add(name);
+                if (done.Add(name)) WriteClip(clip, name, skeleton);
+            }
+            for (var i = 0; i < t.motions.Count; i++)
+            {
+                var at = t.motions[i].IndexOf("clip = {", StringComparison.Ordinal);
+                if (at < 0) continue;
+                var end = t.motions[i].IndexOf('}', at);
+                var which = int.Parse(t.motions[i].Substring(at + 8, end - at - 8), CultureInfo.InvariantCulture);
+                t.motions[i] = t.motions[i].Substring(0, at) + "clip = Animator.Clip.C_" + rows[n.clips[which]] + t.motions[i].Substring(end + 1);
+            }
+            var b = new StringBuilder("{\n");
+            void Field(string name, List<string> items, bool last = false) => b.Append("    ").Append(name).Append(" = ").Append(List(items)).Append(last ? "\n" : ",\n");
+            Field("parameters", t.parameters);
+            Field("parameterNames", t.parameterNames);
+            Field("layers", t.layers);
+            Field("layerNames", t.layerNames);
+            Field("machines", t.machines);
+            Field("states", t.states);
+            Field("stateNames", t.stateNames);
+            Field("statePaths", t.statePaths);
+            Field("stateTags", t.stateTags);
+            Field("transitions", t.transitions);
+            Field("conditions", t.conditions);
+            Field("motions", t.motions);
+            Field("children", t.children);
+            Field("syncedMotions", t.syncedMotions);
+            Field("bones", t.bones);
+            Field("boneNames", t.boneNames);
+            Field("masks", t.masks);
+            Field("human", t.human, true);
+            return b.Append("}\n").ToString();
+        }
+
+        static string ClipName(AnimationClip clip, string avatarGuid, long avatarId) =>
+            (ObjectName(clip) ?? throw new InvalidOperationException($"the clip {clip.name} isn't an asset of the project's")) + "_" + avatarGuid + "_" + Id(avatarId);
+
+        // The AnimatorController a controller plays, an override's clips put in `overrides`
+        static AnimatorController Resolve(RuntimeAnimatorController runtime, Dictionary<AnimationClip, AnimationClip> overrides)
+        {
+            var chain = new List<AnimatorOverrideController>();
+            var c = runtime;
+            for (var depth = 0; depth < 16 && c is AnimatorOverrideController o; depth++)
+            {
+                chain.Add(o);
+                c = o.runtimeAnimatorController;
+            }
+            // The base's clip, through each override from the innermost out
+            for (var i = chain.Count - 1; i >= 0; i--)
+            {
+                var list = new List<KeyValuePair<AnimationClip, AnimationClip>>();
+                chain[i].GetOverrides(list);
+                foreach (var pair in list)
+                {
+                    if (pair.Key == null || pair.Value == null) continue;
+                    var key = pair.Key;
+                    foreach (var had in new List<AnimationClip>(overrides.Keys))
+                    {
+                        if (overrides[had] == key) overrides[had] = pair.Value;
+                    }
+                    overrides[key] = pair.Value;
+                }
+            }
+            return c as AnimatorController;
+        }
+
+        // A machine, its states and the machines in it, numbered, with their full paths ("Base Layer.Air.Rise")
+        static void Number(AnimatorStateMachine machine, int parent, int layer, string path, Numbers n)
+        {
+            if (machine == null || n.machines.ContainsKey(machine)) return;
+            var index = n.machineList.Count;
+            n.machines[machine] = index;
+            n.machineList.Add((machine, layer, path));
+            foreach (var child in machine.states)
+            {
+                if (child.state == null || n.states.ContainsKey(child.state)) continue;
+                n.states[child.state] = n.stateList.Count;
+                n.stateList.Add((child.state, index, layer, path + "." + child.state.name));
+            }
+            foreach (var child in machine.stateMachines)
+                Number(child.stateMachine, index, layer, path + "." + child.stateMachine.name, n);
+        }
+
+        static int Parameter(bool active, string name, Numbers n) => active && name != null && n.parameters.TryGetValue(name, out var i) ? i : -1;
+
+        // A list of transitions, as Unity takes them: a muted one is left out, and where any is solo only the solo ones
+        // are kept. How many were added
+        static int Transitions(AnimatorTransitionBase[] list, Numbers n, Tables t)
+        {
+            if (list == null) return 0;
+            var solo = false;
+            foreach (var tr in list) solo |= tr != null && tr.solo;
+            var count = 0;
+            foreach (var tr in list)
+            {
+                if (tr == null || tr.mute || (solo && !tr.solo)) continue;
+                var destination = tr.destinationState != null && n.states.TryGetValue(tr.destinationState, out var s) ? s : -1;
+                var destinationMachine = tr.destinationStateMachine != null && n.machines.TryGetValue(tr.destinationStateMachine, out var m) ? m : -1;
+                if (destination < 0 && destinationMachine < 0 && !tr.isExit) continue; // Goes nowhere the controller has
+                var firstCondition = t.conditions.Count;
+                var known = true;
+                foreach (var c in tr.conditions)
+                {
+                    if (!n.parameters.TryGetValue(c.parameter ?? "", out var p))
+                    {
+                        known = false;
+                        break;
+                    }
+                    var mode = c.mode switch
+                    {
+                        AnimatorConditionMode.If => "If",
+                        AnimatorConditionMode.IfNot => "IfNot",
+                        AnimatorConditionMode.Greater => "Greater",
+                        AnimatorConditionMode.Less => "Less",
+                        AnimatorConditionMode.Equals => "Equals",
+                        _ => "NotEqual",
+                    };
+                    t.conditions.Add($"Animator.Condition {{ mode = Animator.ConditionMode.{mode}, parameter = {Int(p)}, threshold = {Num(c.threshold)} }}");
+                }
+                if (!known)
+                {
+                    // A condition on a parameter the controller hasn't: Unity takes the transition never
+                    t.conditions.RemoveRange(firstCondition, t.conditions.Count - firstCondition);
+                    continue;
+                }
+                var st = tr as AnimatorStateTransition;
+                var interruption = st == null ? "None" : st.interruptionSource switch
+                {
+                    TransitionInterruptionSource.Source => "Source",
+                    TransitionInterruptionSource.Destination => "Destination",
+                    TransitionInterruptionSource.SourceThenDestination => "SourceThenDestination",
+                    TransitionInterruptionSource.DestinationThenSource => "DestinationThenSource",
+                    _ => "None",
+                };
+                t.transitions.Add("Animator.Transition { " +
+                                  $"destination = {Int(destination)}, destinationMachine = {Int(destination >= 0 ? -1 : destinationMachine)}, exit = {Bool(destination < 0 && destinationMachine < 0 && tr.isExit)}, " +
+                                  $"firstCondition = {Int(firstCondition)}, conditions = {Int(t.conditions.Count - firstCondition)}, " +
+                                  $"hasExitTime = {Bool(st != null && st.hasExitTime)}, exitTime = {Num(st != null ? st.exitTime : 0)}, " +
+                                  $"fixedDuration = {Bool(st == null || st.hasFixedDuration)}, duration = {Num(st != null ? st.duration : 0)}, offset = {Num(st != null ? st.offset : 0)}, " +
+                                  $"interruption = Animator.Interruption.{interruption}, orderedInterruption = {Bool(st == null || st.orderedInterruption)}, " +
+                                  $"canTransitionToSelf = {Bool(st == null || st.canTransitionToSelf)}, hash = {Int(string.IsNullOrEmpty(tr.name) ? 0 : Animator.StringToHash(tr.name))} }}");
+                count++;
+            }
+            return count;
+        }
+
+        // A motion's number in the table, written the first time it's met: a clip (an override's in its place), or a
+        // tree and its children after it, a 1D tree's in their thresholds' order. -1 for none
+        static int MotionIndex(Motion motion, Numbers n, Tables t)
+        {
+            if (motion == null) return -1;
+            if (n.motions.TryGetValue(motion, out var had)) return had;
+            var index = t.motions.Count;
+            n.motions[motion] = index;
+            if (motion is AnimationClip clip)
+            {
+                if (n.overrides.TryGetValue(clip, out var over)) clip = over;
+                var which = n.clips.IndexOf(clip);
+                if (which < 0)
+                {
+                    which = n.clips.Count;
+                    n.clips.Add(clip);
+                }
+                // The clip's row is named once every clip is: `{which}` stands for it till then
+                t.motions.Add($"Animator.MotionNode {{ kind = Animator.MotionKind.Clip, clip = {{{Int(which)}}}, parameterX = -1, parameterY = -1, firstChild = 0, children = 0, normalized = false }}");
+                return index;
+            }
+            if (!(motion is BlendTree tree))
+            {
+                t.motions.Add("Animator.MotionNode { kind = Animator.MotionKind.Clip, parameterX = -1, parameterY = -1, firstChild = 0, children = 0, normalized = false }");
+                return index;
+            }
+            t.motions.Add(null); // Its place, filled once its children are
+            var kids = new List<ChildMotion>(tree.children);
+            var kind = tree.blendType switch
+            {
+                BlendTreeType.Simple1D => "Blend1D",
+                BlendTreeType.SimpleDirectional2D => "SimpleDirectional2D",
+                BlendTreeType.FreeformDirectional2D => "FreeformDirectional2D",
+                BlendTreeType.FreeformCartesian2D => "FreeformCartesian2D",
+                _ => "Direct",
+            };
+            if (tree.blendType == BlendTreeType.Simple1D)
+            {
+                // Sorted by threshold, those of one threshold in their order
+                var order = new List<int>();
+                for (var i = 0; i < kids.Count; i++) order.Add(i);
+                order.Sort((a, b) => kids[a].threshold != kids[b].threshold ? kids[a].threshold.CompareTo(kids[b].threshold) : a.CompareTo(b));
+                var sorted = new List<ChildMotion>();
+                foreach (var i in order) sorted.Add(kids[i]);
+                kids = sorted;
+            }
+            var first = t.children.Count;
+            for (var i = 0; i < kids.Count; i++) t.children.Add(null);
+            for (var i = 0; i < kids.Count; i++)
+            {
+                var k = kids[i];
+                var position = tree.blendType == BlendTreeType.Simple1D ? new Vector2(k.threshold, 0) : k.position;
+                var child = MotionIndex(k.motion, n, t);
+                var direct = tree.blendType == BlendTreeType.Direct && k.directBlendParameter != null && n.parameters.TryGetValue(k.directBlendParameter, out var p) ? p : -1;
+                t.children[first + i] = "Animator.Child { " +
+                                        $"motion = {Int(child)}, position = float2({Num(position.x)}, {Num(position.y)}), timeScale = {Num(k.timeScale)}, " +
+                                        $"cycleOffset = {Num(k.cycleOffset)}, directParameter = {Int(direct)}, mirror = {Bool(k.mirror)} }}";
+            }
+            var normalized = new SerializedObject(tree).FindProperty("m_NormalizedBlendValues")?.boolValue ?? false;
+            var x = n.parameters.TryGetValue(tree.blendParameter ?? "", out var px) && tree.blendType != BlendTreeType.Direct ? px : -1;
+            var y = tree.blendType != BlendTreeType.Simple1D && tree.blendType != BlendTreeType.Direct && n.parameters.TryGetValue(tree.blendParameterY ?? "", out var py) ? py : -1;
+            t.motions[index] = "Animator.MotionNode { " +
+                               $"kind = Animator.MotionKind.{kind}, parameterX = {Int(x)}, parameterY = {Int(y)}, firstChild = {Int(first)}, children = {Int(kids.Count)}, " +
+                               $"normalized = {Bool(tree.blendType == BlendTreeType.Direct && normalized)} }}";
+            return index;
+        }
+
+        // ---------------------------------------------------------------------------------------------------- bones
+
+        // The avatar's model's Transforms under its root, parents first, each named by its path from the root; a
+        // humanoid avatar's HumanBodyBones, each a bone's mirror and its correction (animator.purr's Bone)
+        sealed class Skeleton
+        {
+            internal readonly List<string> paths = new List<string>();
+            internal readonly List<int> parents = new List<int>();
+            internal readonly List<Vector3> positions = new List<Vector3>(), scales = new List<Vector3>();
+            internal readonly List<Quaternion> rotations = new List<Quaternion>();
+            internal readonly int[] human = new int[(int)HumanBodyBones.LastBone];
+            internal bool humanoid;
+            internal Avatar avatar;
+            internal GameObject model;
+
+            internal static Skeleton Of(GameObject model, Avatar avatar)
+            {
+                var s = new Skeleton { model = model, avatar = avatar, humanoid = avatar.isHuman };
+                for (var i = 0; i < s.human.Length; i++) s.human[i] = -1;
+                Walk(model.transform, "", -1, s);
+                if (s.humanoid)
+                {
+                    var names = HumanTrait.BoneName;
+                    foreach (var h in avatar.humanDescription.human)
+                    {
+                        var which = Array.IndexOf(names, h.humanName);
+                        if (which < 0 || which >= s.human.Length) continue;
+                        for (var b = 0; b < s.paths.Count; b++)
+                        {
+                            if (Leaf(s.paths[b]) != h.boneName) continue;
+                            s.human[which] = b;
+                            break;
+                        }
+                    }
+                }
+                return s;
+            }
+
+            static string Leaf(string path) => path.Substring(path.LastIndexOf('/') + 1);
+
+            static void Walk(Transform t, string path, int parent, Skeleton s)
+            {
+                for (var i = 0; i < t.childCount; i++)
+                {
+                    var c = t.GetChild(i);
+                    var at = s.paths.Count;
+                    var p = path.Length == 0 ? c.name : path + "/" + c.name;
+                    s.paths.Add(p);
+                    s.parents.Add(parent);
+                    s.positions.Add(c.localPosition);
+                    s.rotations.Add(c.localRotation);
+                    s.scales.Add(c.localScale);
+                    Walk(c, p, at, s);
+                }
+            }
+
+            // A bone's rotation in the model's space at rest
+            Quaternion ModelRotation(int bone)
+            {
+                var q = Quaternion.identity;
+                for (var b = bone; b >= 0; b = parents[b]) q = rotations[b] * q;
+                return q;
+            }
+
+            static Quaternion Reflected(Quaternion q) => new Quaternion(q.x, -q.y, -q.z, q.w);
+
+            // The HumanBodyBones on the other side: itself for one in the middle
+            static int Other(int humanBone)
+            {
+                var name = ((HumanBodyBones)humanBone).ToString();
+                var other = name.StartsWith("Left", StringComparison.Ordinal) ? "Right" + name.Substring(4)
+                    : name.StartsWith("Right", StringComparison.Ordinal) ? "Left" + name.Substring(5) : name;
+                return Enum.TryParse(other, out HumanBodyBones h) ? (int)h : humanBone;
+            }
+
+            internal void Write(Tables t)
+            {
+                var mirror = new int[paths.Count];
+                for (var b = 0; b < mirror.Length; b++) mirror[b] = -1;
+                if (humanoid)
+                {
+                    for (var h = 0; h < human.Length; h++)
+                    {
+                        var other = human[Other(h)];
+                        if (human[h] >= 0 && other >= 0) mirror[human[h]] = other;
+                    }
+                }
+                for (var b = 0; b < paths.Count; b++)
+                {
+                    // The other side's rest, reflected, to its own, in the model's space: a mirrored pose is the other
+                    // side's, reflected and set on this one's axes (animator.purr's SampleMirrored)
+                    var fix = Quaternion.identity;
+                    if (mirror[b] >= 0) fix = Normalized(Quaternion.Inverse(Reflected(ModelRotation(mirror[b]))) * ModelRotation(b));
+                    t.bones.Add("Animator.Bone { " +
+                                $"parent = {Int(parents[b])}, position = {V3(positions[b])}, rotation = {Q(rotations[b])}, scale = {V3(scales[b])}, " +
+                                $"mirror = {Int(mirror[b])}, mirrorFix = {Q(fix)} }}");
+                    t.boneNames.Add(Text(paths[b]));
+                }
+                if (humanoid)
+                {
+                    foreach (var h in human) t.human.Add(Int(h));
+                }
+            }
+
+            static Quaternion Normalized(Quaternion q)
+            {
+                var length = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+                return length > 0 ? new Quaternion(q.x / length, q.y / length, q.z / length, q.w / length) : Quaternion.identity;
+            }
+
+            // An avatar mask as a bool a bone: a human bone by its body part, any other by its path where the mask
+            // lists transforms (one it doesn't list is off), and every one where it lists none
+            internal void Mask(AvatarMask mask, List<string> into)
+            {
+                var part = new int[paths.Count];
+                for (var b = 0; b < part.Length; b++) part[b] = -1;
+                if (humanoid)
+                {
+                    for (var h = 0; h < human.Length; h++)
+                    {
+                        if (human[h] >= 0) part[human[h]] = (int)BodyPart((HumanBodyBones)h);
+                    }
+                }
+                var listed = new Dictionary<string, bool>();
+                for (var i = 0; i < mask.transformCount; i++) listed[mask.GetTransformPath(i)] = mask.GetTransformActive(i);
+                for (var b = 0; b < paths.Count; b++)
+                {
+                    bool on;
+                    if (part[b] >= 0) on = mask.GetHumanoidBodyPartActive((AvatarMaskBodyPart)part[b]);
+                    else if (mask.transformCount == 0) on = true;
+                    else on = listed.TryGetValue(paths[b], out var active) && active;
+                    into.Add(Bool(on));
+                }
+            }
+
+            static AvatarMaskBodyPart BodyPart(HumanBodyBones h)
+            {
+                var name = h.ToString();
+                switch (h)
+                {
+                    case HumanBodyBones.Hips:
+                    case HumanBodyBones.Spine:
+                    case HumanBodyBones.Chest:
+                    case HumanBodyBones.UpperChest:
+                        return AvatarMaskBodyPart.Body;
+                    case HumanBodyBones.Neck:
+                    case HumanBodyBones.Head:
+                    case HumanBodyBones.LeftEye:
+                    case HumanBodyBones.RightEye:
+                    case HumanBodyBones.Jaw:
+                        return AvatarMaskBodyPart.Head;
+                    case HumanBodyBones.LeftUpperLeg:
+                    case HumanBodyBones.LeftLowerLeg:
+                    case HumanBodyBones.LeftFoot:
+                    case HumanBodyBones.LeftToes:
+                        return AvatarMaskBodyPart.LeftLeg;
+                    case HumanBodyBones.RightUpperLeg:
+                    case HumanBodyBones.RightLowerLeg:
+                    case HumanBodyBones.RightFoot:
+                    case HumanBodyBones.RightToes:
+                        return AvatarMaskBodyPart.RightLeg;
+                    case HumanBodyBones.LeftShoulder:
+                    case HumanBodyBones.LeftUpperArm:
+                    case HumanBodyBones.LeftLowerArm:
+                    case HumanBodyBones.LeftHand:
+                        return AvatarMaskBodyPart.LeftArm;
+                    case HumanBodyBones.RightShoulder:
+                    case HumanBodyBones.RightUpperArm:
+                    case HumanBodyBones.RightLowerArm:
+                    case HumanBodyBones.RightHand:
+                        return AvatarMaskBodyPart.RightArm;
+                }
+                return name.StartsWith("Left", StringComparison.Ordinal) ? AvatarMaskBodyPart.LeftFingers : AvatarMaskBodyPart.RightFingers;
+            }
+        }
+
+        // ---------------------------------------------------------------------------------------------------- clips
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        struct Bits
+        {
+            [System.Runtime.InteropServices.FieldOffset(0)] public float value;
+            [System.Runtime.InteropServices.FieldOffset(0)] public int bits;
+        }
+
+        static int BitsOf(float value) => new Bits { value = value }.bits;
+
+        static bool Same(Vector3 a, Vector3 b) => BitsOf(a.x) == BitsOf(b.x) && BitsOf(a.y) == BitsOf(b.y) && BitsOf(a.z) == BitsOf(b.z);
+
+        static bool Same(Quaternion a, Quaternion b) => BitsOf(a.x) == BitsOf(b.x) && BitsOf(a.y) == BitsOf(b.y) && BitsOf(a.z) == BitsOf(b.z) && BitsOf(a.w) == BitsOf(b.w);
+
+        // How many samples a clip has and how many a second: the last at its length, at least LeastRate a second
+        internal static void Frames(AnimationClip clip, out int frames, out float rate)
+        {
+            var least = Mathf.Max(LeastRate, clip.frameRate);
+            var length = clip.length;
+            if (!(length > 0))
+            {
+                frames = 1;
+                rate = least;
+                return;
+            }
+            var steps = Math.Max(1, (int)Math.Ceiling(length * (double)least - 1e-6));
+            frames = steps + 1;
+            rate = (float)(steps / (double)length);
+        }
+
+        // The clip played on an instance of the avatar's model, sampled each frame by Unity's own Animator (a
+        // PlayableGraph of the clip): each bone's local pose, and the root's way from where it started as Unity moves
+        // it by root motion. Written as `<name>.clip` and its row `<name>.purr`
+        static void WriteClip(AnimationClip clip, string name, Skeleton skeleton)
+        {
+            Frames(clip, out var frames, out var rate);
+            var bones = skeleton.paths.Count;
+            var poses = new (Vector3 p, Quaternion r, Vector3 s)[frames, bones];
+            var roots = new (Vector3 p, Quaternion r)[frames];
+            var instance = UnityEngine.Object.Instantiate(skeleton.model);
+            instance.hideFlags = HideFlags.HideAndDontSave;
+            var graph = PlayableGraph.Create("purr: " + clip.name);
+            try
+            {
+                instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                instance.transform.localScale = Vector3.one;
+                var transforms = new Transform[bones];
+                for (var b = 0; b < bones; b++) transforms[b] = instance.transform.Find(skeleton.paths[b]);
+                var animator = instance.GetComponent<Animator>();
+                if (animator == null) animator = instance.AddComponent<Animator>();
+                animator.runtimeAnimatorController = null;
+                animator.avatar = skeleton.avatar;
+                animator.applyRootMotion = true;
+                // Sampling plays the clip: its events would call on a model with nothing to hear them, and Unity says so
+                animator.fireEvents = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.enabled = true;
+                animator.Rebind();
+                graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                var output = AnimationPlayableOutput.Create(graph, "purr", animator);
+                var playable = AnimationClipPlayable.Create(graph, clip);
+                playable.SetApplyFootIK(false);
+                output.SetSourcePlayable(playable);
+                graph.Play();
+                playable.SetTime(0);
+                var at = Vector3.zero;
+                var turned = Quaternion.identity;
+                var step = clip.length > 0 ? clip.length / (double)(frames - 1) : 0;
+                for (var f = 0; f < frames; f++)
+                {
+                    graph.Evaluate(f == 0 ? 0 : (float)step);
+                    // Root motion: this step's, from where the root was, and the root put back there
+                    if (f > 0)
+                    {
+                        at += turned * animator.deltaPosition;
+                        turned = Normalized(turned * animator.deltaRotation);
+                    }
+                    instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                    roots[f] = (at, turned);
+                    for (var b = 0; b < bones; b++)
+                    {
+                        var t = transforms[b];
+                        poses[f, b] = t != null ? (t.localPosition, t.localRotation, t.localScale) : (skeleton.positions[b], skeleton.rotations[b], skeleton.scales[b]);
+                    }
+                }
+            }
+            finally
+            {
+                graph.Destroy();
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+            // A bone gets a track where any sample isn't its rest, bit for bit
+            var trackOf = new int[bones];
+            var tracks = 0;
+            for (var b = 0; b < bones; b++)
+            {
+                var moves = false;
+                for (var f = 0; f < frames && !moves; f++)
+                {
+                    var (p, r, s) = poses[f, b];
+                    moves = !Same(p, skeleton.positions[b]) || !Same(r, skeleton.rotations[b]) || !Same(s, skeleton.scales[b]);
+                }
+                trackOf[b] = moves ? tracks++ : -1;
+            }
+            var rooted = false;
+            foreach (var (p, r) in roots) rooted |= !Same(p, Vector3.zero) || !Same(r, Quaternion.identity);
+            Directory.CreateDirectory(Folder);
+            var file = Path.Combine(Folder, name + ".clip");
+            var written = file + ".tmp";
+            using (var stream = new FileStream(written, FileMode.Create, FileAccess.Write))
+            using (var writer = new BinaryWriter(stream))
+            {
+                writer.Write(Encoding.ASCII.GetBytes("PURRCLIP"));
+                writer.Write(Version);
+                writer.Write((uint)tracks);
+                writer.Write((uint)frames);
+                writer.Write(rooted ? 1u : 0u);
+                for (var f = 0; f < frames; f++)
+                {
+                    for (var b = 0; b < bones; b++)
+                    {
+                        if (trackOf[b] < 0) continue;
+                        var (p, r, s) = poses[f, b];
+                        writer.Write(p.x); writer.Write(p.y); writer.Write(p.z);
+                        writer.Write(r.x); writer.Write(r.y); writer.Write(r.z); writer.Write(r.w);
+                        writer.Write(s.x); writer.Write(s.y); writer.Write(s.z);
+                    }
+                }
+                if (rooted)
+                {
+                    foreach (var (p, r) in roots)
+                    {
+                        writer.Write(p.x); writer.Write(p.y); writer.Write(p.z);
+                        writer.Write(r.x); writer.Write(r.y); writer.Write(r.z); writer.Write(r.w);
+                    }
+                }
+            }
+            if (File.Exists(file)) File.Delete(file);
+            File.Move(written, file);
+            // Its row: its events in their times' order, each its Function's hash
+            var events = new List<AnimationEvent>(AnimationUtility.GetAnimationEvents(clip));
+            var order = new List<int>();
+            for (var i = 0; i < events.Count; i++) order.Add(i);
+            order.Sort((a, b) => events[a].time != events[b].time ? events[a].time.CompareTo(events[b].time) : a.CompareTo(b));
+            var e = new List<string>();
+            var functions = new List<string>();
+            var strings = new List<string>();
+            var objectOn = (string)null;
+            foreach (var i in order)
+            {
+                var ev = events[i];
+                if (ev.objectReferenceParameter != null && objectOn == null) objectOn = ev.functionName ?? "";
+                e.Add($"Animator.ClipEvent {{ time = {Num(ev.time)}, kind = {Int(Animator.StringToHash(ev.functionName ?? ""))}, floatParameter = {Num(ev.floatParameter)}, intParameter = {Int(ev.intParameter)} }}");
+                functions.Add(Text(ev.functionName ?? ""));
+                strings.Add(Text(ev.stringParameter ?? ""));
+            }
+            // An event's Object parameter isn't carried (the match has no Unity objects, and the bake can't see it)
+            if (objectOn != null)
+                Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, clip, "{0}",
+                    $"purr: the clip {clip.name} ({AssetDatabase.GetAssetPath(clip)}) has an event \"{objectOn}\" with an Object parameter, which the match doesn't carry: its event is sent with its Float, Int and String only. Clear the Object in Unity's Animation window, or pass what it names as a String (a name or a path)");
+            var trackList = new List<string>();
+            foreach (var tr in trackOf) trackList.Add(Int(tr));
+            var row = new StringBuilder();
+            row.Append($"asset List<byte> S_{name} = \"animators/{name}.clip\";\n");
+            row.Append($"data Animator.Clip C_{name}\n{{\n");
+            row.Append($"    length = {Num(clip.length)}, loop = {Bool(clip.isLooping)}, rate = {Num(rate)}, frames = {Int(frames)}, tracks = {Int(tracks)},\n");
+            row.Append($"    trackOf = {List(trackList)},\n");
+            row.Append($"    samples = S_{name}, rooted = {Bool(rooted)},\n");
+            row.Append($"    events = {List(e)},\n");
+            row.Append($"    eventFunctions = {List(functions)},\n");
+            row.Append($"    eventStrings = {List(strings)},\n");
+            row.Append($"    hash = {Int(Animator.StringToHash(clip.name))}\n}}\n");
+            File.WriteAllText(Path.Combine(Folder, name + ".purr"), row.ToString());
+        }
+
+        static Quaternion Normalized(Quaternion q)
+        {
+            var length = Mathf.Sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+            return length > 0 ? new Quaternion(q.x / length, q.y / length, q.z / length, q.w / length) : Quaternion.identity;
+        }
+    }
+}
+#endif
