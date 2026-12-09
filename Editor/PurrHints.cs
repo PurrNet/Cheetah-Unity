@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.Compilation;
 using UnityEngine;
 using PurrNet.Simulation.Hints;
 using PurrNet.Simulation.Unity;
@@ -41,11 +42,13 @@ namespace PurrNet.Simulation.Editor
     // counted among what a build says needs fixing (PurrBuild.Messages). Each is an entry of its own: put there by
     // the build that first finds it held, left alone by every build that finds it still held at the same place
     // (so a build says nothing new of it, and one the developer cleared stays cleared), and taken away by the build
-    // that finds it fixed, freed or moved. notes/unity.md, The hints the schedule holds.
+    // that finds it fixed, freed or moved. A Console set to clear itself as Unity compiles loses them all at each
+    // compile, held or not: those are said again after it (CompileBegan). notes/unity/thread-hints.md.
     public static class PurrHints
     {
         const string SaidKey = "PurrNet.Simulation.Hints";            // The hints the Console has entries of, each by its key
         const string MistakesKey = "PurrNet.Simulation.HintMistakes"; // The lowering's mistakes said since the editor opened
+        const string ClearedKey = "PurrNet.Simulation.HintsCleared";  // Unity cleared the Console as a compile began, since they were said
         const char Separator = '\u001e';
 
         static List<PurrHint> held;
@@ -163,7 +166,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         // An entry's own identifier, by which it alone is taken away: of the key's text, the same in every session,
-        // and never the one the build's own messages go by (PurrBuild.ConsoleIdentifier)
+        // and never one the build's own messages go by (PurrBuild.ConsoleIdentifier, WarningsIdentifier)
         internal static int Identifier(string key)
         {
             unchecked
@@ -190,8 +193,33 @@ namespace PurrNet.Simulation.Editor
         static void Loaded()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            CompilationPipeline.compilationStarted += CompileBegan;
+            CompilationPipeline.compilationFinished += CompileEnded;
             if (SessionState.GetString(SaidKey, "").Length == 0) return;
             EditorApplication.delayCall += () => Built(false);
+        }
+
+        // Unity clears the Console as each compile of its own begins where the Console is set to (its Clear menu's
+        // Clear on Recompile, each user's own setting): the entries go with all else there, though their hints hold,
+        // and a hint said once would be gone for good at the first compile. The compile's start says so here, after
+        // the clear (EditorCompilation.CompileScriptsWithSettings makes both), and what still holds is said again
+        // once the compile has ended or the scripts have loaded (Built). Where the Console keeps its entries through
+        // a compile nothing is marked, and one the developer cleared stays cleared. (A player's build compiles too,
+        // and Unity clears nothing for it.) What the build itself said goes the same way (PurrBuild.CompileBegan).
+        internal static void CompileBegan(object compile)
+        {
+            if (SessionState.GetString(SaidKey, "").Length == 0 || BuildPipeline.isBuildingPlayer || !PurrBuild.ClearsOnRecompile) return;
+            SessionState.SetBool(ClearedKey, true);
+        }
+
+        // (after Unity's own messages of the compile; where the scripts load first, their load says them: Loaded)
+        static void CompileEnded(object compile)
+        {
+            if (!SessionState.GetBool(ClearedKey, false)) return;
+            EditorApplication.delayCall += () =>
+            {
+                if (SessionState.GetBool(ClearedKey, false)) Built(false);
+            };
         }
 
         // A build ended: with `built`, the game is the one the hints files and the schedule are of, and the hints
@@ -228,18 +256,31 @@ namespace PurrNet.Simulation.Editor
             }
             var before = new HashSet<string>(Kept(SaidKey));
             var now = new HashSet<string>(entries);
+            // Unity cleared the Console since they were said (CompileBegan): each that still holds is said again,
+            // once (taken away first, should the Console have kept it after all)
+            var cleared = SessionState.GetBool(ClearedKey, false);
+            SessionState.EraseBool(ClearedKey);
             foreach (var entry in before)
             {
-                if (!now.Contains(entry)) PurrBuild.RemoveLocated(Identifier(entry.Substring(0, entry.IndexOf('\n'))));
+                if (cleared || !now.Contains(entry)) PurrBuild.RemoveLocated(Identifier(entry.Substring(0, entry.IndexOf('\n'))));
             }
             foreach (var entry in entries)
             {
-                if (before.Contains(entry)) continue;
-                var hint = held.First(one => entry.StartsWith(Key(one) + "\n", StringComparison.Ordinal));
-                var text = entry.Substring(entry.IndexOf('\n') + 1);
-                if (PurrBuild.LogLocated(text, hint.file, hint.line, hint.column, false, Identifier(Key(hint)))) continue;
+                if (!cleared && before.Contains(entry)) continue;
+                // (the place is the key's: after a load of the scripts no hint is at hand, only what was said)
+                var key = entry.Substring(0, entry.IndexOf('\n'));
+                var text = entry.Substring(key.Length + 1);
+                var place = key.Split(new[] { '|' }, 5); // id|file|line|column|...
+                var file = place.Length > 1 ? place[1] : "";
+                int line = 0, column = 0;
+                if (place.Length > 3)
+                {
+                    int.TryParse(place[2], out line);
+                    int.TryParse(place[3], out column);
+                }
+                if (PurrBuild.LogLocated(text, file, line, column, false, Identifier(key))) continue;
                 // This Unity has no entry with a place that can be taken away: said once, a warning as the entry is
-                Debug.LogFormat(LogType.Warning,LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(hint.file), "{0}", text);
+                Debug.LogFormat(LogType.Warning,LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(file), "{0}", text);
             }
             SessionState.SetString(SaidKey, string.Join(Separator.ToString(), entries));
             Mistakes();

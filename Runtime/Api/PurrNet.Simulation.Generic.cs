@@ -24,7 +24,7 @@ namespace PurrNet.Simulation
     /// A handler may wait: as a coroutine (<c>IEnumerator</c>) or as <c>async PurrTask</c>.
     /// </para>
     /// </summary>
-    [AttributeUsage(AttributeTargets.Method)]
+    [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse]
     public sealed class OnAttribute<T> : Attribute where T : struct, IEvent { }
 
     /// <summary>

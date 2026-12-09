@@ -61,9 +61,10 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> networkOutFn;
         delegate* unmanaged[Cdecl]<uint> abiFn;
         delegate* unmanaged[Cdecl]<IntPtr> builtByFn;
+        delegate* unmanaged[Cdecl]<IntPtr, void> reloadCheckFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 44;
+        public const uint Abi = 45;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -288,13 +289,15 @@ namespace PurrNet.Simulation.Unity
             networkInFn =(delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint>)Find("purr_embed_network_in");
             networkOutFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_network_out");
             builtByFn = (delegate* unmanaged[Cdecl]<IntPtr>)Find("purr_embed_built_by");
+            reloadCheckFn = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_reload_check");
             if (createFn == null || destroyFn == null || frameFn == null || statusFn == null || requestFn == null || backgroundFn == null
                 || viewFn == null || schemaFn == null || commandFn == null
                 || travelFn == null || travelKeepFn == null || pauseFn == null || stepFn == null || showFn == null
                 || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null
                 || localObjectFn == null || localValueFn == null || checkpointSaveFn == null || checkpointGoFn == null
                 || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
-                || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null || builtByFn == null)
+                || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null
+                || builtByFn == null || reloadCheckFn == null)
             {
                 Debug.LogError($"Purr: {LibraryName} lacks some of purr/embed.h's functions: rebuild it with this purr.");
                 return false;
@@ -312,6 +315,7 @@ namespace PurrNet.Simulation.Unity
 #if UNITY_WEBGL && !UNITY_EDITOR
         internal IntPtr Create(PurrEmbedDesc* desc) => PurrWebCreate(desc);
         public void Destroy(IntPtr embed) => PurrWebDestroy();
+        public void ReloadCheck(IntPtr embed) { }
         public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
             PurrWebFrame(seconds, input, sizeof(PurrEmbedInput), width, height);
         public void Status(IntPtr embed, PurrEmbedStatus* status) => PurrWebStatus(status, sizeof(PurrEmbedStatus));
@@ -404,6 +408,7 @@ namespace PurrNet.Simulation.Unity
 #elif PURR_LINKED
         internal IntPtr Create(PurrEmbedDesc* desc) => purr_embed_create(desc);
         public void Destroy(IntPtr embed) => purr_embed_destroy(embed);
+        public void ReloadCheck(IntPtr embed) { }
         public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
             purr_embed_frame(embed, seconds, input, width, height);
         public void Status(IntPtr embed, PurrEmbedStatus* status) => purr_embed_status_of(embed, status);
@@ -505,6 +510,7 @@ namespace PurrNet.Simulation.Unity
 #else
         internal IntPtr Create(PurrEmbedDesc* desc) => createFn(desc);
         public void Destroy(IntPtr embed) => destroyFn(embed);
+        public void ReloadCheck(IntPtr embed) => reloadCheckFn(embed);
         public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
             frameFn(embed, seconds, input, width, height);
         public void Status(IntPtr embed, PurrEmbedStatus* status) => statusFn(embed, status);

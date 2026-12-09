@@ -35,9 +35,12 @@ namespace PurrNet.Simulation
     /// <c>[Simulate, After(Stages.Physics)]</c>; after another class's tick, <c>[Simulate, After&lt;Player&gt;]</c>.
     /// </para>
     /// </summary>
-    [AttributeUsage(AttributeTargets.Method)] public sealed class SimulateAttribute : Attribute { }
+    [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class SimulateAttribute : Attribute { }
 
-    [AttributeUsage(AttributeTargets.Method)] public sealed class ViewAttribute : Attribute { }
+    // Simulate, View, On<T> and Command hand their method to the simulation, which calls it: JetBrains' mark (in Unity's
+    // UnityEngine.CoreModule) tells Rider so, so it isn't shown unused; the analyzer's UnusedSuppressor tells Visual Studio's
+    // and VS Code's IDE0051 the same.
+    [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class ViewAttribute : Attribute { }
 
     /// <summary>Built-in simulation events, handled with <c>[On&lt;Events.Spawned&gt;]</c>.</summary>
     public static partial class Events

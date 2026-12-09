@@ -45,6 +45,8 @@ namespace PurrNet.Simulation.Editor
         const string PlayKey = "PurrNet.Simulation.Play";         // Play waits for that C# to compile
         const string StateKey = "PurrNet.Simulation.BuildState";  // How the last build went, in a line
         const string HeldKey = "PurrNet.Simulation.ScriptsHeld";  // Unity's script reload is held, by this, until Play ends
+        const string SaidKey = "PurrNet.Simulation.Said";         // What a clear of the Console takes of the last build's: its warnings, as purr said them
+        const string ClearedKey = "PurrNet.Simulation.SaidCleared"; // Unity cleared the Console of them as a compile began
         const char Separator = '\u001e';
         const string TaskName = "PurrNet Simulation";
 
@@ -77,12 +79,19 @@ namespace PurrNet.Simulation.Editor
             EditorApplication.playModeStateChanged += BeforePlay;
             // A compile that loads nothing afterwards (the scripts' reload is put off while the game plays, by
             // Unity's own setting) still wrote the game's C# as the simulation runs it
-            UnityEditor.Compilation.CompilationPipeline.compilationStarted += _ => unityCompiles = true;
+            UnityEditor.Compilation.CompilationPipeline.compilationStarted += _ =>
+            {
+                unityCompiles = true;
+                CompileBegan();
+            };
             UnityEditor.Compilation.CompilationPipeline.compilationFinished += _ =>
             {
                 unityCompiles = false;
                 Changed(false);
+                // (after Unity's own messages of the compile; where the scripts load first, their load says it, below)
+                if (SessionState.GetBool(ClearedKey, false)) EditorApplication.delayCall += SayAgain;
             };
+            if (SessionState.GetBool(ClearedKey, false)) EditorApplication.delayCall += SayAgain;
             // The scripts were compiled, or the editor opened: either may have changed what the game is
             due = true;
             // A hold that outlived its Play (the editor's scripts were loaded again some way this doesn't know of)
@@ -161,6 +170,20 @@ namespace PurrNet.Simulation.Editor
             dueAt = EditorApplication.timeSinceStartup;
         }
 
+        // Called right after PurrLive finishes lowering a script in Play: PurrLive already waited for edits to settle,
+        // so start the purr build immediately without waiting through a second debounce.
+        internal static void ChangedNow()
+        {
+            due = true;
+            dueAt = 0;
+            if (process == null && EditorApplication.isPlaying && !leavingPlay && PurrSettings.instance.buildWhilePlaying
+                && !EditorApplication.isUpdating && !unityCompiles && !PurrToolchain.Coming() && !PurrLive.Compiling)
+            {
+                due = false;
+                if (Stale() && PurrLive.Fits()) Start();
+            }
+        }
+
         /// <summary>
         /// Builds the game now, and returns once it is built: false where it has errors, which the Console says.
         /// </summary>
@@ -230,7 +253,7 @@ namespace PurrNet.Simulation.Editor
                 if (leavingPlay || !PurrSettings.instance.buildWhilePlaying) return;
                 // A script that changed is lowered first (PurrLive), where Unity leaves its compile for Play's end
                 if (PurrLive.Update()) return;
-                if (!due || EditorApplication.timeSinceStartup - dueAt < 0.3) return;
+                if (!due || EditorApplication.timeSinceStartup - dueAt < 0.05) return;
                 due = false;
                 // ...and nothing is built of C# that changed more than the loaded scripts can go on with
                 if (Stale() && PurrLive.Fits()) Start();
@@ -249,7 +272,7 @@ namespace PurrNet.Simulation.Editor
                 EditorApplication.isPlaying = true;
                 return;
             }
-            if (!due || EditorApplication.timeSinceStartup - dueAt < 0.3) return;
+            if (!due || EditorApplication.timeSinceStartup - dueAt < 0.1) return;
             due = false;
             if (!PurrSettings.instance.buildWhileEditing) return;
             Unsaved();
@@ -268,7 +291,8 @@ namespace PurrNet.Simulation.Editor
         {
             if (!SessionState.GetBool(RefreshKey, false)) return;
             SessionState.EraseBool(RefreshKey);
-            UnityEditor.PackageManager.Client.Resolve(); // The package is new to the project the first time
+            if (UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/dev.purrnet.simulation.generated/package.json") == null)
+                UnityEditor.PackageManager.Client.Resolve(); // Only when the package is new to the project
             AssetDatabase.Refresh();
         }
 
@@ -382,7 +406,12 @@ namespace PurrNet.Simulation.Editor
             Array.Sort(files, StringComparer.Ordinal);
             foreach (var file in files)
             {
-                if (file.EndsWith(".meta", StringComparison.Ordinal)) continue; // Unity's own
+                // Only files Unity compiles or resolves as a package need a refresh/compile: schema.json and
+                // components.json are purr's own records and must not trigger a Unity refresh or domain reload.
+                if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    && !file.EndsWith(".asmdef", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(Path.GetFileName(file), "package.json", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 var info = new FileInfo(file);
                 text.Append(file).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
             }
@@ -497,7 +526,11 @@ namespace PurrNet.Simulation.Editor
             var generated = GeneratedStamp() != generatedBefore;
             if (generated) SessionState.SetBool(RefreshKey, true);
             if (!unsaid) Ended(building, lines, code);
-            if (!unsaid && EditorApplication.isPlaying && !leavingPlay) EndedInPlay(generated);
+            if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
+            {
+                if (code == 0) PurrRunner.CheckBuild();
+                EndedInPlay(generated);
+            }
             // A mesh of a MeshCollider the build named and found no export of is exported now, and the game built once
             // more with it: at once where a build is waited for (Now, Play), and otherwise as a change is (PurrMeshes)
             if (!unsaid)
@@ -631,11 +664,26 @@ namespace PurrNet.Simulation.Editor
 
         // The Console is the user's: only what needs fixing goes there (owner: "No logs should come unless they are
         // useful"). The last build's entries go as this one's come, so each is there once. `again`: the same ones,
-        // said again as Play is refused.
-        static void Say(IList<string> said, bool again)
+        // said again as Play is refused. `lost`: those of them a clear of the Console took, put back where Unity's
+        // compile cleared it (SayAgain): the Console's entries alone, nothing new among what the build said (Messages).
+        static void Say(IList<string> said, bool again, bool lost = false)
         {
-            RemoveLocated();
-            messages.Clear();
+            // An error's entry stays through a clear of the Console, as a C# error's does, and a warning's goes: the
+            // warnings have an identifier of their own, by which they alone are taken away and put back
+            if (!lost) RemoveLocated();
+            RemoveLocated(WarningsIdentifier);
+            SessionState.EraseBool(ClearedKey); // What the Console has of the build is what is said here
+            if (!lost)
+            {
+                messages.Clear();
+                // What a clear takes: the warnings, and the errors too where they went in as ordinary logs
+                var taken = new List<string>();
+                foreach (var entry in said)
+                {
+                    if (entry.Length > 0 && (!LocatedConsole || KindOf(entry) != Kind.Error)) taken.Add(entry);
+                }
+                SessionState.SetString(SaidKey, string.Join(Separator.ToString(), taken));
+            }
             foreach (var entry in said)
             {
                 if (entry.Length == 0) continue;
@@ -644,20 +692,22 @@ namespace PurrNet.Simulation.Editor
                 var error = kind == Kind.Error;
                 var context = Locate(ref message, out var file, out var line, out var column);
                 if (error && PurrRequirements.Answers(message)) message += "\n(" + PurrRequirements.Offer + ")";
-                messages.Add(new PurrMessage { text = message, error = error, file = file, line = line, column = column });
+                if (!lost) messages.Add(new PurrMessage { text = message, error = error, file = file, line = line, column = column });
                 if (!message.StartsWith("purr: ", StringComparison.Ordinal)) message = "purr: " + message;
                 // One naming no file goes in as a compiler message too, with none, so the next build takes it away
-                if (LogLocated(message, file ?? "", line, column, error)) continue;
+                if (LogLocated(message, file ?? "", line, column, error, error ? ConsoleIdentifier : WarningsIdentifier)) continue;
                 Debug.LogFormat(error ? LogType.Error : LogType.Warning, LogOption.NoStacktrace, context, "{0}", message);
             }
             if (again) Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}", "purr: the game has errors: fix them before Play (they're above)");
         }
 
         // Unity's own compiler messages (internal, through reflection): an entry with a file and line of its own, as
-        // a C# error's has, which is what a double click opens. Ours go by our identifier, so a build takes the last
+        // a C# error's has, which is what a double click opens. Ours go by our identifiers, so a build takes the last
         // one's away. Where this Unity hasn't them, purr's go in as ordinary logs. (That the entries are made this way
-        // is tested; what a click and the Console's Clear do with them was never seen, as no test opens a window.)
-        internal const int ConsoleIdentifier = 0x70757272; // "purr"
+        // is tested, and that the Console's own clear leaves an error's entry and takes a warning's; what a click does
+        // with them was never seen, as no test opens a window.)
+        internal const int ConsoleIdentifier = 0x70757272;  // "purr": a build's errors
+        internal const int WarningsIdentifier = 0x70757277; // "purw": a build's warnings
         const System.Reflection.BindingFlags Internal =
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
         static readonly System.Reflection.MethodInfo compilerMessage = typeof(Debug).GetMethod("LogCompilerMessage", Internal);
@@ -697,6 +747,58 @@ namespace PurrNet.Simulation.Editor
             {
                 // This Unity's differs: they stay
             }
+        }
+
+        static System.Reflection.PropertyInfo consoleFlags;
+        static int clearOnRecompile = -1;
+
+        // Whether the Console clears itself as a compile of Unity's begins (its Clear menu's Clear on Recompile, each
+        // user's own setting): its own flags, as its window reads them (UnityEditor.LogEntries.consoleFlags and
+        // ConsoleWindow.ConsoleFlags, internal). Read, never written. Where this Unity has not these it is taken not
+        // to, and an entry is said once as ever.
+        internal static bool ClearsOnRecompile
+        {
+            get
+            {
+                try
+                {
+                    if (clearOnRecompile < 0)
+                    {
+                        var editor = typeof(EditorWindow).Assembly;
+                        var flags = editor.GetType("UnityEditor.ConsoleWindow+ConsoleFlags");
+                        consoleFlags = editor.GetType("UnityEditor.LogEntries")?.GetProperty("consoleFlags", Internal);
+                        clearOnRecompile = flags != null && Enum.IsDefined(flags, "ClearOnRecompile") ? Convert.ToInt32(Enum.Parse(flags, "ClearOnRecompile")) : 0;
+                    }
+                    return consoleFlags != null && (Convert.ToInt32(consoleFlags.GetValue(null)) & clearOnRecompile) != 0;
+                }
+                catch (Exception)
+                {
+                    clearOnRecompile = 0;
+                    return false;
+                }
+            }
+        }
+
+        // Unity clears such a Console as each compile of its own begins, and the warnings the last build said go with
+        // all else there, though they hold: one of a `.purr` file or a prefab would be gone until the next build, and
+        // a compile that writes the same Purr again starts none. (Its errors stay: a clear leaves a compiler error's
+        // entry.) The compile's start says so here, after the clear (EditorCompilation.CompileScriptsWithSettings
+        // makes both), and they are said again once the compile has ended or the scripts have loaded (SayAgain).
+        // Where the Console keeps its entries through a compile nothing is marked, and what the developer cleared
+        // stays cleared until the next build. (A player's build compiles too, and Unity clears nothing for it.) The
+        // thread hints, which are warnings there, go the same way (PurrHints.CompileBegan).
+        internal static void CompileBegan()
+        {
+            if (SessionState.GetString(SaidKey, "").Length == 0 || BuildPipeline.isBuildingPlayer || !ClearsOnRecompile) return;
+            SessionState.SetBool(ClearedKey, true);
+        }
+
+        // ...each once, at its file and line as the lowering's map has them now. A build that ended meanwhile said its
+        // own, which is what the Console has (Say).
+        internal static void SayAgain()
+        {
+            if (!SessionState.GetBool(ClearedKey, false)) return;
+            Say(SessionState.GetString(SaidKey, "").Split(Separator), false, true);
         }
 
         // A line may come without its column (the bake's of an Input Manager's name: the facts give no column)

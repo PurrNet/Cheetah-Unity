@@ -9,7 +9,7 @@ namespace PurrNet.Simulation
 {
     // ---- What a method is ----
 
-    [AttributeUsage(AttributeTargets.Method)] public sealed class CommandAttribute : Attribute { }
+    [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class CommandAttribute : Attribute { }
 
     // The player a command came from: `[Sender] PlayerID sender`.
     [AttributeUsage(AttributeTargets.Parameter)] public sealed class SenderAttribute : Attribute { }

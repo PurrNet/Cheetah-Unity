@@ -69,6 +69,14 @@ namespace PurrNet.Simulation.Editor
             if (!failing || EditorApplication.timeSinceStartup - lookedAt < 1) return;
             lookedAt = EditorApplication.timeSinceStartup;
             if (EditorApplication.isCompiling || EditorApplication.isUpdating || PurrBuild.Building || PurrBuild.GeneratedWaits) return;
+            // Unity's last compile failed nowhere, so the folder compiles: written back as it last compiled it was
+            // taken from Unity's build cache, which no assemblyCompilationFinished says, and the scripts' load that
+            // would say it (the constructor) is still to come where Play or another tool holds it
+            if (!EditorUtility.scriptCompilationFailed)
+            {
+                Compiles();
+                return;
+            }
             var file = SessionState.GetString(FileKey, "");
             if (!Purrs(file))
             {

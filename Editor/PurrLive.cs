@@ -406,8 +406,9 @@ namespace PurrNet.Simulation.Editor
                 return false;
             }
             // The game's build waits for a script that changed to be lowered: a .purr file saved with it goes in the
-            // same build, not one before
-            if (EditorApplication.timeSinceStartup - pendingAt < 0.3) return true;
+            // same build, not one before. Unity's AssetPostprocessor already batches imported files; 50 ms catches
+            // back-to-back saves without adding noticeable latency.
+            if (EditorApplication.timeSinceStartup - pendingAt < 0.05) return true;
             string next = null;
             foreach (var assembly in pending)
             {
@@ -510,16 +511,20 @@ namespace PurrNet.Simulation.Editor
             var from = Path.Combine(Project, response.Groups["path"].Value);
             var live = Path.Combine(Project, "Library", "Purr", "live");
             Directory.CreateDirectory(live);
-            // The same compile, its DLL written where nothing loads it
+            // The same compile, its DLL written where nothing loads it, with no PDB emitted
             var text = new StringBuilder();
             var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var line in File.ReadAllLines(from))
             {
-                if (line.StartsWith("-refout:", StringComparison.Ordinal)) continue;
+                if (line.StartsWith("-refout:", StringComparison.Ordinal)
+                    || line.StartsWith("-pdb:", StringComparison.Ordinal)
+                    || line.StartsWith("-debug:", StringComparison.Ordinal)
+                    || line == "-debug" || line == "-debug+") continue;
                 if (line.StartsWith("-out:", StringComparison.Ordinal)) text.Append($"-out:\"Library/Purr/live/{assembly}.dll\"\n");
                 else text.Append(line).Append('\n');
                 if (line.Length > 2 && line[0] == '"') listed.Add(line.Trim('"').Replace('\\', '/'));
             }
+            text.Append("-debug-\n");
             // A script Unity's compile hasn't listed yet is in none of this: it waits for Unity's own
             if (scripts.TryGetValue(assembly, out var changed))
             {
@@ -532,7 +537,13 @@ namespace PurrNet.Simulation.Editor
                 }
             }
             File.WriteAllText(Path.Combine(live, assembly + ".rsp"), text.ToString());
-            action = action.Remove(response.Index, response.Length).Insert(response.Index, $"\"@Library/Purr/live/{assembly}.rsp\"");
+            // Keep Roslyn's compiler server (VBCSCompiler) warm across edits so a 1-script edit takes ~80 ms instead
+            // of cold-starting .NET + JITing Roslyn and the analyzer (~1 s). Keyed to this editor version so two Unity
+            // versions never collide on one pipe.
+            var sharedFlag = action.IndexOf("-shared", StringComparison.OrdinalIgnoreCase) >= 0 || action.IndexOf("/shared", StringComparison.OrdinalIgnoreCase) >= 0
+                ? ""
+                : $"-shared:purr-live-{Hash128.Compute(Application.unityVersion + "|" + action.Substring(0, response.Index)).ToString().Substring(0, 12)} ";
+            action = action.Remove(response.Index, response.Length).Insert(response.Index, $"{sharedFlag}\"@Library/Purr/live/{assembly}.rsp\"");
             // "program" its arguments
             string program, arguments;
             if (action.StartsWith("\"", StringComparison.Ordinal))
@@ -676,7 +687,7 @@ namespace PurrNet.Simulation.Editor
             {
                 File.WriteAllText(Mark, "Library/Purr/csharp has C# lowered while a match played, outside Unity's own compile: put back when Play ends (PurrLive.cs)");
             }
-            PurrBuild.Changed(false);
+            PurrBuild.ChangedNow();
         }
 
         // Play ends: what waits is Unity's to compile and load now

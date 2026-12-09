@@ -90,6 +90,14 @@ namespace PurrNet.Simulation.Unity
         [HideInInspector] public string map = "";
 
         public static PurrRunner Current { get; private set; }
+        static bool checkBuildRequested;
+
+        // Called by the editor when a build finishes while a match plays, so the embed picks up the new library on the
+        // very next frame instead of waiting for its tenth-of-a-second poll.
+        internal static void CheckBuild()
+        {
+            if (Current != null) checkBuildRequested = true;
+        }
 
         // What the game's own classes on an entity's GameObject are told, through PurrNet.Simulation.Runtime.CSharp
         // (PurrIdentities): this assembly doesn't reference the API a simulated class derives from. Each but the
@@ -1164,6 +1172,11 @@ namespace PurrNet.Simulation.Unity
                 networkMarker.End();
             }
             frameMarker.Begin();
+            if (checkBuildRequested)
+            {
+                checkBuildRequested = false;
+                library.ReloadCheck(embed);
+            }
             fixed (PurrEmbedInput* p = &input)
             {
                 library.Frame(embed, seconds, p, width, height);
