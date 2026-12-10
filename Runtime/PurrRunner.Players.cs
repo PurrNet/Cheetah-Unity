@@ -48,13 +48,13 @@ namespace PurrNet.Simulation.Unity
                 ownerSchema = Schema;
                 ownerType = Schema.TypeIndex("Owner");
                 var field = ownerType >= 0 ? Schema.Type(ownerType).Field("player") : null;
-                ownerAt = field != null && field.size >= 4 ? (int)field.offset : -1;
+                ownerAt = field != null && field.size >= 4 && field.offset + 4 <= Schema.Type(ownerType).size ? (int)field.offset : -1;
             }
             if (ownerType < 0 || ownerAt < 0 || !Ask(ownerType)) return 0;
             var row = Row(ownerType, entity);
             if (row < 0) return 0;
-            var bytes = Packet.Row((uint)ownerType, row, out var size);
-            return bytes != null && ownerAt + 4 <= size ? *(uint*)(bytes + ownerAt) : 0;
+            var bytes = Packet.Row((uint)ownerType, row, out _);
+            return bytes != null ? *(uint*)(bytes + ownerAt) : 0;
         }
 
         PurrSchema ownerSchema;

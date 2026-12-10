@@ -28,6 +28,8 @@ namespace PurrNet.Simulation.Unity
             PurrRunner.AfterViews = Late;
             PurrAnimator.OnDisabled = ReleaseBones;
             laid = null;
+            aimedEntities = Array.Empty<PurrEntityId>();
+            aimedAnimators = Array.Empty<PurrAnimator>();
         }
 
         static void ReleaseBones(PurrAnimator a)
@@ -59,8 +61,8 @@ namespace PurrNet.Simulation.Unity
             internal int Keys, KeySize, KeyHash, KeyPath, KeyLayer;
             // This machine's goals (Animated.viewIK), which the frame's plain C# sets: -1 where they aren't laid out
             // as the package's IK, IKGoal and LookAt are
-            internal int ViewIK = -1, Goals, GoalSize, GoalBone, GoalPosition, GoalPositionWeight, GoalRotation, GoalRotationWeight, GoalHint, GoalHintWeight;
-            internal int Look, LookPosition, LookWeight, LookBody, LookHead, LookEyes, LookClamp;
+            internal int ViewIK = -1, ViewIKSize, Goals, GoalSize, GoalBone, GoalPosition, GoalPositionWeight, GoalRotation, GoalRotationWeight, GoalHint, GoalHintWeight;
+            internal int Look, LookPosition, LookWeight, LookBody, LookHead, LookEyes, LookClamp, LookHeadBone;
         }
 
         static Laid laid;
@@ -144,9 +146,11 @@ namespace PurrNet.Simulation.Unity
                 && Plain(laidLook, "position", "float3", 12, out l.LookPosition) && Plain(laidLook, "weight", "float", 4, out l.LookWeight)
                 && Plain(laidLook, "bodyWeight", "float", 4, out l.LookBody) && Plain(laidLook, "headWeight", "float", 4, out l.LookHead)
                 && Plain(laidLook, "eyesWeight", "float", 4, out l.LookEyes) && Plain(laidLook, "clampWeight", "float", 4, out l.LookClamp)
+                && Plain(laidLook, "head", "int", 4, out l.LookHeadBone)
                 && ik.offset + laidIK.size <= local.size && look.offset + laidLook.size <= laidIK.size)
             {
                 l.ViewIK = (int)ik.offset;
+                l.ViewIKSize = (int)laidIK.size;
                 l.Look = (int)look.offset;
             }
             return l;
@@ -209,6 +213,12 @@ namespace PurrNet.Simulation.Unity
             var poses = packet.List(*(uint*)(local + l.Pose), (uint)l.PoseSize, out var count);
             if (poses == null || count == 0) return -1;
             var bones = Bones(a, runner, packet, local, l, count);
+            ApplyPose(a, bones, poses, count, l);
+            return count;
+        }
+
+        static void ApplyPose(PurrAnimator a, Transform[] bones, byte* poses, int count, Laid l)
+        {
             var need = count * 10;
             var primed = a.PosePrimed && a.PoseBits != null && a.PoseBits.Length == need;
             if (!primed && (a.PoseBits == null || a.PoseBits.Length != need)) a.PoseBits = new uint[need];
@@ -240,16 +250,18 @@ namespace PurrNet.Simulation.Unity
                 }
             }
             a.PosePrimed = true;
-            return count;
         }
 
         /// <summary>How many PurrAnimators the last frame's plain C# goals were solved for, the same frame.</summary>
         internal static int AnimatorsAimed;
 
-        // Each frame once its views ran: the IK goals their plain C# set (PurrAnimator.SetIKPosition...) written into
-        // each one's Animated.viewIK, the game's [Embed] views run on them (the package's ShownIK, which solves them on
-        // the pose shown: purr_embed_late_views), and those objects' bones set to the pose that made. Nothing where none
-        // set any.
+        static PurrEntityId[] aimedEntities = Array.Empty<PurrEntityId>();
+        static PurrAnimator[] aimedAnimators = Array.Empty<PurrAnimator>();
+
+        // Each frame once its views ran: the IK goals their plain C# set (PurrAnimator.SetIKPosition...) written directly
+        // into each one's Animated.viewIK (purr_embed_local_field), the game's [Embed] views run only on those entities
+        // without rebuilding the frame's view packet (purr_embed_late_views), and only those animators' poses read back
+        // (purr_embed_read_local_field) and applied. Nothing where none set any.
         static void Late(PurrRunner runner)
         {
             AnimatorsAimed = 0;
@@ -263,9 +275,10 @@ namespace PurrNet.Simulation.Unity
                 if (a == null) continue;
                 var view = EntityOf(a);
                 if (view == null || view.Runner != runner || view.Row < 0) continue;
-                var bytes = runner.LocalBegin(l.Local, view.Row);
-                if (bytes == null) continue;
-                var ik = bytes + l.ViewIK;
+                var ik = runner.LocalFieldBegin(l.ViewIKSize);
+                if (ik == null) continue;
+                // LookAt.head defaults to -1 (humanoid Head); BeginField zeroes the buffer
+                *(int*)(ik + l.Look + l.LookHeadBone) = -1;
                 if (a.GoalCount > 0)
                 {
                     var handle = runner.LocalReserve(a.GoalCount * l.GoalSize, out var at);
@@ -293,15 +306,47 @@ namespace PurrNet.Simulation.Unity
                     *(float*)(look + l.LookEyes) = a.Look.EyesWeight;
                     *(float*)(look + l.LookClamp) = a.Look.ClampWeight;
                 }
-                if (runner.LocalSend(l.Local, view.Entity.Birth, view.Entity.Lineage)) wrote++;
-            }
-            if (wrote > 0 && runner.LateViews())
-            {
-                for (var i = 0; i < aiming.Count; i++)
+                if (runner.LocalFieldSend(l.Local, l.ViewIK, view.Entity.Birth, view.Entity.Lineage, markWritten: false))
                 {
-                    var a = aiming[i];
-                    if (a != null && Pose(runner, l, a) >= 0) AnimatorsAimed++;
+                    if (wrote >= aimedEntities.Length)
+                    {
+                        var next = System.Math.Max(wrote + 1, aimedEntities.Length * 2);
+                        Array.Resize(ref aimedEntities, next);
+                        Array.Resize(ref aimedAnimators, next);
+                    }
+                    aimedEntities[wrote] = view.Entity.Id;
+                    aimedAnimators[wrote] = a;
+                    wrote++;
                 }
+            }
+            if (wrote > 0)
+            {
+                fixed (PurrEntityId* ids = aimedEntities)
+                {
+                    if (runner.LateViews(ids, (uint)wrote))
+                    {
+                        for (var i = 0; i < wrote; i++)
+                        {
+                            var a = aimedAnimators[i];
+                            var id = aimedEntities[i];
+                            var poses = runner.ReadLocalField(l.Local, l.Pose, id.birth, id.lineage, out var size);
+                            var count = poses != null ? (int)(size / (uint)l.PoseSize) : 0;
+                            if (count <= 0) continue;
+                            var bones = a.Bones;
+                            if (bones == null || bones.Length != count)
+                            {
+                                var view = EntityOf(a);
+                                var row = view != null && view.Row >= 0 ? runner.RowOf(l.Local, view.Row) : -1;
+                                var local = row >= 0 ? runner.Packet.Row((uint)l.Local, row, out _, true) : null;
+                                if (local == null) continue;
+                                bones = Bones(a, runner, runner.Packet, local, l, count);
+                            }
+                            ApplyPose(a, bones, poses, count, l);
+                            AnimatorsAimed++;
+                        }
+                    }
+                }
+                for (var i = 0; i < wrote; i++) aimedAnimators[i] = null;
             }
             // Only drop goals that belonged to this runner (or objects with no runner / destroyed), so another runner's
             // queued goals in the same frame stay intact

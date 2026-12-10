@@ -32,7 +32,7 @@ namespace PurrNet.Simulation.Unity
 
         // A job is worth scheduling from this many moved objects and a quarter of those it holds (it looks at each
         // one it holds, and a thousand objects are written no faster by a job than by the main thread; measured:
-        // notes/optimize-later/unity-frame.md); the array is made once this many frames were placed without going
+        // notes/speed/unity-frame.md); the array is made once this many frames were placed without going
         // through every object, twice as many each time one was let go younger than `JobLives` frames, up to
         // `JobLong`; and an object that first moved after it was made is put in it, this many a frame at most
         const int JobFew = 1000, JobSettled = 4, JobLives = 16, JobLong = 512, JobAdds = 512;

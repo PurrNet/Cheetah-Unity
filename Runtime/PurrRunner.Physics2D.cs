@@ -148,7 +148,7 @@ namespace PurrNet.Simulation.Unity
         internal Vector2 Position, Velocity;
         internal float Angle, Spin, GravityScale, LinearDamping, AngularDamping;
         internal int Type; // Box2D.BodyType: Static, Kinematic, Dynamic
-        internal bool Asleep, Paused;
+        internal bool Asleep, Paused, Rewind;
     }
 
     // ...and one of its 2D joints, as plain C# reads it through the joint's component (PurrRunner.Joint2DOf): the
@@ -170,7 +170,7 @@ namespace PurrNet.Simulation.Unity
         // the type from the match from then on, so a game no plain C# reads a 2D body or joint of pays nothing for it.
         PurrSchema body2DSchema;
         int body2DType = -1, body2DPosition, body2DAngle, body2DVelocity, body2DSpin, body2DKind, body2DKindSize, body2DGravity,
-            body2DLinearDamping, body2DAngularDamping, body2DAsleep, body2DPaused;
+            body2DLinearDamping, body2DAngularDamping, body2DAsleep, body2DPaused, body2DRewind;
         int joint2DType = -1, joint2DA, joint2DB, joint2DAnchorA, joint2DAnchorB, joint2DAngleA, joint2DAngleB, joint2DEnabled,
             joint2DForce, joint2DTorque;
         int distance2DType = -1, distance2DSpring, distance2DLimit, distance2DMin, distance2DMax;
@@ -202,6 +202,7 @@ namespace PurrNet.Simulation.Unity
             body.AngularDamping = *(float*)(at + body2DAngularDamping);
             body.Asleep = at[body2DAsleep] != 0;
             body.Paused = at[body2DPaused] != 0;
+            body.Rewind = at[body2DRewind] != 0;
             return true;
         }
 
@@ -300,7 +301,7 @@ namespace PurrNet.Simulation.Unity
                 || !Laid("velocity", "float2", 8, out body2DVelocity) || !Laid("spin", "float", 4, out body2DSpin)
                 || !Laid("gravityScale", "float", 4, out body2DGravity) || !Laid("linearDamping", "float", 4, out body2DLinearDamping)
                 || !Laid("angularDamping", "float", 4, out body2DAngularDamping) || !Laid("asleep", "bool", 1, out body2DAsleep)
-                || !Laid("paused", "bool", 1, out body2DPaused))
+                || !Laid("paused", "bool", 1, out body2DPaused) || !Laid("rewind", "bool", 1, out body2DRewind))
                 return;
             body2DType = index;
             index = Schema.TypeIndex("Box2D.Joint");

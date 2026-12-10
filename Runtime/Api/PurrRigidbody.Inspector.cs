@@ -14,12 +14,13 @@ namespace PurrNet.Simulation
     {
         static readonly GUIContent AutomaticCenterOfMass = new GUIContent("Automatic Center Of Mass", "The center of mass is worked out from the object's colliders. Off, it is where Center Of Mass says, in the object's own space.");
         static readonly GUIContent Constraints = new GUIContent("Constraints", "What the simulation's physics never moves the body along, and never turns it about.");
+        static readonly GUIContent Rewind = new GUIContent("Rewind", "Keep this body's collider history for lag-compensated PurrPhysics.Rewind queries (requires [assembly: Settings(maxRewind = ...)]).");
         static readonly GUIContent FreezePosition = new GUIContent("Freeze Position");
         static readonly GUIContent FreezeRotation = new GUIContent("Freeze Rotation");
         static readonly string[] Axes = { "X", "Y", "Z" };
         static bool constraintsOpen;
 
-        SerializedProperty mass, linearDamping, angularDamping, implicitCom, centerOfMass, useGravity, isKinematic, collisionDetection, constraints;
+        SerializedProperty mass, linearDamping, angularDamping, implicitCom, centerOfMass, useGravity, isKinematic, collisionDetection, constraints, rewind;
 
         void OnEnable()
         {
@@ -32,6 +33,7 @@ namespace PurrNet.Simulation
             isKinematic = serializedObject.FindProperty("m_IsKinematic");
             collisionDetection = serializedObject.FindProperty("m_CollisionDetection");
             constraints = serializedObject.FindProperty("m_Constraints");
+            rewind = serializedObject.FindProperty("m_Rewind");
         }
 
         public override void OnInspectorGUI()
@@ -58,6 +60,7 @@ namespace PurrNet.Simulation
                 Axis(FreezeRotation, (int)RigidbodyConstraints.FreezeRotationX);
                 EditorGUI.indentLevel--;
             }
+            EditorGUILayout.PropertyField(rewind, Rewind);
             serializedObject.ApplyModifiedProperties();
         }
 

@@ -27,6 +27,11 @@ namespace PurrNet.Simulation
         // of one answers from (IdentityWeave.Get). One array for the object's classes, made anew when one is added.
         [NonSerialized] internal SimulatedIdentity[] beside;
 
+        // The package's components on this object a [View] or [On, Local] of this class is handed (its PurrRigidbody,
+        // PurrRigidbody2D or PurrAnimator: IdentityWeave.Own), each found once and kept: the object keeps them while
+        // the runner shows one entity through it after another
+        [NonSerialized] internal global::UnityEngine.Component[] owns;
+
         // Its entity has lost this component: the class stays on the object, disabled, until the entity has it again
         [NonSerialized] internal bool lost;
 
@@ -101,6 +106,13 @@ namespace PurrNet.Simulation
 
         // The match's singleton `T` this frame, for a [View] or an [On, Local] that takes one (Identity.Views)
         internal abstract T Single<T>() where T : struct;
+
+        // ...as the server confirmed them, for a plain [View]'s [Verified] values (the frame's confirmed packet): the
+        // entity's component `T` (false where the confirmed world hasn't it), the singleton `T`, and the entities of
+        // the confirmed world with the component of type `type`, put in `into`
+        internal abstract bool FindVerified<T>(Entity entity, ref T value) where T : struct;
+        internal abstract T SingleVerified<T>() where T : struct;
+        internal abstract void VerifiedRows(int type, List<Entity> into);
 
         // The running game's type of the event `T`, and its bytes: -1 for one it hasn't. And what was heard of it,
         // from a hearing's bytes in the frame's packet.
@@ -212,6 +224,12 @@ namespace PurrNet.Simulation
         internal virtual uint OwnerPlace(object view) => 0;
         internal virtual uint LocalPlace() => 0;
 
+        // ...the place of `entity`'s owner, shown through a GameObject or not (0 for none, or an entity the frame hasn't)
+        internal virtual uint OwnerPlace(Entity entity) => 0;
+
+        // A singleton written as plain C#'s runner.Set writes it: this machine's whole, a match singleton's [Local] fields
+        internal virtual void SetSingle<T>(T value) where T : struct { }
+
         internal static PlayerID OwnerOf(SimulatedIdentity identity)
         {
             var host = Current;
@@ -293,7 +311,7 @@ namespace PurrNet.Simulation
     {
         internal global::UnityEngine.Vector3 Velocity, AngularVelocity, Position, CenterOfMass;
         internal global::UnityEngine.Quaternion Rotation;
-        internal bool Kinematic, Gravity, Asleep, AutomaticCenterOfMass;
+        internal bool Kinematic, Gravity, Asleep, AutomaticCenterOfMass, Rewind;
         internal float LinearDamping, AngularDamping, Mass;
     }
 
@@ -315,7 +333,7 @@ namespace PurrNet.Simulation
         internal global::UnityEngine.Vector2 Position, Velocity;
         internal float Angle, Spin, GravityScale, LinearDamping, AngularDamping;
         internal int Type; // Box2D.BodyType: Static, Kinematic, Dynamic
-        internal bool Asleep, Paused;
+        internal bool Asleep, Paused, Rewind;
     }
 
     // ...and of one of its 2D joints (IdentityHost.Joint2D): the package's Joint, and the bodies it holds, `A` the
@@ -415,8 +433,8 @@ namespace PurrNet.Simulation
         // The classes the assemblies said that its class is under, nearest first (a Harvester's Unit), and whether
         // one of them is gone through each frame: its instances are then in that one's list too, and the fill of
         // each class stores the fields it declares, while this one follows whether the entity has the instance's
-        // own class (Relate). An instance shows the entity as its own class: where the entity has lost that and kept
-        // one above (RemoveComponent<Harvester>()), the object is off, as for any class lost.
+        // own class (Relate). An instance shows the entity as its own class: where raw .purr code removes that and
+        // keeps one above (`e.Remove(Harvester)`), the object is off, as for any class lost.
         internal IdentityClass[] Above = Array.Empty<IdentityClass>();
         internal bool Below;
 
@@ -961,6 +979,26 @@ namespace PurrNet.Simulation
         }
 
         public static T Get<T>(global::UnityEngine.GameObject from) where T : SimulatedIdentity => Present(from.GetComponent<T>());
+
+        /// <summary>
+        /// The object's own PurrRigidbody, PurrRigidbody2D or PurrAnimator, handed to a [View] or an [On, Local] of a
+        /// class on it: found once and kept on the class, null where the object has none (the call is then skipped).
+        /// </summary>
+        public static T Own<T>(SimulatedIdentity one) where T : global::UnityEngine.Component
+        {
+            var owns = one.owns;
+            if (owns != null)
+                for (var i = 0; i < owns.Length; i++)
+                    if (owns[i] is T kept && kept != null)
+                        return kept;
+            var found = one.GetComponent<T>();
+            if (found == null) return null;
+            var grown = new global::UnityEngine.Component[owns == null ? 1 : owns.Length + 1];
+            if (owns != null) Array.Copy(owns, grown, owns.Length);
+            grown[grown.Length - 1] = found;
+            one.owns = grown;
+            return found;
+        }
 
         public static bool TryGet<T>(global::UnityEngine.Component from, out T found) where T : SimulatedIdentity
         {

@@ -292,6 +292,8 @@ namespace PurrNet.Simulation.CodeGen
                 AddViews(identity, said); // (IdentityFacts.Views.cs)
                 ByClass[identity.Class] = identity;
             }
+            if (own)
+                AddStaticViews(file); // (IdentityFacts.Views.cs)
         }
 
         static string Text(Dictionary<string, object> from, string key) => from.TryGetValue(key, out var value) ? value as string : null;

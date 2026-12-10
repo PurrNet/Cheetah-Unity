@@ -14,8 +14,9 @@
 //       }
 //       internal static void <Purr>Heard0(SimulatedIdentity one, Hit heard) => ((Body)one).ShowHit(heard);
 //
-//     another class on its object is IdentityWeave.Get<T>(one) (the call is skipped where there is none), and the
-//     entity `one.entity`;
+//     another class on its object is IdentityWeave.Get<T>(one) (the call is skipped where there is none), the
+//     object's PurrRigidbody, PurrRigidbody2D or PurrAnimator IdentityWeave.Own<T>(one) (found once and kept; skipped
+//     the same), and the entity `one.entity`;
 //   - each is said to IdentityWeave as the assembly loads, after its class (IdentityWeave.View, IdentityWeave.Heard<T>),
 //     and the runtime calls them (Runtime/CSharp/PurrViews.cs).
 
@@ -29,7 +30,7 @@ namespace PurrNet.Simulation.CodeGen
 {
     public sealed partial class IdentityWeaver
     {
-        const string ViewPrefix = "<Purr>View", HeardPrefix = "<Purr>Heard";
+        const string ViewPrefix = "<Purr>View", HeardPrefix = "<Purr>Heard", StaticViewPrefix = "<Purr>StaticView";
 
         // The methods the facts say are plain C# the runtime calls, which keep their names...
         readonly HashSet<MethodDefinition> moved = new HashSet<MethodDefinition>();
@@ -63,6 +64,14 @@ namespace PurrNet.Simulation.CodeGen
         void Unlower()
         {
             if (facts == null) return;
+            foreach (var view in facts.StaticViews)
+            {
+                var type = module.GetType(view.Class.Replace('+', '/'));
+                var method = type == null ? null : DeclaredStatic(type, view);
+                if (method == null) continue;
+                lowered.Remove(method);
+                moved.Add(method);
+            }
             foreach (var said in facts.ByClass.Values)
             {
                 if (said.Views.Count == 0) continue;
@@ -81,9 +90,292 @@ namespace PurrNet.Simulation.CodeGen
         static MethodDefinition Declared(TypeDefinition type, IdentityFacts.View view) =>
             type.Methods.FirstOrDefault(m => m.Name == view.Method && !m.IsStatic && m.HasBody && m.Parameters.Count == view.Takes.Count);
 
+        static MethodDefinition DeclaredStatic(TypeDefinition type, IdentityFacts.StaticView view) =>
+            type.Methods.FirstOrDefault(m => m.Name == view.Method && m.IsStatic && m.HasBody && m.Parameters.Count == view.Takes.Count);
+
+        // A static [View] and its call, said as the assembly loads: once a frame, or with the entities it goes through,
+        // a component's rows (`Over`, a struct) or a simulated class's objects (`Over`, the class)
+        sealed class StaticViewCall
+        {
+            public TypeDefinition Class;
+            public IdentityFacts.StaticView Said;
+            public MethodDefinition Call;
+            public TypeReference Over;
+            public bool OverClass;
+            public bool OverVerified; // A component's rows of the confirmed world: its components all [Verified]
+        }
+
+        readonly List<StaticViewCall> staticViewCalls = new List<StaticViewCall>();
+
+        // The static [View]s' calls, `<Purr>StaticView<n>` in the view's class
+        void StaticViews()
+        {
+            if (facts == null) return;
+            var n = new Dictionary<TypeDefinition, int>();
+            foreach (var view in facts.StaticViews)
+            {
+                var type = module.GetType(view.Class.Replace('+', '/'));
+                var method = type == null ? null : DeclaredStatic(type, view);
+                var why = type == null ? $"the compiled assembly has no class `{view.Class}`"
+                    : method == null ? $"the compiled class has no static `{view.Method}` taking {Count(view.Takes.Count, "parameter")}"
+                    : UnlikeStatic(method, view);
+                if (why != null)
+                {
+                    Say(true, method ?? type?.Methods.FirstOrDefault(m => m.Name == view.Method), null,
+                        $"{(type != null ? type.Name : view.Class)}.{view.Method} was compiled twice and not alike: {why}. The record is what the lowering wrote as Unity compiled {module.Assembly.Name.Name} (Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json): compile the scripts again (right-click a script of {module.Assembly.Name.Name} > Reimport)");
+                    continue;
+                }
+                n.TryGetValue(type, out var at);
+                n[type] = at + 1;
+                var made = new StaticViewCall { Class = type, Said = view };
+                if (view.Each)
+                {
+                    // What it goes through: the first simulated class it takes, else the first component, else the
+                    // first [With]'s: a class's objects are what show entities, fewer than a component's rows
+                    int Find(string what) => view.Takes.FindIndex(t => t == what || t == "in " + what);
+                    var identity = Find("identity");
+                    var component = Find("component");
+                    var confirmedOnly = view.Takes.FindIndex(t => Taken(t).Verified && Taken(t).What == "component");
+                    var with = Filters(method, "WithAttribute");
+                    // ...and where it takes components [Verified] alone, the confirmed world's rows of the first
+                    made.OverVerified = identity < 0 && component < 0 && with.Count == 0 && confirmedOnly >= 0;
+                    var over = identity >= 0 ? Bare(method.Parameters[identity].ParameterType)
+                        : component >= 0 ? Bare(method.Parameters[component].ParameterType)
+                        : made.OverVerified ? Bare(method.Parameters[confirmedOnly].ParameterType)
+                        : with.FirstOrDefault(w => IsIdentity(Resolve(w))) ?? with.FirstOrDefault();
+                    if (over == null)
+                    {
+                        Say(true, method, null, $"{type.Name}.{view.Method} runs for each entity, and names no component, simulated class or [With] to go through: compile the scripts again (right-click a script of {module.Assembly.Name.Name} > Reimport)");
+                        continue;
+                    }
+                    made.Over = module.ImportReference(over);
+                    made.OverClass = IsIdentity(Resolve(over));
+                    // The class gone through, and each other class taken, is one the frame lists the objects of
+                    foreach (var p in method.Parameters.Select(p => Bare(p.ParameterType)).Concat(with).Concat(Filters(method, "WithoutAttribute")))
+                    {
+                        var named = module.ImportReference(p);
+                        if (IsIdentity(Resolve(p)) && askedSeen.Add(named.FullName)) asked.Add(named);
+                    }
+                }
+                made.Call = StaticCall(type, method, view, made, at);
+                staticViewCalls.Add(made);
+                changed = true;
+            }
+        }
+
+        // The types a method's [With] or [Without] name (`[With(typeof(T))]`, `[With<T>]`)
+        static List<TypeReference> Filters(MethodDefinition method, string attribute)
+        {
+            var found = new List<TypeReference>();
+            if (!method.HasCustomAttributes) return found;
+            foreach (var a in method.CustomAttributes)
+            {
+                var t = a.AttributeType;
+                if (t.Namespace != Space) continue;
+                if (t is GenericInstanceType g && g.ElementType.Name == attribute + "`1") found.Add(g.GenericArguments[0]);
+                else if (t.Name == attribute && a.ConstructorArguments.Count >= 1 && a.ConstructorArguments[0].Value is TypeReference named) found.Add(named);
+            }
+            return found;
+        }
+
+        // What makes the compiled static method another than the one the facts say: null where it is the same
+        string UnlikeStatic(MethodDefinition method, IdentityFacts.StaticView view)
+        {
+            if (method.ReturnType.MetadataType != MetadataType.Void) return "it returns a value";
+            for (var i = 0; i < view.Takes.Count; i++)
+            {
+                var takes = view.Takes[i];
+                var (by, verified, what) = Taken(takes);
+                if (verified && what != "component" && what != "singleton")
+                    return $"the record says it takes `{takes}`, which this package doesn't know";
+                var p = method.Parameters[i];
+                var given = p.ParameterType;
+                var reference = given is ByReferenceType || given is RequiredModifierType;
+                var isIn = reference && (p.IsIn || given is RequiredModifierType);
+                if ((by == "") == reference || (by == "in" && !isIn) || (by == "ref" && isIn))
+                    return $"its parameter `{p.Name}` is taken {(reference ? (isIn ? "`in`" : "`ref`") : "by value")}, and the record says {(by == "" ? "by value" : "`" + by + "`")}";
+                var type = Resolve(Bare(given));
+                if (type == null) return $"the type of `{p.Name}` can't be found";
+                switch (what)
+                {
+                case "component":
+                case "singleton":
+                    if (!type.IsValueType) return $"`{p.Name}` is no struct";
+                    break;
+                case "identity":
+                    if (!IsIdentity(type)) return $"`{p.Name}` is no simulated class";
+                    break;
+                case "own":
+                    if (!OwnComponent(type)) return $"`{p.Name}` is no PurrRigidbody, PurrRigidbody2D or PurrAnimator";
+                    break;
+                case "entity":
+                    if (type.FullName != Space + ".Entity") return $"`{p.Name}` is no Entity";
+                    break;
+                default:
+                    return $"the record says it takes `{takes}`, which this package doesn't know";
+                }
+            }
+            return null;
+        }
+
+        //   internal static void <Purr>StaticView0()                       // [View] static void Show(in Score score, ref Hud hud)
+        //   {
+        //       Score a0 = IdentityWeave.Single<Score>(); Hud a1 = IdentityWeave.Single<Hud>();
+        //       C.Show(in a0, ref a1);
+        //       IdentityWeave.SetSingle<Hud>(a1);                          // what it took `ref`, written back
+        //   }
+        //
+        //   internal static void <Purr>StaticView1(IdentityEntities each)  // [View, With(typeof(Burning))] static void Glow(in Spark spark, Enemy enemy, Session s)
+        //   {
+        //       Session a2 = IdentityWeave.Single<Session>();               // the singletons once
+        //       while (each.Next(out var one, out var entity))             // the class's objects (or a component's rows)
+        //       {
+        //           if (!IdentityWeave.Has<Burning>(entity)) continue;     // [With], [Without], [WithOwnership]
+        //           if (!IdentityWeave.TryRead<Spark>(entity, out var a0)) continue;
+        //           var a1 = (Enemy)one;                                   // the class gone through; another's is Get<T>(entity)
+        //           try { C.Glow(in a0, a1, a2); } catch (Exception x) { IdentityWeave.Threw(x); }
+        //       }
+        //       ...singletons taken `ref` written back
+        //   }
+        MethodDefinition StaticCall(TypeDefinition type, MethodDefinition method, IdentityFacts.StaticView view, StaticViewCall made, int n)
+        {
+            var call = new MethodDefinition(StaticViewPrefix + n, MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, module.TypeSystem.Void);
+            var body = call.Body;
+            var il = body.GetILProcessor();
+            var entityType = module.ImportReference(api.GetType(Space + ".Entity"));
+            var baseType = module.ImportReference(api.GetType(Base));
+            if (view.Each) call.Parameters.Add(new ParameterDefinition("each", ParameterAttributes.None, module.ImportReference(api.GetType(Space + ".IdentityEntities"))));
+            var handed = new VariableDefinition[view.Takes.Count];
+            string What(int i) => Taken(view.Takes[i]).What;
+            bool By(int i) => Taken(view.Takes[i]).By != "";
+            bool Confirmed(int i) => Taken(view.Takes[i]).Verified;
+            // The singletons, once
+            for (var i = 0; i < view.Takes.Count; i++)
+            {
+                if (What(i) != "singleton") continue;
+                var of = module.ImportReference(Bare(method.Parameters[i].ParameterType));
+                handed[i] = Variable(body, of);
+                il.Emit(OpCodes.Call, Generic(Confirmed(i) ? "SingleVerified" : "Single", 0, of));
+                il.Emit(OpCodes.Stloc, handed[i]);
+            }
+            var end = Instruction.Create(OpCodes.Nop);
+            Instruction loop = null;
+            VariableDefinition one = null, entity = null;
+            if (view.Each)
+            {
+                one = Variable(body, baseType);
+                entity = Variable(body, entityType);
+                loop = Instruction.Create(OpCodes.Ldarg_0);
+                il.Append(loop);
+                il.Emit(OpCodes.Ldloca, one);
+                il.Emit(OpCodes.Ldloca, entity);
+                il.Emit(OpCodes.Callvirt, module.ImportReference(api.GetType(Space + ".IdentityEntities").Methods.First(m => m.Name == "Next")));
+                il.Emit(OpCodes.Brfalse, end);
+                foreach (var w in Filters(method, "WithAttribute"))
+                {
+                    il.Emit(OpCodes.Ldloc, entity);
+                    il.Emit(OpCodes.Call, WeaveOn("Has", Space + ".Entity", w));
+                    il.Emit(OpCodes.Brfalse, loop);
+                }
+                foreach (var w in Filters(method, "WithoutAttribute"))
+                {
+                    il.Emit(OpCodes.Ldloc, entity);
+                    il.Emit(OpCodes.Call, WeaveOn("Has", Space + ".Entity", w));
+                    il.Emit(OpCodes.Brtrue, loop);
+                }
+                if (view.Owned != null)
+                {
+                    il.Emit(OpCodes.Ldloc, entity);
+                    il.Emit(OpCodes.Call, Api("Owns", 1));
+                    il.Emit(view.Owned == true ? OpCodes.Brfalse : OpCodes.Brtrue, loop);
+                }
+                for (var i = 0; i < view.Takes.Count; i++)
+                {
+                    var of = module.ImportReference(Bare(method.Parameters[i].ParameterType));
+                    switch (What(i))
+                    {
+                    case "component":
+                        handed[i] = Variable(body, of);
+                        il.Emit(OpCodes.Ldloc, entity);
+                        il.Emit(OpCodes.Ldloca, handed[i]);
+                        il.Emit(OpCodes.Call, Confirmed(i) ? Generic("TryReadVerified", 2, of) : WeaveOn("TryRead", Space + ".Entity", of, 2));
+                        il.Emit(OpCodes.Brfalse, loop);
+                        break;
+                    case "identity":
+                        handed[i] = Variable(body, of);
+                        if (made.OverClass && of.FullName == made.Over.FullName) // The class gone through: its object
+                        {
+                            il.Emit(OpCodes.Ldloc, one);
+                            il.Emit(OpCodes.Castclass, of);
+                        }
+                        else // Another class on the entity's object: where it has none, not called
+                        {
+                            il.Emit(OpCodes.Ldloc, entity);
+                            il.Emit(OpCodes.Call, WeaveOn("Get", Space + ".Entity", of));
+                        }
+                        il.Emit(OpCodes.Stloc, handed[i]);
+                        il.Emit(OpCodes.Ldloc, handed[i]);
+                        il.Emit(OpCodes.Brfalse, loop);
+                        break;
+                    case "own":
+                        handed[i] = Variable(body, of);
+                        il.Emit(OpCodes.Ldloc, one);
+                        il.Emit(OpCodes.Ldloc, entity);
+                        il.Emit(OpCodes.Call, Generic("OwnAt", 2, of));
+                        il.Emit(OpCodes.Stloc, handed[i]);
+                        il.Emit(OpCodes.Ldloc, handed[i]);
+                        il.Emit(OpCodes.Brfalse, loop);
+                        break;
+                    }
+                }
+            }
+            // The call, each argument as it is taken; in a loop, what it throws is said and the next entity goes on
+            var first = Instruction.Create(OpCodes.Nop);
+            il.Append(first);
+            for (var i = 0; i < view.Takes.Count; i++)
+            {
+                if (What(i) == "entity") il.Emit(By(i) ? OpCodes.Ldloca : OpCodes.Ldloc, entity);
+                else il.Emit(By(i) ? OpCodes.Ldloca : OpCodes.Ldloc, handed[i]);
+            }
+            il.Emit(OpCodes.Call, method);
+            if (view.Each)
+            {
+                il.Emit(OpCodes.Leave, loop);
+                var handler = Instruction.Create(OpCodes.Call, Api("Threw", 1));
+                il.Append(handler);
+                il.Emit(OpCodes.Leave, loop);
+                body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Catch)
+                {
+                    TryStart = first, TryEnd = handler, HandlerStart = handler, HandlerEnd = end,
+                    CatchType = new TypeReference("System", "Exception", module, module.TypeSystem.CoreLibrary),
+                });
+            }
+            il.Append(end);
+            // What it took `ref`, written back once
+            for (var i = 0; i < view.Takes.Count; i++)
+            {
+                if (What(i) != "singleton" || Confirmed(i) || Taken(view.Takes[i]).By != "ref") continue;
+                il.Emit(OpCodes.Ldloc, handed[i]);
+                il.Emit(OpCodes.Call, Generic("SetSingle", 1, handed[i].VariableType));
+            }
+            il.Emit(OpCodes.Ret);
+            type.Methods.Add(call);
+            return call;
+        }
+
+        // IdentityWeave's generic `name`<of> whose first parameter is `on` (its overloads differ by it)
+        MethodReference WeaveOn(string name, string on, TypeReference of, int parameters = 1)
+        {
+            var found = weave.Methods.First(m => m.Name == name && m.HasGenericParameters && m.Parameters.Count == parameters && m.Parameters[0].ParameterType.FullName == on);
+            var made = new GenericInstanceMethod(module.ImportReference(found));
+            made.GenericArguments.Add(module.ImportReference(of));
+            return made;
+        }
+
         // The calls, for each class the facts name methods of
         void Views()
         {
+            StaticViews();
             foreach (var identity in ordered)
             {
                 if (identity.Facts == null || identity.Facts.Views.Count == 0) continue;
@@ -137,8 +429,10 @@ namespace PurrNet.Simulation.CodeGen
             for (var i = 0; i < view.Takes.Count; i++)
             {
                 var takes = view.Takes[i];
-                var by = takes.StartsWith("in ", StringComparison.Ordinal);
-                var what = by ? takes.Substring(3) : takes;
+                var (said, verified, what) = Taken(takes);
+                var by = said == "in";
+                if (said == "ref" || (verified && what != "component" && what != "singleton"))
+                    return $"the record says it takes `{takes}`, which this package doesn't know";
                 var given = method.Parameters[i].ParameterType;
                 if (by != (given is ByReferenceType || given is RequiredModifierType))
                     return $"its parameter `{method.Parameters[i].Name}` is {(by ? "not taken `in`, and the record says it is" : "taken `in`, and the record says it isn't")}";
@@ -156,6 +450,9 @@ namespace PurrNet.Simulation.CodeGen
                 case "identity":
                     if (!IsIdentity(type)) return $"`{method.Parameters[i].Name}` is no simulated class";
                     break;
+                case "own":
+                    if (!OwnComponent(type)) return $"`{method.Parameters[i].Name}` is no PurrRigidbody, PurrRigidbody2D or PurrAnimator";
+                    break;
                 case "entity":
                     if (type.FullName != Space + ".Entity") return $"`{method.Parameters[i].Name}` is no Entity";
                     break;
@@ -164,6 +461,17 @@ namespace PurrNet.Simulation.CodeGen
                 }
             }
             return null;
+        }
+
+        // A parameter's `takes` in the facts: how it is taken (`in`, `ref`, or "" by value), whether [Verified] (the
+        // world the server confirmed), and what it is: `in verified component` is ("in", true, "component")
+        static (string By, bool Verified, string What) Taken(string takes)
+        {
+            var by = "";
+            if (takes.StartsWith("in ", StringComparison.Ordinal)) { by = "in"; takes = takes.Substring(3); }
+            else if (takes.StartsWith("ref ", StringComparison.Ordinal)) { by = "ref"; takes = takes.Substring(4); }
+            var verified = takes.StartsWith("verified ", StringComparison.Ordinal);
+            return (by, verified, verified ? takes.Substring(9) : takes);
         }
 
         // The type a parameter holds, without `in`
@@ -187,29 +495,37 @@ namespace PurrNet.Simulation.CodeGen
             var takesEvent = TakesEventParam(view.Said);
             for (var i = takesEvent ? 1 : 0; i < view.Said.Takes.Count; i++)
             {
-                var takes = view.Said.Takes[i];
-                var what = takes.StartsWith("in ", StringComparison.Ordinal) ? takes.Substring(3) : takes;
+                var (_, verified, what) = Taken(view.Said.Takes[i]);
                 var of = module.ImportReference(Bare(view.Method.Parameters[i].ParameterType));
                 var local = Variable(call.Body, of);
                 handed.Add(local);
                 switch (what)
                 {
                 case "component":
-                    // IdentityWeave.TryRead<T>(one.entity, out local): where the entity has none, the method isn't called
+                    // IdentityWeave.TryRead<T>(one.entity, out local), or TryReadVerified, the confirmed world's: where the
+                    // entity has none, the method isn't called
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Call, entity);
                     il.Emit(OpCodes.Ldloca, local);
-                    il.Emit(OpCodes.Call, Generic("TryRead", 2, of));
+                    il.Emit(OpCodes.Call, Generic(verified ? "TryReadVerified" : "TryRead", 2, of));
                     il.Emit(OpCodes.Brfalse, end);
                     break;
                 case "singleton":
-                    il.Emit(OpCodes.Call, Generic("Single", 0, of));
+                    il.Emit(OpCodes.Call, Generic(verified ? "SingleVerified" : "Single", 0, of));
                     il.Emit(OpCodes.Stloc, local);
                     break;
                 case "identity":
                     // IdentityWeave.Get<T>(one): another class on its object, where the entity has it
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Call, GetOnComponent(of));
+                    il.Emit(OpCodes.Stloc, local);
+                    il.Emit(OpCodes.Ldloc, local);
+                    il.Emit(OpCodes.Brfalse, end);
+                    break;
+                case "own":
+                    // IdentityWeave.Own<T>(one): the object's own body or animator, kept; where it has none, no call
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Call, Generic("Own", 1, of));
                     il.Emit(OpCodes.Stloc, local);
                     il.Emit(OpCodes.Ldloc, local);
                     il.Emit(OpCodes.Brfalse, end);
@@ -240,6 +556,10 @@ namespace PurrNet.Simulation.CodeGen
             return call;
         }
 
+        // The package's components a view is handed: its body, its 2D body, its animator
+        static bool OwnComponent(TypeDefinition type) =>
+            type.Namespace == Space && (type.Name == "PurrRigidbody" || type.Name == "PurrRigidbody2D" || type.Name == "PurrAnimator");
+
         // IdentityWeave.Get<T>(Component)
         MethodReference GetOnComponent(TypeReference of)
         {
@@ -251,6 +571,19 @@ namespace PurrNet.Simulation.CodeGen
 
         // As the assembly loads, after the classes: IdentityWeave.View(typeof(C), "Show", <Purr>View0),
         // IdentityWeave.Heard<Hit>(typeof(C), "ShowHit", false, <Purr>Heard0), and IdentityWeave.Subscribed<T>()
+        // IdentityWeave.Ordered(typeof(C), "Show", 1, "Scout.Aim Scout.ReadPhysics"): a plain view's pass and the plain
+        // views it comes after, where it isn't the first pass's with nothing before it
+        void SayOrder(ILProcessor il, MethodReference typeOf, TypeReference type, string method, int pass, List<string> after)
+        {
+            if (pass == 0 && after.Count == 0) return;
+            il.Emit(OpCodes.Ldtoken, type);
+            il.Emit(OpCodes.Call, typeOf);
+            il.Emit(OpCodes.Ldstr, method);
+            il.Emit(OpCodes.Ldc_I4, pass);
+            il.Emit(OpCodes.Ldstr, string.Join(" ", after));
+            il.Emit(OpCodes.Call, Api("Ordered", 4));
+        }
+
         void SayViews(ILProcessor il, MethodReference typeOf)
         {
             if (viewCalls.Count > 0)
@@ -277,7 +610,39 @@ namespace PurrNet.Simulation.CodeGen
                     il.Emit(OpCodes.Ldftn, view.Call);
                     il.Emit(OpCodes.Newobj, constructor);
                     il.Emit(OpCodes.Call, view.Said.Heard ? Generic("Heard", 4, view.Event) : Api("View", 3));
+                    if (!view.Said.Heard) SayOrder(il, typeOf, view.Class, view.Said.Method, view.Said.Pass, view.Said.After);
                 }
+            }
+            if (staticViewCalls.Count > 0)
+            {
+                // IdentityWeave.StaticView(typeof(C), "Show", <Purr>StaticView0), and one that goes through entities
+                // IdentityWeave.StaticViewOver<Spark>(...) (a component's rows) or StaticViewOn<Enemy>(...) (a class's objects)
+                MethodReference Constructor(string type)
+                {
+                    var made = new MethodReference(".ctor", module.TypeSystem.Void, module.ImportReference(api.GetType(Space + "." + type))) { HasThis = true };
+                    made.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
+                    made.Parameters.Add(new ParameterDefinition(module.TypeSystem.IntPtr));
+                    return made;
+                }
+                var once = Constructor("IdentityStaticView");
+                var each = Constructor("IdentityStaticEach");
+                foreach (var view in staticViewCalls)
+                {
+                    il.Emit(OpCodes.Ldtoken, view.Class);
+                    il.Emit(OpCodes.Call, typeOf);
+                    il.Emit(OpCodes.Ldstr, view.Said.Method);
+                    il.Emit(OpCodes.Ldnull);
+                    il.Emit(OpCodes.Ldftn, view.Call);
+                    il.Emit(OpCodes.Newobj, view.Said.Each ? each : once);
+                    il.Emit(OpCodes.Call, view.Said.Each ? Generic(view.OverClass ? "StaticViewOn" : view.OverVerified ? "StaticViewOverVerified" : "StaticViewOver", 3, view.Over) : Api("StaticView", 3));
+                    SayOrder(il, typeOf, view.Class, view.Said.Method, view.Said.Pass, view.Said.After);
+                }
+            }
+            // IdentityWeave.Passes(2): the native passes past the frame's own, which the runtime asks for between plain ones
+            if (facts != null && facts.NativePasses > 0)
+            {
+                il.Emit(OpCodes.Ldc_I4, facts.NativePasses);
+                il.Emit(OpCodes.Call, Api("Passes", 1));
             }
             foreach (var ev in subscribedEvents)
             {

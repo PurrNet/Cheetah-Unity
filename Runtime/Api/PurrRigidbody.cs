@@ -30,6 +30,7 @@ namespace PurrNet.Simulation
         [SerializeField] bool m_IsKinematic;
         [SerializeField] CollisionDetectionMode m_CollisionDetection;
         [SerializeField] RigidbodyConstraints m_Constraints;
+        [SerializeField] bool m_Rewind;
 
         // What Unity's Rigidbody keeps a mass and a damping to, whatever wrote them (the Inspector, a preset, a script)
         const float LeastMass = 1e-7f, MostMass = 1e9f;
@@ -79,6 +80,7 @@ namespace PurrNet.Simulation
         public Vector3 worldCenterOfMass => transform.TransformPoint(centerOfMass);
         public CollisionDetectionMode collisionDetectionMode { get => m_CollisionDetection; set { if (!Kept("collisionDetectionMode", false)) m_CollisionDetection = value; } }
         public RigidbodyConstraints constraints { get => m_Constraints; set { if (!Kept("constraints", false)) m_Constraints = value; } }
+        public bool rewind { get => Shown(out var b) ? b.Rewind : m_Rewind; set { if (!Kept("rewind", false)) m_Rewind = value; } }
 
         public bool freezeRotation
         {

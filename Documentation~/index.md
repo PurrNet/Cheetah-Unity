@@ -1,0 +1,43 @@
+# A simulated game in Unity
+
+With the package `dev.purrnet.simulation` in your project, your game's C# runs as a deterministic match: the same on
+every machine, with the server's authority, prediction and rollback, and checked every tick. You write Unity's C# as you
+know it; a script is part of the match when its class derives from `SimulatedIdentity` instead of `MonoBehaviour`.
+
+New to it? [Getting started](../README.md): install, a first simulated script, Play, and a
+second machine joining.
+
+[Installing and upgrading the package](upgrade.md): the package and purr as a pair, and what to do where the C#
+purr writes of your game's types doesn't compile after an upgrade.
+
+Start with your own scripts:
+
+- [Making your scripts simulated](porting.md): **Make Simulated** (or `purr port`) changes a `MonoBehaviour` into
+  a simulated class, shows each change before it writes anything, and lists what is left for you.
+- [What the simulation takes of an object](hints.md): a line under each GameObject's header in the Inspector,
+  and a mark in the Hierarchy, say which of its components are simulated, which stay Unity's and which are not taken.
+
+What your simulated code can use, page by page:
+
+- [What only this machine shows](views.md): `View(() => animator.SetTrigger("Hit"));`, `[On<T>, Local]` and
+  `[View]`, where an animation, a sound or a UI panel goes, apart from the match.
+- [Turning objects off](active.md): `gameObject.SetActive(false)` and `enabled = false` in the match, hierarchies,
+  pools and physics.
+- [Input](input.md): `Input`, the Input System's devices and the camera's rays, each player's own.
+- [Physics](physics.md) and [2D physics](physics2d.md): your rigidbodies and colliders as you made them.
+- [Coroutines](coroutines.md): `StartCoroutine` and `yield return` in the match's time.
+- [Pausing and slow motion](time-scale.md): `Time.timeScale = 0;` pauses the match on every machine, and Unity's
+  own scale stays this machine's.
+- [C# events between scripts](events.md): `enemy.Died += OnEnemyDied;` and `Died?.Invoke(this);`, inside the
+  match, and `SendMessage("Heal", 5)`, `BroadcastMessage` and `SendMessageUpwards` by a name.
+- [Effects](effects.md): `View(() => Instantiate(explosionPrefab, transform.position, Quaternion.identity));`
+  of particles and sounds, made on each machine once the tick has run.
+- [Collections](collections.md) and [LINQ](linq.md): `List<T>`, `Dictionary<K, V>` and the rest, and
+  LINQ on them.
+- [Text and numbers](text.md): `ToString("F2")`, `N0`, `00.000` and the rest, written as Unity writes them, the
+  same on every machine.
+- [What this machine saved](saved.md): `PlayerPrefs.GetInt("HighScore", 0)` into a `[Local]` field, this
+  machine's and out of the match.
+
+When two machines don't play together: [When a Join is refused](refused-join.md), the sentence the joiner reads
+and what each one means you do.

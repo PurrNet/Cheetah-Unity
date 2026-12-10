@@ -1,0 +1,90 @@
+# .NET's collections in a simulated game
+
+Your simulated code keeps its state in the collections you already use: `List<T>`, `Dictionary<K, V>`, `HashSet<T>`,
+`Queue<T>` and `Stack<T>`, and arrays. They are the match's state like any other field: sent, rolled back, replayed
+and hashed every tick, the same on every machine. You call the methods you know; the few that can't mean the same
+thing in a simulation are refused on the line, with what to write instead.
+
+This page says what is taken, where it behaves differently from .NET, and what is refused. [LINQ](linq.md) has LINQ on
+them, each chain one loop.
+
+## What you can call
+
+| Collection | What works |
+|---|---|
+| `List<T>` | `Add`, `AddRange`, `Insert`, `InsertRange`, `Remove`, `RemoveAt`, `RemoveAll`, `RemoveRange`, `Clear`, `Contains`, `IndexOf` and `LastIndexOf` (of a part too), `Find`, `FindLast`, `FindAll`, `FindIndex`, `FindLastIndex`, `Exists`, `TrueForAll`, `ForEach`, `ConvertAll`, `Sort` (and with a comparison), `BinarySearch` (numbers and enums), `Reverse` (of a part too), `GetRange`, `Slice`, `CopyTo`, `ToArray`, `Count`, the indexer, LINQ |
+| `Dictionary<K, V>` | `Add`, `TryAdd`, `Remove` (with the value too), `ContainsKey`, `ContainsValue`, `TryGetValue`, `GetValueOrDefault`, `Clear`, `Count`, the indexer, `Keys` and `Values` (looped over, counted, asked, made a list), LINQ |
+| `HashSet<T>` | `Add`, `Remove`, `RemoveWhere`, `Contains`, `TryGetValue`, `Clear`, `Count`, `UnionWith`, `ExceptWith`, `IntersectWith`, `SymmetricExceptWith`, `Overlaps`, `SetEquals`, `IsSubsetOf`, `IsSupersetOf` and the proper ones, LINQ |
+| `Queue<T>` | `Enqueue`, `Dequeue`, `TryDequeue`, `Peek`, `TryPeek`, `Contains`, `Clear`, `Count`, `ToArray`, `foreach`, LINQ |
+| `Stack<T>` | `Push`, `Pop`, `TryPop`, `Peek`, `TryPeek`, `Contains`, `Clear`, `Count`, `ToArray`, `foreach`, LINQ |
+
+A collection is made from another as in C#: `new List<int>(set)`, `new List<int>(map.Keys)`, `new HashSet<int>(list)`,
+`new Queue<int>(list)`. Setting a capacity, `EnsureCapacity` and `TrimExcess` as statements do nothing: the
+simulation plans its own memory.
+
+A method that changes a list it is handed changes your list, as in C#:
+
+```csharp
+static void Restock(List<int> shelf) { shelf.Add(3); }
+...
+Restock(items);   // items has the 3
+```
+
+A property that hands on one of your class's collections as it is, to keep the field private, is that field wherever
+it's used, by your class and by another through a reference:
+
+```csharp
+List<ItemStack> slots = new List<ItemStack>();
+public IReadOnlyList<ItemStack> Slots => slots;   // or IEnumerable<T>, IReadOnlyCollection<T>, the list's own type
+...
+if (inventory.Slots.Count > 0) first = inventory.Slots[0];
+```
+
+It works for a `List`, a `Dictionary` (`IReadOnlyDictionary<K, V>`), a `HashSet` and an array, with an `=>` or a `get`
+that only returns the field. A property whose code does more (`=> full ? slots : spare`) is refused where it's used,
+with that said.
+
+## Where it differs from .NET
+
+Nothing a simulated game does can stop a tick with an exception, and nothing touches memory it shouldn't. Where .NET
+throws, the simulation goes on by one rule, and where that can matter the compiler shows a hint on the line:
+
+| You write | .NET | The simulation |
+|---|---|---|
+| `map[key]` of a key that isn't there | throws `KeyNotFoundException` | gives the value's zero (hint: ask with `TryGetValue`) |
+| `queue.Dequeue()`, `stack.Pop()`, `Peek()` of an empty one | throws `InvalidOperationException` | gives the type's zero (hint: use `TryDequeue`) |
+| `map.Add(key, value)` of a key that is there | throws `ArgumentException` | replaces the value (hint: use `TryAdd`) |
+| a collection changed inside a `foreach` over it | throws `InvalidOperationException` | goes on: a list's loop reaches what was added (hint: loop over a copy) |
+| `list[i]` past the end | throws `ArgumentOutOfRangeException` | reads the type's zero; a write does nothing |
+| `GetRange`, `RemoveRange`, `IndexOf(x, start, count)` past the end | throws | takes the part inside the list |
+
+No hint appears where your code asks first (`Count`, `ContainsKey`, `TryGetValue` on the same collection before the
+line).
+
+**Order.** A `Dictionary` and a `HashSet` go through their keys in the order they were added, always. .NET does the same
+until something is removed, and then promises no order. If your code reads a dictionary's keys in order, sort them:
+
+```csharp
+var keys = new List<int>(prices.Keys);
+keys.Sort();
+```
+
+**Sorting** is stable: equal elements keep their order. .NET's `List.Sort` isn't, so a sort that was right in .NET is
+right here. Text is sorted ordinally, the same on every machine, where .NET's `Sort()` of strings follows the language
+the machine is set to: every capital before every small letter, `"Banana"` before `"apple"` ([LINQ](linq.md),
+Text in order). `BinarySearch` finds the same element .NET's does among equal ones.
+
+## What is refused, and what to write
+
+| You write | Why | Write instead |
+|---|---|---|
+| `var pick = c ? xs : ys; pick.Add(2);` | in C# `pick` is one of the two lists; in the simulation a local is a copy | `if (c) xs.Add(2); else ys.Add(2);` |
+| `Restock(new List<int>())` where `Restock` changes it | the change would have nowhere to go | `var made = new List<int>(); Restock(made);` |
+| `Restock(byKey[1])`, `Restock(slots[0].items)` | an element is kept as a value, changed by taking it out and putting it back | `var list = new List<int>(byKey[1]); Restock(list); byKey[1] = list;` |
+| a comparer (`new HashSet<int>(comparer)`, `list.Sort(comparer)`) | a comparer is .NET's own | `list.Sort((a, b) => a.CompareTo(b));`; keys are compared by their value |
+| `GetEnumerator()` | an enumerator is how `foreach` walks a collection | write the `foreach` |
+| `LinkedList`, `SortedDictionary`, `SortedSet`, `PriorityQueue` | .NET's own | a `List`, `Dictionary` or `HashSet`, sorted where read in order |
+| `IList<T>`, `IEnumerable<T>`, `IDictionary<K, V>` and the like, for a local, a parameter or a field | the simulation holds a collection it knows | the concrete one: `List<T>`, `Dictionary<K, V>` (a property that hands on your field as one of them works, above) |
+| `count = list.RemoveAll(...)` behind `&&`, `||` or `?:` | the loop runs before the line | `int removed = list.RemoveAll(...);` on a line of its own, then the test |
+
+Every message names the line and says what to write.

@@ -126,6 +126,11 @@ namespace PurrNet.Simulation.Unity
         internal static Func<PurrRunner, IPurrNetwork> FindNetwork;
         // Project-wide PurrLay project key from Project Settings (Editor/PurrSettings.cs), when no explicit key is set
         internal static Func<string> FindProjectKey;
+        // In the editor (Editor/PurrBuild.cs): where a game's Debug.Log line was said, from the Purr file and line it
+        // was compiled at, as the Console links it: the C# line that wrote lowered Purr, by its map, or the Purr's own,
+        // with the project's path of the file. False where it is in no file of the project's.
+        internal delegate bool SourceFinder(string purr, int purrLine, out string file, out int line);
+        internal static SourceFinder FindSource;
         // Each frame before the game's own, with the last frame's packet in hand: where the [Local] fields plain C#
         // wrote since are written into the simulation (LocalBegin, LocalSend), so the frame's views run with them.
         // With nothing written it returns at once.
@@ -496,6 +501,7 @@ namespace PurrNet.Simulation.Unity
                 return;
             }
             embed = Create();
+            profilingApplied = false; // A new embed measures nothing until it's told
             if (embed != IntPtr.Zero && networkSelf != 0) library.NetworkSelf(embed, networkSelf);
             quitHeard = false;
             objects.Clear(); // Another game: its fields hold none of the last one's
@@ -1115,11 +1121,13 @@ namespace PurrNet.Simulation.Unity
         }
 
         // What the game and its host said since the last frame (purr_embed_log) into Unity's Console: the game's
-        // Debug.Log lines as logs, what went wrong on the host's side (a build that didn't load) as errors, and what
+        // Debug.Log lines as logs, what went wrong on the host's side (a build that didn't load) and a reference the
+        // game's code used untested that named nothing (once a line, where Unity would have thrown) as errors, and what
         // another machine did (a join of another build turned away) as warnings, which Error Pause doesn't stop for. A
         // newer build of the game taken in while it plays is a log ("purr: reloaded", with what was carried over to
         // another layout), and one the game had to start over with is a warning that says why. With no C# stack,
-        // which would be the runner's own.
+        // which would be the runner's own: a game's line comes with where it was said (PURR_EMBED_LOG_PLACE, the
+        // record after it), the line under it as a stack's would be, which the Console links (SaidAt).
         void Said()
         {
             if (library == null) return;
@@ -1131,8 +1139,19 @@ namespace PurrNet.Simulation.Unity
                 var length = *(uint*)(records + at + 4);
                 if (length > size - at - 8) break;
                 var text = Encoding.UTF8.GetString(records + at + 8, (int)length);
+                at += 8 + ((length + 3) & ~3u);
+                if (kind == 6) continue; // PURR_EMBED_LOG_PLACE of no line: the line was left out
+                // A game's Debug.Log (1) or an error of its code it ran past (7, PURR_EMBED_LOG_GAME_ERROR: a
+                // reference it used untested named nothing), with where
+                if ((kind == 1 || kind == 7) && at + 8 <= size && *(uint*)(records + at) == 6)
+                {
+                    var placeLength = *(uint*)(records + at + 4);
+                    if (placeLength > size - at - 8) break;
+                    text += SaidAt(Encoding.UTF8.GetString(records + at + 8, (int)placeLength));
+                    at += 8 + ((placeLength + 3) & ~3u);
+                }
                 var type = LogType.Log;
-                if (kind == 2) type = LogType.Error;
+                if (kind == 2 || kind == 7) type = LogType.Error;
                 else if (kind == 5) type = LogType.Warning; // PURR_EMBED_LOG_NOTICE: what another machine did
                 else if (kind == 3 || kind == 4)
                 {
@@ -1148,8 +1167,20 @@ namespace PurrNet.Simulation.Unity
                 // A build the match took in and went on with needs nothing fixed: the editor says it in the Scene and
                 // Game views (PurrBuild.Notify), and the Console has no line of it
                 if (kind != 3) Debug.LogFormat(type, LogOption.NoStacktrace, this, "{0}", text);
-                at += 8 + ((length + 3) & ~3u);
             }
+        }
+
+        // The line under a game's Debug.Log, from where it was said (`<purr file>:<line>`): in the editor a link the
+        // Console opens, at the C# that wrote the line where the game is C#; in a player the Purr's file and line
+        static string SaidAt(string place)
+        {
+            var colon = place.LastIndexOf(':');
+            if (colon <= 0 || !int.TryParse(place.Substring(colon + 1), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var purrLine)) return "";
+            var purr = place.Substring(0, colon);
+            if (FindSource != null && FindSource(purr, purrLine, out var file, out var line))
+                return $"\n(at <a href=\"{file}\" line=\"{line}\">{file}:{line}</a>)";
+            return $"\n(at {purr}:{purrLine})";
         }
 
         // The runner's part of a frame in Unity's Profiler: the game's own frame (its session, ticks and views), and
@@ -1202,6 +1233,7 @@ namespace PurrNet.Simulation.Unity
                 checkBuildRequested = false;
                 library.ReloadCheck(embed);
             }
+            ApplyProfiling();
             fixed (PurrEmbedInput* p = &input)
             {
                 library.Frame(embed, seconds, p, width, height);
@@ -1654,11 +1686,39 @@ namespace PurrNet.Simulation.Unity
         // ran.
         internal bool LateViews() => Reread(true);
 
+        // Runs the game's [Embed] views on only `entities[0..count]` without rebuilding the frame's view packet: callers
+        // read back only what changed via ReadLocalField, leaving the packet and its rows untouched.
+        internal bool LateViews(PurrEntityId* entities, uint count)
+        {
+            if (embed == IntPtr.Zero) return false;
+            return library.LateViews(embed, entities, count, 0) != 0;
+        }
+
+        // Between two passes of plain [View]s (PurrViews.Shown): what the plain views wrote of simulated classes'
+        // [Local] fields sent (BeforeFrame, as a frame's start sends it), the game's native pass `pass` run on the
+        // frame's worlds (purr_embed_view_pass), the packet read again and the classes' fields stored from it
+        // (ViewsPlaced), so the next plain views read what the pass wrote. False where it didn't run.
+        internal bool ViewPass(uint pass)
+        {
+            if (Reading > 0 || embed == IntPtr.Zero) return false;
+            BeforeFrame?.Invoke(this);
+            if (inHearing && !heardKept) KeepHeard();
+            if (library.ViewPass(embed, pass) == 0) return false;
+            written = false; // Written again from the game's local state, what was written since included
+            uint size = 0;
+            var bytes = library.View(embed, &size);
+            packetSerial++;
+            if (!Packet.Read(bytes, size) || Schema == null || Packet.SchemaHash != Schema.Hash) return false;
+            TakeSent();
+            ViewsPlaced?.Invoke(this);
+            return true;
+        }
+
         bool Reread(bool late)
         {
             if (Reading > 0 || embed == IntPtr.Zero) return false;
             if (inHearing && !heardKept) KeepHeard();
-            if ((late ? library.LateViews(embed) : library.ViewAgain(embed)) == 0) return false;
+            if ((late ? library.LateViews(embed, null, 0, 1) : library.ViewAgain(embed)) == 0) return false;
             if (late) written = false; // Written again from the game's local state, what was written since included
             uint size = 0;
             var bytes = library.View(embed, &size);
@@ -2970,6 +3030,19 @@ namespace PurrNet.Simulation.Unity
             return Row(type, entity);
         }
 
+        // FindAll<T>() in plain C# (PurrFound): type `type`'s rows in the packet in hand, which asking reads from the
+        // match from here on; 0 for none
+        internal int FoundRows(int type, bool local, out uint stride, out uint* entities, out byte* values)
+        {
+            stride = 0;
+            entities = null;
+            values = null;
+            if (!Ask(type)) return 0;
+            return Packet.Rows((uint)type, out stride, out entities, out values, local);
+        }
+
+        internal int Frames => frames; // Moves once a frame, as the frame's packet is read
+
         int Row(int type, int entity)
         {
             if ((uint)entity >= (uint)Packet.EntityCount) return -1;
@@ -3308,6 +3381,34 @@ namespace PurrNet.Simulation.Unity
             var ok = library.LocalValue(embed, (uint)local, birth, lineage, bytes, size) != 0;
             written |= ok;
             return ok;
+        }
+
+        // A single-field write into a local state type (purr_embed_local_field): zeroed bytes for the field alone,
+        // without reading or touching sibling fields.
+        internal byte* LocalFieldBegin(int size)
+        {
+            localWriter ??= new PurrLocalWriter(this);
+            return localWriter.BeginField(size);
+        }
+
+        internal bool LocalFieldSend(int local, int offset, ulong birth, ulong lineage, bool markWritten = true)
+        {
+            if (localWriter == null || embed == IntPtr.Zero) return false;
+            var bytes = localWriter.Bytes(out var size);
+            var ok = library.LocalField(embed, (uint)local, (uint)offset, birth, lineage, bytes, size) != 0;
+            if (markWritten) written |= ok;
+            return ok;
+        }
+
+        // Reads a single flat field or plain List<T> back from the last frame's local state without rebuilding the packet.
+        internal byte* ReadLocalField(int local, int offset, ulong birth, ulong lineage, out uint size)
+        {
+            size = 0;
+            if (embed == IntPtr.Zero) return null;
+            uint n = 0;
+            var bytes = library.ReadLocalField(embed, (uint)local, (uint)offset, birth, lineage, &n);
+            size = n;
+            return bytes;
         }
 
         // The GameObject showing the match entity of a handle this frame: null where none does

@@ -11,7 +11,7 @@ var PurrWebLibrary = {
         program: function () {
             var purr = window.Purr;
             var x = purr && purr.exports ? purr.exports() : null;
-            return x && x.purr_unity_ready && x.purr_unity_ready() ? x : null;
+            return x && x.purr_page_ready && x.purr_page_ready() ? x : null;
         },
         memory: function () {
             return new Uint8Array(window.Purr.memory().buffer);
@@ -29,7 +29,7 @@ var PurrWebLibrary = {
         },
         // Copies `size` bytes of Unity's heap at `from` into Purr's scratch buffer, and says where they are there.
         copyIn: function (x, from, size) {
-            var at = x.purr_unity_buffer(size);
+            var at = x.purr_page_buffer(size);
             if (!at) return 0;
             PurrWeb.memory().set(HEAPU8.subarray(from, from + size), at);
             return at;
@@ -66,8 +66,8 @@ var PurrWebLibrary = {
     PurrWebFrame: function (seconds, input, size, width, height) {
         var x = PurrWeb.program();
         if (!x) return 0;
-        PurrWeb.memory().set(HEAPU8.subarray(input, input + size), x.purr_unity_input());
-        x.purr_unity_frame_info(seconds, width, height);
+        PurrWeb.memory().set(HEAPU8.subarray(input, input + size), x.purr_page_input());
+        x.purr_page_frame_info(seconds, width, height);
         window.Purr.frame();
         return 0;
     },
@@ -79,16 +79,25 @@ var PurrWebLibrary = {
             HEAPU8.fill(0, status, status + size);
             return;
         }
-        var at = x.purr_unity_status();
+        var at = x.purr_page_status();
         HEAPU8.set(PurrWeb.memory().subarray(at, at + size), status);
     },
 
     PurrWebView__deps: ['$PurrWeb'],
     PurrWebView: function (size) {
         var x = PurrWeb.program();
-        var at = x ? x.purr_unity_view() : 0, n = x ? x.purr_unity_view_size() : 0;
+        var at = x ? x.purr_page_view() : 0, n = x ? x.purr_page_view_size() : 0;
         HEAPU32[size >> 2] = at ? n : 0;
         return at && n ? PurrWeb.copyOut('view', at, n) : 0;
+    },
+
+    // The last frame's packet of the confirmed world, for a [Verified] value of a plain view
+    PurrWebViewVerified__deps: ['$PurrWeb'],
+    PurrWebViewVerified: function (size) {
+        var x = PurrWeb.program();
+        var at = x && x.purr_page_view_verified ? x.purr_page_view_verified() : 0, n = at ? x.purr_page_view_verified_size() : 0;
+        HEAPU32[size >> 2] = at ? n : 0;
+        return at && n ? PurrWeb.copyOut('verified', at, n) : 0;
     },
 
     // What Unity reads of the match (purr_embed_view_want): a bit for each of the schema's first `types` types, then as
@@ -100,27 +109,41 @@ var PurrWebLibrary = {
         if (!x) return;
         var size = types ? ((types + 63) >>> 6) * 16 + ((prefabs + 63) >>> 6) * 8 : 0;
         var at = size ? PurrWeb.copyIn(x, bits, size) : 0;
-        x.purr_unity_view_want(at, at ? types : 0, at ? prefabs : 0);
+        x.purr_page_view_want(at, at ? types : 0, at ? prefabs : 0);
     },
 
     // The last frame's packet written again with what's read now, for PurrWebView to copy out
     PurrWebViewAgain__deps: ['$PurrWeb'],
     PurrWebViewAgain: function () {
         var x = PurrWeb.program();
-        return x ? x.purr_unity_view_again() : 0;
+        return x ? x.purr_page_view_again() : 0;
     },
 
-    // The game's [Embed] views run after the scripts' own, and the packet written again with what they made
+    // The game's [Embed] views run after the scripts' own (on `entities` when non-zero, rebuilding the packet when `rebuild` is non-zero)
     PurrWebLateViews__deps: ['$PurrWeb'],
-    PurrWebLateViews: function () {
+    PurrWebLateViews: function (entities, count, rebuild) {
         var x = PurrWeb.program();
-        return x && x.purr_unity_late_views ? x.purr_unity_late_views() : 0;
+        if (!x || !x.purr_page_late_views) return 0;
+        var at = 0;
+        if (entities) {
+            var bytes = count * 16;
+            at = bytes ? PurrWeb.copyIn(x, entities, bytes) : x.purr_page_buffer(1);
+            if (!at) return 0;
+        }
+        return x.purr_page_late_views(at, count, rebuild);
+    },
+
+    // The game's native pass `pass` run between the scripts' own views, and the packet written again
+    PurrWebViewPass__deps: ['$PurrWeb'],
+    PurrWebViewPass: function (pass) {
+        var x = PurrWeb.program();
+        return x && x.purr_page_view_pass ? x.purr_page_view_pass(pass) : 0;
     },
 
     PurrWebSchema__deps: ['$PurrWeb'],
     PurrWebSchema: function (size) {
         var x = PurrWeb.program();
-        var at = x ? x.purr_unity_schema() : 0, n = x ? x.purr_unity_schema_size() : 0;
+        var at = x ? x.purr_page_schema() : 0, n = x ? x.purr_page_schema_size() : 0;
         HEAPU32[size >> 2] = at ? n : 0;
         return at && n ? PurrWeb.copyOut('schema', at, n) : 0;
     },
@@ -136,13 +159,13 @@ var PurrWebLibrary = {
             at = PurrWeb.copyIn(x, text, n + 1);
             if (!at) return 0;
         }
-        return x.purr_unity_request(kind, at, port);
+        return x.purr_page_request(kind, at, port);
     },
 
     PurrWebBackground__deps: ['$PurrWeb'],
     PurrWebBackground: function (hidden) {
         var x = PurrWeb.program();
-        if (x) x.purr_unity_background(hidden);
+        if (x) x.purr_page_background(hidden);
     },
 
     PurrWebCommand__deps: ['$PurrWeb'],
@@ -151,7 +174,7 @@ var PurrWebLibrary = {
         if (!x) return 0;
         var at = size ? PurrWeb.copyIn(x, value, size) : 0;
         if (size && !at) return 0;
-        return x.purr_unity_command(type, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
+        return x.purr_page_command(type, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
     },
 
     // One of Unity's own objects into a field of the game's local state (purr_embed_local_object): its number alone
@@ -159,18 +182,40 @@ var PurrWebLibrary = {
     PurrWebLocalObject__deps: ['$PurrWeb'],
     PurrWebLocalObject: function (type, offset, birthLow, birthHigh, lineageLow, lineageHigh, item) {
         var x = PurrWeb.program();
-        if (!x || !x.purr_unity_local_object) return 0;
-        return x.purr_unity_local_object(type, offset, birthLow, birthHigh, lineageLow, lineageHigh, item);
+        if (!x || !x.purr_page_local_object) return 0;
+        return x.purr_page_local_object(type, offset, birthLow, birthHigh, lineageLow, lineageHigh, item);
     },
 
     // A value of a script's into the game's local state (purr_embed_local_value): its bytes copied in, as a command's
     PurrWebLocalValue__deps: ['$PurrWeb'],
     PurrWebLocalValue: function (type, birthLow, birthHigh, lineageLow, lineageHigh, value, size) {
         var x = PurrWeb.program();
-        if (!x || !x.purr_unity_local_value || !size) return 0;
+        if (!x || !x.purr_page_local_value || !size) return 0;
         var at = PurrWeb.copyIn(x, value, size);
         if (!at) return 0;
-        return x.purr_unity_local_value(type, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
+        return x.purr_page_local_value(type, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
+    },
+
+    // A single field into the game's local state (purr_embed_local_field)
+    PurrWebLocalField__deps: ['$PurrWeb'],
+    PurrWebLocalField: function (type, offset, birthLow, birthHigh, lineageLow, lineageHigh, value, size) {
+        var x = PurrWeb.program();
+        if (!x || !x.purr_page_local_field || !size) return 0;
+        var at = PurrWeb.copyIn(x, value, size);
+        if (!at) return 0;
+        return x.purr_page_local_field(type, offset, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
+    },
+
+    // A single field read back from the game's local state (purr_embed_read_local_field)
+    PurrWebReadLocalField__deps: ['$PurrWeb'],
+    PurrWebReadLocalField: function (type, offset, birthLow, birthHigh, lineageLow, lineageHigh, size) {
+        var x = PurrWeb.program();
+        var at = x && x.purr_page_read_local_field
+            ? x.purr_page_read_local_field(type, offset, birthLow, birthHigh, lineageLow, lineageHigh) : 0;
+        var n = at ? x.purr_page_read_local_field_size() : 0;
+        HEAPU32[size >> 2] = at ? n : 0;
+        if (!at) return 0;
+        return PurrWeb.copyOut('localField', at, n ? n : 1);
     },
 
     // Time travel (purr/embed.h): the program's own match, recorded, paused and replayed
@@ -181,44 +226,44 @@ var PurrWebLibrary = {
             HEAPU8.fill(0, travel, travel + size);
             return;
         }
-        var at = x.purr_unity_travel();
+        var at = x.purr_page_travel();
         HEAPU8.set(PurrWeb.memory().subarray(at, at + size), travel);
     },
 
     PurrWebTravelKeep__deps: ['$PurrWeb'],
     PurrWebTravelKeep: function (seconds) {
         var x = PurrWeb.program();
-        if (x) x.purr_unity_travel_keep(seconds);
+        if (x) x.purr_page_travel_keep(seconds);
     },
 
     PurrWebPause__deps: ['$PurrWeb'],
     PurrWebPause: function (paused) {
         var x = PurrWeb.program();
-        return x ? x.purr_unity_pause(paused) : 0;
+        return x ? x.purr_page_pause(paused) : 0;
     },
 
     PurrWebStep__deps: ['$PurrWeb'],
     PurrWebStep: function () {
         var x = PurrWeb.program();
-        return x ? x.purr_unity_step() : 0;
+        return x ? x.purr_page_step() : 0;
     },
 
     PurrWebShow__deps: ['$PurrWeb'],
     PurrWebShow: function (tick) {
         var x = PurrWeb.program();
-        return x ? x.purr_unity_show(tick) : 0;
+        return x ? x.purr_page_show(tick) : 0;
     },
 
     PurrWebContinue__deps: ['$PurrWeb'],
     PurrWebContinue: function () {
         var x = PurrWeb.program();
-        return x ? x.purr_unity_continue() : 0;
+        return x ? x.purr_page_continue() : 0;
     },
 
     PurrWebRecording__deps: ['$PurrWeb'],
     PurrWebRecording: function (size) {
         var x = PurrWeb.program();
-        var at = x ? x.purr_unity_recording() : 0, n = x ? x.purr_unity_recording_size() : 0;
+        var at = x ? x.purr_page_recording() : 0, n = x ? x.purr_page_recording_size() : 0;
         HEAPU32[size >> 2] = at ? n : 0;
         return at && n ? PurrWeb.copyOut('recording', at, n) : 0;
     },
@@ -229,13 +274,13 @@ var PurrWebLibrary = {
         if (!x) return 0;
         var at = size ? PurrWeb.copyIn(x, data, size) : 0;
         if (size && !at) return 0;
-        return x.purr_unity_replay(at, size);
+        return x.purr_page_replay(at, size);
     },
 
     PurrWebReplayEnd__deps: ['$PurrWeb'],
     PurrWebReplayEnd: function () {
         var x = PurrWeb.program();
-        if (x) x.purr_unity_replay_end();
+        if (x) x.purr_page_replay_end();
     },
 
     // The match's network from one of Unity's own transports (purr/embed.h): what the match asks of it, what became
@@ -244,7 +289,7 @@ var PurrWebLibrary = {
     PurrWebNetworkSupply__deps: ['$PurrWeb'],
     PurrWebNetworkSupply: function (supplied, datagram) {
         var x = PurrWeb.program();
-        if (x) x.purr_unity_network_supply(supplied, datagram);
+        if (x) x.purr_page_network_supply(supplied, datagram);
     },
 
     PurrWebNetwork__deps: ['$PurrWeb'],
@@ -254,7 +299,7 @@ var PurrWebLibrary = {
             HEAPU8.fill(0, state, state + size);
             return;
         }
-        var at = x.purr_unity_network();
+        var at = x.purr_page_network();
         HEAPU8.set(PurrWeb.memory().subarray(at, at + size), state);
     },
 
@@ -265,13 +310,13 @@ var PurrWebLibrary = {
         var n = 0;
         while (HEAPU8[text + n]) n++;
         var at = PurrWeb.copyIn(x, text, n + 1);
-        if (at) x.purr_unity_network_address(serial, at);
+        if (at) x.purr_page_network_address(serial, at);
     },
 
     PurrWebNetworkPeer__deps: ['$PurrWeb'],
     PurrWebNetworkPeer: function (serial, peer, connected) {
         var x = PurrWeb.program();
-        return x ? x.purr_unity_network_peer(serial, peer, connected) : 0;
+        return x ? x.purr_page_network_peer(serial, peer, connected) : 0;
     },
 
     PurrWebNetworkFailed__deps: ['$PurrWeb'],
@@ -284,7 +329,7 @@ var PurrWebLibrary = {
             while (HEAPU8[message + n]) n++;
             at = PurrWeb.copyIn(x, message, n + 1);
         }
-        return x.purr_unity_network_failed(serial, reason, at);
+        return x.purr_page_network_failed(serial, reason, at);
     },
 
     PurrWebNetworkPlace__deps: ['$PurrWeb'],
@@ -297,13 +342,13 @@ var PurrWebLibrary = {
             while (HEAPU8[where + n]) n++;
             at = PurrWeb.copyIn(x, where, n + 1);
         }
-        return x.purr_unity_network_place(serial, peer, at);
+        return x.purr_page_network_place(serial, peer, at);
     },
 
     PurrWebNetworkSelf__deps: ['$PurrWeb'],
     PurrWebNetworkSelf: function (number) {
         var x = PurrWeb.program();
-        if (x) x.purr_unity_network_self(number);
+        if (x) x.purr_page_network_self(number);
     },
 
     PurrWebNetworkIn__deps: ['$PurrWeb'],
@@ -311,13 +356,13 @@ var PurrWebLibrary = {
         var x = PurrWeb.program();
         if (!x || !size) return 0;
         var at = PurrWeb.copyIn(x, records, size);
-        return at ? x.purr_unity_network_in(serial, at, size) : 0;
+        return at ? x.purr_page_network_in(serial, at, size) : 0;
     },
 
     PurrWebNetworkOut__deps: ['$PurrWeb'],
     PurrWebNetworkOut: function (size) {
         var x = PurrWeb.program();
-        var at = x ? x.purr_unity_network_out() : 0, n = x ? x.purr_unity_network_out_size() : 0;
+        var at = x ? x.purr_page_network_out() : 0, n = x ? x.purr_page_network_out_size() : 0;
         HEAPU32[size >> 2] = at ? n : 0;
         return at && n ? PurrWeb.copyOut('network', at, n) : 0;
     },

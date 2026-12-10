@@ -81,6 +81,19 @@ namespace PurrNet.Simulation.Unity
             return value;
         }
 
+        // A single-field write's start (purr_embed_local_field): `size` zeroed bytes for the field alone, with its
+        // text and containers written after it as a whole-type write's are.
+        internal byte* BeginField(int size)
+        {
+            Room(ref value, ref valueCapacity, Math.Max(size, 1), 0);
+            valueSize = size;
+            for (var i = 0; i < size; i++) value[i] = 0;
+            heldSize = entryCount = 0;
+            for (var i = 0; i < ObjectCount; i++) Objects[i] = null;
+            ObjectCount = 0;
+            return value;
+        }
+
         static void Kept(byte* at, int size, PurrSchema schema, PurrSchemaType laid, int depth)
         {
             if (laid == null || depth > 16) return;

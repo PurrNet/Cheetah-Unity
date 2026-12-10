@@ -14,7 +14,8 @@
 //    serialized when no subscriber is registered, and dispatch without per-frame allocations.
 //  - A [View] is called at the end of every frame, for each object of its class that shows an entity and is on
 //    (its GameObject active and the script enabled, as Unity's Update), after the frame's fields are stored and the
-//    frame's events heard.
+//    frame's events heard; then each static [View]. Plain views go by pass and by what they come after, with the
+//    native passes between them (Order, PurrRunner.ViewPass).
 //
 // A frame costs what is called: a game with no such method or subscription tests one count, and a frame that hears
 // none of their events looks at no record twice. A dedicated server's build calls none (PurrShown.Plays).
@@ -49,12 +50,37 @@ namespace PurrNet.Simulation.Unity
             internal uint Size;
         }
 
+        // An entity-targeted event that arrived while its scene was still loading asynchronously: held until the
+        // scene's GameObjects bind, then delivered in order before later frames' events
+        struct Deferred
+        {
+            internal ulong Birth, Lineage;
+            internal uint Type;
+            internal bool Verified;
+            internal bool WantsHearing, WantsEntity;
+            internal byte[] Data; // null for empty events (Spawned, Shown, etc.)
+        }
+
         const byte FlagWorld = 1;
         const byte FlagEntityStay = 2;
         const byte FlagGlobal = 4;
 
+        // One plain view in the frame's order: a class's (its objects') or a static one, in its pass
+        struct Step
+        {
+            internal int Pass;
+            internal Viewing Class;
+            internal IdentityStaticViewing Static;
+        }
+
         static PurrRunner running;
         static Viewing[] viewings = Array.Empty<Viewing>();
+        static IdentityStaticViewing[] staticViews = Array.Empty<IdentityStaticViewing>(); // Called once a frame, after the objects'
+        // Every plain view, by pass and then as each comes after others, and how many passes the frame has: the plain
+        // passes and the native ones between them (notes/csharp/views.md, Passes)
+        static Step[] steps = Array.Empty<Step>();
+        static int passes;
+        static int nativePasses;
         static Hearing[][] byType = Array.Empty<Hearing[]>(); // By the schema's type: what hears that event, null for none
         static Subscribed[] subscribedByType = Array.Empty<Subscribed>(); // By the schema's type: active PurrEvents/identity subscriptions
         static int[] subscribedTypes = Array.Empty<int>();                // Active schema type indices in subscribedByType
@@ -65,10 +91,11 @@ namespace PurrNet.Simulation.Unity
         static PurrEntity[] heardBy = Array.Empty<PurrEntity>();
         static byte[] dispatchFlags = Array.Empty<byte>();
         static int heardCount;
+        static readonly List<Deferred> pending = new List<Deferred>();
         static readonly List<IdentityClass> found = new List<IdentityClass>();
 
-        // The tests: [On, Local] calls made, and [View] calls
-        internal static int Heard, Viewed;
+        // The tests: [On, Local] calls made, [View] calls, and static [View] calls
+        internal static int Heard, Viewed, StaticViewed;
 
         // Play starts (with domain reload disabled, nothing from the last Play stays subscribed)
         internal static void Reset()
@@ -88,6 +115,9 @@ namespace PurrNet.Simulation.Unity
         {
             running = null;
             viewings = Array.Empty<Viewing>();
+            staticViews = Array.Empty<IdentityStaticViewing>();
+            steps = Array.Empty<Step>();
+            passes = nativePasses = 0;
             byType = Array.Empty<Hearing[]>();
             ClearSubscribedTable();
             subscribedVersion = -1;
@@ -95,7 +125,56 @@ namespace PurrNet.Simulation.Unity
             Array.Clear(heardBy, 0, heardBy.Length);
             Array.Clear(dispatchFlags, 0, dispatchFlags.Length);
             heardCount = 0;
-            Heard = Viewed = 0;
+            pending.Clear();
+            Heard = Viewed = StaticViewed = 0;
+        }
+
+        // The plain views in the frame's order: by pass, and in a pass each after the ones it comes after (its [After]s
+        // and the others' [Before]s), else as said (a class's before the static ones). Found once a game.
+        static void Order()
+        {
+            var all = new List<(Step Step, string Name, string[] After)>();
+            foreach (var viewing in viewings)
+                all.Add((new Step { Pass = viewing.Said.Pass, Class = viewing }, viewing.Said.Class.FullName + "." + viewing.Said.Method, viewing.Said.After));
+            foreach (var said in staticViews)
+                all.Add((new Step { Pass = said.Pass, Static = said }, said.Class.FullName + "." + said.Method, said.After));
+            var most = -1;
+            foreach (var one in all)
+                if (one.Step.Pass > most) most = one.Step.Pass;
+            nativePasses = IdentityWeave.NativePasses;
+            // Plain pass n runs before native pass n + 1, the last plain pass after the last native one
+            passes = System.Math.Max(most + 1, nativePasses + 1);
+            var ordered = new List<Step>(all.Count);
+            var placed = new bool[all.Count];
+            for (var pass = 0; pass <= most; pass++)
+            {
+                // Each time round, the first not placed whose views before it in its pass are: the lowering refused a loop
+                // (PCS0519), and one across assemblies that closes one is run as said
+                for (var left = all.Count; left > 0; left--)
+                {
+                    var next = -1;
+                    for (var i = 0; i < all.Count && next < 0; i++)
+                    {
+                        if (placed[i] || all[i].Step.Pass != pass) continue;
+                        var ready = true;
+                        foreach (var before in all[i].After)
+                        {
+                            for (var j = 0; j < all.Count && ready; j++)
+                                if (!placed[j] && j != i && all[j].Step.Pass == pass && all[j].Name == before) ready = false;
+                        }
+                        if (ready) next = i;
+                    }
+                    if (next < 0)
+                    {
+                        for (var i = 0; i < all.Count && next < 0; i++)
+                            if (!placed[i] && all[i].Step.Pass == pass) next = i;
+                    }
+                    if (next < 0) break;
+                    placed[next] = true;
+                    ordered.Add(all[next].Step);
+                }
+            }
+            steps = ordered.ToArray();
         }
 
         static void ClearSubscribedTable()
@@ -152,11 +231,15 @@ namespace PurrNet.Simulation.Unity
         {
             running = runner;
             viewings = Array.Empty<Viewing>();
+            staticViews = Array.Empty<IdentityStaticViewing>();
+            steps = Array.Empty<Step>();
+            passes = nativePasses = 0;
             byType = Array.Empty<Hearing[]>();
             ClearSubscribedTable();
             subscribedByType = Array.Empty<Subscribed>();
             subscribedVersion = -1;
             heardCount = 0;
+            pending.Clear();
             if (!PurrShown.Plays) return;
             IdentityEvents.OnException ??= LogException;
             var host = IdentityHost.Current;
@@ -169,6 +252,13 @@ namespace PurrNet.Simulation.Unity
                 if (classes.Length > 0) views.Add(new Viewing { Said = said, Classes = classes });
             }
             viewings = views.ToArray();
+            staticViews = IdentityWeave.StaticViews.ToArray();
+            // One that goes through a simulated class's objects: those of the classes the running game has of it
+            foreach (var said in staticViews)
+            {
+                if (said.Entities is IdentityObjects objects) objects.Classes = Of(said.Over);
+            }
+            Order();
             foreach (var said in IdentityWeave.Hearings)
             {
                 var classes = Of(said.Class);
@@ -244,6 +334,11 @@ namespace PurrNet.Simulation.Unity
                 var view = runner.ViewFor(record.TargetBirth, record.TargetLineage);
                 if (ReferenceEquals(view, null))
                 {
+                    if (runner.WaitingForScene(record.TargetBirth, record.TargetLineage))
+                    {
+                        Defer(runner, record, hearings, wantsHearing, sub, wantsEntity);
+                        continue;
+                    }
                     if (record.Verified && wantsHearing) Lost(hearings);
                     continue;
                 }
@@ -288,6 +383,11 @@ namespace PurrNet.Simulation.Unity
         internal static void Shown(PurrRunner runner)
         {
             if (runner != running) return;
+            if (pending.Count > 0)
+            {
+                FlushPending(runner);
+                if (runner != running) return;
+            }
             var count = heardCount < runner.HeardPacket.HeardCount ? heardCount : runner.HeardPacket.HeardCount;
             heardCount = 0;
             for (var i = 0; i < count; i++)
@@ -335,27 +435,55 @@ namespace PurrNet.Simulation.Unity
                     sub.Channel.Forget();
                 }
             }
-            for (var v = 0; v < viewings.Length && runner == running; v++)
+            // The plain views pass by pass; between two, the native pass the next ones come after, which reads what
+            // these wrote of [Local] fields and writes what the next ones read (PurrRunner.ViewPass)
+            var at = 0;
+            for (var pass = 0; pass < passes && runner == running; pass++)
             {
-                var viewing = viewings[v];
-                foreach (var c in viewing.Classes)
+                for (; at < steps.Length && steps[at].Pass == pass && runner == running; at++)
                 {
-                    // A method's own code may let objects go as it runs: the class's list is read again after each
-                    for (var i = 0; i < c.Count; i++)
+                    var step = steps[at];
+                    if (step.Class != null) Run(step.Class);
+                    else Run(step.Static);
+                }
+                if (pass < nativePasses && runner == running) runner.ViewPass((uint)(pass + 1));
+            }
+        }
+
+        static void Run(Viewing viewing)
+        {
+            foreach (var c in viewing.Classes)
+            {
+                // A method's own code may let objects go as it runs: the class's list is read again after each
+                for (var i = 0; i < c.Count; i++)
+                {
+                    var one = c.Shown[i];
+                    if (ReferenceEquals(one, null) || one.lost || !one.isActiveAndEnabled) continue;
+                    Viewed++;
+                    try
                     {
-                        var one = c.Shown[i];
-                        if (ReferenceEquals(one, null) || one.lost || !one.isActiveAndEnabled) continue;
-                        Viewed++;
-                        try
-                        {
-                            viewing.Said.Call(one);
-                        }
-                        catch (Exception thrown)
-                        {
-                            global::UnityEngine.Debug.LogException(thrown, one);
-                        }
+                        viewing.Said.Call(one);
+                    }
+                    catch (Exception thrown)
+                    {
+                        global::UnityEngine.Debug.LogException(thrown, one);
                     }
                 }
+            }
+        }
+
+        // A static [View], once, or through the entities it runs for (what one throws for an entity is said there, and
+        // the rest go on: IdentityWeave.Threw)
+        static void Run(IdentityStaticViewing view)
+        {
+            StaticViewed++;
+            try
+            {
+                view.Run();
+            }
+            catch (Exception thrown)
+            {
+                global::UnityEngine.Debug.LogException(thrown);
             }
         }
 
@@ -433,6 +561,147 @@ namespace PurrNet.Simulation.Unity
                     }
                 }
                 if (read) hearing.Said.Forget();
+            }
+        }
+
+        static bool HasHeapFields(PurrSchema schema, int type, int depth = 0)
+        {
+            if (schema == null || depth > 16 || (uint)type >= (uint)schema.types.Length) return false;
+            var fields = schema.types[type].fields;
+            for (var i = 0; i < fields.Length; i++)
+            {
+                var k = fields[i].kind;
+                if (k == "text" || k == "list") return true;
+                if (k == "struct" && fields[i].@ref >= 0 && HasHeapFields(schema, fields[i].@ref, depth + 1)) return true;
+            }
+            return false;
+        }
+
+        static void Defer(PurrRunner runner, in PurrHeard record, Hearing[] hearings, bool wantsHearing, in Subscribed sub, bool wantsEntity)
+        {
+            var size = wantsHearing ? hearings[0].Size : sub.Size;
+            byte[] data = null;
+            if (size > 0)
+            {
+                if (HasHeapFields(runner.Schema, (int)record.Type)) return;
+                var bytes = runner.HeardPacket.HeardValue(record, size);
+                if (bytes == null) return;
+                data = new byte[size];
+                fixed (byte* dst = data) Buffer.MemoryCopy(bytes, dst, size, size);
+            }
+            pending.Add(new Deferred
+            {
+                Birth = record.TargetBirth,
+                Lineage = record.TargetLineage,
+                Type = record.Type,
+                Verified = record.Verified,
+                WantsHearing = wantsHearing,
+                WantsEntity = wantsEntity,
+                Data = data,
+            });
+        }
+
+        static void FlushPending(PurrRunner runner)
+        {
+            var total = pending.Count;
+            var keep = 0;
+            for (var i = 0; i < total; i++)
+            {
+                if (runner != running) return;
+                var d = pending[i];
+                var view = runner.ViewFor(d.Birth, d.Lineage);
+                if (ReferenceEquals(view, null))
+                {
+                    if (runner.WaitingForScene(d.Birth, d.Lineage))
+                    {
+                        pending[keep++] = d;
+                    }
+                    else if (d.Verified && d.WantsHearing)
+                    {
+                        var missed = d.Type < (uint)byType.Length ? byType[d.Type] : null;
+                        if (missed != null) Lost(missed);
+                    }
+                    continue;
+                }
+                if (d.WantsHearing)
+                {
+                    var hearings = d.Type < (uint)byType.Length ? byType[d.Type] : null;
+                    if (hearings != null) HearDeferred(runner, hearings, d, view);
+                    if (runner != running) return;
+                }
+                if (d.WantsEntity)
+                {
+                    if (IdentityEvents.Version != subscribedVersion) SyncSubscriptions(runner);
+                    if (d.Type < (uint)subscribedByType.Length)
+                    {
+                        var sub = subscribedByType[d.Type];
+                        if (sub.Channel != null && sub.Channel.HasEntity(d.Verified))
+                            HearSubscribedDeferred(sub, d, view);
+                    }
+                    if (runner != running) return;
+                }
+            }
+            if (runner != running) return;
+            var extra = pending.Count - total;
+            for (var i = 0; i < extra; i++) pending[keep + i] = pending[total + i];
+            pending.RemoveRange(keep + extra, pending.Count - (keep + extra));
+        }
+
+        static void HearDeferred(PurrRunner runner, Hearing[] hearings, in Deferred d, PurrEntity view)
+        {
+            var beside = view.Identities as SimulatedIdentity[];
+            if (beside == null || view == null) return;
+            var host = IdentityHost.Current;
+            if (host == null) return;
+            byte empty = 0;
+            fixed (byte* p = d.Data)
+            {
+                var bytes = d.Data != null ? p : &empty;
+                for (var h = 0; h < hearings.Length; h++)
+                {
+                    var hearing = hearings[h];
+                    if (hearing.Said.Verified != d.Verified) continue;
+                    SimulatedIdentity one = null;
+                    for (var b = 0; b < beside.Length; b++)
+                    {
+                        var on = beside[b];
+                        if (!ReferenceEquals(on, null) && !on.lost && hearing.Said.Class.IsInstanceOfType(on))
+                        {
+                            one = on;
+                            break;
+                        }
+                    }
+                    if (ReferenceEquals(one, null)) continue;
+                    if (hearing.Size > 0 && (d.Data == null || (uint)d.Data.Length < hearing.Size)) continue;
+                    hearing.Said.Read(host, (IntPtr)bytes, hearing.Size);
+                    Call(hearing, one);
+                    hearing.Said.Forget();
+                    if (runner != running) return;
+                }
+            }
+        }
+
+        static void HearSubscribedDeferred(in Subscribed sub, in Deferred d, PurrEntity view)
+        {
+            if (sub.Channel == null || !sub.Channel.HasEntity(d.Verified)) return;
+            var beside = view.Identities as SimulatedIdentity[];
+            if (beside == null || view == null) return;
+            var host = IdentityHost.Current;
+            if (host == null) return;
+            if (sub.Size > 0 && (d.Data == null || (uint)d.Data.Length < sub.Size)) return;
+            byte empty = 0;
+            fixed (byte* p = d.Data)
+            {
+                var bytes = d.Data != null ? p : &empty;
+                sub.Channel.Read(host, (IntPtr)bytes, sub.Size);
+                try
+                {
+                    sub.Channel.DispatchEntity(beside, d.Verified);
+                }
+                finally
+                {
+                    sub.Channel.Forget();
+                }
             }
         }
 

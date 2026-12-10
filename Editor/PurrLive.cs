@@ -2,7 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
@@ -36,12 +38,21 @@ namespace PurrNet.Simulation.Editor
     // so to the next one, which has Unity compile every script again from nothing.
     public static class PurrLive
     {
+        sealed class MethodFact
+        {
+            public string Identity;
+            public string Class;
+            public string Method;
+        }
+
         // What Unity's last compile lowered of an assembly, as the scripts that are loaded were made with
         sealed class Lowered
         {
             public byte[] purr, facts, map, hints;
             public string shape;     // The Purr but for its code (Shape)
-            public string told;      // The facts but for their lines (Told)
+            public string told;      // The loaded-assembly-relevant facts (Told)
+            public Dictionary<string, string> parts; // Per-identity canonical facts, for naming what changed
+            public List<MethodFact> methods;         // Simulated methods listed in identities.json
         }
 
         const int ConsoleIdentifier = 0x7075726c; // Its C# errors in the Console, apart from the build's
@@ -151,7 +162,16 @@ namespace PurrNet.Simulation.Editor
                 map = ReadOrNone(at + ".purr.map"), hints = ReadOrNone(at + ".purr.hints"),
             };
             read.shape = read.purr == null ? null : Shape(Encoding.UTF8.GetString(read.purr));
-            read.told = read.facts == null ? "" : Told(Encoding.UTF8.GetString(read.facts));
+            if (read.facts == null)
+            {
+                read.told = "";
+                read.parts = new Dictionary<string, string>();
+                read.methods = new List<MethodFact>();
+            }
+            else
+            {
+                read.told = ParseFacts(Encoding.UTF8.GetString(read.facts), out read.parts, out read.methods);
+            }
             return read;
         }
 
@@ -181,13 +201,275 @@ namespace PurrNet.Simulation.Editor
             Write(at + ".purr.hints", what.hints);
         }
 
-        static readonly Regex lines = new Regex("\"line\":\\s*\\d+");
-
-        // What the lowering says of an assembly's simulated classes (<assembly>.identities.json) but for where each is
-        // written: code above a method moves its line and changes nothing of it
+        // What the lowering says of an assembly's simulated classes (<assembly>.identities.json) that the loaded C#
+        // assembly depends on: class names/bases/interfaces, fields (types/kinds/local uses), commands, shown lines,
+        // views, statics, shapes, enums and data. Simulated methods ("methods") and bake-only facts ("transform",
+        // "requires", "touches", "tags", "layers", etc.) are omitted so adding/renaming/removing [Simulate]/[On]
+        // methods or helper methods hot-reloads without waiting for Play's end.
         internal static string Told(string facts)
         {
-            return lines.Replace(facts, "\"line\": 0");
+            return ParseFacts(facts, out _, out _);
+        }
+
+        static readonly string[] KeptTopKeys =
+        {
+            "version", "assembly", "identities", "shapes", "enums", "data"
+        };
+
+        static readonly HashSet<string> KeptIdentityKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "name", "class", "base", "interfaces", "fields", "commands", "shown", "views", "statics"
+        };
+
+        static string ParseFacts(string facts, out Dictionary<string, string> parts, out List<MethodFact> methods)
+        {
+            parts = new Dictionary<string, string>(StringComparer.Ordinal);
+            methods = new List<MethodFact>();
+            try
+            {
+                var root = new MiniJson(facts).Value() as Dictionary<string, object>;
+                if (root == null) return facts;
+                var canonical = new StringBuilder();
+                canonical.Append('{');
+                var firstTop = true;
+                foreach (var key in KeptTopKeys)
+                {
+                    if (!root.TryGetValue(key, out var val)) continue;
+                    if (!firstTop) canonical.Append(',');
+                    firstTop = false;
+                    WriteJsonString(canonical, key);
+                    canonical.Append(':');
+                    if (key == "identities" && val is List<object> idList)
+                    {
+                        canonical.Append('[');
+                        for (var i = 0; i < idList.Count; i++)
+                        {
+                            if (i > 0) canonical.Append(',');
+                            if (idList[i] is Dictionary<string, object> idObj)
+                            {
+                                var idName = idObj.TryGetValue("name", out var n) ? n as string : null;
+                                var idClass = idObj.TryGetValue("class", out var c) ? c as string : null;
+                                if (idName != null && idClass != null && idObj.TryGetValue("methods", out var mVal) && mVal is List<object> mList)
+                                {
+                                    foreach (var item in mList)
+                                    {
+                                        if (item is Dictionary<string, object> mObj && mObj.TryGetValue("method", out var mn) && mn is string methodName)
+                                            methods.Add(new MethodFact { Identity = idName, Class = idClass, Method = methodName });
+                                    }
+                                }
+                                var idBuilder = new StringBuilder();
+                                WriteFilteredObject(idBuilder, idObj, KeptIdentityKeys);
+                                var idText = idBuilder.ToString();
+                                if (idName != null) parts[idName] = idText;
+                                canonical.Append(idText);
+                            }
+                            else
+                            {
+                                WriteCanonical(canonical, idList[i]);
+                            }
+                        }
+                        canonical.Append(']');
+                    }
+                    else
+                    {
+                        WriteCanonical(canonical, val);
+                    }
+                }
+                canonical.Append('}');
+                return canonical.ToString();
+            }
+            catch (FormatException)
+            {
+                return facts;
+            }
+        }
+
+        static void WriteFilteredObject(StringBuilder o, Dictionary<string, object> obj, HashSet<string> allowed)
+        {
+            o.Append('{');
+            var first = true;
+            var keys = new List<string>(obj.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            foreach (var key in keys)
+            {
+                if (!allowed.Contains(key)) continue;
+                if (!first) o.Append(',');
+                first = false;
+                WriteJsonString(o, key);
+                o.Append(':');
+                WriteCanonical(o, obj[key]);
+            }
+            o.Append('}');
+        }
+
+        static void WriteCanonical(StringBuilder o, object val)
+        {
+            switch (val)
+            {
+            case null:
+                o.Append("null");
+                break;
+            case bool b:
+                o.Append(b ? "true" : "false");
+                break;
+            case double d:
+                o.Append(d.ToString("R", CultureInfo.InvariantCulture));
+                break;
+            case string s:
+                WriteJsonString(o, s);
+                break;
+            case List<object> list:
+                o.Append('[');
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (i > 0) o.Append(',');
+                    WriteCanonical(o, list[i]);
+                }
+                o.Append(']');
+                break;
+            case Dictionary<string, object> obj:
+                o.Append('{');
+                var first = true;
+                var keys = new List<string>(obj.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                foreach (var key in keys)
+                {
+                    // Source line/file locations move whenever code above them is edited and don't affect loaded scripts
+                    if (key == "line" || key == "file") continue;
+                    if (!first) o.Append(',');
+                    first = false;
+                    WriteJsonString(o, key);
+                    o.Append(':');
+                    WriteCanonical(o, obj[key]);
+                }
+                o.Append('}');
+                break;
+            }
+        }
+
+        static void WriteJsonString(StringBuilder o, string s)
+        {
+            o.Append('"');
+            for (var i = 0; i < s.Length; i++)
+            {
+                var c = s[i];
+                if (c == '"' || c == '\\') o.Append('\\').Append(c);
+                else if (c == '\n') o.Append("\\n");
+                else if (c == '\r') o.Append("\\r");
+                else if (c == '\t') o.Append("\\t");
+                else o.Append(c);
+            }
+            o.Append('"');
+        }
+
+        // Minimal JSON reader for <assembly>.identities.json
+        sealed class MiniJson
+        {
+            readonly string text;
+            int at;
+
+            public MiniJson(string text) { this.text = text; }
+
+            public object Value()
+            {
+                Blank();
+                if (at >= text.Length) throw new FormatException("unexpected end");
+                var c = text[at];
+                if (c == '{') return Object();
+                if (c == '[') return Array();
+                if (c == '"') return String();
+                if (Word("true")) return true;
+                if (Word("false")) return false;
+                if (Word("null")) return null;
+                var start = at;
+                while (at < text.Length && (char.IsDigit(text[at]) || text[at] == '-' || text[at] == '+' || text[at] == '.' || text[at] == 'e' || text[at] == 'E')) at++;
+                if (at == start) throw new FormatException("unexpected char");
+                return double.Parse(text.Substring(start, at - start), CultureInfo.InvariantCulture);
+            }
+
+            bool Word(string w)
+            {
+                if (at + w.Length > text.Length || string.CompareOrdinal(text, at, w, 0, w.Length) != 0) return false;
+                at += w.Length;
+                return true;
+            }
+
+            void Blank()
+            {
+                while (at < text.Length && char.IsWhiteSpace(text[at])) at++;
+            }
+
+            void Take(char c)
+            {
+                Blank();
+                if (at >= text.Length || text[at] != c) throw new FormatException("missing char");
+                at++;
+            }
+
+            bool Next(char close)
+            {
+                Blank();
+                if (at < text.Length && text[at] == close) { at++; return false; }
+                return true;
+            }
+
+            Dictionary<string, object> Object()
+            {
+                var made = new Dictionary<string, object>(StringComparer.Ordinal);
+                var first = true;
+                Take('{');
+                while (Next('}'))
+                {
+                    if (!first) Take(',');
+                    first = false;
+                    Blank();
+                    var key = String();
+                    Take(':');
+                    made[key] = Value();
+                }
+                return made;
+            }
+
+            List<object> Array()
+            {
+                var made = new List<object>();
+                Take('[');
+                while (Next(']'))
+                {
+                    if (made.Count > 0) Take(',');
+                    made.Add(Value());
+                }
+                return made;
+            }
+
+            string String()
+            {
+                Take('"');
+                var made = new StringBuilder();
+                while (true)
+                {
+                    if (at >= text.Length) throw new FormatException("unterminated string");
+                    var c = text[at++];
+                    if (c == '"') return made.ToString();
+                    if (c != '\\') { made.Append(c); continue; }
+                    if (at >= text.Length) throw new FormatException("unterminated escape");
+                    c = text[at++];
+                    switch (c)
+                    {
+                    case 'n': made.Append('\n'); break;
+                    case 't': made.Append('\t'); break;
+                    case 'r': made.Append('\r'); break;
+                    case 'b': made.Append('\b'); break;
+                    case 'f': made.Append('\f'); break;
+                    case 'u':
+                        if (at + 4 > text.Length) throw new FormatException("short unicode escape");
+                        made.Append((char)int.Parse(text.Substring(at, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                        at += 4;
+                        break;
+                    default: made.Append(c); break;
+                    }
+                }
+            }
         }
 
         // Where a string that starts at `at` ends (after its closing quote), or -1. `holes`: an interpolated one, whose
@@ -249,59 +531,85 @@ namespace PurrNet.Simulation.Editor
         }
 
         static readonly Regex commandHead = new Regex(@"^(?<attributes>(\[[^\]]*\]\s*)*)command\b");
+        static readonly Regex invokeEventHead = new Regex(@"^event\s+[A-Za-z_][A-Za-z0-9_]*_(Invoked|Repeated)$");
 
         // Lowered Purr but for its code: every declaration of a type whole (a component, a singleton, a struct, an
         // enum, an event, an input, a scene, the settings), a command's attributes, payload and name, and nothing of
         // a system, a handler, a view or a function, whose parameters are what its code reaches and so change with
-        // it. Null where the text can't be read so (it is then taken as changed).
+        // it. Single-pass O(N); empty namespace blocks (holding only functions/systems/handlers) and internal Invoke
+        // events are omitted so adding a new method anywhere doesn't trip the gate. Null where the text can't be read.
         internal static string Shape(string text)
         {
-            var shape = new StringBuilder();
-            var start = 0; // Where the declaration being read began
+            var stack = new Stack<(string head, StringBuilder body)>();
+            stack.Push((null, new StringBuilder()));
+            var headBuf = new StringBuilder();
             for (var i = 0; i < text.Length; i++)
             {
                 var c = text[i];
                 if (c == '/' && i + 1 < text.Length && text[i + 1] == '/')
                 {
-                    // A comment between declarations is none of them
                     var end = text.IndexOf('\n', i);
-                    if (end < 0) end = text.Length;
-                    text = text.Remove(i, end - i);
-                    i--;
+                    if (end < 0) break;
+                    i = end;
+                    continue;
+                }
+                if (c == '/' && i + 1 < text.Length && text[i + 1] == '*')
+                {
+                    var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                    if (end < 0) return null;
+                    i = end + 1;
                     continue;
                 }
                 if (c == '"')
                 {
-                    i = SkipString(text, i, false) - 1;
-                    if (i < 0) return null;
+                    var afterStr = SkipString(text, i, false);
+                    if (afterStr < 0) return null;
+                    headBuf.Append(text, i, afterStr - i);
+                    i = afterStr - 1;
                     continue;
                 }
                 if (c == '(' || c == '[')
                 {
-                    i = SkipCode(text, i + 1, c == '(' ? ')' : ']') - 1;
-                    if (i < 0) return null;
+                    var afterGroup = SkipCode(text, i + 1, c == '(' ? ')' : ']');
+                    if (afterGroup < 0) return null;
+                    headBuf.Append(text, i, afterGroup - i);
+                    i = afterGroup - 1;
                     continue;
                 }
-                if (c == ';' || c == '}')
+                if (c == ';')
                 {
-                    // A declaration with no block, or the end of a namespace
-                    shape.Append(text, start, i + 1 - start).Append('\n');
-                    start = i + 1;
+                    var stmt = headBuf.ToString().Trim();
+                    headBuf.Clear();
+                    if (stmt.Length > 0) stack.Peek().body.Append(stmt).Append(";\n");
                     continue;
                 }
-                if (c != '{') continue;
-                var head = text.Substring(start, i - start).Trim();
+                if (c == '}')
+                {
+                    if (headBuf.ToString().Trim().Length > 0 || stack.Count <= 1) return null;
+                    headBuf.Clear();
+                    var closed = stack.Pop();
+                    if (closed.body.Length > 0)
+                        stack.Peek().body.Append(closed.head).Append(" {\n").Append(closed.body).Append("}\n");
+                    continue;
+                }
+                if (c != '{')
+                {
+                    headBuf.Append(c);
+                    continue;
+                }
+                var head = headBuf.ToString().Trim();
+                headBuf.Clear();
                 if (head.StartsWith("namespace", StringComparison.Ordinal))
                 {
-                    shape.Append(head).Append(" {\n");
-                    start = i + 1;
+                    stack.Push((head, new StringBuilder()));
                     continue;
                 }
                 var after = SkipCode(text, i + 1, '}');
                 if (after < 0) return null;
                 if (!head.EndsWith(")", StringComparison.Ordinal))
                 {
-                    shape.Append(head).Append(' ').Append(text, i, after - i).Append('\n');
+                    if (!invokeEventHead.IsMatch(head))
+                        stack.Peek().body.Append(head).Append(' ').Append(text, i, after - i).Append('\n');
                 }
                 else if (commandHead.IsMatch(head))
                 {
@@ -310,26 +618,23 @@ namespace PurrNet.Simulation.Editor
                     var named = payload < 0 ? -1 : SkipCode(head, payload + 1, ')');
                     var reaches = named < 0 ? -1 : head.IndexOf('(', named);
                     if (reaches < 0) return null;
-                    shape.Append(head, 0, reaches).Append('\n');
+                    stack.Peek().body.Append(head, 0, reaches).Append('\n');
                 }
-                start = after;
                 i = after - 1;
             }
-            return text.Substring(start).Trim().Length == 0 ? shape.ToString() : null;
+            return stack.Count == 1 && headBuf.ToString().Trim().Length == 0 ? stack.Pop().body.ToString() : null;
         }
 
-        static readonly Regex identity = new Regex("\\{\\s*\"name\":\\s*\"(?<name>[^\"]+)\",\\s*\"class\"");
-
         // What of an assembly's lowering is other than the loaded scripts were made with, in words, or null
-        static string Differs(Lowered now, Lowered then)
+        static string Differs(Lowered now, Lowered then, string assembly)
         {
             if (now.purr == null) return "it has no simulated code any more";
             if (now.told != then.told)
             {
                 // Which simulated classes: each one's part of the facts, by its name
-                var was = Parts(then.told);
+                var was = new Dictionary<string, string>(then.parts, StringComparer.Ordinal);
                 var named = new List<string>();
-                foreach (var part in Parts(now.told))
+                foreach (var part in now.parts)
                 {
                     if (!was.TryGetValue(part.Key, out var old)) named.Add(part.Key + " (new)");
                     else if (old != part.Value) named.Add(part.Key);
@@ -340,23 +645,45 @@ namespace PurrNet.Simulation.Editor
                     ? "the fields, simulated methods or commands of " + string.Join(", ", named)
                     : "a type its simulated classes hold";
             }
+            // A newly added [Simulate] / [On] method is safe to hot reload unless the loaded assembly already has a
+            // plain C# method of that exact name (which Unity could still send MonoBehaviour messages to).
+            if (now.methods != null && then.methods != null)
+            {
+                var known = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var m in then.methods) known.Add(m.Class + "\n" + m.Method);
+                foreach (var m in now.methods)
+                {
+                    if (known.Contains(m.Class + "\n" + m.Method)) continue;
+                    var loadedType = Type.GetType($"{m.Class}, {assembly}");
+                    if (loadedType == null) continue;
+                    const BindingFlags Own = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+                    foreach (var existing in loadedType.GetMethods(Own))
+                    {
+                        if (existing.Name == m.Method)
+                            return $"{m.Identity}.{m.Method} is already plain C# in the loaded scripts";
+                    }
+                }
+            }
             if (now.shape == null || now.shape != then.shape) return "a component, singleton, struct, enum, event, input or command it declares";
             return null;
         }
 
-        static Dictionary<string, string> Parts(string told)
+        // Exposed for tests of the live hot-reload gate (LiveTests)
+        internal static string CheckChange(string nowPurr, string nowFacts, string thenPurr, string thenFacts, string assembly)
         {
-            var parts = new Dictionary<string, string>();
-            var matches = identity.Matches(told);
-            var end = told.IndexOf("\"shapes\"", StringComparison.Ordinal);
-            if (end < 0) end = told.Length;
-            for (var i = 0; i < matches.Count; i++)
+            var now = new Lowered
             {
-                var from = matches[i].Index;
-                var to = i + 1 < matches.Count ? matches[i + 1].Index : end;
-                if (to > from) parts[matches[i].Groups["name"].Value] = told.Substring(from, to - from);
-            }
-            return parts;
+                purr = nowPurr == null ? null : Encoding.UTF8.GetBytes(nowPurr),
+                shape = nowPurr == null ? null : Shape(nowPurr),
+            };
+            now.told = nowFacts == null ? "" : ParseFacts(nowFacts, out now.parts, out now.methods);
+            var then = new Lowered
+            {
+                purr = thenPurr == null ? null : Encoding.UTF8.GetBytes(thenPurr),
+                shape = thenPurr == null ? null : Shape(thenPurr),
+            };
+            then.told = thenFacts == null ? "" : ParseFacts(thenFacts, out then.parts, out then.methods);
+            return Differs(now, then, assembly);
         }
 
         const string WaitsAs = "The match plays on as it was built. Changes to .purr files, prefabs and scenes still go in as they are saved";
@@ -382,7 +709,7 @@ namespace PurrNet.Simulation.Editor
             var fits = true;
             foreach (var kept in loaded)
             {
-                var what = Differs(Read(kept.Key), kept.Value);
+                var what = Differs(Read(kept.Key), kept.Value, kept.Key);
                 if (what == null) continue;
                 Waits(kept.Key, what, false);
                 fits = false;
@@ -440,9 +767,14 @@ namespace PurrNet.Simulation.Editor
             public string Value;
         }
 
-        static string graphPath;
-        static long graphWritten;
-        static readonly List<Node> compiles = new List<Node>();
+        sealed class CachedGraph
+        {
+            public long written;
+            public readonly List<Node> compiles = new List<Node>();
+            public readonly Dictionary<string, Node> editorByAssembly = new Dictionary<string, Node>(StringComparer.Ordinal);
+        }
+
+        static readonly Dictionary<string, CachedGraph> graphCache = new Dictionary<string, CachedGraph>(StringComparer.OrdinalIgnoreCase);
 
         // What Unity's build graph runs to compile `assembly` for the editor: the newest graph that has it
         static Node Compile(string assembly)
@@ -455,26 +787,37 @@ namespace PurrNet.Simulation.Editor
             foreach (var graph in graphs)
             {
                 var written = File.GetLastWriteTimeUtc(graph).Ticks;
-                if (graph != graphPath || written != graphWritten)
+                if (!graphCache.TryGetValue(graph, out var cached) || cached.written != written)
                 {
-                    compiles.Clear();
-                    graphPath = graph;
-                    graphWritten = written;
+                    cached = new CachedGraph { written = written };
                     var read = JsonUtility.FromJson<Graph>(File.ReadAllText(graph));
                     foreach (var node in read?.Nodes ?? Array.Empty<Node>())
                     {
-                        if (node.Annotation != null && node.Annotation.StartsWith("Csc ", StringComparison.Ordinal)) compiles.Add(node);
+                        if (node.Annotation != null && node.Annotation.StartsWith("Csc ", StringComparison.Ordinal)) cached.compiles.Add(node);
                     }
+                    graphCache[graph] = cached;
                 }
-                foreach (var node in compiles)
+                if (cached.editorByAssembly.TryGetValue(assembly, out var hit))
+                {
+                    if (hit != null) return hit;
+                    continue;
+                }
+                Node found = null;
+                foreach (var node in cached.compiles)
                 {
                     var output = node.Annotation.Substring(4).Split(' ')[0];
                     if (!output.EndsWith(ending, StringComparison.Ordinal) || string.IsNullOrEmpty(node.Action)) continue;
                     var response = responseFile.Match(node.Action);
                     if (!response.Success) continue;
                     var text = File.Exists(Path.Combine(Project, response.Groups["path"].Value)) ? File.ReadAllText(Path.Combine(Project, response.Groups["path"].Value)) : "";
-                    if (text.Contains("-define:UNITY_EDITOR")) return node; // The editor's compile, not a player's
+                    if (text.Contains("-define:UNITY_EDITOR"))
+                    {
+                        found = node; // The editor's compile, not a player's
+                        break;
+                    }
                 }
+                cached.editorByAssembly[assembly] = found;
+                if (found != null) return found;
             }
             return null;
         }
@@ -673,7 +1016,7 @@ namespace PurrNet.Simulation.Editor
                 PurrBuild.Notify($"{assembly} has errors: the match plays on as it was (see the Console)");
                 return;
             }
-            var what = Differs(now, loaded[assembly]);
+            var what = Differs(now, loaded[assembly], assembly);
             if (what != null)
             {
                 PutBack(assembly, before);

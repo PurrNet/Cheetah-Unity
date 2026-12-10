@@ -91,6 +91,42 @@ namespace PurrNet.Simulation.Unity
                 return Runner != null ? Runner.Get<T>() : default;
             }
 
+            internal override void SetSingle<T>(T value)
+            {
+                Runner?.Set(value);
+            }
+
+            // A plain [View]'s [Verified] values: the frame's confirmed packet (PurrRunner.Verified.cs)
+            internal override bool FindVerified<T>(Entity entity, ref T value)
+            {
+                var runner = Runner;
+                return runner != null && runner.FindVerified(entity.birth, entity.lineage, ref value);
+            }
+
+            internal override T SingleVerified<T>()
+            {
+                return Runner != null ? Runner.GetVerified<T>() : default;
+            }
+
+            internal override void VerifiedRows(int type, List<Entity> into)
+            {
+                var runner = Runner;
+                if (runner == null) return;
+                confirmedIds.Clear();
+                runner.VerifiedRows(type, confirmedIds);
+                for (var i = 0; i < confirmedIds.Count; i++) into.Add(new Entity(confirmedIds[i].birth, confirmedIds[i].lineage));
+            }
+
+            readonly List<PurrEntityId> confirmedIds = new List<PurrEntityId>();
+
+            internal override uint OwnerPlace(Entity entity)
+            {
+                var runner = Runner;
+                if (runner == null) return 0;
+                var place = runner.PlaceOf(entity.birth, entity.lineage);
+                return place >= 0 ? runner.OwnerPlaceOf(place) : 0;
+            }
+
             internal override int EventOf<T>(out uint size)
             {
                 var schema = Runner != null ? Runner.Schema : null;
@@ -260,6 +296,7 @@ namespace PurrNet.Simulation.Unity
                 body.Mass = shown.Mass;
                 body.AutomaticCenterOfMass = shown.AutomaticCenterOfMass;
                 body.CenterOfMass = shown.CenterOfMass;
+                body.Rewind = shown.Rewind;
                 return true;
             }
 
@@ -267,7 +304,7 @@ namespace PurrNet.Simulation.Unity
             {
                 Velocity = shown.Velocity, AngularVelocity = shown.AngularVelocity, Position = shown.Position, Rotation = shown.Rotation,
                 Kinematic = shown.Kinematic, Gravity = shown.Gravity, Asleep = shown.Asleep, LinearDamping = shown.LinearDamping,
-                AngularDamping = shown.AngularDamping, Mass = shown.Mass, AutomaticCenterOfMass = shown.AutomaticCenterOfMass, CenterOfMass = shown.CenterOfMass,
+                AngularDamping = shown.AngularDamping, Mass = shown.Mass, AutomaticCenterOfMass = shown.AutomaticCenterOfMass, CenterOfMass = shown.CenterOfMass, Rewind = shown.Rewind,
             };
 
             static readonly List<global::UnityEngine.MonoBehaviour> jointsOn = new List<global::UnityEngine.MonoBehaviour>();
@@ -325,7 +362,7 @@ namespace PurrNet.Simulation.Unity
             static IdentityBody2D Of(in PurrBody2D shown) => new IdentityBody2D
             {
                 Position = shown.Position, Velocity = shown.Velocity, Angle = shown.Angle, Spin = shown.Spin, GravityScale = shown.GravityScale,
-                LinearDamping = shown.LinearDamping, AngularDamping = shown.AngularDamping, Type = shown.Type, Asleep = shown.Asleep, Paused = shown.Paused,
+                LinearDamping = shown.LinearDamping, AngularDamping = shown.AngularDamping, Type = shown.Type, Asleep = shown.Asleep, Paused = shown.Paused, Rewind = shown.Rewind,
             };
 
             static readonly List<global::UnityEngine.Component> jointsBeside = new List<global::UnityEngine.Component>();

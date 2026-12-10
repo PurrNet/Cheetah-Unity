@@ -198,7 +198,7 @@ namespace PurrNet.Simulation.CodeGen
             foreach (var identity in ordered) Stamp(identity);
             foreach (var identity in ordered) Save(identity);
             Views();
-            if (ordered.Count > 0 || readElsewhere.Count > 0 || asked.Count > 0 || written.Count > 0 || StaticsSaid || subscribedEvents.Count > 0) Registration();
+            if (ordered.Count > 0 || readElsewhere.Count > 0 || asked.Count > 0 || written.Count > 0 || StaticsSaid || subscribedEvents.Count > 0 || staticViewCalls.Count > 0 || (facts != null && facts.NativePasses > 0)) Registration();
             // Last, so all of the above knew each method by the name its source has: Unity is left none of the
             // simulation's methods to send a message to (IdentityMessages.cs)
             // (A [View] or [On, Local] that is plain C# keeps its name: plain C# may call it)
@@ -805,7 +805,7 @@ namespace PurrNet.Simulation.CodeGen
         {
             if (state.WarnedWrite || method.IsSetter && Marked(method, "CompilerGeneratedAttribute", "System.Runtime.CompilerServices")) return;
             state.WarnedWrite = true;
-            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is written here in plain C#, and the simulation's code for this machine (a static [View] or [On, Local], or a .purr view) writes it and never reads it: "
+            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is written here in plain C#, and the simulation's code for this machine (a static [View, Native] or [On, Local], or a .purr view) writes it and never reads it: "
                 + "what is written here is lost. It is sent nowhere, and the value the simulation writes is stored over it in a later frame. "
                 + "To change what the match holds, call a [Command] that changes it; to tell this machine's view something, write a [Local] field the view reads and have the view set this one from it; "
                 + "or, if the field is plain C#'s alone, take it out of what the view writes");
@@ -1677,11 +1677,14 @@ namespace PurrNet.Simulation.CodeGen
                 // Unity's (Lowerer.Unity.Controller.cs), whose capsule and filter the bake writes with it
                 string name;
                 if (needed == "Box3D.Body")
+                {
+                    if (identity.Facts.Requires.Contains("Box3D.CharacterController")) continue;
                     name = PurrBodyType;
+                }
                 else if (needed == "Box2D.Body")
                     name = PurrBody2DType;
                 else if (needed == "Box3D.CharacterController")
-                    name = "UnityEngine.CharacterController";
+                    name = UsesPurrController(type) ? "PurrNet.Simulation.PurrCharacterController" : "UnityEngine.CharacterController";
                 else if (!facts.ClassOfComponent.TryGetValue(needed, out name))
                     continue;
                 var found = ClassNamed(name);
@@ -1768,6 +1771,26 @@ namespace PurrNet.Simulation.CodeGen
         }
 
         const string PurrBodyType = "PurrNet.Simulation.PurrRigidbody", PurrBody2DType = "PurrNet.Simulation.PurrRigidbody2D";
+        const string PurrControllerType = "PurrNet.Simulation.PurrCharacterController";
+
+        static bool UsesPurrController(TypeDefinition type)
+        {
+            foreach (var f in type.Fields)
+                if (f.FieldType.FullName == PurrControllerType) return true;
+            foreach (var m in type.Methods)
+            {
+                foreach (var p in m.Parameters)
+                    if (p.ParameterType.FullName == PurrControllerType) return true;
+                if (!m.HasBody) continue;
+                foreach (var v in m.Body.Variables)
+                    if (v.VariableType.FullName == PurrControllerType) return true;
+                foreach (var ins in m.Body.Instructions)
+                    if (ins.Operand is MethodReference mr && mr.DeclaringType?.FullName == PurrControllerType
+                        || ins.Operand is GenericInstanceMethod gim && gim.GenericArguments.Any(a => a.FullName == PurrControllerType))
+                        return true;
+            }
+            return false;
+        }
 
         // Whether `above` is a class `type` derives from
         bool Above(TypeDefinition type, TypeDefinition above)

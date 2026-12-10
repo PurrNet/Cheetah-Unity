@@ -50,6 +50,7 @@ namespace PurrNet.Simulation.Editor
             var avatarPath = AssetDatabase.GUIDToAssetPath(avatarGuid);
             if (string.IsNullOrEmpty(controllerPath)) return false; // Not in the project: the build says so at its PurrAnimator
             var pair = PairName(controllerGuid, controllerId, avatarGuid, avatarId);
+            if (!string.IsNullOrEmpty(avatarPath) && FastCurrent(pair, controllerPath, avatarPath)) return false;
             var controller = Find<RuntimeAnimatorController>(controllerPath, controllerId);
             var avatar = string.IsNullOrEmpty(avatarPath) ? null : Find<Avatar>(avatarPath, avatarId);
             if (controller == null)
@@ -71,7 +72,7 @@ namespace PurrNet.Simulation.Editor
                     "Give the PurrAnimator the Avatar of the model it animates (an FBX's, or a prefab's that has the avatar in it)");
                 return false;
             }
-            var from = $"PURRANIM {Version} " + Dependencies(controller, avatarPath);
+            var from = $"PURRANIM {Version} " + Dependencies(controller, avatarPath, out var depFiles);
             if (Current(pair, from)) return false;
             try
             {
@@ -79,6 +80,7 @@ namespace PurrNet.Simulation.Editor
                 var written = Write(controller, avatar, model, avatarGuid, avatarId, done, out var clips);
                 File.WriteAllText(Path.Combine(Folder, pair + ".purr"), $"data Animator.Controller K_{pair}\n{written}");
                 File.WriteAllText(Path.Combine(Folder, pair + ".txt"), $"{from}\nclips {string.Join(" ", clips)}\n");
+                File.WriteAllText(Path.Combine(Folder, pair + ".deps"), string.Join("\n", depFiles) + "\n");
             }
             catch (Exception e)
             {
@@ -103,12 +105,51 @@ namespace PurrNet.Simulation.Editor
                 $"purr: can't export {what} for the simulation ({why}), so its PurrAnimators play nothing there. {fix}");
         }
 
-        // What the export is of: the controller's file (and an override's base's), the avatar's and each clip's, by
-        // Unity's dependency hash of each
-        static string Dependencies(RuntimeAnimatorController controller, string avatarPath)
+        static string HashFiles(IEnumerable<string> files)
         {
             var hash = new Hash128();
-            var files = new SortedSet<string>(StringComparer.Ordinal) { avatarPath };
+            foreach (var file in files)
+            {
+                if (string.IsNullOrEmpty(file)) continue;
+                hash.Append(file);
+                var h = AssetDatabase.GetAssetDependencyHash(file);
+                hash.Append(ref h);
+            }
+            return hash.ToString();
+        }
+
+        // Fast freshness check before loading the controller, avatar or FBX model: reads the recorded dependency
+        // asset paths from `<pair>.deps` and verifies their Unity dependency hashes and exported clip files.
+        static bool FastCurrent(string pair, string controllerPath, string avatarPath)
+        {
+            try
+            {
+                var beside = Path.Combine(Folder, pair + ".txt");
+                var depsFile = Path.Combine(Folder, pair + ".deps");
+                if (!File.Exists(Path.Combine(Folder, pair + ".purr")) || !File.Exists(beside) || !File.Exists(depsFile)) return false;
+                var lines = File.ReadAllLines(beside);
+                if (lines.Length < 2 || !lines[1].StartsWith("clips", StringComparison.Ordinal)) return false;
+                var deps = File.ReadAllLines(depsFile);
+                if (Array.IndexOf(deps, controllerPath) < 0 || Array.IndexOf(deps, avatarPath) < 0) return false;
+                if (lines[0] != $"PURRANIM {Version} " + HashFiles(deps)) return false;
+                foreach (var clip in lines[1].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (clip == "clips") continue;
+                    if (!File.Exists(Path.Combine(Folder, clip + ".clip")) || !File.Exists(Path.Combine(Folder, clip + ".purr"))) return false;
+                }
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+
+        // What the export is of: the controller's file (and an override's base's), the avatar's and each clip's, by
+        // Unity's dependency hash of each
+        static string Dependencies(RuntimeAnimatorController controller, string avatarPath, out SortedSet<string> files)
+        {
+            files = new SortedSet<string>(StringComparer.Ordinal) { avatarPath };
             for (var c = controller; c != null; c = (c as AnimatorOverrideController)?.runtimeAnimatorController)
             {
                 files.Add(AssetDatabase.GetAssetPath(c));
@@ -118,14 +159,7 @@ namespace PurrNet.Simulation.Editor
             {
                 if (clip != null) files.Add(AssetDatabase.GetAssetPath(clip));
             }
-            foreach (var file in files)
-            {
-                if (string.IsNullOrEmpty(file)) continue;
-                hash.Append(file);
-                var h = AssetDatabase.GetAssetDependencyHash(file);
-                hash.Append(ref h);
-            }
-            return hash.ToString();
+            return HashFiles(files);
         }
 
         // Whether the pair's export says it is of what it is now, and each clip it plays is there

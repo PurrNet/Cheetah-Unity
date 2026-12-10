@@ -37,6 +37,7 @@ namespace PurrNet.Simulation
         [SerializeField] RigidbodySleepMode2D m_SleepingMode = RigidbodySleepMode2D.StartAwake;
         [SerializeField] CollisionDetectionMode2D m_CollisionDetection;
         [SerializeField] RigidbodyConstraints2D m_Constraints;
+        [SerializeField] bool m_Rewind;
 
         // What Unity's Rigidbody2D keeps a mass and a damping to, whatever wrote them
         const float LeastMass = 0.0001f, MostMass = 1000000f;
@@ -75,6 +76,7 @@ namespace PurrNet.Simulation
         public RigidbodySleepMode2D sleepMode { get => m_SleepingMode; set => Set(ref m_SleepingMode, value, "sleepMode"); }
         public CollisionDetectionMode2D collisionDetectionMode { get => m_CollisionDetection; set => Set(ref m_CollisionDetection, value, "collisionDetectionMode"); }
         public RigidbodyConstraints2D constraints { get => m_Constraints; set => Set(ref m_Constraints, value, "constraints"); }
+        public bool rewind { get => Shown(out var b) ? b.Rewind : m_Rewind; set => Set(ref m_Rewind, value, "rewind"); }
 
         public bool freezeRotation
         {

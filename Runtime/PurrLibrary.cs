@@ -48,9 +48,15 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> logFn;
         delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void> viewWantFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte> viewAgainFn;
-        delegate* unmanaged[Cdecl]<IntPtr, byte> lateViewsFn;
+        delegate* unmanaged[Cdecl]<IntPtr, PurrEntityId*, uint, byte, byte> lateViewsFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, byte> viewPassFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> viewVerifiedFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint, byte> localObjectFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte> localValueFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte> localFieldFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint*, byte*> readLocalFieldFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> inspectFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte> matchFieldFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void> networkSupplyFn;
         delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedNetwork*, void> networkFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, void> networkAddressFn;
@@ -63,9 +69,11 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<uint> abiFn;
         delegate* unmanaged[Cdecl]<IntPtr> builtByFn;
         delegate* unmanaged[Cdecl]<IntPtr, void> reloadCheckFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte, void> profileFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> profileOfFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 46;
+        public const uint Abi = 52;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -278,9 +286,15 @@ namespace PurrNet.Simulation.Unity
             logFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_log");
             viewWantFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void>)Find("purr_embed_view_want");
             viewAgainFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_view_again");
-            lateViewsFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_late_views");
+            lateViewsFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrEntityId*, uint, byte, byte>)Find("purr_embed_late_views");
+            viewPassFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte>)Find("purr_embed_view_pass");
+            viewVerifiedFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_view_verified");
             localObjectFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint, byte>)Find("purr_embed_local_object");
             localValueFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_local_value");
+            localFieldFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_local_field");
+            readLocalFieldFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint*, byte*>)Find("purr_embed_read_local_field");
+            inspectFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_inspect");
+            matchFieldFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_match_field");
             networkSupplyFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void>)Find("purr_embed_network_supply");
             networkFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedNetwork*, void>)Find("purr_embed_network_of");
             networkAddressFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, void>)Find("purr_embed_network_address");
@@ -292,14 +306,16 @@ namespace PurrNet.Simulation.Unity
             networkOutFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_network_out");
             builtByFn = (delegate* unmanaged[Cdecl]<IntPtr>)Find("purr_embed_built_by");
             reloadCheckFn = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_reload_check");
+            profileFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_profile");
+            profileOfFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_profile_of");
             if (createFn == null || destroyFn == null || frameFn == null || statusFn == null || requestFn == null || backgroundFn == null
                 || viewFn == null || schemaFn == null || commandFn == null
                 || travelFn == null || travelKeepFn == null || pauseFn == null || stepFn == null || showFn == null
-                || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null || lateViewsFn == null
-                || localObjectFn == null || localValueFn == null || checkpointSaveFn == null || checkpointGoFn == null
+                || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null || lateViewsFn == null || viewPassFn == null || viewVerifiedFn == null
+                || localObjectFn == null || localValueFn == null || localFieldFn == null || readLocalFieldFn == null || inspectFn == null || matchFieldFn == null || checkpointSaveFn == null || checkpointGoFn == null
                 || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
                 || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null
-                || builtByFn == null || reloadCheckFn == null)
+                || builtByFn == null || reloadCheckFn == null || profileFn == null || profileOfFn == null)
             {
                 Debug.LogError($"Purr: {LibraryName} lacks some of purr/embed.h's functions: rebuild it with this purr.");
                 return false;
@@ -323,12 +339,21 @@ namespace PurrNet.Simulation.Unity
         public void Status(IntPtr embed, PurrEmbedStatus* status) => PurrWebStatus(status, sizeof(PurrEmbedStatus));
         public byte Request(IntPtr embed, uint kind, byte* text, uint port) => (byte)PurrWebRequest(kind, text, port);
         public void Background(IntPtr embed, byte hidden) => PurrWebBackground(hidden);
+        // Where the match's time goes is the editor's Profiler window's, which a page has none of
+        public void Profile(IntPtr embed, byte on) { }
+        public byte* ProfileOf(IntPtr embed, uint* size)
+        {
+            *size = 0;
+            return null;
+        }
         public byte* View(IntPtr embed, uint* size) => PurrWebView(size);
         // `bits` holds what's read, then as many words again, the local entities shown (purr_embed_view_want's `local`), then
         // `prefabs` bits, those shown by the prefab they're the root of
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) => PurrWebViewWant(bits, types, prefabs);
         public byte ViewAgain(IntPtr embed) => (byte)PurrWebViewAgain();
-        public byte LateViews(IntPtr embed) => (byte)PurrWebLateViews();
+        public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => (byte)PurrWebLateViews(entities, count, rebuild);
+        public byte ViewPass(IntPtr embed, uint pass) => (byte)PurrWebViewPass(pass);
+        public byte* ViewVerified(IntPtr embed, uint* size) => PurrWebViewVerified(size);
         public byte* Schema(IntPtr embed, uint* size) => PurrWebSchema(size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             (byte)PurrWebCommand(type, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
@@ -363,6 +388,17 @@ namespace PurrNet.Simulation.Unity
             (byte)PurrWebLocalObject(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), item);
         public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             (byte)PurrWebLocalValue(type, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
+        public byte LocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) =>
+            (byte)PurrWebLocalField(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
+        public byte* ReadLocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size) =>
+            PurrWebReadLocalField(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), size);
+        // The state inspected and a debugger's change of the match are the editor's (PurrInspect): a page has neither
+        public byte* Inspect(IntPtr embed, uint* size)
+        {
+            *size = 0;
+            return null;
+        }
+        public byte MatchField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) => 0;
         public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => PurrWebNetworkSupply(supplied, datagram);
         public void Network(IntPtr embed, PurrEmbedNetwork* state) => PurrWebNetwork(state, sizeof(PurrEmbedNetwork));
         public void NetworkAddress(IntPtr embed, uint serial, byte* text) => PurrWebNetworkAddress(serial, text);
@@ -382,7 +418,9 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern byte* PurrWebView(uint* size);
         [DllImport("__Internal")] static extern void PurrWebViewWant(ulong* bits, uint types, uint prefabs);
         [DllImport("__Internal")] static extern int PurrWebViewAgain();
-        [DllImport("__Internal")] static extern int PurrWebLateViews();
+        [DllImport("__Internal")] static extern int PurrWebLateViews(PurrEntityId* entities, uint count, byte rebuild);
+        [DllImport("__Internal")] static extern int PurrWebViewPass(uint pass);
+        [DllImport("__Internal")] static extern byte* PurrWebViewVerified(uint* size);
         [DllImport("__Internal")] static extern byte* PurrWebSchema(uint* size);
         [DllImport("__Internal")] static extern int PurrWebCommand(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern void PurrWebTravel(PurrTravel* travel, int size);
@@ -396,6 +434,8 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern void PurrWebReplayEnd();
         [DllImport("__Internal")] static extern int PurrWebLocalObject(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint item);
         [DllImport("__Internal")] static extern int PurrWebLocalValue(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
+        [DllImport("__Internal")] static extern int PurrWebLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
+        [DllImport("__Internal")] static extern byte* PurrWebReadLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint* size);
         [DllImport("__Internal")] static extern void PurrWebNetworkSupply(byte supplied, uint datagram);
         [DllImport("__Internal")] static extern void PurrWebNetwork(PurrEmbedNetwork* state, int size);
         [DllImport("__Internal")] static extern void PurrWebNetworkAddress(uint serial, byte* text);
@@ -418,6 +458,10 @@ namespace PurrNet.Simulation.Unity
         public void Status(IntPtr embed, PurrEmbedStatus* status) => purr_embed_status_of(embed, status);
         public byte Request(IntPtr embed, uint kind, byte* text, uint port) => purr_embed_request(embed, kind, text, port);
         public void Background(IntPtr embed, byte hidden) => purr_embed_background(embed, hidden);
+        public void Profile(IntPtr embed, byte on) => purr_embed_profile(embed, on);
+        public byte* ProfileOf(IntPtr embed, uint* size) => purr_embed_profile_of(embed, size);
+        [DllImport("__Internal")] static extern void purr_embed_profile(IntPtr embed, byte on);
+        [DllImport("__Internal")] static extern byte* purr_embed_profile_of(IntPtr embed, uint* size);
         public byte* View(IntPtr embed, uint* size) => purr_embed_view(embed, size);
         public byte* Schema(IntPtr embed, uint* size) => purr_embed_schema(embed, size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
@@ -438,11 +482,20 @@ namespace PurrNet.Simulation.Unity
             purr_embed_view_want(embed, bits, types, bits != null ? bits + ((types + 63) >> 6) : null,
                                  bits != null && prefabs > 0 ? bits + ((types + 63) >> 6) * 2 : null, prefabs);
         public byte ViewAgain(IntPtr embed) => purr_embed_view_again(embed);
-        public byte LateViews(IntPtr embed) => purr_embed_late_views(embed);
+        public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => purr_embed_late_views(embed, entities, count, rebuild);
+        public byte ViewPass(IntPtr embed, uint pass) => purr_embed_view_pass(embed, pass);
+        public byte* ViewVerified(IntPtr embed, uint* size) => purr_embed_view_verified(embed, size);
         public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
             purr_embed_local_object(embed, type, offset, birth, lineage, item);
         public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             purr_embed_local_value(embed, type, birth, lineage, value, size);
+        public byte LocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) =>
+            purr_embed_local_field(embed, type, offset, birth, lineage, value, size);
+        public byte* ReadLocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size) =>
+            purr_embed_read_local_field(embed, type, offset, birth, lineage, size);
+        public byte* Inspect(IntPtr embed, uint* size) => purr_embed_inspect(embed, size);
+        public byte MatchField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) =>
+            purr_embed_match_field(embed, type, offset, birth, lineage, value, size);
         public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => purr_embed_network_supply(embed, supplied, datagram);
         public void Network(IntPtr embed, PurrEmbedNetwork* state) => purr_embed_network_of(embed, state);
         public void NetworkAddress(IntPtr embed, uint serial, byte* text) => purr_embed_network_address(embed, serial, text);
@@ -480,9 +533,15 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern byte* purr_embed_log(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern void purr_embed_view_want(IntPtr embed, ulong* bits, uint types, ulong* local, ulong* prefabs, uint prefabCount);
         [DllImport("__Internal")] static extern byte purr_embed_view_again(IntPtr embed);
-        [DllImport("__Internal")] static extern byte purr_embed_late_views(IntPtr embed);
+        [DllImport("__Internal")] static extern byte purr_embed_late_views(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild);
+        [DllImport("__Internal")] static extern byte purr_embed_view_pass(IntPtr embed, uint pass);
+        [DllImport("__Internal")] static extern byte* purr_embed_view_verified(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern byte purr_embed_local_object(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item);
         [DllImport("__Internal")] static extern byte purr_embed_local_value(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size);
+        [DllImport("__Internal")] static extern byte purr_embed_local_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size);
+        [DllImport("__Internal")] static extern byte* purr_embed_read_local_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size);
+        [DllImport("__Internal")] static extern byte* purr_embed_inspect(IntPtr embed, uint* size);
+        [DllImport("__Internal")] static extern byte purr_embed_match_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size);
         [DllImport("__Internal")] static extern void purr_embed_network_supply(IntPtr embed, byte supplied, uint datagram);
         [DllImport("__Internal")] static extern void purr_embed_network_of(IntPtr embed, PurrEmbedNetwork* state);
         [DllImport("__Internal")] static extern void purr_embed_network_address(IntPtr embed, uint serial, byte* text);
@@ -522,15 +581,22 @@ namespace PurrNet.Simulation.Unity
         public void Status(IntPtr embed, PurrEmbedStatus* status) => statusFn(embed, status);
         public byte Request(IntPtr embed, uint kind, byte* text, uint port) => requestFn(embed, kind, text, port);
         public void Background(IntPtr embed, byte hidden) => backgroundFn(embed, hidden);
+        public void Profile(IntPtr embed, byte on) => profileFn(embed, on);
+        public byte* ProfileOf(IntPtr embed, uint* size) => profileOfFn(embed, size);
         public byte* View(IntPtr embed, uint* size) => viewFn(embed, size);
         // What of the match the packet carries from here on: a bit for each of the schema's first `types` types
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) =>
             viewWantFn(embed, bits, types, bits != null ? bits + ((types + 63) >> 6) : null, bits != null && prefabs > 0 ? bits + ((types + 63) >> 6) * 2 : null, prefabs);
         // The last frame's packet written again with what's wanted now, for View to give: 0 where it can't be
         public byte ViewAgain(IntPtr embed) => viewAgainFn(embed);
-        // The game's [Embed] views run after the scripts' own of the frame, and the packet written again with what
-        // they made: 0 where none ran
-        public byte LateViews(IntPtr embed) => lateViewsFn(embed);
+        // The game's [Embed] views run after the scripts' own of the frame (for `entities` when non-null, else all),
+        // rebuilding the packet only when `rebuild` is non-zero: 0 where none ran
+        public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => lateViewsFn(embed, entities, count, rebuild);
+        // The game's native pass `pass` ([View, Native] after a plain [View]) run, and the frame's packet written again: 0
+        // where it has none
+        public byte ViewPass(IntPtr embed, uint pass) => viewPassFn(embed, pass);
+        // The last frame's packet of the confirmed world, for a [Verified] value of a plain view: null where there's none
+        public byte* ViewVerified(IntPtr embed, uint* size) => viewVerifiedFn(embed, size);
         public byte* Schema(IntPtr embed, uint* size) => schemaFn(embed, size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             commandFn(embed, type, birth, lineage, value, size);
@@ -555,6 +621,17 @@ namespace PurrNet.Simulation.Unity
         // purr_embed_local_value: a script's value into the game's local state (PurrRunner.Set, PurrEntity.Set)
         public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             localValueFn(embed, type, birth, lineage, value, size);
+        // purr_embed_local_field: a single field into the game's local state without touching sibling fields
+        public byte LocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) =>
+            localFieldFn(embed, type, offset, birth, lineage, value, size);
+        // purr_embed_read_local_field: reads a single flat field or plain list back from the game's local state
+        public byte* ReadLocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size) =>
+            readLocalFieldFn(embed, type, offset, birth, lineage, size);
+        // The whole state the last frame showed, as a packet of its own (purr_embed_inspect), and a debugger's change of
+        // a field of the match (purr_embed_match_field): the editor's inspector (PurrRunner.Inspect)
+        public byte* Inspect(IntPtr embed, uint* size) => inspectFn(embed, size);
+        public byte MatchField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) =>
+            matchFieldFn(embed, type, offset, birth, lineage, value, size);
         // The match's network from one of Unity's own transports (purr/embed.h, The match's network from the other
         // program): what the match asks of it, what became of its connections, and a frame's datagrams each way as one
         // batch of records (a peer and a size, uint each, then the datagram, padded to 4 bytes)

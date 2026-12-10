@@ -7,8 +7,9 @@
 //
 // Nothing can be calling one: the lowering refuses a call of such a method from lowered code (PCS0106) and from
 // plain C# (PCS0507), and its body is never run as C#. A [Command] keeps its name: plain C# calls it, and its body
-// is replaced (IdentityWeaver.cs). So does a [View] or [On, Local] method of a class's object, which is plain C# the
-// runtime calls and no message's name (IdentityWeaver.Views.cs): the weaver hands those over to be left. Outside Unity there is no post-processor and nothing that calls a method by its
+// is replaced (IdentityWeaver.cs). So does a [View] or [On, Local] method of a class's object, and a static [View],
+// which are plain C# the runtime calls and no message's name (IdentityWeaver.Views.cs): the weaver hands those over to
+// be left. Outside Unity there is no post-processor and nothing that calls a method by its
 // name. This file uses Mono.Cecil alone, as IdentityWeaver.cs does, and is tested with it (unity/tests/weaver).
 // notes/unity.md, The post-processor; notes/csharp-front-end.md, Unity's messages.
 

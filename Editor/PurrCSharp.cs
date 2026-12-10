@@ -19,38 +19,75 @@ namespace PurrNet.Simulation.Editor
     {
         internal const string Folder = "Library/Purr/csharp";
         const string AskedKey = "PurrNet.Simulation.CSharpCompiledAgain";
+        const string NamesKey = "PurrNet.Simulation.GameAssemblies";
+        const string DirsKey = "PurrNet.Simulation.GameAssemblyDirs";
+        const string CachedKey = "PurrNet.Simulation.GameAssembliesCached";
 
         static PurrCSharp()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;
-            EnsureLanguageVersion();
+            // CompilationPipeline.GetAssemblies() is ~110-250 ms on every domain reload (notes/unity/editor-cost.md):
+            // cache the game assembly names and asmdef folders in SessionState until an .asmdef, .asmref or csc.rsp
+            // changes (PurrChanges.InvalidateAssemblies).
+            GetGameAssemblies(out var names, out var dirs);
+            EnsureLanguageVersion(dirs);
             // As the scripts load, so a batch run (a build server's, a test run) compiles again before its work
-            Check();
-            CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += Check;
+            Check(names);
+            CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += () => Check(null);
         }
 
-        // Generic attributes (`[On<Events.Spawned>]`, `[Before<Player>]`, `[With<Owner>]`) require C# 11
-        // (`-langversion:preview` in Unity 6000.0's compiler). Ensure `Assets/csc.rsp` and any game `.asmdef` folder
-        // under Assets referencing PurrNet.Simulation.Api has `-langversion:preview`.
-        static void EnsureLanguageVersion()
+        internal static void Invalidate()
         {
+            SessionState.EraseBool(CachedKey);
+            SessionState.EraseString(NamesKey);
+            SessionState.EraseString(DirsKey);
+        }
+
+        // The project's assemblies that reference PurrNet.Simulation.Api, the package's own aside, cached in SessionState
+        static void GetGameAssemblies(out string[] names, out string[] dirs)
+        {
+            if (SessionState.GetBool(CachedKey, false))
+            {
+                var rawNames = SessionState.GetString(NamesKey, "");
+                var rawDirs = SessionState.GetString(DirsKey, "");
+                names = rawNames.Length == 0 ? System.Array.Empty<string>() : rawNames.Split('\n');
+                dirs = rawDirs.Length == 0 ? System.Array.Empty<string>() : rawDirs.Split('\n');
+                return;
+            }
             var project = PurrSettings.ProjectFolder;
             var assets = Path.Combine(project, "Assets");
-            if (!Directory.Exists(assets)) return;
-            var dirs = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { assets };
-            foreach (var assembly in CompilationPipeline.GetAssemblies())
+            var game = CompilationPipeline.GetAssemblies()
+                .Where(a => !PackageAssemblies.Contains(a.name) && a.assemblyReferences.Any(r => r.name == "PurrNet.Simulation.Api"))
+                .ToArray();
+            var nameSet = new SortedSet<string>(System.StringComparer.Ordinal);
+            var dirSet = new SortedSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            if (Directory.Exists(assets)) dirSet.Add(assets);
+            foreach (var assembly in game)
             {
-                if (PackageAssemblies.Contains(assembly.name) || !assembly.assemblyReferences.Any(r => r.name == "PurrNet.Simulation.Api")) continue;
+                nameSet.Add(assembly.name);
                 var asmdef = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.name);
                 if (string.IsNullOrEmpty(asmdef)) continue;
                 var full = Path.GetFullPath(Path.Combine(project, asmdef));
                 if (!full.StartsWith(assets, System.StringComparison.OrdinalIgnoreCase)) continue;
                 var dir = Path.GetDirectoryName(full);
-                if (!string.IsNullOrEmpty(dir)) dirs.Add(dir);
+                if (!string.IsNullOrEmpty(dir)) dirSet.Add(dir);
             }
+            names = nameSet.ToArray();
+            dirs = dirSet.ToArray();
+            SessionState.SetString(NamesKey, string.Join("\n", names));
+            SessionState.SetString(DirsKey, string.Join("\n", dirs));
+            SessionState.SetBool(CachedKey, true);
+        }
+
+        // Generic attributes (`[On<Events.Spawned>]`, `[Before<Player>]`, `[With<Owner>]`) require C# 11
+        // (`-langversion:preview` in Unity 6000.0's compiler). Ensure `Assets/csc.rsp` and any game `.asmdef` folder
+        // under Assets referencing PurrNet.Simulation.Api has `-langversion:preview`.
+        static void EnsureLanguageVersion(string[] dirs)
+        {
             var changed = false;
             foreach (var dir in dirs)
             {
+                if (!Directory.Exists(dir)) continue;
                 var rsp = Path.Combine(dir, "csc.rsp");
                 try
                 {
@@ -84,22 +121,22 @@ namespace PurrNet.Simulation.Editor
         };
 
         // The assemblies that reference PurrNet.Simulation.Api whose compile wrote nothing in Library/Purr/csharp (or `folder`)
-        internal static string[] Unlowered(string folder = null)
+        internal static string[] Unlowered(string folder = null, string[] names = null)
         {
             folder ??= Path.Combine(PurrSettings.ProjectFolder, Folder);
+            if (names == null) GetGameAssemblies(out names, out _);
             var missing = new List<string>();
-            foreach (var assembly in CompilationPipeline.GetAssemblies())
+            foreach (var name in names)
             {
-                if (PackageAssemblies.Contains(assembly.name) || !assembly.assemblyReferences.Any(r => r.name == "PurrNet.Simulation.Api")) continue;
-                var lowered = Path.Combine(folder, assembly.name);
-                if (!File.Exists(lowered + ".purr") && !File.Exists(lowered + ".none")) missing.Add(assembly.name);
+                var lowered = Path.Combine(folder, name);
+                if (!File.Exists(lowered + ".purr") && !File.Exists(lowered + ".none")) missing.Add(name);
             }
             return missing.ToArray();
         }
 
-        static void Check()
+        static void Check(string[] names)
         {
-            if (EditorApplication.isCompiling || SessionState.GetBool(AskedKey, false) || Unlowered().Length == 0) return;
+            if (EditorApplication.isCompiling || SessionState.GetBool(AskedKey, false) || Unlowered(null, names).Length == 0) return;
             SessionState.SetBool(AskedKey, true);
             CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
         }

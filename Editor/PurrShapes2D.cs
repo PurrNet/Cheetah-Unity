@@ -47,7 +47,7 @@ namespace PurrNet.Simulation.Editor
                 if (string.IsNullOrEmpty(path) || !path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)) continue;
                 var scene = SceneManager.GetSceneByPath(path);
                 var loaded = scene.IsValid() && scene.isLoaded;
-                var from = $"{Head} {Hash(path)}";
+                var from = $"{Head} {PurrMeshes.FileHash(path)}";
                 var stale = new List<long>();
                 foreach (var id in pair.Value)
                 {
@@ -79,15 +79,6 @@ namespace PurrNet.Simulation.Editor
                 }
             }
             return exported;
-        }
-
-        // What an export is of: the scene and everything it depends on, as the asset database hashes them
-        static string Hash(string path)
-        {
-            var hash = new Hash128();
-            foreach (var dependency in AssetDatabase.GetDependencies(path, true))
-                hash.Append(AssetDatabase.GetAssetDependencyHash(dependency).ToString());
-            return hash.ToString();
         }
 
         static string NameOf(string guid, long id) => $"{guid}_{id.ToString(CultureInfo.InvariantCulture)}";

@@ -71,7 +71,11 @@ namespace PurrNet.Simulation.Unity
             var candidates = new List<Type>();
             try
             {
+                // Players' code too, where Unity has no list of the loaded assemblies before 6000.5 (TypeCache is the
+                // editor's), and PurrServices' assemblies' names aren't known to be found by: Unity 6000.6's UAC0005
+#pragma warning disable UAC0005
                 var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+#pragma warning restore UAC0005
                 for (var i = 0; i < assemblies.Length; i++)
                 {
                     var name = assemblies[i].GetName().Name;

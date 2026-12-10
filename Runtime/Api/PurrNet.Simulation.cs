@@ -40,7 +40,22 @@ namespace PurrNet.Simulation
     // Simulate, View, On<T> and Command hand their method to the simulation, which calls it: JetBrains' mark (in Unity's
     // UnityEngine.CoreModule) tells Rider so, so it isn't shown unused; the analyzer's UnusedSuppressor tells Visual Studio's
     // and VS Code's IDE0051 the same.
+    /// <summary>
+    /// This machine's code, run every frame as plain C# on Unity's main thread, after the frame's match is stored: a
+    /// simulated class's <c>[View] void Show()</c> for each of its objects, a static <c>[View] static void Hud(in Score
+    /// score)</c> once, after those. It reads the match (the class's fields, the match's singletons it takes), writes
+    /// <c>[Local]</c> fields and reaches Unity's objects. With <see cref="NativeAttribute"/> it is compiled with the
+    /// simulation instead.
+    /// </summary>
     [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class ViewAttribute : Attribute { }
+
+    /// <summary>
+    /// With <c>[View]</c>: the view is compiled with the simulation and runs in its native frame, before any plain
+    /// <c>[View]</c> of the frame: a class's for its objects across threads, a static one once, with what the
+    /// simulation's views take (its queries, this machine's singletons by <c>ref</c>). It reads the match and writes
+    /// <c>[Local]</c> fields, which plain C# reads; it can't reach Unity's objects (a plain <c>[View]</c> can).
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)] public sealed class NativeAttribute : Attribute { }
 
     /// <summary>Built-in simulation events, handled with <c>[On&lt;Events.Spawned&gt;]</c>.</summary>
     public static partial class Events
@@ -174,7 +189,8 @@ namespace PurrNet.Simulation
             where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => default;
         public static void Send<T>(T value) where T : struct, IEvent { }
 
-        // Every entity that has the identity, in a foreach: a query over it, each row a typed handle.
-        public static Found<T> FindAll<T>() where T : SimulatedIdentity => default;
+        // Every entity that has the identity, in a foreach: a query over it, each row a typed handle. In plain C#, the
+        // rows of a component struct this frame shows (Found).
+        public static Found<T> FindAll<T>() => FoundRows.Of<T>();
     }
 }

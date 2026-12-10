@@ -20,7 +20,9 @@ namespace PurrNet.Simulation.Editor
     // missing, or older than its model, its import settings or its TerrainData, is exported; after one, so is one the
     // build listed that wasn't, and the game is built once more with it (PurrBuild). Nothing is said of it: the
     // Console is for what needs fixing. The list's `animator` lines, a PurrAnimator's controller on its avatar, are
-    // PurrAnimators' to export, and its `model` lines, a model's objects an instance of it adds to, PurrModels'.
+    // PurrAnimators' to export, and its `model` lines, a model's objects an instance of it adds to, PurrModels'. A mesh
+    // kept in a scene's or a prefab's own file (ProBuilder's) is listed by that file's guid, and is PurrKeptMeshes' to
+    // say the staleness of, and to find in a scene.
     //
     // An export is the asset's own numbers, with no arithmetic on them: a mesh's points each once, two being one where
     // every bit of them is the same, and the triangles of its submeshes in their order, a quad two of them, a triangle
@@ -29,7 +31,7 @@ namespace PurrNet.Simulation.Editor
     static class PurrMeshes
     {
         const string Wanted = "wanted.txt";
-        const uint Version = 1;
+        internal const uint Version = 1;
         const string BuiltinGuid = "0000000000000000e000000000000000";
         const string BuiltinPath = "Library/unity default resources";
 
@@ -65,7 +67,8 @@ namespace PurrNet.Simulation.Editor
             }
             var exported = 0;
             var clips = new HashSet<string>(); // A clip two controllers play is sampled once a pass (PurrAnimators)
-            Dictionary<string, List<long>> shapes = null;
+            Dictionary<string, List<long>> shapes = null, kept = null;
+            PurrKeptMeshes.Begin();
             foreach (var line in lines)
             {
                 var parts = line.Split(' ');
@@ -95,10 +98,36 @@ namespace PurrNet.Simulation.Editor
                     if (!shapes.TryGetValue(parts[0], out var ids)) shapes[parts[0]] = ids = new List<long>();
                     ids.Add(id);
                 }
-                else if (terrain ? ExportTerrain(parts[0], id) : ExportOne(parts[0], id)) exported++;
+                else if (terrain)
+                {
+                    if (ExportTerrain(parts[0], id)) exported++;
+                }
+                else
+                {
+                    var path = parts[0] == BuiltinGuid ? BuiltinPath : AssetDatabase.GUIDToAssetPath(parts[0]);
+                    if (path.Length > 0 && PurrKeptMeshes.IsScene(path))
+                    {
+                        // A mesh kept in a scene's file, each scene opened once (PurrKeptMeshes)
+                        kept ??= new Dictionary<string, List<long>>();
+                        if (!kept.TryGetValue(parts[0], out var ids)) kept[parts[0]] = ids = new List<long>();
+                        ids.Add(id);
+                    }
+                    else if (ExportOne(parts[0], id, path)) exported++;
+                }
             }
             if (shapes != null) exported += PurrShapes2D.Export(Folder, shapes);
+            if (kept != null) exported += PurrKeptMeshes.Export(Folder, kept);
             return exported;
+        }
+
+        // What an export of `path` is of: the file and everything it depends on, as the asset database hashes them (a
+        // scene's tilemaps' shapes, PurrShapes2D; a mesh kept in a scene or a prefab, PurrKeptMeshes)
+        internal static string FileHash(string path)
+        {
+            var hash = new Hash128();
+            foreach (var dependency in AssetDatabase.GetDependencies(path, true))
+                hash.Append(AssetDatabase.GetAssetDependencyHash(dependency).ToString());
+            return hash.ToString();
         }
 
         // After a build: what it listed and wasn't exported is now, and the game is owed a build with it
@@ -107,21 +136,32 @@ namespace PurrNet.Simulation.Editor
             if (Export() > 0) Owed = true;
         }
 
-        static bool ExportOne(string guid, long id)
+        // A model's mesh, a built-in one, or one kept in a prefab's file (one of its assets, as a model's is; what its
+        // export is of is PurrKeptMeshes')
+        static bool ExportOne(string guid, long id, string path)
         {
             var name = $"{guid}_{id.ToString(CultureInfo.InvariantCulture)}";
             var file = Path.Combine(Folder, name + ".mesh");
             var isBuiltin = guid == BuiltinGuid;
-            var path = isBuiltin ? BuiltinPath : AssetDatabase.GUIDToAssetPath(guid);
             if (string.IsNullOrEmpty(path)) return false; // Not in the project: the build says so at its collider
-            var from = $"PURRMESH {Version} " + (isBuiltin ? "unity " + Application.unityVersion : AssetDatabase.GetAssetDependencyHash(path).ToString());
-            if (Current(file, Path.Combine(Folder, name + ".txt"), from, isBuiltin ? null : Path.Combine(PurrSettings.ProjectFolder, path))) return false;
+            var kept = !isBuiltin && PurrKeptMeshes.IsPrefab(path);
+            var from = isBuiltin ? $"PURRMESH {Version} unity " + Application.unityVersion
+                : kept ? PurrKeptMeshes.From(path) : $"PURRMESH {Version} " + AssetDatabase.GetAssetDependencyHash(path);
+            if (!(kept && PurrKeptMeshes.Unsaved(path))
+                && Current(file, Path.Combine(Folder, name + ".txt"), from, isBuiltin ? null : Path.Combine(PurrSettings.ProjectFolder, path))) return false;
             var mesh = Find(path, id, isBuiltin);
             if (mesh == null)
             {
-                Cant($"the mesh {id} of {path}", "the editor finds no mesh of that ID there", "Give the MeshCollider the model's mesh again");
+                Cant($"the mesh {id} of {path}", "the editor finds no mesh of that ID there",
+                    kept ? "Give the MeshCollider its mesh again, and save the prefab" : "Give the MeshCollider the model's mesh again");
                 return false;
             }
+            return TryWrite(mesh, path, file, from);
+        }
+
+        // Writes `mesh` (of `path`) as `file`, or says why it can't
+        internal static bool TryWrite(Mesh mesh, string path, string file, string from)
+        {
             try
             {
                 Write(mesh, file, from);
@@ -136,8 +176,8 @@ namespace PurrNet.Simulation.Editor
         }
 
         // Whether the export of `file` is of what it's `from` now (the first line beside it), and no older than its model
-        // or the model's .meta
-        static bool Current(string file, string beside, string from, string model)
+        // (or the scene or prefab it's kept in) or the model's .meta
+        internal static bool Current(string file, string beside, string from, string model)
         {
             try
             {
@@ -254,7 +294,7 @@ namespace PurrNet.Simulation.Editor
             triangles.Add(c);
         }
 
-        static void Cant(string what, string why, string fix, string colliders = "MeshColliders")
+        internal static void Cant(string what, string why, string fix, string colliders = "MeshColliders")
         {
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
                 $"purr: can't export {what} for the simulation ({why}), so its {colliders} have no shape there. {fix}");

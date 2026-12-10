@@ -36,5 +36,34 @@ namespace PurrNet.Simulation.Unity
         {
             return shown.TryGetValue(new PurrEntityId { birth = birth, lineage = lineage }, out var view) && !ReferenceEquals(view, null) ? view : null;
         }
+
+        // Whether the match entity of a handle is alive in the frame's packet, has no GameObject yet, and belongs to a
+        // Unity scene that is still loading (async LoadScene or waiting for PurrNet's SceneCame): its entity-targeted
+        // events are held until the scene binds its GameObjects instead of being dropped.
+        internal bool WaitingForScene(ulong birth, ulong lineage)
+        {
+            if (unshown.Count == 0 || sourceType < 0 || sceneOf.Count >= sceneRoots.Count) return false;
+            for (var k = 0; k < unshown.Count; k++)
+            {
+                var row = unshown[k];
+                if ((uint)row >= (uint)Packet.EntityCount) continue;
+                var entity = Packet.Entity(row);
+                if (entity.Local || entity.Birth != birth || entity.Lineage != lineage) continue;
+                if (!SourceOf(row, out var asset, out _)) return false;
+                var a = Map?.Of(asset);
+                if (a == null || !a.scene) return false;
+                if (SceneOf(row, asset).IsValid()) return false;
+                for (var at = row; (uint)at < (uint)Packet.EntityCount;)
+                {
+                    if (SourceOf(at, out var upAsset, out var upNode) && upAsset == asset && upNode == 0)
+                        return !scenesClosing.Contains(new SceneRoot(Packet.Entity(at)));
+                    var cur = Packet.Entity(at);
+                    if (!cur.HasParent) break;
+                    at = (int)cur.Parent;
+                }
+                return true;
+            }
+            return false;
+        }
     }
 }

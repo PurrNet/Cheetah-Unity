@@ -74,7 +74,7 @@ namespace PurrNet.Simulation.Editor
     }
 
     // What the simulation takes of an object, for the editor's hint (PurrObjectHintsGUI draws it; notes/unity.md, "What
-    // the simulation takes of an object"; docs/unity.md, the same). Every word of it is the bake's, from two answers
+    // the simulation takes of an object"; unity/dev.purrnet.simulation/Documentation~/index.md, the same). Every word of it is the bake's, from two answers
     // purr gives:
     //
     // - of a kind of component, by its name: `purr unity --kinds`, asked once for every kind of Unity's components this
@@ -404,7 +404,7 @@ namespace PurrNet.Simulation.Editor
         // Rigidbody, Rigidbody2D and joints are Unity's physics', and none of the match's
         static readonly string[] PurrTwins =
         {
-            "PurrRigidbody", "PurrHingeJoint", "PurrFixedJoint", "PurrSpringJoint", "PurrCharacterJoint", "PurrConfigurableJoint",
+            "PurrRigidbody", "PurrCharacterController", "PurrHingeJoint", "PurrFixedJoint", "PurrSpringJoint", "PurrCharacterJoint", "PurrConfigurableJoint",
             "PurrRigidbody2D", "PurrHingeJoint2D", "PurrFixedJoint2D", "PurrDistanceJoint2D", "PurrSpringJoint2D",
             "PurrSliderJoint2D", "PurrWheelJoint2D", "PurrFrictionJoint2D",
         };

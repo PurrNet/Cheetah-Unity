@@ -26,21 +26,12 @@ time it needs it, and Play waits until it is there.
 A player who moves with WASD or the arrow keys:
 
 ```csharp
-using PurrNet;
 using PurrNet.Simulation;
 using UnityEngine;
 
 public class Mover : SimulatedIdentity
 {
     public float speed = 5;
-    public PlayerID player;
-
-    // As the object is made: it belongs to its player, so their input steers it
-    [On]
-    void Setup(EarlySpawned e)
-    {
-        AddComponent(new Owner { player = player });
-    }
 
     // Once a tick, on every machine, with the input of the player who owns it
     [Simulate, With(typeof(Owner))]
@@ -63,11 +54,11 @@ public class Spawner : SimulatedIdentity
     public Mover playerPrefab;
     public int joined;
 
-    [On]
-    void Join(PlayerJoined e)
+    [On<Events.PlayerJoined>]
+    void Join(Events.PlayerJoined e)
     {
         var body = Instantiate(playerPrefab, new Vector3(joined * 2, 0, 0), Quaternion.identity);
-        body.player = e.player;
+        body.GiveOwnership(e.player);
         joined++;
     }
 }
@@ -106,10 +97,14 @@ build the player again, or its Join is refused with a sentence that says so.
 ## Next steps
 
 - **Existing scripts**: select them in the Project window, then right-click > **PurrNet Simulation > Make
-  Simulated...**. It shows every change before it writes anything, and lists what it left for you.
+  Simulated...**. It shows every change before it writes anything, and lists what it left for you
+  ([Making your scripts simulated](Documentation~/porting.md)).
 - **What only this machine shows**: animations, sounds, particles and UI belong outside the match. Put them in a
   `[View]` method, which runs every frame on this machine, or in `View(() => animator.SetTrigger("Hit"));` inside a
-  simulated method.
+  simulated method ([What only this machine shows](Documentation~/views.md)).
 - **What the Inspector says**: a line under each GameObject's header says which of its components are in the match,
-  which stay Unity's, and which are not taken.
-- **Physics**: your Rigidbodies and colliders, as you made them. Right-click a Rigidbody to make it the match's.
+  which stay Unity's, and which are not taken ([What the simulation takes of an object](Documentation~/hints.md)).
+- **Physics**: your Rigidbodies and colliders, as you made them. Right-click a Rigidbody to make it the match's
+  ([Physics](Documentation~/physics.md), [2D physics](Documentation~/physics2d.md)).
+
+See [Documentation~/index.md](Documentation~/index.md) for the full list of guides.

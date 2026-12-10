@@ -128,8 +128,9 @@ namespace PurrNet.Simulation
         /// query over <c>Enemy</c>, each row a typed handle whose fields are read and written where they are.
         /// <c>.Parallel()</c> asks for the loop to run on threads (an error where it can't), and <c>.Indexed()</c>
         /// says it must be indexed. For rows of several components, take a <c>Query&lt;Row&gt;</c> parameter.
+        /// In plain C#, <c>FindAll&lt;Bullet&gt;()</c> of a component struct is this frame's rows, read-only.
         /// </summary>
-        protected static Found<T> FindAll<T>() where T : SimulatedIdentity => default;
+        protected static Found<T> FindAll<T>() => Match.FindAll<T>();
 
         /// <summary>
         /// Makes an entity with these components, at the end of the tick: <c>Spawn(new Body { radius = 2 }, new Ball())</c>.
@@ -150,17 +151,97 @@ namespace PurrNet.Simulation
             where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => Match.Spawn(a, b, c, d, e, f, g, h);
     }
 
-    // What FindAll<T>() gives: the entities that have a T, each a typed handle.
-    public struct Found<T> : IEnumerable<T> where T : SimulatedIdentity
+    // What FindAll<T>() gives: the entities that have a T. In the simulation's code a query, each row a typed handle.
+    // In plain C#, for T a component struct, this frame's rows as the frame shows them (a float blended as a view sees
+    // it), read-only: Count, this[i], Entity(i) and a foreach, none of which makes anything for the GC. It is good
+    // until the next frame: one kept longer throws when read (notes/unity/find-all-plain.md).
+    public readonly struct Found<T> : IEnumerable<T>
     {
+        readonly FoundReader<T> reader;
+        readonly int count;
+        readonly int frame;
+
+        internal Found(FoundReader<T> reader, int count, int frame)
+        {
+            this.reader = reader;
+            this.count = count;
+            this.frame = frame;
+        }
+
         // `indexed foreach`: the loop promises to be indexed.
         public Found<T> Indexed() => this;
 
         // `parallel (var enemy in ...)`: the loop must run on threads, an error where its body can't.
-        public IEnumerable<T> Parallel() => throw SimulatedIdentity.Simulated("FindAll");
+        public IEnumerable<T> Parallel() => throw SimulatedIdentity.Simulated("FindAll(...).Parallel()");
 
-        public IEnumerator<T> GetEnumerator() => throw SimulatedIdentity.Simulated("FindAll");
-        IEnumerator IEnumerable.GetEnumerator() => throw SimulatedIdentity.Simulated("FindAll");
+        // How many entities have a T this frame
+        public int Count => count;
+
+        // The i-th one's T
+        public T this[int i] => reader != null ? reader.Row(i, frame) : throw new ArgumentOutOfRangeException(nameof(i));
+
+        // The i-th one's entity
+        public Entity Entity(int i) => reader != null ? reader.EntityAt(i, frame) : throw new ArgumentOutOfRangeException(nameof(i));
+
+        public Enumerator GetEnumerator() => new Enumerator(this);
+        IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        // A foreach over a Found: a struct, which makes nothing
+        public struct Enumerator : IEnumerator<T>
+        {
+            readonly Found<T> found;
+            int at;
+
+            internal Enumerator(Found<T> found)
+            {
+                this.found = found;
+                at = -1;
+            }
+
+            public bool MoveNext() => ++at < found.count;
+            public T Current => found[at];
+            object IEnumerator.Current => Current;
+            public void Reset() => at = -1;
+            public void Dispose() { }
+        }
+    }
+
+    // What reads a Found's rows in plain C#: the package's runtime's (PurrNet.Simulation.Unity.PurrFound), made once a
+    // type. This assembly doesn't know the runtime, which sets Rows as a program starts.
+    internal abstract class FoundReader<T>
+    {
+        internal abstract T Row(int i, int frame);
+        internal abstract Entity EntityAt(int i, int frame);
+    }
+
+    internal abstract class FoundRows
+    {
+        // Set by the runtime; null outside Unity's Play
+        internal static FoundRows Rows;
+
+        // FindAll<T>() in plain C#: how many rows, the frame they are of, and what reads them (null and 0 for none)
+        internal abstract FoundReader<T> Find<T>(out int count, out int frame);
+
+        internal static Found<T> Of<T>()
+        {
+            if (typeof(SimulatedIdentity).IsAssignableFrom(typeof(T)))
+            {
+                throw new InvalidOperationException(
+                    $"FindAll<{typeof(T).Name}>() goes through the simulation's {typeof(T).Name}s in its own code ([Simulate], [On], a static [View, Native]). " +
+                    $"In plain C#, the objects that show them are Unity's: FindObjectsByType<{typeof(T).Name}>(FindObjectsSortMode.None), " +
+                    $"or keep them in a list as each one's OnEnable runs. FindAll<T>() in plain C# reads a component struct's rows (struct {typeof(T).Name}Data : IComponent).");
+            }
+            if (!typeof(T).IsValueType || !typeof(IComponent).IsAssignableFrom(typeof(T)))
+            {
+                throw new InvalidOperationException(
+                    $"FindAll<{typeof(T).Name}>() finds the entities that have a component: {typeof(T).Name} is no component (a struct that implements IComponent).");
+            }
+            var rows = Rows;
+            if (rows == null) return default;
+            var reader = rows.Find<T>(out var count, out var frame);
+            return new Found<T>(reader, count, frame);
+        }
     }
 
     // A reference to another entity, by one of its identities (a field `public Health target;`, a local, a row of

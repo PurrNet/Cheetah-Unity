@@ -10,7 +10,7 @@ namespace PurrNet.Simulation.Unity
     {
         internal Vector3 Velocity, AngularVelocity, Position, CenterOfMass;
         internal Quaternion Rotation;
-        internal bool Kinematic, Gravity, Asleep, AutomaticCenterOfMass;
+        internal bool Kinematic, Gravity, Asleep, AutomaticCenterOfMass, Rewind;
         internal float LinearDamping, AngularDamping, Mass;
     }
 
@@ -80,7 +80,7 @@ namespace PurrNet.Simulation.Unity
         // time), so a game no plain C# reads a body of pays nothing for it.
         PurrSchema bodySchema;
         int bodyType = -1, bodyVelocity, bodyAngularVelocity, bodyPosition, bodyRotation, bodyKind, bodyKindSize, bodyGravity,
-            bodyLinearDamping, bodyAngularDamping, bodyAsleep, bodyMass, bodyAutomaticCenter, bodyCenter;
+            bodyLinearDamping, bodyAngularDamping, bodyAsleep, bodyMass, bodyAutomaticCenter, bodyCenter, bodyRewind;
 
         const int BodyKinematic = 1; // Box3D.BodyType's Kinematic: Static, Kinematic, Dynamic
 
@@ -110,6 +110,7 @@ namespace PurrNet.Simulation.Unity
             body.Mass = *(float*)(at + bodyMass);
             body.AutomaticCenterOfMass = at[bodyAutomaticCenter] != 0;
             body.CenterOfMass = BodyVector(at + bodyCenter);
+            body.Rewind = at[bodyRewind] != 0;
             return true;
         }
 
@@ -146,7 +147,7 @@ namespace PurrNet.Simulation.Unity
                 || !Laid("gravityScale", "float", 4, out bodyGravity) || !Laid("linearDamping", "float", 4, out bodyLinearDamping)
                 || !Laid("angularDamping", "float", 4, out bodyAngularDamping) || !Laid("asleep", "bool", 1, out bodyAsleep)
                 || !Laid("mass", "float", 4, out bodyMass) || !Laid("automaticCenterOfMass", "bool", 1, out bodyAutomaticCenter)
-                || !Laid("centerOfMass", "float3", 12, out bodyCenter))
+                || !Laid("centerOfMass", "float3", 12, out bodyCenter) || !Laid("rewind", "bool", 1, out bodyRewind))
                 return;
             bodyType = index;
             index = Schema.TypeIndex("Box3D.Joint");
@@ -249,8 +250,9 @@ namespace PurrNet.Simulation.Unity
         static bool physicsPlaced;
         bool physicsSyncSet, physicsSyncBefore;
 
-        // The package's body, found by name: it is the API's (Runtime/Api), which this assembly doesn't reference
+        // The package's body and character controller, found by name: they are the API's (Runtime/Api), which this assembly doesn't reference
         static readonly Type PurrBodyClass = Type.GetType("PurrNet.Simulation.PurrRigidbody, PurrNet.Simulation.Api");
+        static readonly Type PurrControllerClass = Type.GetType("PurrNet.Simulation.PurrCharacterController, PurrNet.Simulation.Api");
 
         void PhysicsStart()
         {
@@ -298,7 +300,9 @@ namespace PurrNet.Simulation.Unity
                 view.Collides = view.GetComponentInChildren<Collider>(true) != null;
                 return;
             }
-            if ((PurrBodyClass == null || view.GetComponentInParent(PurrBodyClass, true) == null) && view.GetComponentInParent<CharacterController>(true) == null)
+            if ((PurrBodyClass == null || view.GetComponentInParent(PurrBodyClass, true) == null)
+                && (PurrControllerClass == null || view.GetComponentInParent(PurrControllerClass, true) == null)
+                && view.GetComponentInParent<CharacterController>(true) == null)
                 return; // Scenery: Unity's physics' too
             view.GetComponents(boundColliders);
             foreach (var collider in boundColliders) collider.enabled = false;
@@ -335,7 +339,8 @@ namespace PurrNet.Simulation.Unity
         static void PhysicsUnheard(PurrEntity view)
         {
             view.GetComponentsInChildren(true, touchColliders);
-            var simulated = PurrBodyClass != null && view.TryGetComponent(PurrBodyClass, out _);
+            var simulated = (PurrBodyClass != null && view.TryGetComponent(PurrBodyClass, out _))
+                || (PurrControllerClass != null && view.TryGetComponent(PurrControllerClass, out _));
             foreach (var collider in touchColliders)
             {
                 if (collider.GetComponentInParent<PurrEntity>(true) != view) continue; // Another entity's
@@ -359,15 +364,17 @@ namespace PurrNet.Simulation.Unity
                 var stay = message.EndsWith("Stay", StringComparison.Ordinal);
                 var exit = message.EndsWith("Exit", StringComparison.Ordinal);
                 var given = collision ? "Collision collision" : "Collider other";
-                var enter = collision ? "OnCollisionEnter" : "OnTriggerEnter";
                 var mark = exit ? "On<Events.Parted>" : "On<Events.Touched>";
+                // A Stay has no Local form (it would run at this machine's frame, many ticks' at once): it is the game's,
+                // and what only shows it is a field a [View] method reads
                 var write = stay
-                    ? $"The simulation sends a touch as it starts and as it ends: `[On<Events.Touched>, Local] void {enter}({given})` and `[On<Events.Parted>, Local] void {(collision ? "OnCollisionExit" : "OnTriggerExit")}({given})` in"
-                    : $"Write it as `[{mark}, Local] void {message}({given})` in";
+                    ? $"Write it as `[{mark}] void {message}({given})` in {SimulatedClassOn(view.gameObject)}: it runs every tick of the touch, on every machine, "
+                      + "and what only shows it (a hum, a glow) is a field it keeps, which a [View] method shows"
+                    : $"Write it as `[{mark}, Local] void {message}({given})` in {SimulatedClassOn(view.gameObject)}: it runs as this machine's simulation sees the touch, "
+                      + $"for what only shows it (a sound, a spark); marked `[{mark}]`, it is the game's, on every machine";
                 Debug.LogWarning($"Purr: {type.Name}.{message} on {on.name} never runs for the simulation's touches: the simulation's physics moves {view.name}, "
                                  + "and Unity's physics sends a touch only of what it moves itself (an object with a Rigidbody of Unity's own). "
-                                 + $"{write} {SimulatedClassOn(view.gameObject)}: it runs as this machine's simulation sees the touch, for what only shows it (a sound, a spark); "
-                                 + $"marked `[{mark}]`, it is the game's, on every machine. Said once a class", script);
+                                 + $"{write}. Said once a class", script);
             }
             touchScripts.Clear();
         }
