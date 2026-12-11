@@ -34,6 +34,7 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> viewFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> schemaFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte> commandFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, void*, uint, byte> openingFn;
         delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void> travelFn;
         delegate* unmanaged[Cdecl]<IntPtr, float, void> travelKeepFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, byte> pauseFn;
@@ -73,7 +74,7 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> profileOfFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 52;
+        public const uint Abi = 53;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -272,6 +273,7 @@ namespace PurrNet.Simulation.Unity
             viewFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_view");
             schemaFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_schema");
             commandFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_command");
+            openingFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, void*, uint, byte>)Find("purr_embed_opening");
             travelFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void>)Find("purr_embed_travel_of");
             travelKeepFn = (delegate* unmanaged[Cdecl]<IntPtr, float, void>)Find("purr_embed_travel_keep");
             pauseFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, byte>)Find("purr_embed_pause");
@@ -357,6 +359,7 @@ namespace PurrNet.Simulation.Unity
         public byte* Schema(IntPtr embed, uint* size) => PurrWebSchema(size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             (byte)PurrWebCommand(type, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
+        public byte Opening(IntPtr embed, uint type, void* value, uint size) => 0; // The editor's alone (PurrRunner.EditorOpening)
         public void Travel(IntPtr embed, PurrTravel* travel) => PurrWebTravel(travel, sizeof(PurrTravel));
         public void TravelKeep(IntPtr embed, float seconds) => PurrWebTravelKeep(seconds);
         public byte Pause(IntPtr embed, byte paused) => (byte)PurrWebPause(paused);
@@ -466,6 +469,7 @@ namespace PurrNet.Simulation.Unity
         public byte* Schema(IntPtr embed, uint* size) => purr_embed_schema(embed, size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             purr_embed_command(embed, type, birth, lineage, value, size);
+        public byte Opening(IntPtr embed, uint type, void* value, uint size) => 0; // The editor's alone (PurrRunner.EditorOpening)
         public void Travel(IntPtr embed, PurrTravel* travel) => purr_embed_travel_of(embed, travel);
         public void TravelKeep(IntPtr embed, float seconds) => purr_embed_travel_keep(embed, seconds);
         public byte Pause(IntPtr embed, byte paused) => purr_embed_pause(embed, paused);
@@ -600,6 +604,9 @@ namespace PurrNet.Simulation.Unity
         public byte* Schema(IntPtr embed, uint* size) => schemaFn(embed, size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             commandFn(embed, type, birth, lineage, value, size);
+        // A command the match's start opens with, while the start is held (PurrEmbedDesc.startHeld): 0 where it isn't
+        public byte Opening(IntPtr embed, uint type, void* value, uint size) =>
+            openingFn != null ? openingFn(embed, type, value, size) : (byte)0;
         public void Travel(IntPtr embed, PurrTravel* travel) => travelFn(embed, travel);
         public void TravelKeep(IntPtr embed, float seconds) => travelKeepFn(embed, seconds);
         public byte Pause(IntPtr embed, byte paused) => pauseFn(embed, paused);

@@ -28,7 +28,7 @@ namespace PurrNet.Simulation
     /// Script Execution Order takes no part.
     /// </para>
     /// <para>
-    /// Inside a simulated class, <c>Time.deltaTime</c> is the tick's length, whatever the frame rate. Name the method
+    /// Inside a simulated class, <c>Match.deltaTime</c> is the tick's length, whatever the frame rate. Name the method
     /// anything other than Unity's own messages (<c>[Simulate] void Move()</c>, <c>[Simulate] void OnTick()</c>):
     /// <c>[Simulate] void Update()</c> is an error that says so (PCS0584). To run before or after every normal tick,
     /// write <c>[Simulate, Before(Stages.Tick)]</c> or <c>[Simulate, After(Stages.Tick)]</c>; after the physics step,
@@ -192,5 +192,35 @@ namespace PurrNet.Simulation
         // Every entity that has the identity, in a foreach: a query over it, each row a typed handle. In plain C#, the
         // rows of a component struct this frame shows (Found).
         public static Found<T> FindAll<T>() => FoundRows.Of<T>();
+
+        /// <summary>The tick's length in seconds, scaled by <c>Match.timeScale</c> (and the fixed step's whole length in <c>FixedUpdate</c>).</summary>
+        public static float deltaTime => throw PlainCSharp.Simulated("Match.deltaTime");
+
+        /// <summary>The length of a tick (and fixed step) in seconds, whatever <c>Match.timeScale</c> is.</summary>
+        public static float fixedDeltaTime => throw PlainCSharp.Simulated("Match.fixedDeltaTime");
+
+        /// <summary>The match's time in seconds since it started, scaled by <c>Match.timeScale</c>.</summary>
+        public static float time => throw PlainCSharp.Simulated("Match.time");
+
+        /// <summary>The match's time at the last fixed step in seconds.</summary>
+        public static float fixedTime => throw PlainCSharp.Simulated("Match.fixedTime");
+
+        /// <summary>The tick's unscaled length in seconds, in a match that sets <c>Match.timeScale</c>.</summary>
+        public static float unscaledDeltaTime => throw PlainCSharp.Simulated("Match.unscaledDeltaTime");
+
+        /// <summary>The match's unscaled time in seconds since it started, in a match that sets <c>Match.timeScale</c>.</summary>
+        public static float unscaledTime => throw PlainCSharp.Simulated("Match.unscaledTime");
+
+        /// <summary>The match's own time scale: 0 pauses the match, 1 is its own speed, and a number between slows it.</summary>
+        public static float timeScale { get => throw PlainCSharp.Simulated("Match.timeScale"); set => throw PlainCSharp.Simulated("Match.timeScale"); }
+
+        /// <summary>The tick the match is at, counting from 0: Purr's <c>Time.tick</c>.</summary>
+        public static int tick => throw PlainCSharp.Simulated("Match.tick");
+
+        /// <summary>The length of a tick in seconds: Purr's <c>Time.dt</c>.</summary>
+        public static float dt => throw PlainCSharp.Simulated("Match.dt");
+
+        /// <summary>The seconds since the match started: Purr's <c>Time.t</c>.</summary>
+        public static float t => throw PlainCSharp.Simulated("Match.t");
     }
 }

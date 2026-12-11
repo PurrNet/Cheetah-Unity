@@ -12,7 +12,7 @@ its matching `purr` automatically; if you point the editor at a custom `purr`, i
    https://github.com/PurrNet/PurrFramework-Unity.git
    ```
 
-   To pin a specific release, add its tag: `https://github.com/PurrNet/PurrFramework-Unity.git#v0.2.0`.
+   To pin a specific release, add its tag: `https://github.com/PurrNet/PurrFramework-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
 2. Nothing else is needed: the editor fetches the matching `purr` binary automatically the first time it is needed
    (progress appears in Unity's Background Tasks), and pressing Play waits until it finishes. Each version is cached
    in its own folder under your local application data (`PurrNet/Simulation/purr/`), so multiple projects on different

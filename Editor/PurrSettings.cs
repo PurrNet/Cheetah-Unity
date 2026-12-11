@@ -248,14 +248,6 @@ namespace PurrNet.Simulation.Editor
             EditorGUILayout.HelpBox(purr != null ? $"purr: {purr} ({where})" : where, purr != null ? MessageType.Info : MessageType.Warning);
             EditorGUILayout.LabelField("Build", PurrBuild.Describe());
             if (GUILayout.Button("Build now")) PurrBuild.Now();
-            // While the last build warned that a stick the code reads is 0 for want of the runner's entries (PurrJoystickAxes)
-            foreach (var message in PurrBuild.Messages)
-            {
-                if (message.error || !PurrJoystickAxes.Answers(message.text)) continue;
-                EditorGUILayout.HelpBox("The game reads a pad's stick, which the simulation reads as 0 until ProjectSettings/InputManager.asset has the entries it reads a pad by (or the project reads input with the Input System package)", MessageType.Warning);
-                if (GUILayout.Button("Add Joystick Axes to the Input Manager")) PurrJoystickAxes.Add();
-                break;
-            }
         }
     }
 }

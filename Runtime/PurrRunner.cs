@@ -486,10 +486,12 @@ namespace PurrNet.Simulation.Unity
                 scenesOpen.Add(scene.path);
                 scenesStarted.Add(scene);
             }
-            openSent = false;
+            scenesMissing.Clear();
             sceneOf.Clear();
             sceneLoads.Clear();
             scenesKept.Clear();
+            scenesLeft.Clear();
+            scenesMatch = -1;
             scenesTold.Clear();
             scenesClosing.Clear();
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += SceneLoaded;
@@ -500,6 +502,7 @@ namespace PurrNet.Simulation.Unity
                 enabled = false;
                 return;
             }
+            holdsStarts = EditorOpening(); // The scenes the editor has open, which its matches start with
             embed = Create();
             profilingApplied = false; // A new embed measures nothing until it's told
             if (embed != IntPtr.Zero && networkSelf != 0) library.NetworkSelf(embed, networkSelf);
@@ -516,6 +519,7 @@ namespace PurrNet.Simulation.Unity
                 return;
             }
             LoadSchema();
+            OpenWithEditorScenes();
             KeepTicks();
             if (Application.isPlaying) Started?.Invoke(this);
             if (runInBackground && Application.isPlaying) Application.runInBackground = true;
@@ -621,6 +625,7 @@ namespace PurrNet.Simulation.Unity
                     packSize = (UIntPtr)library.PackSize,
                     libraryDir = library.Game != IntPtr.Zero ? IntPtr.Zero : Str(PurrLibrary.BuildFolder),
                     projectKey = string.IsNullOrEmpty(key) ? IntPtr.Zero : Str(key),
+                    startHeld = (byte)(holdsStarts ? 1 : 0), // For the editor's scenes (OpenWithEditorScenes)
                 };
                 return library.Create(&desc);
             }
@@ -1091,10 +1096,7 @@ namespace PurrNet.Simulation.Unity
         internal bool GoOnFrom(string folder, string name, out string said)
         {
             if (!Checkpoint(true, folder, name, out said)) return false;
-            // The match has the scenes it was saved with: the ones the editor has open aren't opened in it afresh
-            openSent = true;
-            scenesOpen.Clear();
-            return true;
+            return true; // (With the scenes it was saved with: the start the editor's opened with went with it)
         }
 
         bool Checkpoint(bool go, string folder, string name, out string said)
@@ -1238,6 +1240,7 @@ namespace PurrNet.Simulation.Unity
             {
                 library.Frame(embed, seconds, p, width, height);
             }
+            Count();
             frameMarker.End();
             if (network != null)
             {
@@ -1268,6 +1271,7 @@ namespace PurrNet.Simulation.Unity
                 Show(false);
                 return;
             }
+            if (status.startHeld != 0) OpenWithEditorScenes(); // A start of the frame's, or a build's that started over
             if (mapSeen != MapSerial) FollowMap();
             Bind();
             Show(true);
@@ -1309,7 +1313,7 @@ namespace PurrNet.Simulation.Unity
             leaving.Clear();
             if (same)
             {
-                FollowScenes(count, true);
+                FollowScenes(count, true, read);
                 var looked = Lookups; // (Lookups counts the frames with other entities, not what this tries again)
                 var left = 0;
                 for (var k = 0; k < unshown.Count; k++)
@@ -1343,7 +1347,7 @@ namespace PurrNet.Simulation.Unity
                 if (byRow.Length < count) byRow = new PurrEntity[Math.Max(count, byRow.Length * 2)];
                 for (var i = 0; i < count; i++) byRow[i] = null;
                 shownCount = count;
-                FollowScenes(count, false);
+                FollowScenes(count, false, read);
                 unshown.Clear();
                 for (var i = 0; i < count; i++)
                 {
@@ -2637,6 +2641,12 @@ namespace PurrNet.Simulation.Unity
         // by the game's C#, is local: nothing of it goes to the match, and no entity shows through it. One of the match's
         // that something else unloads is loaded again, as the match still has it.
         //
+        // A scene whose root went because its match ended is kept for the next match this machine starts (owner,
+        // 2026-12-10): where that match has the scene, its root shows through the same instance, so the scene's plain
+        // objects stay as they are, and its own simulated GameObjects show the new match's entities. A match joined
+        // has its own instance, as before (the owner's to decide: notes/csharp-surface.md, u). notes/unity/scenes.md,
+        // "A match started again keeps its scenes".
+        //
         // Where the network loads scenes (IPurrNetworkScenes: PurrNet's scene module), the match's are loaded and
         // unloaded by it, and the runner shows each through the instance it is told of (SceneCame): a client's
         // comes from its server's doing, before or after the match's root does. notes/unity/purrnet-scenes.md.
@@ -2646,8 +2656,8 @@ namespace PurrNet.Simulation.Unity
         readonly HashSet<UnityEngine.SceneManagement.Scene> sceneUnloads = new HashSet<UnityEngine.SceneManagement.Scene>(); // Scenes this unloads
         readonly HashSet<UnityEngine.SceneManagement.Scene> scenesStarted = new HashSet<UnityEngine.SceneManagement.Scene>(); // Open as this started
         readonly List<SceneRoot> scenesGone = new List<SceneRoot>();
-        bool openSent;
-        readonly List<string> scenesOpen = new List<string>(); // What the editor has open as this started, till that's sent
+        readonly HashSet<string> scenesMissing = new HashSet<string>(); // Scenes a player's build hasn't, said once a match
+        readonly List<string> scenesOpen = new List<string>(); // What the editor has open as this started
         // With a network that loads scenes (IPurrNetworkScenes): the scenes it loaded and unloaded on the machine that
         // runs the match, till the match is told (UnityEngine.OpenScene, CloseScene), and the roots whose scenes it
         // unloaded, which aren't loaded again while the match still has them
@@ -2675,10 +2685,15 @@ namespace PurrNet.Simulation.Unity
         }
 
         // `same`: the frame's entities are the last frame's, each with the UnityEngine.Source it had, and so are
-        // the scenes' roots among them
-        void FollowScenes(int count, bool same)
+        // the scenes' roots among them. `read`: the frame has a packet.
+        void FollowScenes(int count, bool same, bool read)
         {
             if (sourceType < 0) return;
+            // The match the frame shows, -1 for none: another than the roots were of says the match ended, whatever
+            // frames came between (PurrEmbedStatus.match counts the matches: Leave and Start in one frame end one)
+            var match = read && State == PurrSessionState.Connected ? status.match : -1;
+            var ended = match != scenesMatch;
+            scenesMatch = match;
             if (!same)
             {
                 sceneRoots.Clear();
@@ -2711,13 +2726,21 @@ namespace PurrNet.Simulation.Unity
             {
                 if (!sceneRoots.ContainsKey(pair.Key)) scenesGone.Add(pair.Key);
             }
+            var loads = network as IPurrNetworkScenes;
             foreach (var root in scenesGone)
             {
-                Unload(sceneOf[root]);
+                var scene = sceneOf[root];
                 sceneOf.Remove(root);
+                // Its match ended: kept for the next, unless a network that loads scenes has them (its own doing)
+                if (ended && loads == null && scene.IsValid() && scene.isLoaded && !sceneUnloads.Contains(scene))
+                {
+                    scenesStarted.Remove(scene); // Only TakeLeft hands it on: not to a match joined (Unclaimed)
+                    scenesLeft.Add((scene, root.local));
+                    continue;
+                }
+                Unload(scene);
             }
             if (scenesClosing.Count > 0) scenesClosing.RemoveWhere(root => !sceneRoots.ContainsKey(root));
-            var loads = network as IPurrNetworkScenes;
             // What it has that's not shown yet: the match's first, so a scene open as this started is the match's where
             // both have it
             for (var pass = 0; pass < 2; pass++)
@@ -2727,7 +2750,9 @@ namespace PurrNet.Simulation.Unity
                     if (pair.Key.local != (pass == 1) || sceneOf.ContainsKey(pair.Key) || Loading(pair.Key)) continue;
                     if (scenesClosing.Contains(pair.Key)) continue;
                     var path = Map.Of(pair.Value).path;
-                    var open = Unclaimed(path);
+                    // What the last match left, for a match this machine started (a joined one's are its own)
+                    var open = pair.Key.local || status.server != 0 ? TakeLeft(path, pair.Key.local) : default;
+                    if (!open.IsValid()) open = Unclaimed(path);
                     if (open.IsValid())
                     {
                         sceneOf[pair.Key] = open;
@@ -2743,8 +2768,73 @@ namespace PurrNet.Simulation.Unity
                     if (LoadScene(path) != null) sceneLoads.Add((pair.Key, path));
                 }
             }
-            OpenEditorScenes();
+            if (scenesLeft.Count > 0) SettleLeft();
             if (scenesTold.Count > 0) TellScenes();
+        }
+
+        // Scenes whose roots went as their match ended, kept for the next match's roots of them (TakeLeft), with
+        // whether a local root had each; and the match the roots in sceneOf are of (PurrEmbedStatus.match), -1 for none
+        readonly List<(UnityEngine.SceneManagement.Scene scene, bool local)> scenesLeft = new List<(UnityEngine.SceneManagement.Scene, bool)>();
+        int scenesMatch = -1;
+
+        // A scene the last match left at `path`, for a root of the next (a local one's for a local root), or none
+        UnityEngine.SceneManagement.Scene TakeLeft(string path, bool local)
+        {
+            for (var i = 0; i < scenesLeft.Count; i++)
+            {
+                var (scene, wasLocal) = scenesLeft[i];
+                if (wasLocal != local || !scene.IsValid() || !scene.isLoaded || scene.path != path) continue;
+                scenesLeft.RemoveAt(i);
+                return scene;
+            }
+            return default;
+        }
+
+        // Whether a match this machine starts is on its way: one held for its opening
+        bool MatchComing => status.startHeld != 0;
+
+        // What's left that the next match didn't take goes: once a match shows (its first frame has its scenes), or
+        // as none is on its way. One that is the only scene loaded, which Unity wouldn't unload, stays the next
+        // match's to take until then, or till another scene is loaded (LeftGoAsAnotherComes).
+        void SettleLeft()
+        {
+            if (MatchComing) return;
+            var shows = scenesMatch >= 0;
+            for (var i = scenesLeft.Count - 1; i >= 0; i--)
+            {
+                var scene = scenesLeft[i].scene;
+                if (!scene.IsValid() || !scene.isLoaded)
+                {
+                    scenesLeft.RemoveAt(i);
+                    continue;
+                }
+                if (!shows && OnlyLoaded(scene)) continue;
+                scenesLeft.RemoveAt(i);
+                Unload(scene);
+            }
+        }
+
+        // No other scene is loaded but those on their way out by this runner's doing
+        bool OnlyLoaded(UnityEngine.SceneManagement.Scene scene)
+        {
+            for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                var other = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                if (other != scene && other.isLoaded && !sceneUnloads.Contains(other)) return false;
+            }
+            return true;
+        }
+
+        // A scene loaded while no match is on its way: what's left goes, as a kept scene does (a game's own menu
+        // came, say). One the runner loaded for a root is the next match's, which settles what's left itself.
+        void LeftGoAsAnotherComes(UnityEngine.SceneManagement.Scene loaded)
+        {
+            if (MatchComing || scenesMatch >= 0) return;
+            foreach (var (scene, _) in scenesLeft)
+            {
+                if (scene != loaded && scene.IsValid() && scene.isLoaded && !scenesKept.Contains(scene)) scenesKept.Add(scene);
+            }
+            scenesLeft.Clear();
         }
 
         // What the network's scenes mean for the match, said once this machine is in it: the one that runs it says
@@ -2829,12 +2919,10 @@ namespace PurrNet.Simulation.Unity
             UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(scene);
         }
 
-        // Scenes whose roots went while each was the only scene loaded, so that it stayed: a machine that played
-        // alone leaves that match as it joins another, has no scene of any match for the frames between, and is then
-        // shown the joined match's own instance beside the one it played alone in, which showed nothing from there on
-        // and stayed for good; and a game that started over (a reload no match goes on across) loads its scene again
-        // beside the one of the match that ended. They are no root's again (their GameObjects are as the last match
-        // left them), and go as the next scene is loaded, whoever loaded it.
+        // Scenes whose roots went while each was the only scene loaded, so that it stayed: one the match closed, or
+        // one a match that ended left and the next didn't take (scenesLeft). Left for good, it showed nothing from
+        // there on and was there twice beside the next match's instance. They are no root's again, and go as the next
+        // scene is loaded, whoever loaded it.
         readonly List<UnityEngine.SceneManagement.Scene> scenesKept = new List<UnityEngine.SceneManagement.Scene>();
 
         void LetKeptGo(UnityEngine.SceneManagement.Scene loaded)
@@ -2892,6 +2980,7 @@ namespace PurrNet.Simulation.Unity
         // Any other is local, and left alone.
         void SceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
         {
+            if (scenesLeft.Count > 0) LeftGoAsAnotherComes(scene);
             if (scenesKept.Count > 0) LetKeptGo(scene);
             for (var i = 0; i < sceneLoads.Count; i++)
             {
@@ -2908,6 +2997,7 @@ namespace PurrNet.Simulation.Unity
         void SceneUnloaded(UnityEngine.SceneManagement.Scene scene)
         {
             scenesStarted.Remove(scene);
+            scenesLeft.RemoveAll(left => left.scene == scene); // Another unloaded it: a scene loaded alone, say
             if (sceneUnloads.Remove(scene)) return;
             foreach (var pair in sceneOf)
             {
@@ -2923,16 +3013,18 @@ namespace PurrNet.Simulation.Unity
             }
         }
 
-        int AssetOfScene(string path)
+        int AssetOfScene(string path) => AssetOfScene(Map, path);
+
+        static int AssetOfScene(PurrUnityMap map, string path)
         {
-            for (var k = 0; k < Map.assets.Length; k++)
+            for (var k = 0; map != null && k < map.assets.Length; k++)
             {
-                if (Map.assets[k].scene && Map.assets[k].path == path) return k;
+                if (map.assets[k].scene && map.assets[k].path == path) return k;
             }
             return -1;
         }
 
-        static AsyncOperation LoadScene(string path)
+        AsyncOperation LoadScene(string path)
         {
             if (string.IsNullOrEmpty(path)) return null; // The editor's untitled scene, which has no file to load again
             var additive = new UnityEngine.SceneManagement.LoadSceneParameters(UnityEngine.SceneManagement.LoadSceneMode.Additive);
@@ -2941,60 +3033,89 @@ namespace PurrNet.Simulation.Unity
             return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(path, additive);
 #else
             var loading = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(path, additive);
-            if (loading == null) Debug.LogError($"Purr: the match loaded {path}, which isn't in this build: add it to Build Settings.");
+            // Asked again each frame the match has the scene: said once a scene a match
+            if (loading == null && scenesMissing.Add(path)) Debug.LogError($"Purr: the match loaded {path}, which isn't in this build: add it to Build Settings.");
             return loading;
 #endif
         }
 
-        // In the editor, the match has the scenes the editor has open as Play starts, of those holding Purr entities,
-        // rather than Build Settings' first: UnityEngine.OpenScene, which the match takes from its first player alone, the
-        // server's as it started. Sent once, as this machine runs the match.
+        // In the editor's Play, every match this machine starts of its own starts with the scenes the editor had open
+        // as the runner first began (as Play began, for Play's), of those holding Purr entities, rather than Build
+        // Settings' first: the first match, the
+        // game's Session.Start() (in simulated code or plain C#), and one started again for a build that can't be
+        // carried over. Each start of Main is held for it (PurrEmbedDesc.startHeld; PurrEmbedStatus.startHeld says one
+        // is) and opens with UnityEngine.OpenScene for each scene, the first with `only` (purr_embed_opening), whose
+        // handler runs before Main's EarlySpawned handlers, so UnityEngine.Begin finds them opened and loads nothing.
+        // Every machine has the match so: one that joins gets the host's world, or its start, opening and all. A match
+        // joined, and one started in a scene named (Session.Start(Arena)), aren't held and take none.
         //
-        // Not where the one scene of them open is Build Settings' first: the match starts with that scene by itself
-        // (UnityEngine.Begin), so with nothing sent the editor's match is the one a player of this project plays, tick
-        // for tick and hash for hash (unity/tests/players.mjs compares the two).
-        void OpenEditorScenes()
+        // None where the one scene of them open is Build Settings' first: the match starts with that scene by itself
+        // (UnityEngine.Begin), so the editor's match is the one a player of this project plays, tick for tick and
+        // hash for hash (unity/tests/players.mjs compares the two).
+        List<string> editorScenes; // Open as this runner first began, by path: null till then
+        readonly List<int> openingScenes = new List<int>(); // ...by a build's numbers
+        bool holdsStarts; // This runner's embed holds its starts for them
+
+        // Whether the match's starts open with the editor's scenes, which the runner reads as it first begins: a game
+        // it begins again (its network's next) starts with them too, not with what the last match had loaded
+        bool EditorOpening()
         {
-            if (openSent || !CanSendScenes()) return;
-            openSent = true;
-            int open = -1, count = 0;
-            foreach (var path in scenesOpen)
+            if (!Application.isEditor || !Application.isPlaying) return false;
+            editorScenes ??= new List<string>(scenesOpen);
+            return OpeningScenes(PurrUnityMap.Read(PurrLibrary.BuildFolder, out _)); // (LoadMap reads it again, once the game's there)
+        }
+
+        // The editor's scenes by `map`'s numbers, into openingScenes: false for none to open with
+        bool OpeningScenes(PurrUnityMap map)
+        {
+            openingScenes.Clear();
+            if (editorScenes == null || editorScenes.Count == 0 || map == null) return false;
+            // The first scene open alone, as a player build starts: nothing to read for it
+            var first = StartScenePath();
+            if (editorScenes.Count == 1 && editorScenes[0] == first) return false;
+            foreach (var path in editorScenes)
             {
-                var asset = AssetOfScene(path);
-                if (asset < 0) continue;
-                open = asset;
-                count++;
+                var asset = AssetOfScene(map, path);
+                if (asset >= 0 && !openingScenes.Contains(asset)) openingScenes.Add(asset);
             }
-            if (count == 1 && open == StartScene())
+            if (openingScenes.Count == 1 && openingScenes[0] == AssetOfScene(map, first)) openingScenes.Clear();
+            return openingScenes.Count > 0;
+        }
+
+        // A start held for them (PurrEmbedStatus.startHeld) takes the scenes, by the running build's numbers: then the
+        // next frame, or request, starts it
+        void OpenWithEditorScenes()
+        {
+            if (!holdsStarts || embed == IntPtr.Zero || Schema == null || !OpeningScenes(Map)) return;
+            var type = Schema.TypeIndex("UnityEngine.OpenScene");
+            var t = type >= 0 ? Schema.Type(type) : null;
+            var assetField = t?.Field("asset");
+            var onlyField = t?.Field("only");
+            for (var i = 0; assetField != null && onlyField != null && i < openingScenes.Count; i++)
             {
-                scenesOpen.Clear();
-                return;
+                var value = new byte[Math.Max(1, (int)t.size)];
+                BitConverter.GetBytes(openingScenes[i]).CopyTo(value, (int)assetField.offset);
+                value[onlyField.offset] = (byte)(i == 0 ? 1 : 0); // The first: these, and no others
+                fixed (byte* bytes = value)
+                {
+                    if (library.Opening(embed, (uint)type, bytes, (uint)value.Length) == 0) break; // Not held: none
+                }
             }
-            var first = true;
-            foreach (var path in scenesOpen)
-            {
-                var asset = AssetOfScene(path);
-                if (asset < 0) continue;
-                SendScene("UnityEngine.OpenScene", asset, first); // The first: these, and no others
-                first = false;
-            }
-            scenesOpen.Clear();
+            openingScenes.Clear();
         }
 
         // The scene the match starts with by itself: the first Build Settings has on, as purr reads it for
-        // UnityEngine.Begin (first_build_scene in compiler/cli/unity_assets.c). -1 for none, or one of no entities.
-        int StartScene()
+        // UnityEngine.Begin (first_build_scene in compiler/cli/unity_assets.c). Null for none.
+        static string StartScenePath()
         {
 #if UNITY_EDITOR
             foreach (var scene in UnityEditor.EditorBuildSettings.scenes)
             {
-                if (scene.enabled) return AssetOfScene(scene.path);
+                if (scene.enabled) return scene.path;
             }
 #endif
-            return -1;
+            return null;
         }
-
-        bool CanSendScenes() => Application.isEditor && embed != IntPtr.Zero && status.server != 0 && State == PurrSessionState.Connected;
 
         // UnityEngine.OpenScene, or CloseScene, for the scene `asset` (none for -1, or where this machine doesn't run
         // the match).
@@ -3731,9 +3852,15 @@ namespace PurrNet.Simulation.Unity
         public bool Request(PurrRequest kind, string text = null, uint number = 0)
         {
             if (embed == IntPtr.Zero) return false;
-            if (text == null) return library.Request(embed, (uint)kind, null, number) != 0;
-            var bytes = Encoding.UTF8.GetBytes(text + "\0");
-            fixed (byte* p = bytes) return library.Request(embed, (uint)kind, p, number) != 0;
+            bool done;
+            if (text == null) done = library.Request(embed, (uint)kind, null, number) != 0;
+            else
+            {
+                var bytes = Encoding.UTF8.GetBytes(text + "\0");
+                fixed (byte* p = bytes) done = library.Request(embed, (uint)kind, p, number) != 0;
+            }
+            if (done && kind == PurrRequest.Start) OpenWithEditorScenes(); // Held for them, where it's Main's
+            return done;
         }
 
         // ---- The match's network from Unity (purr/embed.h, "The match's network from the other program") ----

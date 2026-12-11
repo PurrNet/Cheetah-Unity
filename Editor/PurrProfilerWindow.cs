@@ -212,6 +212,12 @@ namespace PurrNet.Simulation.Editor
                 ? "No tick ran."
                 : $"{ticks / seconds:0} ticks a second, a tick {Ms((systems + after) / ticks)}: its systems {Ms(systems / ticks)}, after them {Ms(after / ticks)} (adds and removes, handlers, tasks)";
             EditorGUILayout.LabelField(line, EditorStyles.boldLabel);
+            var again = newest.ticksAgain - older.ticksAgain;
+            if (again > 0 && newest.ticksAgain >= older.ticksAgain) // A client's rollbacks, among the ticks above
+            {
+                var againMs = newest.againMs - older.againMs;
+                EditorGUILayout.LabelField($"Ran again after a correction: {again / seconds:0} ticks a second, {Ms(againMs / again)} each, {Ms(againMs / seconds)} a second");
+            }
             var frame = Average(frameRecorder);
             var show = Average(showRecorder);
             if (frame > 0 || show > 0)

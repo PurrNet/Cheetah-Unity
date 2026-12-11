@@ -327,22 +327,6 @@ namespace PurrNet.Simulation.Builtins
         /// same, and every player has it with the world.
         /// </summary>
         public int seed;
-
-        /// <summary>
-        /// The length of a tick in seconds, as Unity names it: <c>Time.dt</c> of the clock the method is handed. In a
-        /// [View], the frame's (<c>Frame.dt</c>).
-        /// </summary>
-        public static float deltaTime => throw PlainCSharp.Simulated("Time.deltaTime");
-
-        /// <summary>
-        /// The length of a tick in seconds, as Unity names it: <c>Time.dt</c> of the clock the method is handed.
-        /// </summary>
-        public static float fixedDeltaTime => throw PlainCSharp.Simulated("Time.fixedDeltaTime");
-
-        /// <summary>
-        /// The seconds since the match started, as Unity names it: <c>Time.t</c> of the clock the method is handed.
-        /// </summary>
-        public static float time => throw PlainCSharp.Simulated("Time.time");
     }
 }
 
@@ -693,10 +677,17 @@ namespace PurrNet.Simulation
         public static void Start<TScene>(TScene scene) where TScene : struct, IScene => throw PlainCSharp.Simulated("Session.Start");
 
         /// <summary>
+        /// Lets others join the match this machine runs: in a room, whose code is <c>Session.room</c>, and on a port
+        /// too, except on the web: the network's own (Purr's is 7777; on Unity, the transport's, like UDP Transport's
+        /// Server Port).
+        /// </summary>
+        public static void Open() => PlainCSharp.Ask(PlainCSharp.Open, "Session.Open", null, PlainCSharp.NoPort);
+
+        /// <summary>
         /// Lets others join the match this machine runs: in a room, whose code is <c>Session.room</c>, and on
         /// <c>port</c> too, except on the web.
         /// </summary>
-        public static void Open(int port = 7777) => PlainCSharp.Ask(PlainCSharp.Open, "Session.Open", null, port);
+        public static void Open(int port) => PlainCSharp.Ask(PlainCSharp.Open, "Session.Open", null, port);
 
         /// <summary>
         /// No one else joins the match this machine runs from now on; the players in it stay.

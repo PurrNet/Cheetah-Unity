@@ -7,6 +7,17 @@ know it; a script is part of the match when its class derives from `SimulatedIde
 New to it? [Getting started](../README.md): install, a first simulated script, Play, and a
 second machine joining.
 
+- The **Arena** sample (Package Manager > PurrNet Simulation > Samples): a shooter for up to four players to open and
+  play, with walls, a host and join menu, and each script commented.
+- [A whole small game](shooter.md): an arena shooter in four scripts, with players who move and shoot, hits,
+  a score, a HUD and particles, each part saying which rule of simulated code it shows.
+- [Testing your game](testing.md): a PlayMode test that loads a scene, starts the match, presses keys and reads
+  what happened.
+- [Where a match is played](network.md): `Session.Open`, `Join` and `Connect`; rooms on PurrNet's relay, or
+  your own network with PurrNet's UDP Transport.
+- [Which scenes a match plays](scenes.md): the build's first, the editor's open ones, a machine that joins,
+  scenes of your own, and starting a round over without loading a scene.
+
 [Installing and upgrading the package](upgrade.md): the package and purr as a pair, and what to do where the C#
 purr writes of your game's types doesn't compile after an upgrade.
 
@@ -25,8 +36,9 @@ What your simulated code can use, page by page:
   pools and physics.
 - [Input](input.md): `Input`, the Input System's devices and the camera's rays, each player's own.
 - [Physics](physics.md) and [2D physics](physics2d.md): your rigidbodies and colliders as you made them.
+- [Deterministic random](random.md): `UnityEngine.Random` in simulated code, and per-entity streams.
 - [Coroutines](coroutines.md): `StartCoroutine` and `yield return` in the match's time.
-- [Pausing and slow motion](time-scale.md): `Time.timeScale = 0;` pauses the match on every machine, and Unity's
+- [Pausing and slow motion](time-scale.md): `Match.timeScale = 0;` pauses the match on every machine, and Unity's
   own scale stays this machine's.
 - [C# events between scripts](events.md): `enemy.Died += OnEnemyDied;` and `Died?.Invoke(this);`, inside the
   match, and `SendMessage("Heal", 5)`, `BroadcastMessage` and `SendMessageUpwards` by a name.

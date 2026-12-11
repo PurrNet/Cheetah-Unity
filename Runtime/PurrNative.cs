@@ -78,7 +78,8 @@ namespace PurrNet.Simulation.Unity
         public fixed byte room[64];
         public fixed byte message[256];
         public byte quit;           // The game asked to quit (Application.Quit): PurrRunner.QuitAsked
-        public fixed byte padEnd[3];
+        public byte startHeld;      // A start waits for its opening (PurrRunner.OpenWithEditorScenes)
+        public ushort match;        // The match it's in or last was, counted: another as one ends and another begins
 
         public const int Size = 384;
     }
@@ -197,7 +198,7 @@ namespace PurrNet.Simulation.Unity
     {
         public uint ask;       // PurrNetworkAsk
         public uint serial;    // Another number each time what's asked is said anew: what's handed in names it
-        public uint port;      // Host: the port Session.Open said, 7777 where the game said none
+        public uint port;      // Host: the port Session.Open said, 0 where the game said none
         public uint datagram;  // The largest datagram the supplied network said it carries, 0 for 1,200 or more
         public byte supplied;  // Unity supplies the match's network
         public byte connected; // Join: the connection to the host is made
@@ -237,5 +238,6 @@ namespace PurrNet.Simulation.Unity
         public IntPtr relay;       // const char *
         public IntPtr libraryDir;  // const char *: the folder purr writes game-<n> libraries to
         public IntPtr projectKey;  // const char *: PurrLay's project key when standalone PurrRunner opens rooms (NULL for $PURR_PROJECT_KEY or shared test relay)
+        public byte startHeld;     // bool: Main's match waits for the first frame, for its opening (purr_embed_opening)
     }
 }

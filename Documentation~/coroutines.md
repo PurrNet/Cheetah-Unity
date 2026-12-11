@@ -42,7 +42,7 @@ the match's time (whole ticks, and at least one, as Unity waits a frame at least
 `new WaitWhile(() => busy)` test once a tick; `yield return Other();` runs another coroutine in this one and goes on
 when it ends; `yield return routine;` waits for one started before (what `StartCoroutine` returned); `yield break`
 ends it. Refused, each with what to write: `WaitForSecondsRealtime` (this machine's clock, which no two machines
-agree on) and `WaitForEndOfFrame` (the simulation draws nothing). In a game whose code sets `Time.timeScale`
+agree on) and `WaitForEndOfFrame` (the simulation draws nothing). In a game whose code sets `Match.timeScale`
 ([Pausing and slow motion](time-scale.md)), `WaitForSeconds` waits the match's scaled time, and
 `WaitForSecondsRealtime` is taken: it waits the ticks' own time, through a pause.
 

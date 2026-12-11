@@ -1,4 +1,4 @@
-// A simulated class's [View] and [On, Local] methods (notes/csharp/views.md): plain C# on its object, which the
+// A simulated class's [View] and [On<T>, Local] methods (notes/csharp/views.md): plain C# on its object, which the
 // lowering writes no Purr for and records in the facts (`views`). Here:
 //
 //   - each is plain code, as Update is (Scan): the fields it reads are stored for it each frame, and a [Local] field it
@@ -41,7 +41,7 @@ namespace PurrNet.Simulation.CodeGen
             public TypeDefinition Class;
             public IdentityFacts.View Said;
             public MethodDefinition Method, Call;
-            public TypeReference Event; // An [On, Local]'s event
+            public TypeReference Event; // An [On<T>, Local]'s event
         }
 
         readonly List<ViewCall> viewCalls = new List<ViewCall>();

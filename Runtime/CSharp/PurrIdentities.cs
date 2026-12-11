@@ -641,7 +641,7 @@ namespace PurrNet.Simulation.Unity
             }
             FindStatics(runner); // The classes' statics plain C# reads (PurrIdentities.Statics.cs)
             PurrShown.Found(runner, watched); // Which of them have shown lines, and which events are such lines
-            PurrViews.Found(runner); // Which run [View] and [On, Local] methods, and the events those hear
+            PurrViews.Found(runner); // Which run [View] and [On<T>, Local] methods, and the events those hear
             if (watched.Count == 0) return;
             foreach (var view in runner.Views)
             {

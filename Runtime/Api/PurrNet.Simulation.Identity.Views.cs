@@ -1,9 +1,9 @@
-// A simulated class's [View] and [On, Local] methods in Unity (notes/csharp/views.md): plain C# on its object, which
+// A simulated class's [View] and [On<T>, Local] methods in Unity (notes/csharp/views.md): plain C# on its object, which
 // the lowering writes no Purr for. The post-processor writes a static call of each into the class, which hands the
 // method what it takes (the event, the entity's components and the match's singletons as this frame has them,
 // another class on its object, the entity), and says each here as the assembly loads
 // (Editor/CodeGen/IdentityWeaver.Views.cs). The runtime calls them (Runtime/CSharp/PurrViews.cs): a [View] at the end
-// of every frame for each object of its class that shows an entity and is on, an [On, Local] as this machine hears
+// of every frame for each object of its class that shows an entity and is on, an [On<T>, Local] as this machine hears
 // its event, for the object of the entity it was sent to, or for every object of its class where it was sent to none.
 // A static [View] is plain C# too, called once a frame after those, handed the match's singletons and this machine's.
 
@@ -21,7 +21,7 @@ namespace PurrNet.Simulation
     public delegate void IdentityView(SimulatedIdentity one);
 
     /// <summary>
-    /// An [On, Local] of a simulated class, called for one object with the event it heard: written into the class by
+    /// An [On<T>, Local] of a simulated class, called for one object with the event it heard: written into the class by
     /// the package's post-processor. Not for a game's code.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -174,7 +174,7 @@ namespace PurrNet.Simulation
         }
     }
 
-    // One [On, Local]: its class, the event, whether it waits for the server to confirm the tick, and the call. What
+    // One [On<T>, Local]: its class, the event, whether it waits for the server to confirm the tick, and the call. What
     // was heard is read from its bytes once (IdentityHost.Heard), and handed to each object that hears it.
     internal abstract class IdentityHearing
     {
@@ -322,7 +322,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// An [On, Local] of the simulated class `type`, which the runtime calls as this machine hears `T`: as it is
+        /// An [On<T>, Local] of the simulated class `type`, which the runtime calls as this machine hears `T`: as it is
         /// first heard, or, `verified`, once the server confirmed its tick.
         /// </summary>
         public static void Heard<T>(Type type, string method, bool verified, IdentityHeard<T> heard)
@@ -336,7 +336,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// The match's singleton `T` as this frame has it, for a [View] or an [On, Local] that takes one: zero with no
+        /// The match's singleton `T` as this frame has it, for a [View] or an [On<T>, Local] that takes one: zero with no
         /// game running.
         /// </summary>
         public static T Single<T>() where T : struct

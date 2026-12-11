@@ -1,7 +1,7 @@
 {
   "name": "dev.purrnet.simulation",
   "displayName": "PurrNet Simulation",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "unity": "6000.0",
   "author": {
     "name": "PurrNet Team",
@@ -19,6 +19,11 @@
       "displayName": "Host and Join",
       "description": "The smallest menu of a match: a Host button, an address field, a Join button and a Leave button, whose handlers are plain C# calling Session.Open, Session.Join and Session.Leave. A scene to load on top of a game's own.",
       "path": "Samples~/HostAndJoin"
+    },
+    {
+      "displayName": "Arena",
+      "description": "A small arena shooter for up to four players: WASD or the arrows to move, Space to shoot, three hits score a point. Open Arena.unity and press Play; Host gives a room code another machine joins with. Its simulated scripts (Player, Projectile, Spawner) and its plain ones (PlayerLook, Hud) are commented as a first game to read.",
+      "path": "Samples~/Arena"
     }
   ]
 }

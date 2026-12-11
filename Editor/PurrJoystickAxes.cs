@@ -2,85 +2,95 @@ using System;
 using System.Collections.Generic;
 using PurrNet.Simulation.Unity;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEngine;
 
 namespace PurrNet.Simulation.Editor
 {
-    // "Add Joystick Axes to the Input Manager" (Tools > PurrNet Simulation, and a button in Project Settings > PurrNet
-    // Simulation while the last build warned). With Unity's Input Manager alone, Unity gives a game a joystick's axis
-    // only under a name ProjectSettings/InputManager.asset has, so the runner reads a pad's sticks, triggers and d-pad
-    // by entries of its own (PurrInputReader.JoystickAxisNames), and as 0 where the file lacks them. The package never
-    // changes the file by itself: it is the project's, under its version control. The build warns where the game's
-    // code reads a stick and the file lacks them (compiler/cli/unity_input.inc, axis_stick_warning), naming this. It
-    // adds only what is missing, through Unity's own serialization of the file (so whatever the project's
-    // serialization mode), and says in the Console what it added; asked again, it adds nothing. notes/unity.md, A
-    // pad with the Input Manager alone.
-    public static class PurrJoystickAxes
+    // The runner's joystick entries in the project's Input Manager, added on the developer's behalf (owner,
+    // 2026-12-10). With Unity's Input Manager alone, Unity gives a game a joystick's axis only under a name
+    // ProjectSettings/InputManager.asset has, so the runner reads a pad's sticks, triggers and d-pad by entries of its
+    // own (PurrInputReader.JoystickAxisNames). Where the project reads input so (not where the runner reads the pad
+    // through the Input System, ReadsPadItself), this adds the ones the file lacks, as PurrCSharp writes csc.rsp: once a
+    // session as the editor loads, as Play starts, and before a player build, which carries the file. It adds only what
+    // is missing, through Unity's own serialization of the file, leaves the project's own entries as they are, and says
+    // nothing; a file it can't write is a warning that says how to mend it. notes/unity/input-manager.md.
+    [InitializeOnLoad]
+    static class PurrJoystickAxes
     {
-        internal const string MenuPath = "Tools/PurrNet Simulation/Add Joystick Axes to the Input Manager";
         const string AssetPath = "ProjectSettings/InputManager.asset";
+        const string LoadedKey = "PurrNet.Simulation.JoystickAxesEnsured";
+        const string WarnedKey = "PurrNet.Simulation.JoystickAxesUnwritable";
 
         // The sticks' dead zone, the Input System's own default for a stick (InputSettings.defaultDeadzoneMin), so
         // the pad reads alike with either; the triggers and the d-pad rest at 0 and have none. Provisional: a stick
         // resting a little off 0 would otherwise send a new number every tick.
         const float StickDeadZone = 0.125f;
 
-        /// <summary>The runner's entries that ProjectSettings/InputManager.asset lacks, in their order.</summary>
-        public static List<string> Missing()
+        static PurrJoystickAxes()
         {
-            var manager = Manager();
-            var axes = manager?.FindProperty("m_Axes");
+            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (state == PlayModeStateChange.ExitingEditMode) Ensure();
+            };
+            // Once a session as the editor loads, so the file has them before anything is played or built (and in
+            // version control with the rest); a domain reload after that asks nothing
+            if (SessionState.GetBool(LoadedKey, false) || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            SessionState.SetBool(LoadedKey, true);
+            Ensure();
+        }
+
+        /// <summary>Whether the runner reads a pad's sticks by the Input Manager's entries: the project reads input with it, and not the pad through the Input System.</summary>
+        internal static bool Needed =>
+#if ENABLE_LEGACY_INPUT_MANAGER
+            !PurrInputReader.ReadsPadItself;
+#else
+            false;
+#endif
+
+        /// <summary>Adds the runner's entries the file lacks where they are Needed, and saves it. Returns how many it added.</summary>
+        internal static int Ensure()
+        {
+            return Needed ? Add() : 0;
+        }
+
+        /// <summary>The runner's entries that ProjectSettings/InputManager.asset lacks, in their order.</summary>
+        internal static List<string> Missing()
+        {
+            var axes = Manager()?.FindProperty("m_Axes");
             return axes != null && axes.isArray ? Missing(axes) : new List<string>(PurrInputReader.JoystickAxisNames);
         }
 
-        /// <summary>
-        /// Adds what Missing finds to ProjectSettings/InputManager.asset, saves it, and says in the Console what it
-        /// added. Returns how many entries it added.
-        /// </summary>
-        public static int Add()
+        static int Add()
         {
             var manager = Manager();
             var axes = manager?.FindProperty("m_Axes");
-            if (axes == null || !axes.isArray)
-            {
-                Debug.LogWarning($"Purr: nothing was added: the project has no {AssetPath} whose entries Unity reads. Open Project Settings > Input Manager once, and ask again");
-                return 0;
-            }
-            var asset = manager.targetObject;
+            // No InputManager Unity reads yet (a project's first import): Play or a build asks again
+            if (axes == null || !axes.isArray) return 0;
             var missing = Missing(axes);
-            var needless = PurrInputReader.ReadsPadItself
-                ? " (this project reads input with the Input System package, which reads the pad without them)"
-                : "";
-            if (missing.Count == 0)
+            if (missing.Count == 0) return 0;
+            if (!AssetDatabase.MakeEditable(AssetPath))
             {
-                Debug.Log($"Purr: nothing is missing: {AssetPath} has the {PurrInputReader.JoystickAxisNames.Length} entries the simulation reads a pad's sticks, triggers and d-pad by{needless}", asset);
+                if (!SessionState.GetBool(WarnedKey, false))
+                {
+                    SessionState.SetBool(WarnedKey, true);
+                    Debug.LogWarning($"Purr: {AssetPath} can't be written, so a pad's sticks, triggers and d-pad read as 0 where the project reads input with the Input Manager alone: make the file writable (check it out in version control), and the editor adds the {missing.Count} entries the simulation reads them by as Play starts", manager.targetObject);
+                }
                 return 0;
             }
-            var said = new List<string>();
             foreach (var name in missing)
             {
-                var i = Array.IndexOf(PurrInputReader.JoystickAxisNames, name);
                 axes.arraySize++;
-                Set(axes.GetArrayElementAtIndex(axes.arraySize - 1), i);
-                said.Add($"\"{name}\" ({PurrInputReader.JoystickAxisParts[i]})");
+                Set(axes.GetArrayElementAtIndex(axes.arraySize - 1), Array.IndexOf(PurrInputReader.JoystickAxisNames, name));
             }
-            manager.ApplyModifiedProperties();
+            manager.ApplyModifiedPropertiesWithoutUndo();
+            // SaveAssetIfDirty writes no ProjectSettings file, and SaveToSerializedFileAndForget refuses the live
+            // settings object: SaveAssets, which saves the project's other unsaved assets too, only ever where an entry
+            // was missing (a project's first load, in practice)
             AssetDatabase.SaveAssets();
-            Debug.Log($"Purr: added to {AssetPath}: {string.Join(", ", said)}. The simulation reads a pad's sticks, triggers and d-pad by them where the project reads input with the Input Manager alone{needless}; the project's own entries are as they were", asset);
-            PurrBuild.Changed(); // The build reads the file again, and its warning goes
             return missing.Count;
-        }
-
-        // Whether a message of the build's is its warning of a stick read with the runner's entries missing
-        internal static bool Answers(string message)
-        {
-            return message.Contains("Add Joystick Axes to the Input Manager");
-        }
-
-        [MenuItem(MenuPath)]
-        static void AddFromMenu()
-        {
-            Add();
         }
 
         static SerializedObject Manager()
@@ -143,6 +153,17 @@ namespace PurrNet.Simulation.Editor
             var field = Field(entry, name);
             if (field.propertyType == SerializedPropertyType.Boolean) field.boolValue = value != 0;
             else field.intValue = value;
+        }
+
+        // Before a player build, which carries the file: a build from a terminal (-executeMethod) has no Play before it
+        sealed class BeforeBuild : IPreprocessBuildWithReport
+        {
+            public int callbackOrder => 0;
+
+            public void OnPreprocessBuild(BuildReport report)
+            {
+                Ensure();
+            }
         }
     }
 }

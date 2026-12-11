@@ -23,6 +23,9 @@ namespace PurrNet.Simulation
     {
         // Session's requests, by purr_session_request_kind's numbers (purr/session.h), which PurrRequest has too
         internal const int Start = 1, Join = 2, Connect = 3, Leave = 4, Open = 5, Close = 6, Kick = 7, KickAll = 8, End = 9, Ban = 13, Unban = 14;
+        // Session.Open() names no port: the network's own (PURR_PORT_UNSAID). An Open(0) says the same, as port 0 is
+        // none others could find
+        internal const int NoPort = 0;
 
         // What takes a request of Session's from plain C#: its kind, the member's name for what it says when it
         // can't, its text (a room's code, an address, a message; null for none) and its number (a port, or a player)
@@ -78,7 +81,8 @@ namespace PurrNet.Simulation
             {
             case "Math": instead = " In plain C#, use Unity.Mathematics.math or UnityEngine.Mathf."; break;
             case "Debug": instead = " In plain C#, use UnityEngine.Debug."; break;
-            case "Time": instead = " In plain C#, use UnityEngine.Time, and PurrRunner.Current.Status for the match's ticks."; break;
+            case "Time":
+            case "Match": instead = " In plain C#, use UnityEngine.Time, and PurrRunner.Current.Status for the match's ticks."; break;
             case "Random": instead = " In plain C#, use UnityEngine.Random or System.Random: never for what the match decides."; break;
             case "File":
             case "Directory":
@@ -90,14 +94,14 @@ namespace PurrNet.Simulation
             case "Json": instead = " In plain C#, use UnityEngine.JsonUtility."; break;
             case "Session":
                 instead = " Session's Start(), Open, Close, Kick, KickAll, Ban, Unban, Join, Connect, Leave and End can be called " +
-                          "from plain C# on the main thread; this one is for a [View] method or a local [On] handler. A match in " +
+                          "from plain C# on the main thread; this one is for a [View] method or an [On<T>, Local] handler. A match in " +
                           "a scene by its name: PurrRunner.Current.Request(PurrRequest.Start, name).";
                 break;
             default: instead = ""; break;
             }
             return new InvalidOperationException(
                 $"{member} was called from plain C#, and it is the simulation's: Purr compiles it where it is called " +
-                "from a method marked [Simulate], [On], [View] or [Command], or from a method one of those calls (the " +
+                "from a method marked [Simulate], [On<T>], [View] or [Command], or from a method one of those calls (the " +
                 "compiler says which of them a call belongs in). A method Unity runs as it is, like a MonoBehaviour's " +
                 "own Update or a button's handler, gets no answer from it." + instead);
         }

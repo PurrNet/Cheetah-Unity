@@ -92,7 +92,7 @@ namespace PurrNet.Simulation.Unity
             PurrViews.Reset();
             PurrRunner.ViewsHearingVersion = PurrViews.HearingVersion;
             PurrRunner.ViewsMarkHeard = PurrViews.MarkHeard;
-            // The classes' [View] and [On, Local] methods are called after the frame's shown lines (PurrViews.cs)
+            // The classes' [View] and [On<T>, Local] methods are called after the frame's shown lines (PurrViews.cs)
             PurrRunner.ViewsLeaving = runner =>
             {
                 Leaving(runner);
@@ -394,7 +394,7 @@ namespace PurrNet.Simulation.Unity
                     if (sent.Verified && !sent.Gone)
                     {
                         sent.Gone = true;
-                        global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({sent.Name}, line {*(int*)(bytes + 16)}) was confirmed by the server after its entity's GameObject was let go, so it played nowhere. Where the entity is destroyed on the tick the View is passed, use `View(() => ...)`, which plays as the tick first runs here, while the GameObject still shows it; or send an event that an `[On, Local]` handler of an object that stays hears");
+                        global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({sent.Name}, line {*(int*)(bytes + 16)}) was confirmed by the server after its entity's GameObject was let go, so it played nowhere. Where the entity is destroyed on the tick the View is passed, use `View(() => ...)`, which plays as the tick first runs here, while the GameObject still shows it; or send an event that an `[On<T>, Local]` handler of an object that stays hears");
                     }
                     continue;
                 }
@@ -427,7 +427,7 @@ namespace PurrNet.Simulation.Unity
                         {
                             d.Sent.Gone = true;
                             var line = d.Data.Length >= 20 ? BitConverter.ToInt32(d.Data, 16) : 0;
-                            global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({d.Sent.Name}, line {line}) was confirmed by the server after its entity's GameObject was let go, so it played nowhere. Where the entity is destroyed on the tick the View is passed, use `View(() => ...)`, which plays as the tick first runs here, while the GameObject still shows it; or send an event that an `[On, Local]` handler of an object that stays hears");
+                            global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({d.Sent.Name}, line {line}) was confirmed by the server after its entity's GameObject was let go, so it played nowhere. Where the entity is destroyed on the tick the View is passed, use `View(() => ...)`, which plays as the tick first runs here, while the GameObject still shows it; or send an event that an `[On<T>, Local]` handler of an object that stays hears");
                         }
                     }
                     continue;

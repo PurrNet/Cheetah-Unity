@@ -428,6 +428,7 @@ namespace PurrNet.Simulation.Editor
 
         internal static bool Stale()
         {
+            PurrCSharp.RemoveGone(); // The Purr of assemblies that are gone is no build's
             return SessionState.GetBool(ChangedKey, false) || SessionState.GetString(BuiltKey, "") != Stamp();
         }
 
@@ -533,6 +534,7 @@ namespace PurrNet.Simulation.Editor
         {
             if (Building) return true;
             due = false;
+            PurrCSharp.RemoveGone();
             var stamp = Stamp();
             SessionState.EraseBool(ChangedKey); // A change from here on is the next build's
             var purr = PurrSettings.Find(out var where);
@@ -954,17 +956,20 @@ namespace PurrNet.Simulation.Editor
             Say(SessionState.GetString(SaidKey, "").Split(Separator), false, true);
         }
 
-        // A line may come without its column (the bake's of an Input Manager's name: the facts give no column)
-        static readonly Regex located = new Regex(@"^(?<path>.+?)(:(?<line>\d+)(:(?<column>\d+))?)?: (error|warning|note)");
+        // A line may come without its column (the bake's of an Input Manager's name: the facts give no column). A place
+        // in the game's C# comes as a C# compiler's does, `Assets/Spawner.cs(6,18): error: ...`: purr says what it
+        // finds in Purr lowered from C# at the C# line, by the lowering's map
+        static readonly Regex located = new Regex(@"^(?<path>.+?)(\((?<line>\d+)(,(?<column>\d+))?\)|:(?<line>\d+)(:(?<column>\d+))?)?: (error|warning|note)");
 
         // What no file's path in a project has, whatever the runtime says of paths: what a name purr makes up for a text
         // of its own has (`<purr-embed-events>`), and what Windows refuses in a name
         internal static readonly char[] NoPathHas = { '<', '>', '"', '|', '?', '*', '\0' };
 
         // Where a message of purr's is: the project's path of the file it names (`file`, null for none) with its line
-        // and column, and the asset for the Console to select. Purr lowered from the game's C#
-        // (Library/Purr/csharp/<assembly>.purr) is said at the C# line that wrote it, which the message then names; a
-        // prefab's or a scene's is said at the asset, whose object the message names.
+        // and column, and the asset for the Console to select. purr says a line of Purr lowered from the game's C# at
+        // the C# line that wrote it; one of Library/Purr/csharp/<assembly>.purr it doesn't place so (a purr of before,
+        // a line the map has none for) is put at its C# line here, which the message then names. A prefab's or a
+        // scene's is said at the asset, whose object the message names.
         internal static UnityEngine.Object Locate(ref string message, out string file, out int line, out int column)
         {
             file = null;

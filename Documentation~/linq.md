@@ -122,7 +122,7 @@ agree.
 | `units.OrderBy(u => u.team).MinBy(u => u.hp)` | the first of the least in the sort's order | one sort read for its first, `MinBy`'s key first: `.OrderBy(u => u.hp).ThenBy(u => u.team).First()` |
 | `OrderBy(...)` before `Sum`, `Count`, `ToHashSet`, `ToDictionary` | they don't need the order | take the sort off |
 | `FindAll<T>().OrderBy(...)` before `Take`, `Skip`, `ElementAt`, `Aggregate` | the sorted order of what `FindAll` finds is in a list alone | `.OrderBy(...).ToList()`, and read it by place |
-| `reaches.Distinct()`, a `ToHashSet()` or `ToDictionary(...)` keyed by a float, a bool or a struct | sets and dictionaries are keyed by whole numbers, chars, enums, text and entities | `.Select(x => (int)(x * 100))`, or key by a field |
+| `reaches.Distinct()`, a `ToHashSet()` or `ToDictionary(...)` keyed by a float, a bool or a struct | sets and dictionaries are keyed by whole numbers, chars, enums, text, entities, `PlayerID`s and `Vector2Int`/`Vector3Int` | `.Select(x => (int)(x * 100))`, or key by a field |
 | `set.Reverse()`, `FindAll<T>().Reverse()` | they come in no order to turn round | `.ToList()`, and loop from its end |
 | `a.Where(...).Concat(b)`, `a.Concat(b.Where(...))` | `Concat` is written first, over two sources the loop is written for | make that part a list in a local, and join the local |
 | a lambda that changes something, a block `{ ... }` lambda, a method by its name | the chain is one loop written before its line | write the loop; an expression; `x => Method(x)` |

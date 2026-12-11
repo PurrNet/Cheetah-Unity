@@ -2,7 +2,7 @@
 // says how it went. Every handler is plain C#, which Unity calls as a button is pressed: what it asks of the session
 // is done as the runner's next frame begins, as the same call in a [View] method is done at the end of its frame,
 // and nothing is returned. What came of it is read from the runner: its State, its Room, and why a match ended
-// (Status.reason, Message). The game's own [On] handlers for Connected and Disconnected hear it too.
+// (Status.reason, Message). The game's own [On<Events.Connected>] and [On<Events.Disconnected>] handlers hear it too.
 //
 // The scene beside this file goes on top of a game's own: drag it into the Hierarchy, or load it with
 // SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive) once it is in the build's scenes. A scene loaded by
@@ -12,8 +12,8 @@ using PurrNet.Simulation.Unity;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-// The simulation's API has names Unity has too (Button, Debug, Time, Random): a file of plain C# takes the ones it
-// uses by name, and leaves the namespace to the files that hold the simulation's code
+// The simulation's API has names Unity/System have too (Button, Debug, Time, Path, File, Directory): a file of plain C# takes the ones it
+// uses by alias, and leaves `using PurrNet.Simulation;` to the files that hold the simulation's code
 using Session = PurrNet.Simulation.Session;
 
 namespace HostAndJoin

@@ -45,7 +45,7 @@ namespace PurrNet.Simulation.Unity
 
         const int Longest = 1200;             // PURR_NET_MTU: no session takes a longer datagram
         const int Most = 8 * 1024 * 1024;     // A frame's batch at the most, as the embed's own
-        const uint OpenPort = 7777;           // What Session.Open() says where the game's code names no port
+        const ushort DefaultPort = 7777;      // Purr's own (PURR_DEFAULT_PORT), for a transport that has ports but no port of its own
 
         struct End
         {
@@ -517,13 +517,14 @@ namespace PurrNet.Simulation.Unity
 
         // ---- A transport's own ways: a transport that needs more than these overrides them ----
 
-        // The port a match opens on: the game's, where its code names one (Session.Open(9000)); else the
-        // transport's own, where it has one (UDP Transport's Server Port).
+        // The port a match opens on: the game's, where its code names one (Session.Open(9000), Session.Open(7777));
+        // else, as Session.Open() says it with 0, the transport's own, where it has one (UDP Transport's Server Port),
+        // or Purr's 7777.
         protected virtual ushort Port(GenericTransport t, uint asked)
         {
-            if (asked != OpenPort && asked > 0 && asked <= ushort.MaxValue) return (ushort)asked;
+            if (asked > 0 && asked <= ushort.MaxValue) return (ushort)asked;
             if (t is UDPTransport udp) return udp.serverPort;
-            return (ushort)(asked > 0 && asked <= ushort.MaxValue ? asked : OpenPort);
+            return DefaultPort;
         }
 
         // Starts taking players, on `port` where the transport has ports.
@@ -544,7 +545,7 @@ namespace PurrNet.Simulation.Unity
                 t.transport.Connect(null, 0);
                 return;
             }
-            Split(text, t is UDPTransport udp ? udp.serverPort : (ushort)OpenPort, out var host, out var to);
+            Split(text, t is UDPTransport udp ? udp.serverPort : DefaultPort, out var host, out var to);
             t.transport.Connect(host, to);
         }
 

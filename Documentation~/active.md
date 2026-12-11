@@ -4,7 +4,7 @@
 object stays, with every value it has, and none of its `[Simulate]` or `[View]` methods run until it is on
 again. Unity's own object is off too, so it is not drawn and its plain scripts' `Update` isn't called. The state is the
 match's: it is rolled back and replayed with the match, kept in a snapshot and checked every tick, like any field. A
-tick is one step of the match (`tickRate` in your game's settings).
+tick is one step of the match (Unity's Fixed Timestep, or `[assembly: Settings(tickRate = ...)]`).
 
 A script can be turned off on its own too, with `enabled = false`, as in Unity (see "Turning a script off").
 
@@ -103,7 +103,7 @@ public class Switch : SimulatedIdentity
 
 While a script is off:
 
-- its `[Simulate]` and `[View]` methods don't run; its object's other scripts go on;
+- its `[Simulate]` methods don't run (its `[View]` methods still do: see below); its object's other scripts go on;
 - turning it off sends it `Disabled`, and on again `Enabled`;
 - its coroutines and its `Invoke`s go on, its `[On<T>]` messages and commands still reach it, and other objects still
   read its fields and call its methods, as in Unity;
@@ -241,7 +241,8 @@ each list (`pool.Zip(shots, (o, s) => o.activeSelf && s != null)`).
   that tick). Unity's gets neither `OnEnable` nor `Start`.
 - **Unity's own script doesn't follow `enabled`**: the object follows the match, but a script the simulation disables
   stays enabled in Unity, so any plain Unity message of it (an `Update` without `[Simulate]`) keeps running, and one the
-  simulation enables stays disabled in Unity. Mark what should stop with `[Simulate]` or `[View]`.
+  simulation enables stays disabled in Unity. Its `[View]` methods keep running too. Mark what should stop with
+  `[Simulate]`; in a `[View]`, test a field the match sets.
 - **One object's scripts hear a turn in the order their classes are written**, not the order of the scripts on the
   object.
 - **An object turned off in its `Update` still runs its own `LateUpdate` that tick**, as the turn is at the end of the

@@ -27,7 +27,7 @@ namespace PurrNet.Simulation
         // of one answers from (IdentityWeave.Get). One array for the object's classes, made anew when one is added.
         [NonSerialized] internal SimulatedIdentity[] beside;
 
-        // The package's components on this object a [View] or [On, Local] of this class is handed (its PurrRigidbody,
+        // The package's components on this object a [View] or [On<T>, Local] of this class is handed (its PurrRigidbody,
         // PurrRigidbody2D or PurrAnimator: IdentityWeave.Own), each found once and kept: the object keeps them while
         // the runner shows one entity through it after another
         [NonSerialized] internal global::UnityEngine.Component[] owns;
@@ -104,7 +104,7 @@ namespace PurrNet.Simulation
         // `entity`'s component `T` this frame, a struct of the game's: false, `value` as it was, where it has none
         internal abstract bool Find<T>(Entity entity, ref T value) where T : struct;
 
-        // The match's singleton `T` this frame, for a [View] or an [On, Local] that takes one (Identity.Views)
+        // The match's singleton `T` this frame, for a [View] or an [On<T>, Local] that takes one (Identity.Views)
         internal abstract T Single<T>() where T : struct;
 
         // ...as the server confirmed them, for a plain [View]'s [Verified] values (the frame's confirmed packet): the
@@ -981,7 +981,7 @@ namespace PurrNet.Simulation
         public static T Get<T>(global::UnityEngine.GameObject from) where T : SimulatedIdentity => Present(from.GetComponent<T>());
 
         /// <summary>
-        /// The object's own PurrRigidbody, PurrRigidbody2D or PurrAnimator, handed to a [View] or an [On, Local] of a
+        /// The object's own PurrRigidbody, PurrRigidbody2D or PurrAnimator, handed to a [View] or an [On<T>, Local] of a
         /// class on it: found once and kept on the class, null where the object has none (the call is then skipped).
         /// </summary>
         public static T Own<T>(SimulatedIdentity one) where T : global::UnityEngine.Component

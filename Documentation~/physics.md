@@ -473,7 +473,7 @@ public class Platform : SimulatedIdentity
     void Awake() => rb = GetComponent<PurrRigidbody>();
 
     [Simulate]
-    void FixedUpdate() => rb.MovePosition(rb.position + Vector3.right * 2.5f * Time.fixedDeltaTime);
+    void FixedUpdate() => rb.MovePosition(rb.position + Vector3.right * 2.5f * Match.fixedDeltaTime);
 }
 ```
 
@@ -537,7 +537,7 @@ public class Magnet : SimulatedIdentity
     [On<Events.Spawned>]
     void OnSpawned()
     {
-        foreach (PurrRigidbody rb in FindObjectsOfType<PurrRigidbody>())
+        foreach (PurrRigidbody rb in FindObjectsByType<PurrRigidbody>(FindObjectsSortMode.None))
             if (rb.CompareTag(affectedTag))
                 bodies.Add(rb);
     }
@@ -556,7 +556,7 @@ public class Magnet : SimulatedIdentity
 }
 ```
 
-- `FindObjectsOfType<PurrRigidbody>()` (and `FindObjectsByType`) finds every body that isn't scenery, kinematic ones too,
+- `FindObjectsByType<PurrRigidbody>(FindObjectsSortMode.None)` (and the older `FindObjectsOfType`) finds every body that isn't scenery, kinematic ones too,
   as Unity's does; `.Length` of it counts them without making a list, and `FindObjectOfType<PurrRigidbody>()` finds one.
   The search goes through every body each time: search once, as the object is spawned, as above, rather than every
   tick.
@@ -678,10 +678,10 @@ public class Walker : SimulatedIdentity
     {
         if (controller.isGrounded && fall < 0) fall = -2;
         var move = transform.right * Input.GetAxis("Horizontal") + transform.forward * Input.GetAxis("Vertical");
-        controller.Move(move * speed * Time.deltaTime);
+        controller.Move(move * speed * Match.deltaTime);
         if (Input.GetButtonDown("Jump") && controller.isGrounded) fall = jump;
-        fall += gravity * Time.deltaTime;
-        controller.Move(Vector3.up * fall * Time.deltaTime);
+        fall += gravity * Match.deltaTime;
+        controller.Move(Vector3.up * fall * Match.deltaTime);
     }
 }
 ```
@@ -851,7 +851,7 @@ void OnTouchedLocal(Events.Touched t)
   point zero, and passes it by in its single form; a ray never meets what it starts inside.
 - **An overlap gives each body once**, as the object of its `PurrRigidbody` (or of its collider, for scenery), where
   Unity's gives each collider: a body of three colliders in the sphere is one element, not three.
-- **`FindObjectsOfType<PurrRigidbody>()` finds the bodies in the order the simulation keeps them**, the same on every
+- **`FindObjectsByType<PurrRigidbody>(...)` finds the bodies in the order the simulation keeps them**, the same on every
   machine and every run, where Unity's goes by instance IDs.
 - **A CharacterController's `Move` meets the world as the last step left it.** Walkers moved in one tick each meet
   the others where the last step put them, not where an earlier walker's `Move` of this tick did, so the order they

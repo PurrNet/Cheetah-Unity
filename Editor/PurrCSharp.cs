@@ -81,7 +81,10 @@ namespace PurrNet.Simulation.Editor
 
         // Generic attributes (`[On<Events.Spawned>]`, `[Before<Player>]`, `[With<Owner>]`) require C# 11
         // (`-langversion:preview` in Unity 6000.0's compiler). Ensure `Assets/csc.rsp` and any game `.asmdef` folder
-        // under Assets referencing PurrNet.Simulation.Api has `-langversion:preview`.
+        // under Assets referencing PurrNet.Simulation.Api has `-langversion:preview`, so a compile that uses them first
+        // compiles once. This runs only once the scripts have compiled: a project or an .asmdef whose first compile
+        // uses them has the analyzer write its csc.rsp inside that compile, which Unity then compiles again
+        // (compiler/csharp/Analyzer/LanguageVersionFile.cs).
         static void EnsureLanguageVersion(string[] dirs)
         {
             var changed = false;
@@ -132,6 +135,64 @@ namespace PurrNet.Simulation.Editor
                 if (!File.Exists(lowered + ".purr") && !File.Exists(lowered + ".none")) missing.Add(name);
             }
             return missing.ToArray();
+        }
+
+        // Unity's own assemblies of the scripts outside an .asmdef's folder: each references PurrNet.Simulation.Api,
+        // which is auto-referenced, wherever it has a script, and is gone with its last one
+        static readonly string[] Predefined =
+        {
+            "Assembly-CSharp", "Assembly-CSharp-firstpass", "Assembly-CSharp-Editor", "Assembly-CSharp-Editor-firstpass",
+        };
+
+        // What the lowering writes of an assembly, by the ends of its files' names (PurrAnalyzer)
+        static readonly string[] Lowered = { ".purr", ".purr.map", ".purr.hints", ".none", ".identities.json" };
+
+        // The game's Purr is that of the assemblies Unity has now. What an assembly that's gone left in Library/Purr/csharp
+        // (its scripts moved into an .asmdef's folder, so Assembly-CSharp has none and isn't compiled) is no compile's
+        // to write again, and would build its classes a second time, from files that moved: an assembly is gone where
+        // its DLL is (Library/ScriptAssemblies), and one of an .asmdef that no longer references PurrNet.Simulation.Api
+        // is no game assembly (GetGameAssemblies, read again as an .asmdef changes). Before each build, while nothing
+        // compiles: a few files looked at.
+        internal static void RemoveGone()
+        {
+            if (EditorApplication.isCompiling) return;
+            var project = PurrSettings.ProjectFolder;
+            var folder = Path.Combine(project, Folder);
+            if (!Directory.Exists(folder)) return;
+            string[] files;
+            try { files = Directory.GetFiles(folder); }
+            catch (IOException) { return; }
+            GetGameAssemblies(out var names, out _);
+            var scripts = Path.Combine(project, "Library", "ScriptAssemblies");
+            var kept = new Dictionary<string, bool>(System.StringComparer.Ordinal);
+            foreach (var file in files)
+            {
+                var name = AssemblyOf(Path.GetFileName(file));
+                if (name == null) continue;
+                if (!kept.TryGetValue(name, out var keep))
+                {
+                    keep = File.Exists(Path.Combine(scripts, name + ".dll"))
+                           && (System.Array.IndexOf(Predefined, name) >= 0 || System.Array.IndexOf(names, name) >= 0);
+                    kept[name] = keep;
+                }
+                if (keep) continue;
+                try { File.Delete(file); }
+                catch (IOException) { }
+                catch (System.UnauthorizedAccessException) { }
+            }
+        }
+
+        static string AssemblyOf(string file)
+        {
+            string name = null;
+            foreach (var end in Lowered)
+            {
+                // The longest end that fits: Game.purr.map is Game's, not Game.purr's
+                if (file.Length > end.Length && file.EndsWith(end, System.StringComparison.Ordinal)
+                    && (name == null || file.Length - end.Length < name.Length))
+                    name = file.Substring(0, file.Length - end.Length);
+            }
+            return name;
         }
 
         static void Check(string[] names)

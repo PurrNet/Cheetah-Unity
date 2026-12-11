@@ -204,7 +204,7 @@ namespace PurrNet.Simulation.Editor
         // What the lowering says of an assembly's simulated classes (<assembly>.identities.json) that the loaded C#
         // assembly depends on: class names/bases/interfaces, fields (types/kinds/local uses), commands, shown lines,
         // views, statics, shapes, enums and data. Simulated methods ("methods") and bake-only facts ("transform",
-        // "requires", "touches", "tags", "layers", etc.) are omitted so adding/renaming/removing [Simulate]/[On]
+        // "requires", "touches", "tags", "layers", etc.) are omitted so adding/renaming/removing [Simulate]/[On<T>]
         // methods or helper methods hot-reloads without waiting for Play's end.
         internal static string Told(string facts)
         {
@@ -645,7 +645,7 @@ namespace PurrNet.Simulation.Editor
                     ? "the fields, simulated methods or commands of " + string.Join(", ", named)
                     : "a type its simulated classes hold";
             }
-            // A newly added [Simulate] / [On] method is safe to hot reload unless the loaded assembly already has a
+            // A newly added [Simulate] / [On<T>] method is safe to hot reload unless the loaded assembly already has a
             // plain C# method of that exact name (which Unity could still send MonoBehaviour messages to).
             if (now.methods != null && then.methods != null)
             {

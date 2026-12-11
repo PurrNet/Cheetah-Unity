@@ -81,7 +81,7 @@ Text in order). `BinarySearch` finds the same element .NET's does among equal on
 | `var pick = c ? xs : ys; pick.Add(2);` | in C# `pick` is one of the two lists; in the simulation a local is a copy | `if (c) xs.Add(2); else ys.Add(2);` |
 | `Restock(new List<int>())` where `Restock` changes it | the change would have nowhere to go | `var made = new List<int>(); Restock(made);` |
 | `Restock(byKey[1])`, `Restock(slots[0].items)` | an element is kept as a value, changed by taking it out and putting it back | `var list = new List<int>(byKey[1]); Restock(list); byKey[1] = list;` |
-| a comparer (`new HashSet<int>(comparer)`, `list.Sort(comparer)`) | a comparer is .NET's own | `list.Sort((a, b) => a.CompareTo(b));`; keys are compared by their value |
+| a comparer kept in a field or a local, or a collection made with one (`new HashSet<int>(comparer)`, PCS0143) | a comparer is .NET's own object | write it in the call, `list.Sort((a, b) => a.CompareTo(b));` or `list.Sort(new ByHealth())` ([LINQ](linq.md)); keys are compared by their value |
 | `GetEnumerator()` | an enumerator is how `foreach` walks a collection | write the `foreach` |
 | `LinkedList`, `SortedDictionary`, `SortedSet`, `PriorityQueue` | .NET's own | a `List`, `Dictionary` or `HashSet`, sorted where read in order |
 | `IList<T>`, `IEnumerable<T>`, `IDictionary<K, V>` and the like, for a local, a parameter or a field | the simulation holds a collection it knows | the concrete one: `List<T>`, `Dictionary<K, V>` (a property that hands on your field as one of them works, above) |

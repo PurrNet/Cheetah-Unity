@@ -15,7 +15,7 @@
 //     too, which throw as the API has them;
 //   - a write of a [Local] field in plain code followed by a call that says so, where the simulation's own code
 //     reads the field: the runtime writes it into the simulation's local fields before the next frame's views run;
-//   - each method the simulation runs ([Simulate], [On], [View]) renamed, so Unity sends it no message by its name:
+//   - each method the simulation runs ([Simulate], [On<T>], [View]) renamed, so Unity sends it no message by its name:
 //     `[Simulate] void Update()` is the simulation's alone (IdentityMessages.cs).
 //
 // The woven code calls PurrNet.Simulation.IdentityWeave (Runtime/Api/PurrNet.Simulation.Identity.Host.cs), and says
@@ -159,7 +159,7 @@ namespace PurrNet.Simulation.CodeGen
                     if (Marked(method, "SimulateAttribute") || Marked(method, "OnAttribute`1") || Marked(method, "ViewAttribute") || Marked(method, "CommandAttribute")) lowered.Add(method);
                 }
             }
-            Unlower(); // The [View] and [On, Local] methods that are plain C# (IdentityWeaver.Views.cs)
+            Unlower(); // The [View] and [On<T>, Local] methods that are plain C# (IdentityWeaver.Views.cs)
             foreach (var type in module.GetTypes().ToList())
             {
                 // A class under another simulated class is one too, and an abstract one is a component as any
@@ -201,7 +201,7 @@ namespace PurrNet.Simulation.CodeGen
             if (ordered.Count > 0 || readElsewhere.Count > 0 || asked.Count > 0 || written.Count > 0 || StaticsSaid || subscribedEvents.Count > 0 || staticViewCalls.Count > 0 || (facts != null && facts.NativePasses > 0)) Registration();
             // Last, so all of the above knew each method by the name its source has: Unity is left none of the
             // simulation's methods to send a message to (IdentityMessages.cs)
-            // (A [View] or [On, Local] that is plain C# keeps its name: plain C# may call it)
+            // (A [View] or [On<T>, Local] that is plain C# keeps its name: plain C# may call it)
             if (IdentityMessages.Hide(module, moved)) changed = true;
             return changed;
         }
@@ -805,7 +805,7 @@ namespace PurrNet.Simulation.CodeGen
         {
             if (state.WarnedWrite || method.IsSetter && Marked(method, "CompilerGeneratedAttribute", "System.Runtime.CompilerServices")) return;
             state.WarnedWrite = true;
-            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is written here in plain C#, and the simulation's code for this machine (a static [View, Native] or [On, Local], or a .purr view) writes it and never reads it: "
+            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is written here in plain C#, and the simulation's code for this machine (a static [View, Native] or [On<T>, Local], or a .purr view) writes it and never reads it: "
                 + "what is written here is lost. It is sent nowhere, and the value the simulation writes is stored over it in a later frame. "
                 + "To change what the match holds, call a [Command] that changes it; to tell this machine's view something, write a [Local] field the view reads and have the view set this one from it; "
                 + "or, if the field is plain C#'s alone, take it out of what the view writes");

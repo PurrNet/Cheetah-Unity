@@ -275,7 +275,7 @@ As in C#:
 
 A raise calls the method from the code that raises it, for the object it was subscribed for. It can change its own
 script's fields, move its own `transform`, use its object's other components (`GetComponent<...>()`) and its own
-`PurrRigidbody2D`, read what it is handed, use statics, call other methods and raise other events. Refused, each with what to write instead (PCS0581,
+`PurrRigidbody` or `PurrRigidbody2D`, read what it is handed, use statics, call other methods and raise other events. Refused, each with what to write instead (PCS0581,
 said at the `+=`):
 
 - **A coroutine, or a method that starts one.** Have the method send its object an event
@@ -312,7 +312,7 @@ threads.
   (PCS0580).
 - **An event whose methods return a value** (`event Func<int>`): have the methods set what they give where the raiser
   reads it, or make it a method the publisher calls (PCS0581).
-- **A `+=` or a raise in a `[View]` method**: a view shows the match and changes nothing of it. Subscribe and raise in a
+- **A `+=` or a raise in a `[View]` method or an `[On<T>, Local]` handler**: a view shows the match and changes nothing of it. Subscribe and raise in a
   `[Simulate]` method, an `[On<T>]` method or a `[Command]` (PCS0580, PCS0581).
 - **A raise in plain C#** (a method nothing in the match calls, or one of Unity's messages such as `OnMouseDown`): it
   calls plain C#'s listeners alone, on this machine, and none of the methods your simulated code subscribed. Make the

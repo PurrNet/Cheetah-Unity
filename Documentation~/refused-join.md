@@ -21,9 +21,11 @@ The first of these that is true:
 | `Different simulation: an asset the host's simulation reads (a file of the game's, or a mesh or terrain its colliders have) is not this machine's. Build both from the same sources.` | The code is the same, and what an asset holds isn't: a model or a terrain changed after one of the two was built (the editor exports a `MeshCollider`'s mesh and a `TerrainCollider`'s terrain as it builds), or a file of the game's | Build the player again; on two machines, the same project and the same Unity version, so each imports the models the same |
 | `Different simulation: the C files of package box3d differ from the host's. Build both from the same sources.` | A package's C (Unity's physics is the `box3d` package's) | The same purr and packages for both |
 | `Different simulation: the game's own C files differ from the host's. Build both from the same sources.` | The game's own `.c` files | The same files for both |
+| `Different simulation: the game's code reads DEBUG, which the host's build defines and this machine's doesn't (a debug build there and a --release one here). Build both the same way, or keep DEBUG out of simulated code.` | Simulated code reads `DEBUG` (`#if DEBUG`), and one machine plays the editor's or a debug build and the other a release player | Build both the same way, or keep `#if DEBUG` out of simulated scripts |
+| `Different simulation: the game's code reads STEAM, which the two builds give other values. Build both with the same --define symbols.` | A symbol your simulated code reads is defined in one build and not the other | The same symbols for both |
 | `Different simulation: the builds were given different --define symbols (here: STEAM). Build both with the same --define symbols.` | A symbol given to one build's C and not the other's | The same symbols for both |
 | `Different simulation: the host's build of the game is not this machine's. Build both from the same sources with one purr.` | Nothing more could be told (a game whose table says no parts) | Build both from the same sources with one purr |
 
 A debug build (the editor's Play) and a `--release` one (a player) are one simulation: the mode is no part of what a
-match checks. A difference in what the simulation computes that no build can tell, if one ever came, is found by the
+match checks, unless simulated code reads `DEBUG` (the row above). A difference in what the simulation computes that no build can tell, if one ever came, is found by the
 check of the world every tick.

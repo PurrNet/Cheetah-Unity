@@ -1,6 +1,6 @@
 // A simulated identity: a component of the simulation and the code that runs for the entities that have it, written
 // as a Unity developer writes a MonoBehaviour. It is only a spelling: each method the simulation calls ([Simulate],
-// [On], [View], [Command]) lowers to the Purr system, handler, view or command a static method would have been, and
+// [On<T>], [View], [Command]) lowers to the Purr system, handler, view or command a static method would have been, and
 // nothing here runs as C# in lowered code. What Unity's own Component gives (GetComponent<T>(), TryGetComponent,
 // transform, gameObject, Destroy) is read by the lowering the same way: notes/csharp-front-end.md, Simulated identities.
 
@@ -16,7 +16,7 @@ namespace PurrNet.Simulation
         // What a call here says outside lowered code, until Unity's side of an identity is built: plain C# (Update and
         // Unity's other messages) reads an identity's fields, and asks the simulation for changes through a [Command]
         internal static InvalidOperationException Simulated(string what) =>
-            new InvalidOperationException($"{what} is the simulation's: it runs in a [Simulate], [On], [View] or [Command] method, as Purr");
+            new InvalidOperationException($"{what} is the simulation's: it runs in a [Simulate], [On<T>], [View] or [Command] method, as Purr");
 
         /// <summary>
         /// The entity this identity is on: Purr's <c>this</c>. In plain C# (Update and Unity's other messages) it is
@@ -73,33 +73,6 @@ namespace PurrNet.Simulation
         /// <c>Destroy(this)</c> takes this component off it, as in Unity.
         /// </summary>
         public static void Destroy(Entity entity) => throw Simulated("Destroy");
-
-        /// <summary>
-        /// The clock, as an identity's code names it: in a method the simulation calls, <c>Time.deltaTime</c> (and
-        /// <c>Time.fixedDeltaTime</c>, <c>Time.dt</c>) is the tick's length and <c>Time.time</c> (<c>Time.t</c>) the
-        /// tick's time, the same on every machine, with no parameter; in a [View], <c>Time.deltaTime</c> is the
-        /// frame's. In plain C# (Update and Unity's other messages) these are Unity's own. Declared here so the name
-        /// means this inside an identity whatever the file's usings are; Purr's own singleton is <c>PurrNet.Simulation.Builtins.Time</c>.
-        /// </summary>
-        protected static class Time
-        {
-            public static float deltaTime => UnityEngine.Time.deltaTime;
-            public static float fixedDeltaTime => UnityEngine.Time.fixedDeltaTime;
-            public static float time => UnityEngine.Time.time;
-            public static float fixedTime => UnityEngine.Time.fixedTime;
-            public static float unscaledDeltaTime => UnityEngine.Time.unscaledDeltaTime;
-            public static float unscaledTime => UnityEngine.Time.unscaledTime;
-            public static float realtimeSinceStartup => UnityEngine.Time.realtimeSinceStartup;
-            public static int frameCount => UnityEngine.Time.frameCount;
-            public static float timeScale { get => UnityEngine.Time.timeScale; set => UnityEngine.Time.timeScale = value; }
-
-            /// <summary>The length of a tick in seconds: Purr's <c>Time.dt</c>.</summary>
-            public static float dt => throw Simulated("Time.dt");
-            /// <summary>The tick the match is at: Purr's <c>Time.tick</c>.</summary>
-            public static int tick => throw Simulated("Time.tick");
-            /// <summary>The seconds since the match started: Purr's <c>Time.t</c>.</summary>
-            public static float t => throw Simulated("Time.t");
-        }
 
         /// <summary>
         /// Sends an event to this entity, handled at the end of the tick. For a world-wide broadcast to all listeners
@@ -228,7 +201,7 @@ namespace PurrNet.Simulation
             if (typeof(SimulatedIdentity).IsAssignableFrom(typeof(T)))
             {
                 throw new InvalidOperationException(
-                    $"FindAll<{typeof(T).Name}>() goes through the simulation's {typeof(T).Name}s in its own code ([Simulate], [On], a static [View, Native]). " +
+                    $"FindAll<{typeof(T).Name}>() goes through the simulation's {typeof(T).Name}s in its own code ([Simulate], [On<T>], a static [View, Native]). " +
                     $"In plain C#, the objects that show them are Unity's: FindObjectsByType<{typeof(T).Name}>(FindObjectsSortMode.None), " +
                     $"or keep them in a list as each one's OnEnable runs. FindAll<T>() in plain C# reads a component struct's rows (struct {typeof(T).Name}Data : IComponent).");
             }

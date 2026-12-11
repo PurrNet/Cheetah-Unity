@@ -23,7 +23,7 @@ below).
 
 **Objects made with Unity's own** are made the package's by a right-click: on the object in the Hierarchy, PurrNet
 Simulation > Make Bodies Simulated (the objects selected and everything under them), or on the `Rigidbody2D` or the
-joint itself in the Inspector, Make Simulated (PurrRigidbody2D) (that object alone). Each `Rigidbody2D` and 2D joint
+joint itself in the Inspector, Make Simulated (PurrRigidbody2D), (PurrHingeJoint2D) and so on (that object alone). Each `Rigidbody2D` and 2D joint
 of Unity's becomes the package's of its name with its values, and so does what a joint holds them to; Undo brings
 them back. What it leaves, and the editor script's form, are [the 3D
 page's](physics.md#the-matchs-body-purrrigidbody).
@@ -167,7 +167,7 @@ void Awake()
 [Simulate]
 void FixedUpdate()
 {
-    rb.velocity = new Vector2(speed, rb.velocity.y);
+    rb.linearVelocity = new Vector2(speed, rb.linearVelocity.y);
 }
 ```
 
@@ -233,7 +233,7 @@ public class Platform : SimulatedIdentity
     void Awake() => rb = GetComponent<PurrRigidbody2D>();
 
     [Simulate]
-    void FixedUpdate() => rb.MovePosition(rb.position + Vector2.right * 2.5f * Time.fixedDeltaTime);
+    void FixedUpdate() => rb.MovePosition(rb.position + Vector2.right * 2.5f * Match.fixedDeltaTime);
 }
 ```
 
@@ -385,7 +385,7 @@ and aren't read: the right-click above makes a rig of them the package's.
 | `PurrDistanceJoint2D` | The two anchors stay the **Distance** apart; with **Max Distance Only**, a rope, slack up to it |
 | `PurrSpringJoint2D` | A spring of that **Distance**, its **Frequency** and **Damping Ratio**: a body hung from it sinks by its weight as in Unity. A Frequency of 0 holds the distance rigidly |
 | `PurrFixedJoint2D` | The two bodies held as they started; with a **Frequency**, their turn softly and their place still held, as Unity's |
-| `PurrSliderJoint2D` | The body slides along the **Angle**'s line in the world (with **Auto Configure Angle**, the line between the two anchors), within the **Lower** and **Upper Translation** with **Use Limits**, driven by **Use Motor** |
+| `PurrSliderJoint2D` | The body slides along the **Angle**'s line, fixed in the joint's own body and turned with it (with **Auto Configure Angle**, the line between the two anchors), within the **Lower** and **Upper Translation** with **Use Limits**, driven by **Use Motor** |
 | `PurrWheelJoint2D` | The connected body (the wheel) rides the **Suspension**'s line, fixed in the joint's own body (the chassis), on a spring of its **Frequency** and **Damping Ratio**, and **Use Motor** turns it |
 | `PurrFrictionJoint2D` | The two bodies held back from moving and turning against each other by at most the **Max Force** and **Max Torque** |
 
@@ -442,7 +442,7 @@ where its simulated code asks.
 | `Physics2D.GetRayIntersection` and its forms | `Physics2D.OverlapPoint` of where the ray crosses z = 0 |
 | `Physics2D.Simulate`, `SyncTransforms`, `autoSyncTransforms`, the solver settings | Nothing: the simulation steps its 2D physics every tick itself |
 
-An operator or constant initializer that asks `Physics2D` is refused (PCS0521): ask in a method or property of your simulated class.
+An operator or constant initializer that asks `Physics2D` is refused (PCS0521): ask in a method of your simulated class; a query in a property is refused too.
 
 ## Layers
 

@@ -1,10 +1,10 @@
-// Unity's side of a simulated class's [View] and [On, Local] methods, and plain-C# event subscriptions
+// Unity's side of a simulated class's [View] and [On<T>, Local] methods, and plain-C# event subscriptions
 // (PurrEvents.Subscribe<T> and SimulatedIdentity.Subscribe<T>): plain C# on this machine, which the lowering
-// writes no Purr for (notes/csharp/views.md). The post-processor writes a call of each [View]/[On, Local] into
+// writes no Purr for (notes/csharp/views.md). The post-processor writes a call of each [View]/[On<T>, Local] into
 // the class and says it to IdentityWeave as the assembly loads (PurrNet.Simulation.Identity.Views.cs); this is
 // what calls them and dispatches subscribed events.
 //
-//  - An [On, Local] is called as this machine hears its event: for the predicted hearing, which the engine gives once
+//  - An [On<T>, Local] is called as this machine hears its event: for the predicted hearing, which the engine gives once
 //    whatever the rollbacks, or with [Verified] once the server confirmed the tick. An event sent to an entity is
 //    heard by the object of the class on the GameObject showing it (an entity gone by the frame that hears its event,
 //    a death, Destroyed or Hidden, is heard before its GameObject is let go); one sent to the world, by every object
@@ -34,7 +34,7 @@ namespace PurrNet.Simulation.Unity
             internal IdentityClass[] Classes;
         }
 
-        // An [On, Local] in the running game: its event's bytes, and the classes whose objects hear it
+        // An [On<T>, Local] in the running game: its event's bytes, and the classes whose objects hear it
         sealed class Hearing
         {
             internal IdentityHearing Said;
@@ -94,7 +94,7 @@ namespace PurrNet.Simulation.Unity
         static readonly List<Deferred> pending = new List<Deferred>();
         static readonly List<IdentityClass> found = new List<IdentityClass>();
 
-        // The tests: [On, Local] calls made, [View] calls, and static [View] calls
+        // The tests: [On<T>, Local] calls made, [View] calls, and static [View] calls
         internal static int Heard, Viewed, StaticViewed;
 
         // Play starts (with domain reload disabled, nothing from the last Play stays subscribed)

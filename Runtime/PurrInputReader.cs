@@ -35,10 +35,9 @@ namespace PurrNet.Simulation.Unity
         internal static readonly int[] JoystickButtonBits = { 0, 1, 2, 3, 4, 5, 9, 8, 6, 7 };
 
         // The Input Manager's entries the runner reads a pad's sticks, triggers and d-pad by, where the project reads
-        // input with it alone: Unity gives a joystick's axis only under a name its file has. The package's menu item
-        // adds them (Tools > PurrNet Simulation > Add Joystick Axes to the Input Manager, PurrJoystickAxes), and the
-        // build warns where the code reads a stick and the file lacks them (compiler/cli/unity_input.inc,
-        // axis_runner_entries: the same names in the same order). Each is Unity's axis by its number, as Unity numbers
+        // input with it alone: Unity gives a joystick's axis only under a name its file has. The editor adds them to the
+        // file itself (Editor/PurrJoystickAxes.cs: as it loads, as Play starts, before a player build, which carries
+        // the file). Each is Unity's axis by its number, as Unity numbers
         // an Xbox pad's on Windows (Provisional: from memory of Unity's table, not seen with a pad), read as the part of
         // the embed's pad below: the sticks' Y down, as the embed has them.
         internal static readonly string[] JoystickAxisNames =

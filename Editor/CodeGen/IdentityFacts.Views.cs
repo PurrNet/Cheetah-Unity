@@ -1,4 +1,4 @@
-// What the lowering wrote of a simulated class's [View] and [On, Local] methods (`"views"` in
+// What the lowering wrote of a simulated class's [View] and [On<T>, Local] methods (`"views"` in
 // <assembly>.identities.json): plain C# on its object, which the runtime calls, and what each takes. Read of this
 // assembly's classes alone. notes/csharp/views.md; IdentityWeaver.Views.cs is what is done with it.
 
@@ -11,7 +11,7 @@ namespace PurrNet.Simulation.CodeGen
         public sealed class View
         {
             public string Method;  // The C# method
-            public bool Heard;     // An [On, Local], called as this machine hears its event; else a [View], every frame
+            public bool Heard;     // An [On<T>, Local], called as this machine hears its event; else a [View], every frame
             public string Event;   // ...its event, as metadata names it (Arena.Hit, PurrNet.Simulation.PlayerJoined)
             public bool Verified;  // ...heard once the server confirmed the tick
             // What each parameter is handed, in order: "event", "component" (a struct the entity has), "singleton",

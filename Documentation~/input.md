@@ -71,13 +71,14 @@ and `Touchscreen` are the Input System's, as in any Unity script: no alias neede
 
 With the Input System package, the simulation reads the pad itself. Without it (Project Settings > Player > Active
 Input Handling set to Input Manager), Unity gives a stick, a trigger or the d-pad only under a name of your Input
-Manager, so the simulation reads them there by eight entries of its own. **Tools > PurrNet Simulation > Add Joystick
-Axes to the Input Manager** adds them ("Purr Joystick X Axis" and on), leaves your own entries as they are, and says
-in the Console what it added; asked again, it adds nothing. purr never changes your Input Manager by itself.
+Manager, so the simulation reads them there by eight entries of its own, "Purr Joystick X Axis" and on. You do
+nothing for them: the editor adds the ones your Input Manager lacks as it loads, as Play starts and before a player
+build, and leaves your own entries as they are. They are saved in `ProjectSettings/InputManager.asset`, so commit
+them with your project; a player build carries them. A game that reads `Input.GetAxisRaw("Horizontal")` moves with
+the pad's left stick as with the keys.
 
-Until they are there a stick reads 0. Where your code reads a name with a joystick's axis (`Input.GetAxis("Horizontal")`,
-whose default has one), the build says so once in the Console, at that line, with the two ways out. The name's keys
-and the pad's buttons work either way.
+If the file can't be written (read-only, not checked out in your version control), the Console says so once, and a
+stick reads 0 until it can be.
 
 ## A key, a button's name or a tag set in the Inspector
 
@@ -86,6 +87,8 @@ public class Door : SimulatedIdentity
 {
     public KeyCode useKey = KeyCode.E;     // each door's own, set in the Inspector
     public string letIn = "Player";        // the tag it lets in
+    public Door visitor;
+    public int opened, passing;
 
     [Simulate, With(typeof(Owner))]
     void OnTick()

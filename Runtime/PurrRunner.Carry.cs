@@ -189,7 +189,7 @@ namespace PurrNet.Simulation.Unity
             carriedBelow = below;
             carriedWas = wasCount;
             shownCount = count;
-            FollowScenes(count, false);
+            FollowScenes(count, false, true); // (Carried: a packet was read)
 
             // The rows nothing showed are tried again, as every frame tries them
             need.Clear();

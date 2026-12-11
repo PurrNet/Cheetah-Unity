@@ -145,7 +145,7 @@ namespace PurrNet.Simulation.Unity
                 $"Purr: {shown.name} was turned {(on ? "off" : "on")} outside the simulation (by a [View], a View(...) or plain C#), " +
                 $"and the runner turned it back {(on ? "on" : "off")}: it shows an entity, and the match decides whether an entity's " +
                 "object is active, the same on every machine. Turn it in the simulation's code (`gameObject.SetActive(false);` " +
-                "in a [Simulate], [On] or [Command] method); for what only this machine shows, turn a child object that is not " +
+                "in a [Simulate], [On<T>] or [Command] method); for what only this machine shows, turn a child object that is not " +
                 "an entity", shown);
         }
 

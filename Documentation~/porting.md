@@ -39,12 +39,13 @@ Each step, in the order it runs:
 1. **Which classes.** Each `MonoBehaviour` of the scripts you chose, with the classes it derives from and the ones that
    derive from it in your project (a class line is simulated as a whole): `MonoBehaviour` becomes `SimulatedIdentity`
    and `using PurrNet.Simulation;` is added. A script brought in because of the line is listed with why.
-2. **Marks and names.** Each of Unity's lifecycle messages gets the simulation's mark and a non-Unity name so Unity
-   doesn't call it on its own (`Update` becomes `[Simulate] void OnTick()`, `LateUpdate` becomes
-   `[Simulate, After(Stages.Tick)] void OnLateTick()`, `Awake` becomes `[On<Events.EarlySpawned>] void OnEarlySpawned()`,
+2. **Marks and names.** Each of Unity's six lifecycle messages gets the simulation's mark and a non-Unity name so Unity
+   doesn't call it on its own (`Update` becomes `[Simulate] void OnTick()`, `Awake` becomes `[On<Events.EarlySpawned>] void OnEarlySpawned()`,
    `OnEnable` becomes `[On<Events.Enabled>] void OnEnabled()`, `Start` becomes `[On<Events.Spawned>] void OnSpawned()`,
-   `OnDisable` becomes `[On<Events.Disabled>] void OnDisabled()`, `OnDestroy` becomes `[On<Events.Destroyed>] void OnDestroyed()`,
-   and `FixedUpdate` / collision / trigger messages are converted as the simulation takes them). One is left plain C#: the `Update` of a class there is one of for the whole match (it keeps `Instance =
+   `OnDisable` becomes `[On<Events.Disabled>] void OnDisabled()`, `OnDestroy` becomes `[On<Events.Destroyed>] void OnDestroyed()`).
+   `FixedUpdate`, `LateUpdate` and the collision and trigger messages keep Unity's names and are marked
+   (`[Simulate] void LateUpdate()`), and so does an `Update` in a class with either of the first two, or in a game with
+   a `LateUpdate`: the line says why. One is left plain C#: the `Update` of a class there is one of for the whole match (it keeps `Instance =
    this;`), where all it changes is by calling the class's own methods when a key or a mouse button goes down
    (`if (Input.GetMouseButtonDown(0)) TryBuildAt(hit.point);`). Marked, it would read the devices of the player who
    owns the object, and no player owns an object that is the whole match's: every machine would follow the host's
