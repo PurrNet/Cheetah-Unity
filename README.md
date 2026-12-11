@@ -18,7 +18,15 @@ You need Unity 6000.0 or newer, and [PurrNet](https://github.com/PurrNet/PurrNet
 
 ### 1. Install
 
-In Window > Package Manager, press **+** > **Install package from git URL...** and add:
+In Window > Package Manager, press **+** > **Install package from git URL...** and add PurrNet first (if not already installed):
+
+```
+https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#release
+```
+
+(In `Packages/manifest.json`, its package name is `"dev.purrnet.purrnet"`.)
+
+Then add PurrNet Simulation:
 
 ```
 https://github.com/PurrNet/PurrFramework-Unity.git

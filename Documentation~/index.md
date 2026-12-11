@@ -32,12 +32,15 @@ What your simulated code can use, page by page:
 
 - [What only this machine shows](views.md): `View(() => animator.SetTrigger("Hit"));`, `[On<T>, Local]` and
   `[View]`, where an animation, a sound or a UI panel goes, apart from the match.
+- [Commands and ownership](commands.md): `[Command]`, `[WithOwnership]` and `[Sender] PlayerID sender`, called from UI and tests.
+- [Simulated class inheritance](inheritance.md): `abstract` / `virtual` `SimulatedIdentity` hierarchies, `override`, and `FindAll<Base>()`.
 - [Turning objects off](active.md): `gameObject.SetActive(false)` and `enabled = false` in the match, hierarchies,
   pools and physics.
 - [Input](input.md): `Input`, the Input System's devices and the camera's rays, each player's own.
 - [Physics](physics.md) and [2D physics](physics2d.md): your rigidbodies and colliders as you made them.
 - [Deterministic random](random.md): `UnityEngine.Random` in simulated code, and per-entity streams.
-- [Coroutines](coroutines.md): `StartCoroutine` and `yield return` in the match's time.
+- [Coroutines](coroutines.md): `StartCoroutine` / `yield return` and `async PurrTask` / `Wait.Seconds` in the match's time.
+- [Behavior trees](behavior-trees.md): deterministic `BehaviorTree<T>` AI (`Selector`, `Sequence`, `Wait`, `Cooldown`, and `Running` vs `Success` semantics).
 - [Pausing and slow motion](time-scale.md): `Match.timeScale = 0;` pauses the match on every machine, and Unity's
   own scale stays this machine's.
 - [C# events between scripts](events.md): `enemy.Died += OnEnemyDied;` and `Died?.Invoke(this);`, inside the

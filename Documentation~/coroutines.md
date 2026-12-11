@@ -8,6 +8,30 @@ step of the match (`tickRate` in your game's settings, or Unity's Fixed Timestep
 This page says what is taken, what is refused and what to write instead, and where the simulation behaves differently
 from Unity. It grows as more is carried.
 
+## `async PurrTask` and `Wait.Seconds`
+
+In addition to Unity's `IEnumerator` coroutines, simulated `[On<T>]` handlers and helper methods can use `async PurrTask` with `PurrNet.Simulation.Wait`:
+
+```csharp
+using PurrNet.Simulation;
+
+public class TimedMine : SimulatedIdentity
+{
+    public bool armed;
+
+    [On<Events.Spawned>]
+    async PurrTask ArmAndDetonate()
+    {
+        await Wait.Seconds(0.4f);
+        armed = true;
+        await Wait.Seconds(0.4f);
+        Detonate();
+    }
+}
+```
+
+`Wait.Seconds(float seconds)` and `Wait.Ticks(int ticks)` run in the match's deterministic clock (respecting `Match.timeScale` and rollback).
+
 ## Starting one
 
 ```csharp

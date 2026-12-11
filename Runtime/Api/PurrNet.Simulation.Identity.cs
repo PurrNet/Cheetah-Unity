@@ -122,6 +122,14 @@ namespace PurrNet.Simulation
             where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent => Match.Spawn(a, b, c, d, e, f, g);
         protected static Entity Spawn<T1, T2, T3, T4, T5, T6, T7, T8>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g, T8 h)
             where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => Match.Spawn(a, b, c, d, e, f, g, h);
+        protected static Entity Spawn<T1>(T1 a, Chunk inChunk) where T1 : IComponent => Match.Spawn(a, inChunk);
+        protected static Entity Spawn<T1, T2>(T1 a, T2 b, Chunk inChunk) where T1 : IComponent where T2 : IComponent => Match.Spawn(a, b, inChunk);
+        protected static Entity Spawn<T1, T2, T3>(T1 a, T2 b, T3 c, Chunk inChunk)
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent => Match.Spawn(a, b, c, inChunk);
+        protected static Entity Spawn<T1, T2, T3, T4>(T1 a, T2 b, T3 c, T4 d, Chunk inChunk)
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => Match.Spawn(a, b, c, d, inChunk);
+        protected static Entity Spawn(GameObject prefab, Vector3 position, Chunk inChunk) => default;
+        protected static Entity Spawn(GameObject prefab, Vector3 position, Quaternion rotation, Chunk inChunk) => default;
     }
 
     // What FindAll<T>() gives: the entities that have a T. In the simulation's code a query, each row a typed handle.

@@ -72,6 +72,7 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, void> reloadCheckFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, void> profileFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> profileOfFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte, void> desyncCheckFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
         public const uint Abi = 53;
@@ -310,6 +311,7 @@ namespace PurrNet.Simulation.Unity
             reloadCheckFn = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_reload_check");
             profileFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_profile");
             profileOfFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_profile_of");
+            desyncCheckFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_desync_check");
             if (createFn == null || destroyFn == null || frameFn == null || statusFn == null || requestFn == null || backgroundFn == null
                 || viewFn == null || schemaFn == null || commandFn == null
                 || travelFn == null || travelKeepFn == null || pauseFn == null || stepFn == null || showFn == null
@@ -353,6 +355,7 @@ namespace PurrNet.Simulation.Unity
         // `prefabs` bits, those shown by the prefab they're the root of
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) => PurrWebViewWant(bits, types, prefabs);
         public byte ViewAgain(IntPtr embed) => (byte)PurrWebViewAgain();
+        public void DesyncCheck(IntPtr embed, byte on) { }
         public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => (byte)PurrWebLateViews(entities, count, rebuild);
         public byte ViewPass(IntPtr embed, uint pass) => (byte)PurrWebViewPass(pass);
         public byte* ViewVerified(IntPtr embed, uint* size) => PurrWebViewVerified(size);
@@ -463,8 +466,10 @@ namespace PurrNet.Simulation.Unity
         public void Background(IntPtr embed, byte hidden) => purr_embed_background(embed, hidden);
         public void Profile(IntPtr embed, byte on) => purr_embed_profile(embed, on);
         public byte* ProfileOf(IntPtr embed, uint* size) => purr_embed_profile_of(embed, size);
+        public void DesyncCheck(IntPtr embed, byte on) => purr_embed_desync_check(embed, on);
         [DllImport("__Internal")] static extern void purr_embed_profile(IntPtr embed, byte on);
         [DllImport("__Internal")] static extern byte* purr_embed_profile_of(IntPtr embed, uint* size);
+        [DllImport("__Internal")] static extern void purr_embed_desync_check(IntPtr embed, byte on);
         public byte* View(IntPtr embed, uint* size) => purr_embed_view(embed, size);
         public byte* Schema(IntPtr embed, uint* size) => purr_embed_schema(embed, size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
@@ -587,6 +592,7 @@ namespace PurrNet.Simulation.Unity
         public void Background(IntPtr embed, byte hidden) => backgroundFn(embed, hidden);
         public void Profile(IntPtr embed, byte on) => profileFn(embed, on);
         public byte* ProfileOf(IntPtr embed, uint* size) => profileOfFn(embed, size);
+        public void DesyncCheck(IntPtr embed, byte on) { if (desyncCheckFn != null) desyncCheckFn(embed, on); }
         public byte* View(IntPtr embed, uint* size) => viewFn(embed, size);
         // What of the match the packet carries from here on: a bit for each of the schema's first `types` types
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) =>

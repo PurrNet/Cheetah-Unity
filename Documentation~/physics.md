@@ -20,7 +20,9 @@ game](physics2d.md).
 Add Component > PurrNet Simulation > Purr Rigidbody, beside Unity's colliders. It has the fields of Unity's
 `Rigidbody` in the Inspector (Mass, Linear and Angular Damping, Automatic Center Of Mass, Use Gravity, Is Kinematic,
 Collision Detection, Constraints) and its members in code. The object has no body in Unity's own physics: nothing of
-Unity's moves it, and the simulation's physics does, as on this whole page. What it takes and refuses in code is
+Unity's moves it, and the simulation's physics does, as on this whole page. To teleport or move an object that has a
+`PurrRigidbody` (dynamic or kinematic) in simulated code, write `rb.position` / `rb.MovePosition(...)` rather than
+`transform.position`, which Box3D overwrites from the body's pose after each step. What it takes and refuses in code is
 under [Your object's `PurrRigidbody` in simulated code](#your-objects-purrrigidbody-in-simulated-code), below.
 
 **Objects made with Unity's own** are made the package's by a right-click:

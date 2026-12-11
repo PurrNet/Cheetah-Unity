@@ -42,6 +42,33 @@ namespace PurrNet.Simulation.Editor
         [Tooltip("A mark in the Hierarchy at each object that becomes an entity of the match, amber where something on it is not taken.")]
         public bool hintInHierarchy = true;
 
+        [Tooltip("Re-run every tick twice in Play and report exact differing entity fields on nondeterminism (purr_embed_desync_check).")]
+        public bool desyncCheck;
+
+        [InitializeOnLoadMethod]
+        static void HookDesync()
+        {
+            PurrNet.Simulation.Unity.PurrRunner.FindDesyncCheck = () => instance.desyncCheck;
+        }
+
+        const string DesyncMenu = "Tools/PurrNet Simulation/Desync Check";
+
+        [MenuItem(DesyncMenu, false, 60)]
+        static void ToggleDesyncMenu()
+        {
+            instance.desyncCheck = !instance.desyncCheck;
+            instance.Save();
+            Menu.SetChecked(DesyncMenu, instance.desyncCheck);
+            PurrNet.Simulation.Unity.PurrRunner.Current?.SetDesyncCheck(instance.desyncCheck);
+        }
+
+        [MenuItem(DesyncMenu, true)]
+        static bool ValidateDesyncMenu()
+        {
+            Menu.SetChecked(DesyncMenu, instance.desyncCheck);
+            return true;
+        }
+
         public void Save()
         {
             Save(true);
@@ -228,6 +255,13 @@ namespace PurrNet.Simulation.Editor
             {
                 settings.Save();
                 PurrObjectHintsGUI.Changed();
+            }
+            EditorGUI.BeginChangeCheck();
+            settings.desyncCheck = EditorGUILayout.Toggle(new GUIContent("Desync check", "Re-run every tick twice in Play and report exact differing entity fields on nondeterminism (Tools > PurrNet Simulation > Desync Check)."), settings.desyncCheck);
+            if (EditorGUI.EndChangeCheck())
+            {
+                settings.Save();
+                PurrNet.Simulation.Unity.PurrRunner.Current?.SetDesyncCheck(settings.desyncCheck);
             }
             var project = PurrProjectSettings.instance;
             EditorGUI.BeginChangeCheck();

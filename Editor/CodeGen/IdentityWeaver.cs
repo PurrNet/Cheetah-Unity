@@ -160,6 +160,7 @@ namespace PurrNet.Simulation.CodeGen
                 }
             }
             Unlower(); // The [View] and [On<T>, Local] methods that are plain C# (IdentityWeaver.Views.cs)
+            LoweredHelpers(); // Helpers on simulated classes reached only from simulated methods are not plain C#
             foreach (var type in module.GetTypes().ToList())
             {
                 // A class under another simulated class is one too, and an abstract one is a component as any
@@ -676,6 +677,67 @@ namespace PurrNet.Simulation.CodeGen
         }
 
         // ---- The code that is plain C# ----
+
+        // A helper method on a simulated class reached only from lowered (simulated) methods — never from plain C# —
+        // runs in the simulation, not as plain C#, so scanning it as plain C# would emit false-positive warnings.
+        void LoweredHelpers()
+        {
+            if (lowered.Count == 0) return;
+            var simCalled = new HashSet<MethodDefinition>();
+            var plainCalled = new HashSet<MethodDefinition>();
+            var allMethods = new List<MethodDefinition>();
+            void CollectTypes(TypeDefinition t)
+            {
+                foreach (var m in t.Methods)
+                    if (m.HasBody) allMethods.Add(m);
+                foreach (var n in t.NestedTypes)
+                    CollectTypes(n);
+            }
+            foreach (var t in module.Types) CollectTypes(t);
+
+            // Seed: methods directly called by lowered methods vs methods directly called by plain-C# entry points.
+            bool IsPlainRoot(MethodDefinition m)
+            {
+                if (lowered.Contains(m) || OfLowered(m)) return false;
+                var t = m.DeclaringType;
+                if (t == null || !t.IsClass || !Simulated(t)) return true;
+                if (m.IsConstructor || m.IsGetter || m.IsSetter || m.Name == "Reset" || m.Name == "OnValidate") return false;
+                if (Marked(m, "ViewAttribute") || (Marked(m, "OnAttribute`1") && Marked(m, "LocalAttribute")) || Marked(m, "LocalAttribute")) return true;
+                return m.Name == "Awake" || m.Name == "Start" || m.Name == "Update" || m.Name == "LateUpdate" || m.Name == "FixedUpdate"
+                    || m.Name == "OnEnable" || m.Name == "OnDisable" || m.Name == "OnDestroy" || m.Name == "OnGUI"
+                    || m.Name.StartsWith("PurrPlay", StringComparison.Ordinal) || m.Name.StartsWith("PurrShow", StringComparison.Ordinal);
+            }
+
+            void Walk(MethodDefinition root, HashSet<MethodDefinition> into)
+            {
+                var stack = new Stack<MethodDefinition>();
+                stack.Push(root);
+                while (stack.Count > 0)
+                {
+                    var cur = stack.Pop();
+                    if (!cur.HasBody) continue;
+                    foreach (var ins in cur.Body.Instructions)
+                    {
+                        if ((ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt || ins.OpCode.Code == Code.Ldftn)
+                            && ins.Operand is MethodReference mr)
+                        {
+                            var def = mr.Resolve();
+                            if (def == null || def.Module != module || lowered.Contains(def)) continue;
+                            if (def.DeclaringType != null && def.DeclaringType.IsClass && Simulated(def.DeclaringType) && into.Add(def))
+                                stack.Push(def);
+                        }
+                    }
+                }
+            }
+
+            foreach (var m in lowered.ToList()) Walk(m, simCalled);
+            foreach (var m in allMethods)
+                if (IsPlainRoot(m)) Walk(m, plainCalled);
+
+            foreach (var m in simCalled)
+                if (!plainCalled.Contains(m) && !IsPlainRoot(m))
+                    lowered.Add(m);
+        }
 
         // Whether Unity runs a method as C#: one the simulation doesn't call. Of a simulated class, not what the
         // compiler wrote of it (its constructor, its properties' accessors) nor the editor's own Reset and OnValidate,

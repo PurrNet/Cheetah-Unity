@@ -102,6 +102,12 @@ namespace PurrNet.Simulation.Unity
             if (Current != null) checkBuildRequested = true;
         }
 
+        /// <summary>Turns single-machine tick re-execution desync checks on or off on the running embed.</summary>
+        public void SetDesyncCheck(bool on)
+        {
+            if (library != null && embed != IntPtr.Zero) library.DesyncCheck(embed, on ? (byte)1 : (byte)0);
+        }
+
         // What the game's own classes on an entity's GameObject are told, through PurrNet.Simulation.Runtime.CSharp
         // (PurrIdentities): this assembly doesn't reference the API a simulated class derives from. Each but the
         // last is called only as something changes, never each frame.
@@ -126,6 +132,8 @@ namespace PurrNet.Simulation.Unity
         internal static Func<PurrRunner, IPurrNetwork> FindNetwork;
         // Project-wide PurrLay project key from Project Settings (Editor/PurrSettings.cs), when no explicit key is set
         internal static Func<string> FindProjectKey;
+        // Editor desync-check toggle from Project Settings (Editor/PurrSettings.cs): re-runs every tick to catch nondeterminism
+        internal static Func<bool> FindDesyncCheck;
         // In the editor (Editor/PurrBuild.cs): where a game's Debug.Log line was said, from the Purr file and line it
         // was compiled at, as the Console links it: the C# line that wrote lowered Purr, by its map, or the Purr's own,
         // with the project's path of the file. False where it is in no file of the project's.
@@ -456,14 +464,62 @@ namespace PurrNet.Simulation.Unity
             Current = this;
             // The match decides which of the project's scenes are loaded: this goes on whichever it unloads
             if (Application.isPlaying && transform.parent == null) DontDestroyOnLoad(gameObject);
-            // A network that says when the game starts (PurrNet's connection): nothing runs until it does
+            // A network that says when the game starts (PurrNet's connection): nothing runs until it does, unless
+            // connecting directly to a native dedicated server (`--connect` in Arguments or Session.Connect while waiting).
             if (network is UnityEngine.Object gone && gone == null) network = null; // One that was destroyed
             network ??= FindOwnNetwork();
-            waiting = Application.isPlaying && network is IPurrNetworkStart when && when.Start == null;
+            dedicatedConnect = HasConnectArgument(arguments);
+            dedicatedSeenActive = false;
+            pendingConnect = null;
+            if (dedicatedConnect)
+            {
+                // Dedicated server connections use Purr's own UDP/hosted transport, not PurrNet's NetworkManager.
+                waitingNetwork = network;
+                network = null;
+            }
+            waiting = Application.isPlaying && !dedicatedConnect && network is IPurrNetworkStart when && when.Start == null;
             if (!waiting) Begin();
         }
 
         bool waiting; // For the network to say how the game starts
+        bool dedicatedConnect; // Started directly via `--connect` or `Session.Connect` while waiting on IPurrNetworkStart
+        bool dedicatedSeenActive; // Saw non-Offline state (or explicit Leave) during a dedicatedConnect match
+        IPurrNetwork waitingNetwork; // Stashed IPurrNetwork (e.g. PurrManagerNetwork) restored when leaving dedicatedConnect
+        string pendingConnect; // Formatted `--connect` argument queued when `Session.Connect` wakes a waiting runner
+
+        internal static bool HasConnectArgument(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            var parts = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            for (var i = 0; i + 1 < parts.Length; i++)
+            {
+                if (parts[i] == "--connect" && !string.IsNullOrWhiteSpace(parts[i + 1])) return true;
+            }
+            return false;
+        }
+
+        internal static string FormatConnectArgument(string address, uint port)
+        {
+            var trimmed = (address ?? "").Trim();
+            if (trimmed.Length == 0 || port == 0 || port > 65535u) return trimmed;
+            var slash = trimmed.LastIndexOf('/');
+            var host = slash >= 0 ? trimmed.Substring(0, slash) : trimmed;
+            if (host.Length == 0 || host.IndexOf(':') >= 0) return trimmed;
+            var portText = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return slash >= 0 ? $"{host}:{portText}{trimmed.Substring(slash)}" : $"{host}:{portText}";
+        }
+
+        static void StripSessionArguments(List<string> words)
+        {
+            foreach (var word in new[] { "--host", "--join", "--connect" })
+            {
+                for (var i = words.IndexOf(word); i >= 0; i = words.IndexOf(word))
+                {
+                    var takes = word != "--host" || (i + 1 < words.Count && words[i + 1].Length > 0 && char.IsDigit(words[i + 1][0]));
+                    words.RemoveRange(i, Math.Min(takes ? 2 : 1, words.Count - i));
+                }
+            }
+        }
 
         /// <summary>
         /// The runner is there and no game runs: its network says when one does (PurrNet's connection, before the
@@ -505,6 +561,7 @@ namespace PurrNet.Simulation.Unity
             holdsStarts = EditorOpening(); // The scenes the editor has open, which its matches start with
             embed = Create();
             profilingApplied = false; // A new embed measures nothing until it's told
+            if (embed != IntPtr.Zero && FindDesyncCheck != null && FindDesyncCheck()) library.DesyncCheck(embed, 1);
             if (embed != IntPtr.Zero && networkSelf != 0) library.NetworkSelf(embed, networkSelf);
             quitHeard = false;
             objects.Clear(); // Another game: its fields hold none of the last one's
@@ -562,11 +619,18 @@ namespace PurrNet.Simulation.Unity
                 Debug.LogWarning($"Purr: the runner's Arguments have {unknown}, which the game doesn't take in Unity: it takes " +
                                  "--host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder> and --stats", this);
             }
+            if (!string.IsNullOrEmpty(pendingConnect))
+            {
+                StripSessionArguments(words);
+                words.Add("--connect");
+                words.Add(pendingConnect);
+                pendingConnect = null;
+            }
             // What carries the game's matches is the runner's to say, from the start: the match --host and --join ask
             // for is on it
             for (var i = words.IndexOf("--network"); i >= 0; i = words.IndexOf("--network")) words.RemoveRange(i, Math.Min(2, words.Count - i));
             if (network is UnityEngine.Object gone && gone == null) network = null; // One that was destroyed
-            network ??= FindOwnNetwork();
+            if (!dedicatedConnect) network ??= FindOwnNetwork();
             if (network != null)
             {
                 words.Add("--network");
@@ -578,14 +642,7 @@ namespace PurrNet.Simulation.Unity
                 var start = how.Start;
                 if (!string.IsNullOrEmpty(start))
                 {
-                    foreach (var word in new[] { "--host", "--join", "--connect" })
-                    {
-                        for (var i = words.IndexOf(word); i >= 0; i = words.IndexOf(word))
-                        {
-                            var takes = word != "--host" || (i + 1 < words.Count && words[i + 1].Length > 0 && char.IsDigit(words[i + 1][0]));
-                            words.RemoveRange(i, Math.Min(takes ? 2 : 1, words.Count - i));
-                        }
-                    }
+                    StripSessionArguments(words);
                     words.AddRange(start.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
                 }
             }
@@ -947,6 +1004,9 @@ namespace PurrNet.Simulation.Unity
             {
                 // No game began: nothing to end but the network's own hold on what it hears
                 waiting = false;
+                dedicatedConnect = dedicatedSeenActive = false;
+                pendingConnect = null;
+                waitingNetwork = null;
                 if (network != null && (!(network is UnityEngine.Object went) || went != null)) network.Stop(this);
                 if (Current == this) Current = null;
                 return;
@@ -1025,6 +1085,14 @@ namespace PurrNet.Simulation.Unity
             FreeCreated();
             EffectiveProjectKey = "";
             library = null;
+            pendingConnect = null;
+            dedicatedSeenActive = false;
+            if (dedicatedConnect)
+            {
+                network = waitingNetwork is UnityEngine.Object goneWaiting && goneWaiting == null ? null : waitingNetwork;
+                waitingNetwork = null;
+                dedicatedConnect = false;
+            }
             PhysicsStop();
             Physics2DStop();
             if (Current == this)
@@ -1050,11 +1118,16 @@ namespace PurrNet.Simulation.Unity
                 if (!enabled) return;
             }
             Frame(Time.unscaledDeltaTime);
+            if (dedicatedConnect && State != PurrSessionState.Offline) dedicatedSeenActive = true;
             // The network the game started with ended, and the match with it: the game ends too, and the runner
             // waits for the network again, as it did before the first. Two frames after the match went offline,
             // so the game's Disconnected handlers have heard why.
+            var startNetwork = dedicatedConnect ? waitingNetwork : network;
+            if (startNetwork is UnityEngine.Object deadStart && deadStart == null) startNetwork = null;
+            var dedicatedDone = !dedicatedConnect || dedicatedSeenActive || status.reason != 0;
             if (embed != IntPtr.Zero && Application.isPlaying && State == PurrSessionState.Offline
-                && network is IPurrNetworkStart how && how.Start == null)
+                && dedicatedDone && !HasConnectArgument(arguments)
+                && startNetwork is IPurrNetworkStart how && how.Start == null)
             {
                 if (++endedFrames <= 2) return;
                 endedFrames = 0;
@@ -3860,6 +3933,7 @@ namespace PurrNet.Simulation.Unity
                 fixed (byte* p = bytes) done = library.Request(embed, (uint)kind, p, number) != 0;
             }
             if (done && kind == PurrRequest.Start) OpenWithEditorScenes(); // Held for them, where it's Main's
+            if (done && dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
             return done;
         }
 
@@ -3887,6 +3961,18 @@ namespace PurrNet.Simulation.Unity
 
         internal void Ask(PurrRequest kind, string member, string text, uint number)
         {
+            if (waiting && kind == PurrRequest.Connect)
+            {
+                dedicatedConnect = true;
+                dedicatedSeenActive = false;
+                waiting = false;
+                waitingNetwork = network;
+                network = null;
+                pendingConnect = FormatConnectArgument(text, number);
+                Begin();
+                return;
+            }
+            if (dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
             sessionAsked.Add(new Asked { kind = kind, member = member, text = text, number = number });
         }
 
@@ -3919,6 +4005,11 @@ namespace PurrNet.Simulation.Unity
                 if (ReferenceEquals(network, value)) return;
                 var last = network;
                 network = value;
+                if (dedicatedConnect)
+                {
+                    waitingNetwork = null;
+                    dedicatedConnect = dedicatedSeenActive = false;
+                }
                 if (embed == IntPtr.Zero) return;
                 if (last != null)
                 {

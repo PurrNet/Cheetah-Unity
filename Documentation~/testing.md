@@ -117,11 +117,15 @@ public class ArenaTests
 - **Keys** go to the match through `runner.EditInput`, each frame, by the name the Input System gives the key: `"a"`,
   `"d"`, `"space"`, `"leftArrow"`, `"enter"`. Call `input.Hold(...)` more than once in the same callback to hold
   multiple keys together (for example, holding `"w"` and `"space"` to dash forward). Unity's own key presses don't reach a test.
+  In headless `-batchmode -nographics` runs, frames run unthrottled (1000+ FPS), so hold a key across real time (for example
+  `yield return new WaitForSeconds(0.1f)` or checking `Time.realtimeSinceStartup`, at least `0.08s`) rather than a small fixed
+  number of `yield return null` frames so the simulation tick is guaranteed to sample it.
 - **What the match did** is read as a HUD reads it: the simulated objects' fields and transforms, as this frame
   shows them. Wait for it by frames or seconds (`yield return null`, `WaitForSeconds`); the match runs its ticks
-  between them. A field is the tick's at once; a transform is shown gliding between ticks, so an object the match
-  moved far (a respawn) reaches its place a few frames later, unless the match snapped it there (`entity.Snap()` in
-  an `[On<T>]` handler).
+  between them. Integer/bool fields update immediately; `float` and `Vector3` fields interpolate across frames between
+  ticks, so in high-FPS headless `-batchmode -nographics` tests a newly set float (such as a cooldown jumping from `0`
+  to `3.0`) may read a tiny blended value on its first frame unless marked `[Snap]` (e.g. `[Snap] public float stunTimer;`).
+  Transforms glide between ticks the same way unless snapped (`entity.Snap()` in an `[On<T>]` handler).
 - **A target to shoot at**: a scene of its own, with a `Player` placed in it that nobody owns. It stands still,
   since `With(typeof(Owner))` runs only for an owned one. Put the scene in the build's scene list too. The match
   plays the scenes open as the runner starts, and the build's first scene isn't loaded unless it's one of them, a

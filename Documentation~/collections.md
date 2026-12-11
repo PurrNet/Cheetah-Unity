@@ -88,3 +88,12 @@ Text in order). `BinarySearch` finds the same element .NET's does among equal on
 | `count = list.RemoveAll(...)` behind `&&`, `||` or `?:` | the loop runs before the line | `int removed = list.RemoveAll(...);` on a line of its own, then the test |
 
 Every message names the line and says what to write.
+
+## Reading collections from plain C# (HUD / views)
+
+Plain C# (`MonoBehaviour` HUDs, `[View]` methods) can read simulated lists of numbers, booleans, enums, vectors, `Entity`,
+simulated class references, `ScriptableObject` assets, and structs of them. `List<string>`, `Dictionary<K, V>`, and
+`HashSet<T>` are kept, rolled back, and hashed deterministically by the simulation, but do not live-sync directly to plain
+C# yet — if a HUD or test needs to display their contents (such as an event log, resource counts, or discovered IDs),
+mirror them into a synced `List<int>` or `public string` field (for example `string.Join("\n", eventLog)`) whenever the
+simulation updates them.

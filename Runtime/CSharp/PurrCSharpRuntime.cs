@@ -34,13 +34,16 @@ namespace PurrNet.Simulation.Unity
                     "UnitySynchronizationContext).");
             }
             var runner = PurrRunner.Current;
-            if (runner == null || !runner.Running)
+            var connectWaiting = runner != null && runner.Waiting && kind == (int)PurrRequest.Connect;
+            if (runner == null || (!runner.Running && !connectWaiting))
             {
                 throw new global::System.InvalidOperationException(
                     $"{member} was called from plain C# with no game running: " +
                     (runner == null
                         ? "there is no enabled PurrRunner (Play makes one for a scene that has simulated classes; a scene without them needs a PurrRunner component on a GameObject), or this was before it started. Call it from Start or later."
-                        : "the PurrRunner is there and its game didn't start (the Console says why, above this)."));
+                        : runner.Waiting
+                            ? "the PurrRunner is waiting for its network to start (only Session.Connect can start a dedicated server connection while waiting)."
+                            : "the PurrRunner is there and its game didn't start (the Console says why, above this)."));
             }
             // A player is named by the id PurrNet has for it (PlainCSharp.Number), and the session by its place in
             // the match

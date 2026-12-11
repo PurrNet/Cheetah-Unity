@@ -187,6 +187,12 @@ namespace PurrNet.Simulation
             where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent => default;
         public static Entity Spawn<T1, T2, T3, T4, T5, T6, T7, T8>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g, T8 h)
             where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => default;
+        public static Entity Spawn<T1>(T1 a, Chunk inChunk) where T1 : IComponent => default;
+        public static Entity Spawn<T1, T2>(T1 a, T2 b, Chunk inChunk) where T1 : IComponent where T2 : IComponent => default;
+        public static Entity Spawn<T1, T2, T3>(T1 a, T2 b, T3 c, Chunk inChunk)
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent => default;
+        public static Entity Spawn<T1, T2, T3, T4>(T1 a, T2 b, T3 c, T4 d, Chunk inChunk)
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => default;
         public static void Send<T>(T value) where T : struct, IEvent { }
 
         // Every entity that has the identity, in a foreach: a query over it, each row a typed handle. In plain C#, the
