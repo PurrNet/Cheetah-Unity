@@ -283,6 +283,30 @@ var PurrWebLibrary = {
         if (x) x.purr_page_replay_end();
     },
 
+    PurrWebDesyncCheck__deps: ['$PurrWeb'],
+    PurrWebDesyncCheck: function (on) {
+        var x = PurrWeb.program();
+        if (x && x.purr_page_desync_check) x.purr_page_desync_check(on ? 1 : 0);
+    },
+
+    PurrWebCheckpointSave__deps: ['$PurrWeb'],
+    PurrWebCheckpointSave: function (size) {
+        var x = PurrWeb.program();
+        var at = x && x.purr_page_checkpoint_save ? x.purr_page_checkpoint_save() : 0;
+        var n = at && x.purr_page_checkpoint_size ? x.purr_page_checkpoint_size() : 0;
+        HEAPU32[size >> 2] = at ? n : 0;
+        return at && n ? PurrWeb.copyOut('checkpoint', at, n) : 0;
+    },
+
+    PurrWebCheckpointLoad__deps: ['$PurrWeb'],
+    PurrWebCheckpointLoad: function (data, size) {
+        var x = PurrWeb.program();
+        if (!x || !x.purr_page_checkpoint_load || !size) return 0;
+        var at = PurrWeb.copyIn(x, data, size);
+        if (!at) return 0;
+        return x.purr_page_checkpoint_load(at, size);
+    },
+
     // The match's network from one of Unity's own transports (purr/embed.h): what the match asks of it, what became
     // of its connections, and a frame's datagrams each way as one batch, copied between the two programs' memories.
     // Before the program runs, the runner's `--network` argument has said the same as PurrWebNetworkSupply.

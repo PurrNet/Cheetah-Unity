@@ -46,6 +46,8 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, void> replayEndFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte> checkpointSaveFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte> checkpointGoFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*, uint, byte*> checkpointSaveBytesFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte*, uint, byte> checkpointLoadBytesFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> logFn;
         delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void> viewWantFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte> viewAgainFn;
@@ -286,6 +288,8 @@ namespace PurrNet.Simulation.Unity
             replayEndFn = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_replay_end");
             checkpointSaveFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte>)Find("purr_embed_checkpoint_save");
             checkpointGoFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, byte*, uint, byte>)Find("purr_embed_checkpoint_go");
+            checkpointSaveBytesFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*, uint, byte*>)Find("purr_embed_checkpoint_save_bytes");
+            checkpointLoadBytesFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte*, uint, byte>)Find("purr_embed_checkpoint_load_bytes");
             logFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_log");
             viewWantFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong*, uint, ulong*, ulong*, uint, void>)Find("purr_embed_view_want");
             viewAgainFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_view_again");
@@ -355,7 +359,7 @@ namespace PurrNet.Simulation.Unity
         // `prefabs` bits, those shown by the prefab they're the root of
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) => PurrWebViewWant(bits, types, prefabs);
         public byte ViewAgain(IntPtr embed) => (byte)PurrWebViewAgain();
-        public void DesyncCheck(IntPtr embed, byte on) { }
+        public void DesyncCheck(IntPtr embed, byte on) => PurrWebDesyncCheck(on);
         public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => (byte)PurrWebLateViews(entities, count, rebuild);
         public byte ViewPass(IntPtr embed, uint pass) => (byte)PurrWebViewPass(pass);
         public byte* ViewVerified(IntPtr embed, uint* size) => PurrWebViewVerified(size);
@@ -375,6 +379,16 @@ namespace PurrNet.Simulation.Unity
         // A page keeps no files of its own: no match is saved to one or gone on with from one, which is said
         public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => NoFiles(said, saidSize);
         public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => NoFiles(said, saidSize);
+        public byte* CheckpointSaveBytes(IntPtr embed, uint* size, byte* said, uint saidSize)
+        {
+            if (said != null && saidSize > 0) said[0] = 0;
+            return PurrWebCheckpointSave(size);
+        }
+        public byte CheckpointLoadBytes(IntPtr embed, byte* bytes, uint size, byte* said, uint saidSize)
+        {
+            if (said != null && saidSize > 0) said[0] = 0;
+            return (byte)PurrWebCheckpointLoad(bytes, size);
+        }
 
         static byte NoFiles(byte* said, uint size)
         {
@@ -438,6 +452,9 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern byte* PurrWebRecording(uint* size);
         [DllImport("__Internal")] static extern int PurrWebReplay(byte* data, uint size);
         [DllImport("__Internal")] static extern void PurrWebReplayEnd();
+        [DllImport("__Internal")] static extern void PurrWebDesyncCheck(byte on);
+        [DllImport("__Internal")] static extern byte* PurrWebCheckpointSave(uint* size);
+        [DllImport("__Internal")] static extern int PurrWebCheckpointLoad(byte* data, uint size);
         [DllImport("__Internal")] static extern int PurrWebLocalObject(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint item);
         [DllImport("__Internal")] static extern int PurrWebLocalValue(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern int PurrWebLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
@@ -486,6 +503,8 @@ namespace PurrNet.Simulation.Unity
         public void ReplayEnd(IntPtr embed) => purr_embed_replay_end(embed);
         public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => purr_embed_checkpoint_save(embed, folder, name, said, saidSize);
         public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => purr_embed_checkpoint_go(embed, folder, name, said, saidSize);
+        public byte* CheckpointSaveBytes(IntPtr embed, uint* size, byte* said, uint saidSize) => purr_embed_checkpoint_save_bytes(embed, size, said, saidSize);
+        public byte CheckpointLoadBytes(IntPtr embed, byte* bytes, uint size, byte* said, uint saidSize) => purr_embed_checkpoint_load_bytes(embed, bytes, size, said, saidSize);
         public byte* Log(IntPtr embed, uint* size) => purr_embed_log(embed, size);
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) =>
             purr_embed_view_want(embed, bits, types, bits != null ? bits + ((types + 63) >> 6) : null,
@@ -539,6 +558,8 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern void purr_embed_replay_end(IntPtr embed);
         [DllImport("__Internal")] static extern byte purr_embed_checkpoint_save(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize);
         [DllImport("__Internal")] static extern byte purr_embed_checkpoint_go(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize);
+        [DllImport("__Internal")] static extern byte* purr_embed_checkpoint_save_bytes(IntPtr embed, uint* size, byte* said, uint saidSize);
+        [DllImport("__Internal")] static extern byte purr_embed_checkpoint_load_bytes(IntPtr embed, byte* bytes, uint size, byte* said, uint saidSize);
         [DllImport("__Internal")] static extern byte* purr_embed_log(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern void purr_embed_view_want(IntPtr embed, ulong* bits, uint types, ulong* local, ulong* prefabs, uint prefabCount);
         [DllImport("__Internal")] static extern byte purr_embed_view_again(IntPtr embed);
@@ -626,6 +647,17 @@ namespace PurrNet.Simulation.Unity
         // again from one. What each says is written to `said`, a C string.
         public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => checkpointSaveFn(embed, folder, name, said, saidSize);
         public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => checkpointGoFn(embed, folder, name, said, saidSize);
+        public byte* CheckpointSaveBytes(IntPtr embed, uint* size, byte* said, uint saidSize)
+        {
+            if (checkpointSaveBytesFn == null)
+            {
+                if (size != null) *size = 0;
+                return null;
+            }
+            return checkpointSaveBytesFn(embed, size, said, saidSize);
+        }
+        public byte CheckpointLoadBytes(IntPtr embed, byte* bytes, uint size, byte* said, uint saidSize) =>
+            checkpointLoadBytesFn != null ? checkpointLoadBytesFn(embed, bytes, size, said, saidSize) : (byte)0;
         // purr_embed_log: what the game and its host said since the last call, with an embed or with none
         public byte* Log(IntPtr embed, uint* size) => logFn(embed, size);
         // purr_embed_local_object: one of Unity's own objects into a local field that holds one

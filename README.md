@@ -106,7 +106,7 @@ error that says so: make the prefab, and the next build has it.
 
 ### 5. Play with someone
 
-The package has a small Host and Join menu. In the Package Manager, select **PurrNet Simulation**, open **Samples** and
+The Host and Join sample uses Unity UI. In a minimal Unity 6 project, install **Unity UI** (`com.unity.ugui` 2.0.0) by package name before importing the sample. In the Package Manager, select **PurrNet Simulation**, open **Samples** and
 import **Host and Join**. Drag its `HostAndJoin` scene into the Hierarchy next to your own.
 
 1. Build a player: **File > Build Profiles**, add your scene to the scene list, then **Build**.
@@ -141,8 +141,8 @@ build the player again, or its Join is refused with a sentence that says so.
 - **Which scenes the match plays**: the build's first in a player, the ones you have open in the editor. See
   [Which scenes a match plays](Documentation~/scenes.md) before a game with a menu scene or several levels.
 - **`PurrNet.Simulation` has names `System.IO` and Unity have too** (`Path`, `File`, `Directory`,
-  `Button`). A plain script that uses both writes the one it means in full, or takes it by name
-  (`using Path = System.IO.Path;`).
+  `Button`, `Scene`). A plain script that uses both writes the one it means in full, or takes it by name
+  (`using Path = System.IO.Path;`, `using Scene = UnityEngine.SceneManagement.Scene;`).
 - **Errors say what to write.** A line simulated code can't run is refused in the Console with the fix, often with
   your IDE's quick fix too.
 

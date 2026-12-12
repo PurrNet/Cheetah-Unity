@@ -132,13 +132,37 @@ namespace PurrNet.Simulation
 
         public bool Bool(int value) => Marshal.ReadByte(bytes, at[value]) != 0;
         public byte Byte(int value) => Marshal.ReadByte(bytes, at[value]);
+        public sbyte SByte(int value) => unchecked((sbyte)Marshal.ReadByte(bytes, at[value]));
+        public short Short(int value) => Marshal.ReadInt16(bytes, at[value]);
+        public ushort UShort(int value) => unchecked((ushort)Marshal.ReadInt16(bytes, at[value]));
         public int Int(int value) => Marshal.ReadInt32(bytes, at[value]);
+        public uint UInt(int value) => unchecked((uint)Marshal.ReadInt32(bytes, at[value]));
         public long Long(int value) => Marshal.ReadInt64(bytes, at[value]);
+        public ulong ULong(int value) => unchecked((ulong)Marshal.ReadInt64(bytes, at[value]));
         public float Float(int value) => Real(bytes, at[value]);
         public double Double(int value) => BitConverter.Int64BitsToDouble(Marshal.ReadInt64(bytes, at[value]));
 
         /// <summary>An enum's value, of the width the game stores it in.</summary>
         public long Whole(int value) => IdentityWeave.Integer(bytes, at[value]);
+
+        /// <summary>A simulated object reference carried as an Entity.</summary>
+        public T Identity<T>(int value) where T : SimulatedIdentity
+        {
+            var e = Entity(value);
+            if (e == default) return null;
+            var beside = IdentityHost.Current?.Beside(e);
+            if (beside == null) return null;
+            for (var i = 0; i < beside.Length; i++)
+                if (beside[i] is T found && !found.lost) return found;
+            return null;
+        }
+
+        /// <summary>A custom value struct carried in the event's bytes.</summary>
+        public T Value<T>(int value) where T : struct
+        {
+            var host = IdentityHost.Current;
+            return host == null ? default : host.ReadValue<T>(bytes, at[value]);
+        }
 
         /// <summary>
         /// An asset of a ScriptableObject class of the game's, carried as its data row's number (of the width the

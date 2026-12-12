@@ -1,7 +1,7 @@
 {
   "name": "dev.purrnet.simulation",
   "displayName": "PurrNet Simulation",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "unity": "6000.0",
   "author": {
     "name": "PurrNet Team",
@@ -17,7 +17,7 @@
   "samples": [
     {
       "displayName": "Host and Join",
-      "description": "The smallest menu of a match: a Host button, an address field, a Join button and a Leave button, whose handlers are plain C# calling Session.Open, Session.Join and Session.Leave. A scene to load on top of a game's own.",
+      "description": "Requires Unity UI (com.unity.ugui 2.0.0). A menu with a Host button, an address field, a Join button and a Leave button, whose handlers are plain C# calling Session.Open, Session.Join and Session.Leave. A scene to load on top of a game's own.",
       "path": "Samples~/HostAndJoin"
     },
     {

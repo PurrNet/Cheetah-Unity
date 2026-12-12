@@ -17,6 +17,15 @@ namespace PurrNet.Simulation
     // A handler's event as the server confirmed it, or a query row's binding from the confirmed world.
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Parameter | AttributeTargets.Field)] public sealed class VerifiedAttribute : Attribute { }
 
+    // Runs when the named simulated field changes value: takes (), (T newValue), or (T oldValue, T newValue).
+    // Combine with [Local] (and optionally [Verified]) to run on this machine instead of in the match.
+    [AttributeUsage(AttributeTargets.Method)]
+    public sealed class OnChangedAttribute : Attribute
+    {
+        public string Field { get; }
+        public OnChangedAttribute(string field) => Field = field;
+    }
+
     // A query row's binding as the tick started.
     [AttributeUsage(AttributeTargets.Field)] public sealed class PreviousAttribute : Attribute { }
 
@@ -221,10 +230,14 @@ namespace PurrNet.Simulation
 
     // ---- Parallel loops ----
 
+    // A parallel loop step that mutates a row by ref (e.g. [Local] fields in a [View, Native] query)
+    public delegate void RefAction<T>(ref T value);
+
     public static class Parallel
     {
         // `parallel (var f in fighters) { ... }`
         public static void ForEach<TRow>(Query<TRow> rows, Action<TRow> step) where TRow : struct, IRow { }
+        public static void ForEach<TRow>(Query<TRow> rows, RefAction<TRow> step) where TRow : struct, IRow { }
 
         // `parallel (var i in items by 2 offset o) { ... }`: an element's index
         public static void For<T>(List<T> items, Action<int> step, int by = 1, int offset = 0) { }
@@ -237,8 +250,8 @@ namespace PurrNet.Simulation
     // Parallel loops as a foreach, whose body can change `ref` parameters as a lambda's can't
     public static class ParallelLoops
     {
-        // `foreach (var f in fighters.Parallel())` is `parallel (var f in fighters)`
-        public static IEnumerable<TRow> Parallel<TRow>(this Query<TRow> rows) where TRow : struct, IRow => throw PlainCSharp.Simulated("Query<TRow>.Parallel");
+        // `foreach (var f in fighters.Parallel())` or `foreach (ref var f in fighters.Parallel())` is `parallel (var f in fighters)`
+        public static Query<TRow> Parallel<TRow>(this Query<TRow> rows) where TRow : struct, IRow => throw PlainCSharp.Simulated("Query<TRow>.Parallel");
         // `foreach (var i in items.Parallel(by: 2, offset: o))`: an element's index
         public static IEnumerable<int> Parallel<T>(this List<T> items, int by = 1, int offset = 0) => throw PlainCSharp.Simulated("List<T>.Parallel");
         // `foreach (var at in cells.Parallel(by: new int2(1, 2)))`: a cell's place

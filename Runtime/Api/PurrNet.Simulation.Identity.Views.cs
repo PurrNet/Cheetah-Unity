@@ -28,6 +28,13 @@ namespace PurrNet.Simulation
     public delegate void IdentityHeard<T>(SimulatedIdentity one, T heard);
 
     /// <summary>
+    /// An [OnChanged(nameof(field)), Local] of a simulated class, called for one object with the Changed event's
+    /// old/value bytes: written into the class by the package's post-processor. Not for a game's code.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public delegate void IdentityChanged(SimulatedIdentity one, ref ShownValues values);
+
+    /// <summary>
     /// A static [View], called once a frame with the singletons it takes: written into its class by the package's
     /// post-processor. Not for a game's code.
     /// </summary>
@@ -207,6 +214,20 @@ namespace PurrNet.Simulation
         internal override void Forget() => heard = default;
     }
 
+    internal sealed class IdentityHearingChanged : IdentityHearing
+    {
+        internal string EventName;
+        internal IdentityChanged Calls;
+        int[] at;
+        ShownValues current;
+
+        internal override Type Event => typeof(ShownValues);
+        internal override int Find(IdentityHost host, out uint size) => host.ChangedEventOf(EventName, out size, out at);
+        internal override void Read(IdentityHost host, IntPtr bytes, uint size) => current = new ShownValues(bytes, at);
+        internal override void Call(SimulatedIdentity one) => Calls(one, ref current);
+        internal override void Forget() => current = default;
+    }
+
     public static partial class IdentityWeave
     {
         internal static readonly List<IdentityViewing> Views = new List<IdentityViewing>();
@@ -332,6 +353,20 @@ namespace PurrNet.Simulation
                 if (Hearings[i].Class == type && Hearings[i] is IdentityHearing<T> said && said.Calls.Method == heard.Method) return;
             }
             Hearings.Add(new IdentityHearing<T> { Class = type, Method = method, Verified = verified, Calls = heard });
+            Version++;
+        }
+
+        /// <summary>
+        /// An [OnChanged(nameof(field)), Local] of the simulated class `type`, which the runtime calls as this machine
+        /// hears `Changed&lt;Owner.field&gt;`: as it is first heard, or, `verified`, once the server confirmed its tick.
+        /// </summary>
+        public static void Changed(Type type, string method, string eventName, bool verified, IdentityChanged heard)
+        {
+            for (var i = 0; i < Hearings.Count; i++)
+            {
+                if (Hearings[i].Class == type && Hearings[i] is IdentityHearingChanged said && said.Calls.Method == heard.Method) return;
+            }
+            Hearings.Add(new IdentityHearingChanged { Class = type, Method = method, EventName = eventName, Verified = verified, Calls = heard });
             Version++;
         }
 

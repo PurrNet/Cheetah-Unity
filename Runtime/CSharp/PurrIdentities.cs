@@ -25,6 +25,7 @@ using UnsafeUtility = Unity.Collections.LowLevel.Unsafe.UnsafeUtility;
 
 // The identities project's tests (unity/Identities) start a match the way Play does, from the scene they loaded
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Identities.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Identities.Record")]
 
 namespace PurrNet.Simulation.Unity
 {
@@ -143,6 +144,37 @@ namespace PurrNet.Simulation.Unity
             internal override T Heard<T>(IntPtr bytes, uint size)
             {
                 return Runner != null ? PurrValue<T>.Read(Runner.Schema, (byte*)bytes, size, Runner.HeardPacket, Runner, default) : default;
+            }
+
+            internal override int ChangedEventOf(string eventName, out uint size, out int[] at)
+            {
+                size = 0;
+                at = null;
+                var schema = Runner != null ? Runner.Schema : null;
+                if (schema == null || string.IsNullOrEmpty(eventName)) return -1;
+                var index = schema.TypeIndex(eventName);
+                if (index < 0 || schema.types[index].kind != "event") return -1;
+                var t = schema.types[index];
+                if (t.fields.Length < 2) return -1;
+                var offsets = new int[2];
+                for (var i = 0; i < 2; i++)
+                {
+                    var f = t.fields[i];
+                    if (f.size == 0 || (ulong)f.offset + f.size > t.size || f.offset >= 1u << 24) return -1;
+                    offsets[i] = f.kind == "enum" ? (int)(f.offset | f.size << 24) : (int)f.offset;
+                }
+                size = t.size;
+                at = offsets;
+                return index;
+            }
+
+            internal override T ReadValue<T>(IntPtr bytes, int offset)
+            {
+                if (Runner == null || bytes == IntPtr.Zero) return default;
+                var schema = Runner.Schema;
+                var idx = PurrValue<T>.Index(schema);
+                var sz = idx >= 0 && schema != null ? schema.types[idx].size : 0u;
+                return PurrValue<T>.Read(schema, (byte*)bytes + offset, sz, Runner.HeardPacket, Runner, default);
             }
 
             internal override int TypeNamed(string name, out int size, out string kind)
@@ -490,6 +522,8 @@ namespace PurrNet.Simulation.Unity
             internal int SeenSize = -1, SeenLocalSize = -1, PlacesSize = -1;
             internal PurrEntity[] RowViews = Array.Empty<PurrEntity>();
             internal int RowCount;
+            // Address for comparison only. A complete fill resolved every slot against this section.
+            internal IntPtr RowBase;
             internal bool Moved = true;
             internal int Shown = -1, Listing = -1, Held = -1;
             // A class whose rows are other bytes frame after frame isn't compared for a while (Unchanged): the
@@ -501,10 +535,12 @@ namespace PurrNet.Simulation.Unity
             // changed alone (Rowwise) to find each one's row; `AddedOver` where they were too many to list
             internal readonly List<SimulatedIdentity> Added = new List<SimulatedIdentity>();
             internal bool AddedOver;
+            internal int MatchRest; // Scattered slots: use the general mapping for a few whole fills.
             internal int Wholes; // How many more times it is gone through whole before its rows are told apart again
 
             internal void Forget()
             {
+                RowBase = IntPtr.Zero;
                 SeenSize = SeenLocalSize = PlacesSize = -1;
             }
         }
@@ -1026,6 +1062,7 @@ namespace PurrNet.Simulation.Unity
                 alike &= Kept(ref kept.SeenLocal, ref kept.SeenLocalSize, (byte*)localEntities, localSize);
             }
             var placed = Is(kept.Places, kept.PlacesSize, (byte*)entities, (long)n * 4);
+            if (!still || !placed || kept.Moved || kept.RowBase != (IntPtr)values) kept.RowBase = IntPtr.Zero;
             if (c.FillsHeld)
             {
                 // Looked at where the rest says nothing changed, and where the rows that did are to be told: a class
@@ -1063,6 +1100,10 @@ namespace PurrNet.Simulation.Unity
 
         // Off for the tests' measure to hold a pass by the rows that changed against the whole one
         internal static bool FillsRows = true;
+        internal static bool ReuseRows = true;
+        internal static int ReusedFills;
+        internal static bool MatchSlots = true;
+        internal static int MatchedFills, MatchFallbacks;
 
         // Whether each of the `n` rows is of an entity the object that showed that row's last time shows
         static bool Same(PurrRunner runner, Followed kept, int n, int count, uint* entities)
@@ -1138,7 +1179,7 @@ namespace PurrNet.Simulation.Unity
                 if (kept.Wholes > 0) kept.Wholes--;
                 else if (went == 0) kept.Wholes = 4;
                 Keep(ref kept.Seen, ref kept.SeenSize, values, c.Filling == 0 ? 0 : (long)n * stride);
-                Keep(ref kept.Places, ref kept.PlacesSize, (byte*)entities, (long)n * 4);
+                if (kept.RowBase == IntPtr.Zero) Keep(ref kept.Places, ref kept.PlacesSize, (byte*)entities, (long)n * 4);
                 if (went != 0)
                 {
                     kept.Changing = 0;
@@ -1156,39 +1197,63 @@ namespace PurrNet.Simulation.Unity
             kept.Filled = true;
             kept.Fills++;
             Stored += c.Count;
+            // Rowwise can only refresh the same slots while the packet, views and listing
+            // retain their mapping. Reuse the pointers only inside the current live section.
+            if (ReuseRows && kept.RowBase != IntPtr.Zero)
+            {
+                ReusedFills++;
+                c.Fill();
+                return;
+            }
             kept.Added.Clear();
             kept.AddedOver = false;
             var views = kept.Views;
             var rows = c.Rows;
             var slots = slotOf;
             var byRow = runner.ByRow;
-            for (var i = 0; i < c.Count;)
+            var plain = !c.FillsLocal && !c.FillsOthers && !c.FillsHeld;
+            var breaks = -1;
+            if (kept.MatchRest > 0) kept.MatchRest--;
+            else if (MatchSlots && plain && n >= 64 && n == c.Count)
             {
-                var row = views[i].Row;
-                if ((uint)row >= (uint)count)
+                breaks = MatchRows(c, kept, byRow, n, count, entities, values, stride);
+                if (breaks < 0)
                 {
-                    // Its GameObject went without the runner letting it go (destroyed with its entity, or by a script)
-                    Unlist(c, i, false);
-                    continue;
+                    MatchFallbacks++;
+                    kept.MatchRest = 8;
                 }
-                slots[row] = i;
-                rows[i] = IntPtr.Zero;
-                i++;
             }
-            var listed = (uint)c.Count;
-            for (var r = 0; r < n; r++)
+            if (breaks >= 0) MatchedFills++;
+            else
             {
-                var e = entities[r];
-                if (e >= (uint)count) continue;
-                var view = byRow[e];
-                if (ReferenceEquals(view, null)) continue;
-                var slot = slots[e];
-                if ((uint)slot < listed && ReferenceEquals(views[slot], view)) rows[slot] = (IntPtr)(values + (long)r * stride);
-                else
+                for (var i = 0; i < c.Count;)
                 {
-                    gained.Add((c, view));
-                    // Whatever comes of it (Gain), the class is gone through again the next frame
-                    kept.Forget();
+                    var row = views[i].Row;
+                    if ((uint)row >= (uint)count)
+                    {
+                        // Its GameObject went without the runner letting it go (destroyed with its entity, or by a script)
+                        Unlist(c, i, false);
+                        continue;
+                    }
+                    slots[row] = i;
+                    rows[i] = IntPtr.Zero;
+                    i++;
+                }
+                var listed = (uint)c.Count;
+                for (var r = 0; r < n; r++)
+                {
+                    var e = entities[r];
+                    if (e >= (uint)count) continue;
+                    var view = byRow[e];
+                    if (ReferenceEquals(view, null)) continue;
+                    var slot = slots[e];
+                    if ((uint)slot < listed && ReferenceEquals(views[slot], view)) rows[slot] = (IntPtr)(values + (long)r * stride);
+                    else
+                    {
+                        gained.Add((c, view));
+                        // Whatever comes of it (Gain), the class is gone through again the next frame
+                        kept.Forget();
+                    }
                 }
             }
             // As the lists are now: one taken out above (Unlist) is no change to go through the class again for
@@ -1199,16 +1264,57 @@ namespace PurrNet.Simulation.Unity
             {
                 if (kept.RowViews.Length < n) kept.RowViews = new PurrEntity[System.Math.Max(n, kept.RowViews.Length * 2)];
                 var was = kept.RowViews;
-                for (var r = 0; r < n; r++)
+                if (breaks == 0) Array.Copy(views, was, n);
+                else
                 {
-                    var e = entities[r];
-                    was[r] = e < (uint)count ? byRow[e] : null;
+                    for (var r = 0; r < n; r++)
+                    {
+                        var e = entities[r];
+                        was[r] = e < (uint)count ? byRow[e] : null;
+                    }
                 }
                 for (var r = n; r < kept.RowCount; r++) was[r] = null;
                 kept.RowCount = n;
+                if (n > 0 && plain)
+                    kept.RowBase = (IntPtr)values;
             }
             if (c.FillsLocal) Locals(runner, c, count);
             c.Fill();
+        }
+
+        // A removal can shift a long run by one. Follow consecutive slots and resolve
+        // only the first owner after each break. Stop early on scattered lists.
+        // Return the number of breaks, or -1 to rebuild normally. With n distinct
+        // slots for n rows, no missing component or stale pointer can escape the check.
+        static int MatchRows(IdentityClass c, Followed kept, PurrEntity[] byRow, int n, int count,
+            uint* entities, byte* values, uint stride)
+        {
+            var views = kept.Views;
+            var rows = c.Rows;
+            var breaks = 0;
+            var slot = 0;
+            var step = 1;
+            Array.Clear(rows, 0, n);
+            for (var i = 0; i < n; i++, slot += step)
+            {
+                var e = entities[i];
+                if (e >= (uint)count) return -1;
+                var view = byRow[e];
+                if (ReferenceEquals(view, null)) return -1;
+                if ((uint)slot >= (uint)n || !ReferenceEquals(view, views[slot]))
+                {
+                    if (++breaks > 32) return -1;
+                    var previous = slot - step;
+                    slot = SlotOn(view, c, kept);
+                    if (slot < 0) return -1;
+                    // Unlist swaps the last member into a hole. Consecutive drops
+                    // can leave the end of the packet in reverse slot order.
+                    step = slot == previous - 1 ? -1 : 1;
+                }
+                if (rows[slot] != IntPtr.Zero) return -1;
+                rows[slot] = (IntPtr)(values + (long)i * stride);
+            }
+            return breaks;
         }
 
         // How many instances the frames' passes stored the fields of, a whole class's or the changed rows' (the tests)

@@ -118,6 +118,8 @@ namespace PurrNet.Simulation
         // from a hearing's bytes in the frame's packet.
         internal abstract int EventOf<T>(out uint size);
         internal abstract T Heard<T>(IntPtr bytes, uint size);
+        internal abstract int ChangedEventOf(string eventName, out uint size, out int[] at);
+        internal abstract T ReadValue<T>(IntPtr bytes, int offset) where T : struct;
 
         // The schema's type named `name` (a component's, a command's), -1 for none; its size in bytes and what it is
         // ("component", "command"...)

@@ -34,7 +34,6 @@ namespace PurrNet.Simulation.Unity
         readonly List<PurrEntity> came = new List<PurrEntity>();    // The objects bound to a row by ViewOf this frame
         readonly List<PurrEntity> leaving = new List<PurrEntity>(); // ...and those whose entity the frame hasn't
         readonly List<int> eachWas = new List<int>();
-        bool[] placeHit = Array.Empty<bool>();
         // A carried frame's Transform section against the last frame's: for each row, the row its entity had (-1:
         // none), and for each of the last frame's, the row its entity has (-1: none)
         int[] sectionOld = Array.Empty<int>(), sectionNew = Array.Empty<int>();
@@ -266,6 +265,10 @@ namespace PurrNet.Simulation.Unity
             leaving.Clear();
         }
 
+        static readonly global::Unity.Profiling.ProfilerMarker carryMap = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Map");
+        static readonly global::Unity.Profiling.ProfilerMarker carryJob = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.RemapJob");
+        static readonly global::Unity.Profiling.ProfilerMarker carryKeep = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Keep");
+
         // Places a carried frame's objects: those that came, those under another object than they were, and those
         // whose Transform is not the one their entity had, each row held against the row kept of the same entity.
         // What the last frame placed stays where it is.
@@ -317,20 +320,15 @@ namespace PurrNet.Simulation.Unity
 
             // The Transforms of the rows before the first that differs: the same rows of the same entities, held
             // against each other as a quiet frame's are
+            carryMap.Begin();
             var from = Lower(rowEntities, n, (uint)below);
             var fromWas = Lower(old, nWas, (uint)below);
             if (from != fromWas || (from > 0 && UnsafeUtility.MemCmp(rowEntities, old, (long)from * 4) != 0)) from = fromWas = 0;
             // ...and for each one after, the last frame's row its entity had (`sectionOld`), and where each of those
             // is now (`sectionNew`)
-            if (placeHit.Length < nWas) placeHit = new bool[Math.Max(nWas, placeHit.Length * 2)];
             if (sectionNew.Length < nWas) sectionNew = new int[Math.Max(nWas, sectionNew.Length * 2)];
             if (sectionOld.Length < n) sectionOld = new int[Math.Max(n, sectionOld.Length * 2)];
-            for (var q = 0; q < fromWas; q++) sectionNew[q] = q;
-            for (var q = fromWas; q < nWas; q++)
-            {
-                placeHit[q] = false;
-                sectionNew[q] = -1;
-            }
+            for (var q = fromWas; q < nWas; q++) sectionNew[q] = -1;
             var ko = fromWas;
             for (var k = from; k < n; k++)
             {
@@ -343,12 +341,12 @@ namespace PurrNet.Simulation.Unity
                     if (ko < nWas && old[ko] == (uint)r)
                     {
                         at = ko;
-                        placeHit[ko] = true;
                         sectionNew[ko++] = k;
                     }
                 }
                 sectionOld[k] = at;
             }
+            carryMap.End();
             // By a job where thousands of the objects it holds moved, its array moved to the frame's rows
             // (PurrRunner.Jobs.cs): it holds what the last frame's did but for those whose entity went
             var byJob = false;
@@ -357,18 +355,23 @@ namespace PurrNet.Simulation.Unity
             if (jobValid)
             {
                 jobAdded = 0;
-                JobCarry(count, n, rowEntities, sectionNew, nWas);
+                carryJob.Begin();
+                JobCarry(count, n, rowEntities, sectionNew, nWas, fromWas);
+                carryJob.End();
                 var mine = JobMoved(values, oldValues);
                 if (jobCount >= JobFew && mine >= JobFew + jobCount / 4)
                 {
+                    placeWorkers.Begin();
                     slow = JobRun(values, oldValues, jobRowsWas, mine);
+                    placeWorkers.End();
                     byJob = true;
                 }
             }
+            placeRemaining.Begin();
             // The rows before the first that differs, as a quiet frame's
             if (from > 0)
             {
-                if (byJob) PlaceBut(count, from, rowEntities, oldValues);
+                if (byJob) PlaceBut(count, from, rowEntities, oldValues, keep: !ReuseShiftedRows);
                 else PlaceMoved(count, from, rowEntities, oldValues);
             }
             // ...and each one after, against the row its entity had
@@ -389,14 +392,17 @@ namespace PurrNet.Simulation.Unity
             // An entity that had a Transform and has none now
             for (var q = fromWas; q < nWas; q++)
             {
-                if (placeHit[q]) continue;
+                if (sectionNew[q] >= 0) continue;
                 var i = Now(old[q]);
                 if ((uint)i >= (uint)count) continue;
                 var view = byRow[i];
                 if (view != null) Place(view, i);
             }
+            placeRemaining.End();
+            carryKeep.Begin();
             placingWhole = false;
-            Placed((byte*)rowEntities, size, n, stride);
+            Placed((byte*)rowEntities, size, n, stride, ordered: true);
+            carryKeep.End();
             if (jobValid) JobCarried(n, head, slow);
         }
     }

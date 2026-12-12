@@ -59,7 +59,17 @@ namespace PurrNet.Simulation.Unity
         // packet has the same asks Unity nothing of the object, and one with another Transform writes it without
         // reading what is there (PurrRunner.Place). False until the runner has placed it so, and once it is let go.
         internal bool Placed, PlacedRow;
-        internal bool PosedByAnimator; // A bone of a PurrAnimator above it: PurrAnimatorsShown sets its Transform
+        // A bone of a PurrAnimator above it. This can change without moving the entity in the packet.
+        bool posedByAnimator;
+        internal bool PosedByAnimator
+        {
+            get => posedByAnimator;
+            set
+            {
+                posedByAnimator = value;
+                if (value && JobAt >= 0 && Runner != null) Runner.RecheckJobViews = true;
+            }
+        }
         internal PurrEntity PlacedUnder;
         internal Vector3 PlacedPosition, PlacedSize;
         internal Quaternion PlacedTurn;

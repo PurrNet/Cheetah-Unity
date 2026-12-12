@@ -131,6 +131,22 @@ public class ArenaTests
   plays the scenes open as the runner starts, and the build's first scene isn't loaded unless it's one of them, a
   match the test starts again included.
 
+## Checkpoints and runtime desync checks
+
+On `PurrRunner`, you can verify determinism at runtime and save/restore full simulation snapshots:
+
+```csharp
+runner.SetDesyncCheck(true); // re-simulates each tick and logs any divergence
+
+byte[] checkpoint = runner.SaveCheckpoint(out string said); // `said` is a status message even on success; check `checkpoint != null`
+// ... advance the match and mutate state ...
+bool restored = runner.LoadCheckpoint(checkpoint, out string loadSaid);
+```
+
+- `SetDesyncCheck(true)` verifies that every simulated tick produces bit-identical state on re-execution (0 desyncs expected).
+- `SaveCheckpoint(out string said)` returns a complete deterministic binary snapshot (`byte[]`, non-null on success) and populates `said` with a status/error sentence; `LoadCheckpoint(bytes, out string said)` returns `true` when restored.
+- Note: if your test or editor script imports both `System.IO` and `PurrNet.Simulation`, qualify `System.IO.Path` and `System.IO.Directory` explicitly (or add `using Path = System.IO.Path; using Directory = System.IO.Directory;`).
+
 ## Running them
 
 In the editor: Window > General > Test Runner, PlayMode. From a command line, after the editor has built the game

@@ -45,3 +45,30 @@ game opens or joins a match nothing listens, and the game plays alone as it does
 
 A match is joined only by a build of the same scripts and scenes: after a change, build the player again. A Join
 that is refused says why ([When a Join is refused](refused-join.md)).
+
+## Dedicated servers
+
+Build a standalone headless server executable via **Tools > PurrNet Simulation > Build Server** or in batch mode:
+
+```powershell
+Unity.exe -batchmode -nographics -quit -projectPath <path> `
+  -executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch `
+  -purr-server-out <path/to/server.exe>
+```
+
+Run the server with `--port <n>`, `--anonymous` (allow unauthenticated match create/join for local testing), `--udp-only` (direct UDP without a PurrLay room), and `--frames <n>` (required when `PURR_HIDDEN=1` is set). Pass `--help` to list all server options.
+
+Connect clients to a dedicated server with `--connect 127.0.0.1:<port>/0` (appending `/0` allocates a new match and publishes `<address>/<matchId>` in `runner.Status.room`) or `--connect 127.0.0.1:<port>/<matchId>` to join an existing match. Omitting `/<matchId>` will not complete admission.
+
+## Host migration and state hiding (`Visibility`)
+
+- **Host migration**: enable `[assembly: Settings(hostMigration = true)]` so matches on a room/signaling transport (PurrLay) hand over cleanly if the host leaves. Direct UDP connections (`Session.Connect` / `PurrUdpNetwork`) have no room coordinator and do not migrate.
+- **State hiding (`Visibility` / `Audience`)**: attach the built-in `Visibility` component (`vis.Set<MySecret>(Audience.Only(owner))`, `Visibility.CreateGroup()`, `Events.Shown`, `Events.Hidden`) to keep per-player secrets or chunked entities off non-seeing clients' wire streams — see [State hiding (`Visibility`)](visibility.md). Note that a listen-server host (single-player / editor Play) runs the authoritative server world and sees all entities locally; test wire-level hiding with remote clients or a dedicated server. Because no client holds the whole world in a match that hides state, `Visibility` is mutually exclusive with `hostMigration = true`.
+- **Commands in a visibility match**: `[Command]` runs on the server alone when state hiding is enabled; any local/`[Verified]` events or `View(...)` lambdas emitted on visible or global targets are server-journaled to permitted clients automatically.
+
+## Breakable 3D joints, `[OnChanged]`, checkpoints & live hot reload
+
+- Set `breakForce` / `breakTorque` on `PurrFixedJoint` or `PurrHingeJoint` and listen to `[On<Events.JointBroke>]` in simulated code.
+- **Reactive field handlers (`[OnChanged]`)**: mark a method `[OnChanged(nameof(heat))]` (match-side) or `[OnChanged(nameof(heat)), Local]` / `[OnChanged(nameof(heat)), Local, Verified]` (this machine) with `()`, `(T newValue)`, or `(T oldValue, T newValue)`. The C# analyzer validates the field name and exact signature at compile time.
+- **Checkpoints (`SaveCheckpoint` / `LoadCheckpoint`)**: `PurrRunner.Current.SaveCheckpoint()` captures a deterministic snapshot byte array; `LoadCheckpoint(bytes)` schedules restoration to take effect on the next simulation tick (note: pooled/reused visual GameObjects reset their view state cleanly once that next tick renders).
+- **Live hot reload**: while Play Mode is running, rebuilding the simulation hot-reloads in place (`PurrRunner.BuildsTaken`, `BuildsStartedOver`, `LastBuildSaid`). Note that in Unity, changing C# source files triggers a domain reload; pure `.purr` or native library rebuilds preserve live match state across logic edits and compatible field additions.

@@ -397,7 +397,7 @@ namespace PurrNet.Simulation.CodeGen
                         continue;
                     }
                     var made = new ViewCall { Class = identity.Type, Said = view, Method = method, Event = heardEvent != null ? module.ImportReference(heardEvent) : null };
-                    made.Call = Call(identity.Type, made, view.Heard ? heard++ : views++);
+                    made.Call = Call(identity.Type, made, (view.Heard || view.Changed) ? heard++ : views++);
                     viewCalls.Add(made);
                     changed = true;
                 }
@@ -440,6 +440,10 @@ namespace PurrNet.Simulation.CodeGen
                 if (type == null) return $"the type of `{method.Parameters[i].Name}` can't be found";
                 switch (what)
                 {
+                case "changed_old":
+                case "changed_new":
+                    if (!view.Changed) return $"the record says it takes `{takes}`, which only applies to `[OnChanged]`";
+                    break;
                 case "event":
                     if (i != 0 || type.FullName.Replace('/', '+') != view.Event) return $"it hears `{type.FullName}`, and the record says `{view.Event}`";
                     break;
@@ -485,9 +489,10 @@ namespace PurrNet.Simulation.CodeGen
         {
             var baseType = module.ImportReference(api.GetType(Base));
             // (The assembly's: the registration, another class, takes its address)
-            var call = new MethodDefinition((view.Said.Heard ? HeardPrefix : ViewPrefix) + n, MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, module.TypeSystem.Void);
+            var call = new MethodDefinition(((view.Said.Heard || view.Said.Changed) ? HeardPrefix : ViewPrefix) + n, MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, module.TypeSystem.Void);
             call.Parameters.Add(new ParameterDefinition("one", ParameterAttributes.None, baseType));
             if (view.Said.Heard) call.Parameters.Add(new ParameterDefinition("heard", ParameterAttributes.None, view.Event));
+            else if (view.Said.Changed) call.Parameters.Add(new ParameterDefinition("values", ParameterAttributes.None, new ByReferenceType(module.ImportReference(api.GetType(Space + ".ShownValues")))));
             var il = call.Body.GetILProcessor();
             var end = Instruction.Create(OpCodes.Ret);
             var entity = module.ImportReference(api.GetType(Base).Properties.First(p => p.Name == "entity").GetMethod);
@@ -501,6 +506,11 @@ namespace PurrNet.Simulation.CodeGen
                 handed.Add(local);
                 switch (what)
                 {
+                case "changed_old":
+                case "changed_new":
+                    EmitReadShownValue(il, of, what == "changed_old" ? 0 : 1);
+                    il.Emit(OpCodes.Stloc, local);
+                    break;
                 case "component":
                     // IdentityWeave.TryRead<T>(one.entity, out local), or TryReadVerified, the confirmed world's: where the
                     // entity has none, the method isn't called
@@ -556,6 +566,89 @@ namespace PurrNet.Simulation.CodeGen
             return call;
         }
 
+        void EmitReadShownValue(ILProcessor il, TypeReference of, int slotIndex)
+        {
+            var shownValuesType = api.GetType(Space + ".ShownValues");
+            MethodReference Reader(string name) =>
+                module.ImportReference(shownValuesType.Methods.First(m => m.Name == name && !m.HasGenericParameters && m.Parameters.Count == 1));
+            MethodReference GenericReader(string name, TypeReference arg)
+            {
+                var g = new GenericInstanceMethod(module.ImportReference(shownValuesType.Methods.First(m => m.Name == name && m.HasGenericParameters && m.Parameters.Count == 1)));
+                g.GenericArguments.Add(arg);
+                return g;
+            }
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(slotIndex == 0 ? OpCodes.Ldc_I4_0 : OpCodes.Ldc_I4_1);
+            var resolved = Resolve(of);
+            if (resolved != null && resolved.IsEnum)
+            {
+                il.Emit(OpCodes.Call, Reader("Whole"));
+                var under = resolved.Fields.FirstOrDefault(f => f.Name == "value__")?.FieldType.MetadataType ?? MetadataType.Int32;
+                switch (under)
+                {
+                case MetadataType.SByte: il.Emit(OpCodes.Conv_I1); break;
+                case MetadataType.Byte: il.Emit(OpCodes.Conv_U1); break;
+                case MetadataType.Int16: il.Emit(OpCodes.Conv_I2); break;
+                case MetadataType.UInt16: il.Emit(OpCodes.Conv_U2); break;
+                case MetadataType.UInt32: il.Emit(OpCodes.Conv_U4); break;
+                case MetadataType.Int64:
+                case MetadataType.UInt64: break;
+                default: il.Emit(OpCodes.Conv_I4); break;
+                }
+                return;
+            }
+            switch (of.MetadataType)
+            {
+            case MetadataType.Boolean: il.Emit(OpCodes.Call, Reader("Bool")); return;
+            case MetadataType.Byte: il.Emit(OpCodes.Call, Reader("Byte")); return;
+            case MetadataType.SByte: il.Emit(OpCodes.Call, Reader("SByte")); return;
+            case MetadataType.Int16: il.Emit(OpCodes.Call, Reader("Short")); return;
+            case MetadataType.UInt16: il.Emit(OpCodes.Call, Reader("UShort")); return;
+            case MetadataType.Int32: il.Emit(OpCodes.Call, Reader("Int")); return;
+            case MetadataType.UInt32: il.Emit(OpCodes.Call, Reader("UInt")); return;
+            case MetadataType.Int64: il.Emit(OpCodes.Call, Reader("Long")); return;
+            case MetadataType.UInt64: il.Emit(OpCodes.Call, Reader("ULong")); return;
+            case MetadataType.Single: il.Emit(OpCodes.Call, Reader("Float")); return;
+            case MetadataType.Double: il.Emit(OpCodes.Call, Reader("Double")); return;
+            }
+            switch (of.FullName)
+            {
+            case "UnityEngine.Vector2": il.Emit(OpCodes.Call, Reader("Vector2")); return;
+            case "UnityEngine.Vector3": il.Emit(OpCodes.Call, Reader("Vector3")); return;
+            case "UnityEngine.Vector4": il.Emit(OpCodes.Call, Reader("Vector4")); return;
+            case "UnityEngine.Vector2Int": il.Emit(OpCodes.Call, Reader("Vector2Int")); return;
+            case "UnityEngine.Vector3Int": il.Emit(OpCodes.Call, Reader("Vector3Int")); return;
+            case "UnityEngine.Quaternion": il.Emit(OpCodes.Call, Reader("Quaternion")); return;
+            case "UnityEngine.Color": il.Emit(OpCodes.Call, Reader("Color")); return;
+            case "Unity.Mathematics.float2": il.Emit(OpCodes.Call, Reader("Float2")); return;
+            case "Unity.Mathematics.float3": il.Emit(OpCodes.Call, Reader("Float3")); return;
+            case "Unity.Mathematics.float4": il.Emit(OpCodes.Call, Reader("Float4")); return;
+            case "Unity.Mathematics.int2": il.Emit(OpCodes.Call, Reader("Int2")); return;
+            case "Unity.Mathematics.int3": il.Emit(OpCodes.Call, Reader("Int3")); return;
+            case "Unity.Mathematics.quaternion": il.Emit(OpCodes.Call, Reader("Rotation")); return;
+            case "PurrNet.Simulation.Entity": il.Emit(OpCodes.Call, Reader("Entity")); return;
+            case "PurrNet.PlayerID": il.Emit(OpCodes.Call, Reader("Player")); return;
+            }
+            if (resolved != null && IsIdentity(resolved))
+            {
+                il.Emit(OpCodes.Call, GenericReader("Identity", of));
+                return;
+            }
+            if (resolved != null && IsScriptableObject(resolved))
+            {
+                il.Emit(OpCodes.Call, GenericReader("Row", of));
+                return;
+            }
+            il.Emit(OpCodes.Call, GenericReader("Value", of));
+        }
+
+        static bool IsScriptableObject(TypeDefinition type)
+        {
+            for (var at = type; at != null; at = at.BaseType?.Resolve())
+                if (at.FullName == "UnityEngine.ScriptableObject") return true;
+            return false;
+        }
+
         // The package's components a view is handed: its body, its 2D body, its animator
         static bool OwnComponent(TypeDefinition type) =>
             type.Namespace == Space && (type.Name == "PurrRigidbody" || type.Name == "PurrRigidbody2D" || type.Name == "PurrAnimator");
@@ -590,13 +683,22 @@ namespace PurrNet.Simulation.CodeGen
             {
                 var viewType = api.GetType(Space + ".IdentityView");
                 var heardType = api.GetType(Space + ".IdentityHeard`1");
+                var changedType = api.GetType(Space + ".IdentityChanged");
                 foreach (var view in viewCalls)
                 {
                     il.Emit(OpCodes.Ldtoken, view.Class);
                     il.Emit(OpCodes.Call, typeOf);
                     il.Emit(OpCodes.Ldstr, view.Said.Method);
-                    if (view.Said.Heard) il.Emit(view.Said.Verified ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
-                    TypeReference delegateType = module.ImportReference(viewType);
+                    if (view.Said.Changed)
+                    {
+                        il.Emit(OpCodes.Ldstr, view.Said.Event);
+                        il.Emit(view.Said.Verified ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+                    }
+                    else if (view.Said.Heard)
+                    {
+                        il.Emit(view.Said.Verified ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+                    }
+                    TypeReference delegateType = module.ImportReference(view.Said.Changed ? changedType : viewType);
                     if (view.Said.Heard)
                     {
                         var made = new GenericInstanceType(module.ImportReference(heardType));
@@ -609,8 +711,8 @@ namespace PurrNet.Simulation.CodeGen
                     il.Emit(OpCodes.Ldnull);
                     il.Emit(OpCodes.Ldftn, view.Call);
                     il.Emit(OpCodes.Newobj, constructor);
-                    il.Emit(OpCodes.Call, view.Said.Heard ? Generic("Heard", 4, view.Event) : Api("View", 3));
-                    if (!view.Said.Heard) SayOrder(il, typeOf, view.Class, view.Said.Method, view.Said.Pass, view.Said.After);
+                    il.Emit(OpCodes.Call, view.Said.Changed ? Api("Changed", 5) : view.Said.Heard ? Generic("Heard", 4, view.Event) : Api("View", 3));
+                    if (!view.Said.Heard && !view.Said.Changed) SayOrder(il, typeOf, view.Class, view.Said.Method, view.Said.Pass, view.Said.After);
                 }
             }
             if (staticViewCalls.Count > 0)

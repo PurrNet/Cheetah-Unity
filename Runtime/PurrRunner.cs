@@ -702,7 +702,6 @@ namespace PurrNet.Simulation.Unity
             uint size = 0;
             var bytes = library.Schema(embed, &size);
             Schema = bytes == null || size == 0 ? null : PurrSchema.Parse(Encoding.UTF8.GetString(bytes, (int)size));
-            schemaWarned = false;
             bound = null;
             rows = Array.Empty<int[]>(); // By the schema's types
             rowsAt = Array.Empty<int>();
@@ -1158,6 +1157,55 @@ namespace PurrNet.Simulation.Unity
         // the last Play was stopped in where the developer asked for that (PurrResume)
         internal static Action<PurrRunner> Started;
 
+        /// <summary>Packs the current match world and data layout into in-memory checkpoint bytes, or null if unavailable.</summary>
+        public byte[] SaveCheckpoint() => SaveCheckpoint(out _);
+
+        /// <summary>Packs the current match world and data layout into in-memory checkpoint bytes, or null with a reason in <paramref name="said"/>.</summary>
+        public byte[] SaveCheckpoint(out string said)
+        {
+            said = "no game runs";
+            if (embed == IntPtr.Zero || library == null) return null;
+            const int textSize = 512;
+            var text = stackalloc byte[textSize];
+            text[0] = 0;
+            uint size = 0;
+            var raw = library.CheckpointSaveBytes(embed, &size, text, textSize);
+            var length = 0;
+            while (length < textSize && text[length] != 0) length++;
+            said = Encoding.UTF8.GetString(text, length);
+            if (raw == null || size == 0) return null;
+            var bytes = new byte[size];
+            Marshal.Copy((IntPtr)raw, bytes, 0, (int)size);
+            return bytes;
+        }
+
+        /// <summary>Restores the match from in-memory checkpoint bytes (from <see cref="SaveCheckpoint()"/>), migrating state by name if the data layout changed.</summary>
+        public bool LoadCheckpoint(byte[] bytes) => LoadCheckpoint(bytes, out _);
+
+        /// <summary>Restores the match from in-memory checkpoint bytes, returning false with a reason in <paramref name="said"/> if refused.</summary>
+        public bool LoadCheckpoint(byte[] bytes, out string said)
+        {
+            said = "no game runs";
+            if (embed == IntPtr.Zero || library == null) return false;
+            if (bytes == null || bytes.Length == 0)
+            {
+                said = "checkpoint bytes were empty";
+                return false;
+            }
+            const int textSize = 512;
+            var text = stackalloc byte[textSize];
+            text[0] = 0;
+            byte done;
+            fixed (byte* p = bytes)
+            {
+                done = library.CheckpointLoadBytes(embed, p, (uint)bytes.Length, text, textSize);
+            }
+            var length = 0;
+            while (length < textSize && text[length] != 0) length++;
+            said = Encoding.UTF8.GetString(text, length);
+            return done != 0;
+        }
+
         // The match as a file, `folder`/`name`.checkpoint: the world of the server this machine runs, with its
         // layout, its tick and this machine's player (purr_embed_checkpoint_save). False with why in `said`: no
         // server here, a name that can't be a file's.
@@ -1274,6 +1322,11 @@ namespace PurrNet.Simulation.Unity
         static readonly global::Unity.Profiling.ProfilerMarker showActive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Active");
         static readonly global::Unity.Profiling.ProfilerMarker showLive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Live");
         static readonly global::Unity.Profiling.ProfilerMarker showHear = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Hear");
+        static readonly global::Unity.Profiling.ProfilerMarker timeLate = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Late");
+        static readonly global::Unity.Profiling.ProfilerMarker timeWrite = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Write");
+        static readonly global::Unity.Profiling.ProfilerMarker timeNative = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Native");
+        static readonly global::Unity.Profiling.ProfilerMarker timeRead = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Read");
+        static readonly global::Unity.Profiling.ProfilerMarker timeFill = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Fill");
         static readonly global::Unity.Profiling.ProfilerMarker showShown = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown");
         // ...and, where Unity carries the match's network, its two halves around the game's frame
         static readonly global::Unity.Profiling.ProfilerMarker networkMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Network");
@@ -1344,6 +1397,7 @@ namespace PurrNet.Simulation.Unity
                 Show(false);
                 return;
             }
+            schemaWarned = false;
             if (status.startHeld != 0) OpenWithEditorScenes(); // A start of the frame's, or a build's that started over
             if (mapSeen != MapSerial) FollowMap();
             Bind();
@@ -1475,7 +1529,9 @@ namespace PurrNet.Simulation.Unity
             showHear.End();
             showShown.Begin();
             if (read) ViewsShown?.Invoke(this); // The lines kept true, and the others shown once
+            timeLate.Begin();
             if (read) AfterViews?.Invoke(this); // What they asked of the game for this frame (PurrAnimatorsShown.Late)
+            timeLate.End();
             showShown.End();
             inHearing = heardKept = false;
             settled = read; // (A GameObject destroyed in this very Show said so before here: its entity went)
@@ -1778,16 +1834,26 @@ namespace PurrNet.Simulation.Unity
         internal bool ViewPass(uint pass)
         {
             if (Reading > 0 || embed == IntPtr.Zero) return false;
+            timeWrite.Begin();
             BeforeFrame?.Invoke(this);
             if (inHearing && !heardKept) KeepHeard();
-            if (library.ViewPass(embed, pass) == 0) return false;
+            timeWrite.End();
+            timeNative.Begin();
+            var ran = library.ViewPass(embed, pass);
+            timeNative.End();
+            if (ran == 0) return false;
+            timeRead.Begin();
             written = false; // Written again from the game's local state, what was written since included
             uint size = 0;
             var bytes = library.View(embed, &size);
             packetSerial++;
-            if (!Packet.Read(bytes, size) || Schema == null || Packet.SchemaHash != Schema.Hash) return false;
+            var valid = Packet.Read(bytes, size) && Schema != null && Packet.SchemaHash == Schema.Hash;
+            timeRead.End();
+            if (!valid) return false;
             TakeSent();
+            timeFill.Begin();
             ViewsPlaced?.Invoke(this);
+            timeFill.End();
             return true;
         }
 
@@ -1810,6 +1876,14 @@ namespace PurrNet.Simulation.Unity
         // they're the packet's size.
         void KeepHeard()
         {
+            // Freeze an empty event list too. A later packet must not introduce events
+            // into this hearing, and no event values need the original packet's bytes.
+            if (Packet.HeardCount == 0)
+            {
+                heardCopy.Read(null, 0);
+                heardKept = true;
+                return;
+            }
             var size = Packet.Size;
             var from = Packet.Start;
             if (from == null || size == 0 || size > int.MaxValue) return;
@@ -2486,12 +2560,12 @@ namespace PurrNet.Simulation.Unity
 
         // The frame's Transforms are what every shown object was placed by: kept for the next frame's to be held
         // against (`rows`: the section's `n` rows, each's entity and then the values, `size` bytes)
-        void Placed(byte* rows, long size, int n, uint stride)
+        void Placed(byte* rows, long size, int n, uint stride, bool ordered = false)
         {
             placedKept.Keep(rows, size);
             placedRows = n;
             placedStride = stride;
-            placedOrdered = Ordered((uint*)rows, n);
+            placedOrdered = ordered || Ordered((uint*)rows, n);
             placedWhole = true;
         }
 
@@ -2586,6 +2660,7 @@ namespace PurrNet.Simulation.Unity
         void Place(PurrEntity view, int row, byte* value)
         {
             if (view.PlacedAt == frames) return;
+            if (view.JobAt >= 0) RecheckJobViews = true;
             view.PlacedAt = frames;
             if (placingWhole && view.Collides2D) placedEachFrame.Add(row); // (Its collider's switch is read every frame)
             Physics2DSwitched(view, row); // Its 2D collider as the game's code turned it (PurrRunner.Physics2D.cs)

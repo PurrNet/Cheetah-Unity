@@ -29,6 +29,12 @@ namespace PurrNet.Simulation
 
         /// <summary>The integer chunk coordinate containing <paramref name="position"/>.</summary>
         public static Vector3Int ChunkAt(Vector3 position, float size) => throw PlainCSharp.Simulated("Chunks.ChunkAt");
+
+        /// <summary>Scopes <paramref name="target"/>'s network visibility to <paramref name="chunk"/>'s audience.</summary>
+        public static void Attach(Entity target, Chunk chunk) => throw PlainCSharp.Simulated("Chunks.Attach");
+
+        /// <summary>Scopes <paramref name="target"/>'s network visibility to <paramref name="chunk"/>'s audience.</summary>
+        public static void Attach(SimulatedIdentity target, Chunk chunk) => throw PlainCSharp.Simulated("Chunks.Attach");
     }
 
     /// <summary>A loaded streaming chunk (lowers to <c>Chunks.Chunk</c>).</summary>

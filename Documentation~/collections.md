@@ -95,5 +95,5 @@ Plain C# (`MonoBehaviour` HUDs, `[View]` methods) can read simulated lists of nu
 simulated class references, `ScriptableObject` assets, and structs of them. `List<string>`, `Dictionary<K, V>`, and
 `HashSet<T>` are kept, rolled back, and hashed deterministically by the simulation, but do not live-sync directly to plain
 C# yet — if a HUD or test needs to display their contents (such as an event log, resource counts, or discovered IDs),
-mirror them into a synced `List<int>` or `public string` field (for example `string.Join("\n", eventLog)`) whenever the
+mirror them into a synced `List<int>` or `public string` field (for example building the string with a `StringBuilder` loop) whenever the
 simulation updates them.

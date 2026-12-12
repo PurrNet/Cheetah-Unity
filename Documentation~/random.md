@@ -39,12 +39,12 @@ using SimRandom = PurrNet.Simulation.Builtins.Random;
 
 public class LootChest : SimulatedIdentity
 {
-    public SimRandom rng = SimRandom.CreateFromIndex(1);
+    public SimRandom rng = new SimRandom(1);
 
     [On<Events.EarlySpawned>]
     void Seed()
     {
-        rng = SimRandom.CreateFromIndex((uint)entity.birth);
+        rng = new SimRandom((int)entity.birth);
     }
 }
 ```

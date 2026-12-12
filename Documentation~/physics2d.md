@@ -914,6 +914,18 @@ runs is left undone and reported once in the Console, with the `[Simulate]` meth
 `OnCollisionEnter2D` (or another of the six) on a simulated object runs only as a `Rigidbody2D` of Unity's own touches
 the collider, never for the match's touches.
 
+## Lag compensation (2D Rewind)
+
+To hitscan moving 2D bodies at the shooting player's view time:
+
+1. Enable a rewind history window at assembly level: `[assembly: Settings(maxRewind = 0.5f)]`.
+2. Mark moving target bodies with `rewind = true` on `PurrRigidbody2D` (in the Inspector or in simulated code).
+3. Inside an owned entity's `[Simulate]` or `[Command]` method, ask `PurrPhysics2D.Rewind(ViewTime, out var pastWorld)` and query `pastWorld.Raycast(...)` / `pastWorld.Overlap(...)`. Non-rewind scenery stays solid so shots cannot pass through walls.
+
+Note on caching 2D joints in fields: unlike `PurrRigidbody2D`, a 2D joint (`PurrHingeJoint2D`, etc.) is a child entity reference in simulation state, so fetch it in `[On<Events.EarlySpawned>]` / `[On<Events.Spawned>]` or inside `[Simulate]` (`GetComponent<PurrHingeJoint2D>()`), not in plain `void Awake()`.
+
+Note on standalone `TilemapCollider2D` seams: each tile of an un-composited `TilemapCollider2D` is exported as its own polygon, so a sharp `BoxCollider2D` (`edgeRadius = 0`) sliding flat across tiles can catch on internal tile seams (Box2D ghost-vertex contact). Add a `CompositeCollider2D` on the tilemap, or give sliding bodies a small `edgeRadius`, `CircleCollider2D`, or `CapsuleCollider2D`.
+
 ## Not yet
 
 A collider turned off where its object has another (put it on a child object), tiles changed by code as the game runs,

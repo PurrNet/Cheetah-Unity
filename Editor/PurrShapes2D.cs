@@ -123,11 +123,12 @@ namespace PurrNet.Simulation.Editor
             {
                 if (!found.TryGetValue(id, out var c)) continue; // Gone since the build: the next one names it no more
                 var group = new PhysicsShapeGroup2D();
-                if (c.GetShapes(group) == 0 && c is CompositeCollider2D composite && composite.isActiveAndEnabled)
+                var shapeCount = c.shapeCount > 0 ? c.GetShapes(group) : 0;
+                if (shapeCount == 0 && c is CompositeCollider2D composite && composite.isActiveAndEnabled)
                 {
                     // ...and a composite merges what it names when they change: once more, where it has nothing yet
                     composite.GenerateGeometry();
-                    c.GetShapes(group);
+                    if (composite.shapeCount > 0) composite.GetShapes(group);
                 }
                 try
                 {

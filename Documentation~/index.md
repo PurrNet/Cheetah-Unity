@@ -41,6 +41,7 @@ What your simulated code can use, page by page:
 - [Deterministic random](random.md): `UnityEngine.Random` in simulated code, and per-entity streams.
 - [Coroutines](coroutines.md): `StartCoroutine` / `yield return` and `async PurrTask` / `Wait.Seconds` in the match's time.
 - [Behavior trees](behavior-trees.md): deterministic `BehaviorTree<T>` AI (`Selector`, `Sequence`, `Wait`, `Cooldown`, and `Running` vs `Success` semantics).
+- [Deterministic animation](animator.md): `PurrAnimator` state machines, `AnimationEvent` → `IEvent` clip events, and live bone pose sync.
 - [Pausing and slow motion](time-scale.md): `Match.timeScale = 0;` pauses the match on every machine, and Unity's
   own scale stays this machine's.
 - [C# events between scripts](events.md): `enemy.Died += OnEnemyDied;` and `Died?.Invoke(this);`, inside the
@@ -49,6 +50,11 @@ What your simulated code can use, page by page:
   of particles and sounds, made on each machine once the tick has run.
 - [Collections](collections.md) and [LINQ](linq.md): `List<T>`, `Dictionary<K, V>` and the rest, and
   LINQ on them.
+- [Read-only data assets (`ScriptableObject`)](scriptable-objects.md): baking `ScriptableObject` assets for deterministic reads in simulated code.
+- [Navigation (`Navigation.NavMesh`)](navigation.md): deterministic A* + funnel pathfinding, surface raycasts, and nearest walkable points.
+- [Endless worlds (`Chunks`)](chunks.md): player-scoped chunk streaming, dimensions, `Chunks.Loading`/`Unloading`, and `PurrChunkViewer`.
+- [Procedural geometry (`Geometry.Mesh`)](geometry.md): meshes built in code and live procedural `PurrMeshCollider`s.
+- [State hiding (`Visibility`)](visibility.md): per-player and group-scoped `Audience`, `VisibilityGroup`, `Events.Shown`, and `Events.Hidden`.
 - [Text and numbers](text.md): `ToString("F2")`, `N0`, `00.000` and the rest, written as Unity writes them, the
   same on every machine.
 - [What this machine saved](saved.md): `PlayerPrefs.GetInt("HighScore", 0)` into a `[Local]` field, this

@@ -100,8 +100,12 @@ namespace PurrNet.Simulation.Unity
             };
             PurrRunner.ViewsShown = runner =>
             {
+                timeLines.Begin();
                 Shown(runner);
+                timeLines.End();
+                timeViews.Begin();
                 PurrViews.Shown(runner);
+                timeViews.End();
             };
         }
 
@@ -225,6 +229,9 @@ namespace PurrNet.Simulation.Unity
             timedLeaving += took;
             TimedOnce += took;
         }
+
+        static readonly global::Unity.Profiling.ProfilerMarker timeLines = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Lines");
+        static readonly global::Unity.Profiling.ProfilerMarker timeViews = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Views");
 
         // At the frame's end. First the lines kept true: every one of an object whose fields were stored for its
         // entity the first time, then the ones whose fields changed. Then the lines shown once the frame heard, in

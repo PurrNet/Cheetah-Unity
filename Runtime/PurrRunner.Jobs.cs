@@ -22,6 +22,16 @@ namespace PurrNet.Simulation.Unity
     {
         // Off for the tests' measure to hold the job against the main thread's writes
         internal static bool PlacesByJob = true;
+        // A job member placed through the hierarchy or claimed by an animator may no
+        // longer qualify even if its entity and Transform stayed in the same rows.
+        internal bool RecheckJobViews;
+        internal bool ReuseJobPrefix = true;
+        internal bool ReuseShiftedRows = true;
+        internal bool CheckShiftedRows;
+        internal int CheckedShifts;
+        internal bool KeepInJob = true;
+        internal bool CheckKeptRows;
+        internal int CheckedKeptFrames;
         // How many frames a job wrote objects in, and how many objects the job's array holds now (the tests)
         internal int JobFrames;
         internal int JobHolds => jobValid ? jobCount : 0;
@@ -49,6 +59,9 @@ namespace PurrNet.Simulation.Unity
         int jobStable;                      // The frames placed in a row without going through every object
         int jobNeed = JobSettled, jobBuiltAt, jobUnworthy;
 
+        static readonly global::Unity.Profiling.ProfilerMarker placeWorkers = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Workers");
+        static readonly global::Unity.Profiling.ProfilerMarker placeRemaining = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Remaining");
+
         struct PlaceJob : IJobParallelForTransform
         {
             [NativeDisableUnsafePtrRestriction] public byte* now, then;
@@ -67,6 +80,37 @@ namespace PurrNet.Simulation.Unity
                 if ((!went && !grew) || !transform.isValid) return;
                 if (went) transform.SetLocalPositionAndRotation(*(Vector3*)(value + position), *(Quaternion*)(value + rotation));
                 if (grew) transform.localScale = *(Vector3*)(value + scale);
+            }
+        }
+
+        // Stable, fully covered tables have one writer per row. Keep its previous pose
+        // here while both rows are hot. A carried table may still need that old row elsewhere.
+        struct PoseRow
+        {
+            public Vector3 position;
+            public Quaternion rotation;
+            public Vector3 scale;
+        }
+
+        struct KeepPoseJob : IJobParallelForTransform
+        {
+            [NativeDisableUnsafePtrRestriction] public PoseRow* now, then;
+            [NativeDisableUnsafePtrRestriction] public int* rows;
+
+            public void Execute(int index, TransformAccess transform)
+            {
+                var row = rows[index];
+                var value = now + row;
+                var last = then + row;
+                var went = !Same12((byte*)&value->position, (byte*)&last->position)
+                    || !Same12((byte*)&value->rotation, (byte*)&last->rotation)
+                    || *(uint*)&value->rotation.w != *(uint*)&last->rotation.w;
+                var grew = !Same12((byte*)&value->scale, (byte*)&last->scale);
+                if (!went && !grew) return;
+                *last = *value;
+                if (!transform.isValid) return;
+                if (went) transform.SetLocalPositionAndRotation(value->position, value->rotation);
+                if (grew) transform.localScale = value->scale;
             }
         }
 
@@ -108,9 +152,24 @@ namespace PurrNet.Simulation.Unity
             if (mine < JobFew + jobCount / 4) return false;
 
             jobAdded = 0;
-            var slow = JobRun(placeValues, was, jobRows, mine);
-            // The rows no job writes, and the frame's values kept
-            var missed = PlaceBut(count, n, rowEntities, was);
+            placeWorkers.Begin();
+            var full = jobCount == n && differ == looked;
+            var keep = full && KeepInJob && placeStride == sizeof(PoseRow) && transformPosition == 0
+                && transformRotation == 12 && transformScale == 28;
+            var slow = JobRun(placeValues, was, jobRows, mine, keep);
+            placeWorkers.End();
+            placeRemaining.Begin();
+            // Other layouts still need a bulk copy. Partial coverage can skip stationary groups.
+            var missed = 0;
+            if (!full) missed = PlaceBut(count, n, rowEntities, was);
+            else if (!keep) UnsafeUtility.MemCpy(was, placeValues, (long)n * placeStride);
+            else if (CheckKeptRows)
+            {
+                if (UnsafeUtility.MemCmp(was, placeValues, (long)n * placeStride) != 0)
+                    throw new InvalidOperationException("The job kept different Transform rows from the packet.");
+                CheckedKeptFrames++;
+            }
+            placeRemaining.End();
             if (slow) JobSlowEnd();
             // Objects that could be a job's and weren't put in it (more than a frame puts in): made again
             else if (jobValid && missed > 256 + jobCount / 4) JobEnd(true);
@@ -121,10 +180,14 @@ namespace PurrNet.Simulation.Unity
         // their entities (`then`, by `rowsThen`), `mine` of them estimated to differ. True where it was no faster
         // than the main thread's write three frames in a row: the caller lets the array go, once the rows kept are
         // the frame's (JobSlowEnd)
-        bool JobRun(byte* now, byte* then, int* rowsThen, int mine)
+        bool JobRun(byte* now, byte* then, int* rowsThen, int mine, bool keep = false)
         {
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
-            new PlaceJob
+            if (keep) new KeepPoseJob
+            {
+                now = (PoseRow*)now, then = (PoseRow*)then, rows = jobRows
+            }.Schedule(jobAccess).Complete();
+            else new PlaceJob
             {
                 now = now, then = then, rows = jobRows, rowsThen = rowsThen, stride = placeStride,
                 position = transformPosition, rotation = transformRotation, scale = transformScale,
@@ -150,17 +213,19 @@ namespace PurrNet.Simulation.Unity
         // The objects of rows `0` to `n` of the Transform section that no job writes, each against the row kept of
         // it (`was`), and those rows kept as the frame's; an object that could be a job's is put in the array. How
         // many could and weren't (more than a frame puts in).
-        int PlaceBut(int count, int n, uint* rowEntities, byte* was)
+        int PlaceBut(int count, int n, uint* rowEntities, byte* was, bool keep = true)
         {
             var stride = (long)placeStride;
             var missed = 0;
             for (var from = 0; from < n; from += 64)
             {
+                var word = jobMask[from >> 6];
+                // A carried frame saves the whole section after placement.
+                if (!keep && word == ulong.MaxValue) continue;
                 var rows = Math.Min(64, n - from);
                 var now = placeValues + from * stride;
                 var then = was + from * stride;
                 if (UnsafeUtility.MemCmp(now, then, rows * stride) == 0) continue;
-                var word = jobMask[from >> 6];
                 for (var k = 0; word != ulong.MaxValue && k < rows; k++)
                 {
                     if ((word >> k & 1) != 0) continue;
@@ -173,7 +238,7 @@ namespace PurrNet.Simulation.Unity
                     PlaceRow(view, (int)e, value, then + k * stride);
                     if (JobTakes(view) && view.JobAt < 0 && !JobAdd(view, from + k)) missed++;
                 }
-                Buffer.MemoryCopy(now, then, rows * stride, rows * stride);
+                if (keep) Buffer.MemoryCopy(now, then, rows * stride, rows * stride);
             }
             return missed;
         }
@@ -310,25 +375,45 @@ namespace PurrNet.Simulation.Unity
         // went), and those whose entity went, whose object is another, or which are no longer a job's taken out.
         // `jobRowsWas` keeps the rows they had, for the job to hold the frame's against. The section the array is
         // of is the frame's once the frame's rows are kept (JobCarried).
-        void JobCarry(int count, int n, uint* rowEntities, int[] sectionNew, int nWas)
+        void JobCarry(int count, int n, uint* rowEntities, int[] sectionNew, int nWas, int unchanged)
         {
+            JobMaskFor(n);
+            var reuse = ReuseJobPrefix && !RecheckJobViews ? unchanged : 0;
+            var shifted = ReuseJobPrefix && ReuseShiftedRows && !RecheckJobViews;
+            RecheckJobViews = false;
             for (var at = 0; at < jobCount;)
             {
-                var view = jobViews[at];
                 var was = jobRows[at];
-                var k = (uint)was < (uint)nWas ? sectionNew[was] : -1;
-                var e = k >= 0 ? rowEntities[k] : uint.MaxValue;
-                if (e >= (uint)count || !ReferenceEquals(byRow[e], view) || !JobTakes(view))
+                // Carry verified the same entities and sources, PlaceCarried the same Transform indices.
+                if ((uint)was < (uint)reuse)
+                {
+                    jobRowsWas[at++] = was;
+                    jobMask[was >> 6] |= 1UL << (was & 63);
+                    continue;
+                }
+                var k = was;
+                if ((uint)was >= (uint)unchanged) k = (uint)was < (uint)nWas ? sectionNew[was] : -1;
+                // sectionNew follows the same rowWas mapping that carried the object.
+                // A new binding in a carried row already forced PlaceAll.
+                if (k >= 0 && (!shifted || CheckShiftedRows))
+                {
+                    var view = jobViews[at];
+                    var e = rowEntities[k];
+                    var eligible = e < (uint)count && ReferenceEquals(byRow[e], view) && JobTakes(view);
+                    if (shifted && !eligible) throw new InvalidOperationException("Carried Transform row no longer belongs to its job member.");
+                    if (!eligible) k = -1;
+                    if (shifted && was != k) CheckedShifts++;
+                }
+                if (k < 0)
                 {
                     JobDropAt(at); // (The last one, not looked at yet, takes its place)
                     continue;
                 }
                 jobRowsWas[at] = was;
                 jobRows[at] = k;
+                jobMask[k >> 6] |= 1UL << (k & 63);
                 at++;
             }
-            JobMaskFor(n);
-            for (var at = 0; at < jobCount; at++) jobMask[jobRows[at] >> 6] |= 1UL << (jobRows[at] & 63);
         }
 
         // ...and once the frame's rows are kept: the array is of them, or let go where it holds too few or was no

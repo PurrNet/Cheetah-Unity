@@ -12,7 +12,8 @@ namespace PurrNet.Simulation.CodeGen
         {
             public string Method;  // The C# method
             public bool Heard;     // An [On<T>, Local], called as this machine hears its event; else a [View], every frame
-            public string Event;   // ...its event, as metadata names it (Arena.Hit, PurrNet.Simulation.PlayerJoined)
+            public bool Changed;   // An [OnChanged(nameof(field)), Local], called as this machine hears Changed<Owner.field>
+            public string Event;   // ...its event, as metadata names it (Arena.Hit, PurrNet.Simulation.PlayerJoined, or Changed<Owner.field>)
             public bool Verified;  // ...heard once the server confirmed the tick
             // What each parameter is handed, in order: "event", "component" (a struct the entity has), "singleton",
             // "identity" (another class on its object), "own" (its PurrRigidbody, PurrRigidbody2D or PurrAnimator),
@@ -37,13 +38,13 @@ namespace PurrNet.Simulation.CodeGen
                 var kind = Text(view, "kind");
                 var found = new View
                 {
-                    Method = Text(view, "method"), Heard = kind == "heard", Event = Text(view, "event"),
+                    Method = Text(view, "method"), Heard = kind == "heard", Changed = kind == "changed", Event = Text(view, "event"),
                     Verified = view.TryGetValue("verified", out var verified) && verified is bool yes && yes, Line = Whole(view, "line"),
                     Pass = Whole(view, "pass"),
                 };
                 foreach (var a in List(view, "after")) if (a is string name) found.After.Add(name);
-                if (found.Method == null || (kind != "heard" && kind != "view") || (found.Heard && found.Event == null))
-                    throw new System.FormatException($"the identities file says a view of `{identity.Class}` with no method, or of the kind `{kind}`, where this package knows `view` and `heard` (an event with it)");
+                if (found.Method == null || (kind != "heard" && kind != "changed" && kind != "view") || ((found.Heard || found.Changed) && found.Event == null))
+                    throw new System.FormatException($"the identities file says a view of `{identity.Class}` with no method, or of the kind `{kind}`, where this package knows `view`, `heard` and `changed` (an event with it)");
                 foreach (var takes in List(view, "takes"))
                 {
                     if (takes is string what) found.Takes.Add(what);

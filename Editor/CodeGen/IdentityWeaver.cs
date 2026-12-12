@@ -708,7 +708,7 @@ namespace PurrNet.Simulation.CodeGen
                     || m.Name.StartsWith("PurrPlay", StringComparison.Ordinal) || m.Name.StartsWith("PurrShow", StringComparison.Ordinal);
             }
 
-            void Walk(MethodDefinition root, HashSet<MethodDefinition> into)
+            void Walk(MethodDefinition root, HashSet<MethodDefinition> into, bool allowNested = false)
             {
                 var stack = new Stack<MethodDefinition>();
                 stack.Push(root);
@@ -723,7 +723,10 @@ namespace PurrNet.Simulation.CodeGen
                         {
                             var def = mr.Resolve();
                             if (def == null || def.Module != module || lowered.Contains(def)) continue;
-                            if (def.DeclaringType != null && def.DeclaringType.IsClass && Simulated(def.DeclaringType) && into.Add(def))
+                            bool onSim = def.DeclaringType != null && def.DeclaringType.IsClass && Simulated(def.DeclaringType);
+                            bool onSimClosure = allowNested && def.DeclaringType != null && def.DeclaringType.IsNested
+                                && def.DeclaringType.DeclaringType != null && Simulated(def.DeclaringType.DeclaringType);
+                            if ((onSim || onSimClosure) && into.Add(def))
                                 stack.Push(def);
                         }
                     }
@@ -731,11 +734,18 @@ namespace PurrNet.Simulation.CodeGen
             }
 
             foreach (var m in lowered.ToList()) Walk(m, simCalled);
+            // BehaviorTree<T> static field initializers live in .cctor and reference leaf lambdas in compiler-generated <>c closures.
+            foreach (var m in allMethods)
+            {
+                if (m.Name == ".cctor" && m.DeclaringType != null && Simulated(m.DeclaringType)
+                    && m.DeclaringType.Fields.Any(f => f.IsStatic && f.FieldType.Name.StartsWith("BehaviorTree`", StringComparison.Ordinal)))
+                    Walk(m, simCalled, allowNested: true);
+            }
             foreach (var m in allMethods)
                 if (IsPlainRoot(m)) Walk(m, plainCalled);
 
             foreach (var m in simCalled)
-                if (!plainCalled.Contains(m) && !IsPlainRoot(m))
+                if (!plainCalled.Contains(m) && !IsPlainRoot(m) && m.DeclaringType != null && Simulated(m.DeclaringType))
                     lowered.Add(m);
         }
 

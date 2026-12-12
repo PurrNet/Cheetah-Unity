@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("PurrNet.Simulation.Transports")]
 // The identities project's tests (unity/Identities) count what a frame makes and read what the runner keeps
 [assembly: InternalsVisibleTo("Identities.Tests")]
+[assembly: InternalsVisibleTo("Identities.Record")]
 [assembly: InternalsVisibleTo("Identities.EditorTests")]
 // The physics project's tests (unity/Physics) read the runner's tick and what UnityOnlyPhysics counts
 [assembly: InternalsVisibleTo("Physics.Tests")]

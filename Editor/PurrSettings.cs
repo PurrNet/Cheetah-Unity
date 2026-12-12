@@ -17,6 +17,25 @@ namespace PurrNet.Simulation.Editor
     {
         // The environment variable that names the command, before the setting: a run that sets it means that purr
         public const string CommandVariable = "PURR_COMMAND";
+        public const string FallbackCommandVariable = "PURR";
+
+        static string EnvCommand(out string varName)
+        {
+            var named = Environment.GetEnvironmentVariable(CommandVariable);
+            if (!string.IsNullOrEmpty(named))
+            {
+                varName = CommandVariable;
+                return named;
+            }
+            named = Environment.GetEnvironmentVariable(FallbackCommandVariable);
+            if (!string.IsNullOrEmpty(named))
+            {
+                varName = FallbackCommandVariable;
+                return named;
+            }
+            varName = CommandVariable;
+            return null;
+        }
 
         [Tooltip("The purr command that builds the game: its path, or empty for the package's own.")]
         public string command = "";
@@ -79,18 +98,18 @@ namespace PurrNet.Simulation.Editor
         static string ExecutableName => Application.platform == RuntimePlatform.WindowsEditor ? "purr.exe" : "purr";
 
         /// <summary>Whether the environment or the project's settings name a purr: the package's own isn't used then.</summary>
-        public static bool NamesOne => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(CommandVariable)) || !string.IsNullOrEmpty(instance.command);
+        public static bool NamesOne => !string.IsNullOrEmpty(EnvCommand(out _)) || !string.IsNullOrEmpty(instance.command);
 
         // The purr command to run, or null with `where` saying what to do about it. `where` says which of the four
         // named it otherwise.
         public static string Find(out string where)
         {
-            var named = Environment.GetEnvironmentVariable(CommandVariable);
+            var named = EnvCommand(out var envVar);
             if (!string.IsNullOrEmpty(named))
             {
-                where = $"the environment variable {CommandVariable}";
-                if (File.Exists(named)) return Fits(Path.GetFullPath(named), ref where, $"unset {CommandVariable}");
-                where = $"The environment variable {CommandVariable} names {named}, which isn't a file: set it to the purr command's path, or unset it to use Project Settings > PurrNet Simulation";
+                where = $"the environment variable {envVar}";
+                if (File.Exists(named)) return Fits(Path.GetFullPath(named), ref where, $"unset {envVar}");
+                where = $"The environment variable {envVar} names {named}, which isn't a file: set it to the purr command's path, or unset it to use Project Settings > PurrNet Simulation";
                 return null;
             }
             named = instance.command;

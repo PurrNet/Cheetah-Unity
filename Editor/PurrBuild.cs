@@ -229,8 +229,8 @@ namespace PurrNet.Simulation.Editor
             PurrToolchain.Wait(); // The package's own purr, where it is still being fetched (PurrToolchain)
             Finish(true);
             PurrUnsaved.Write(); // The scenes as the editor shows them (PurrUnsaved)
-            if (Start()) Finish();
-            if (PurrMeshes.Owed && Start()) Finish(); // ...with the meshes it named that weren't exported (PurrMeshes)
+            if (Start()) Finish(deferIfOwed: true);
+            for (int pass = 0; pass < 3 && PurrMeshes.Owed && Start(); pass++) Finish(deferIfOwed: pass < 2); // ...with the meshes/animators it named that weren't exported (PurrMeshes)
             TakeGenerated();
             return !HasErrors;
         }
@@ -387,8 +387,8 @@ namespace PurrNet.Simulation.Editor
             Unsaved();
             PurrUnsaved.SayPrefabMode();
             Finish(Outdated);
-            if (Stale() && Start()) Finish();
-            if (PurrMeshes.Owed && Start()) Finish();
+            if (Stale() && Start()) Finish(deferIfOwed: true);
+            for (int pass = 0; pass < 3 && PurrMeshes.Owed && Start(); pass++) Finish(deferIfOwed: pass < 2);
         }
 
         // What a build is of, in a few bytes: purr itself, and what the compile wrote of the game's C# (by what it
@@ -604,7 +604,7 @@ namespace PurrNet.Simulation.Editor
         // Waits for the build going on to end, and says how it went. False where none was going on. `unsaid`: another
         // follows at once, of the project as it is now, and says how the game is: this one's messages would be in the
         // Console twice, so it's waited for alone (purr builds a project one build at a time) and still owed.
-        static bool Finish(bool unsaid = false)
+        static bool Finish(bool unsaid = false, bool deferIfOwed = false)
         {
             if (!Building) return false;
             var logPath = runningLog;
@@ -670,19 +670,19 @@ namespace PurrNet.Simulation.Editor
             task = -1;
             var generated = GeneratedStamp() != generatedBefore;
             if (generated) SessionState.SetBool(RefreshKey, true);
-            if (!unsaid) Ended(building, lines, code);
-            if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
-            {
-                if (code == 0) PurrRunner.CheckBuild();
-                EndedInPlay(generated);
-            }
-            // A mesh of a MeshCollider the build named and found no export of is exported now, and the game built once
-            // more with it: at once where a build is waited for (Now, Play), and otherwise as a change is (PurrMeshes).
-            // Only re-check when wanted.txt actually changed during this build.
+            // A mesh of a MeshCollider or an AnimatorController the build named and found no export of is exported now,
+            // and the game built once more with it: at once where a build is waited for (Now, Play), and otherwise as a
+            // change is (PurrMeshes). Only re-check when wanted.txt actually changed during this build.
             if (!unsaid && WantedStamp() != wantedBefore)
             {
                 PurrMeshes.AfterBuild();
                 if (PurrMeshes.Owed) Changed(true);
+            }
+            if (!unsaid && !(deferIfOwed && PurrMeshes.Owed)) Ended(building, lines, code);
+            if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
+            {
+                if (code == 0) PurrRunner.CheckBuild();
+                EndedInPlay(generated);
             }
             return true;
         }
