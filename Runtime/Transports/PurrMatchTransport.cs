@@ -18,7 +18,24 @@ namespace PurrNet.Simulation.Unity
     [AddComponentMenu("PurrNet Simulation/Match Transport")]
     [DisallowMultipleComponent]
     public unsafe class PurrMatchTransport : MonoBehaviour, IPurrNetwork
+#if UNITY_EDITOR
+        , IPlayLink
+#endif
     {
+#if UNITY_EDITOR
+        void IPlayLink.Peers(List<uint> peers)
+        {
+            var all = net.connections;
+            for (var i = 0; i < all.Count; i++) peers.Add((uint)all[i].connectionId);
+        }
+
+        void IPlayLink.Send(uint peer, byte[] packet)
+        {
+            var data = new ByteData(packet, 0, packet.Length);
+            if (doing == PurrNetworkAsk.Host) net.SendToClient(new Connection((int)peer), data, Channel.ReliableOrdered);
+            else if (doing == PurrNetworkAsk.Join) net.SendToServer(data, Channel.ReliableOrdered);
+        }
+#endif
         [Tooltip("The PurrNet transport the game's matches go on. Empty: the one on this GameObject")]
         public GenericTransport transport;
 
@@ -613,6 +630,9 @@ namespace PurrNet.Simulation.Unity
         {
             if (doing == PurrNetworkAsk.Idle || asServer != (doing == PurrNetworkAsk.Host)) return;
             var length = data.length;
+#if UNITY_EDITOR
+            if (PlayLink.Take(this, asServer ? (uint)from.connectionId : 0, asServer, data.data, data.offset, length)) return;
+#endif
             if (length <= 0 || length > Longest)
             {
                 Dropped++; // No session's: as a network drops one

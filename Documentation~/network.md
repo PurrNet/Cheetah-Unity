@@ -69,6 +69,31 @@ Connect clients to a dedicated server with `--connect 127.0.0.1:<port>/0` (appen
 ## Breakable 3D joints, `[OnChanged]`, checkpoints & live hot reload
 
 - Set `breakForce` / `breakTorque` on `PurrFixedJoint` or `PurrHingeJoint` and listen to `[On<Events.JointBroke>]` in simulated code.
-- **Reactive field handlers (`[OnChanged]`)**: mark a method `[OnChanged(nameof(heat))]` (match-side) or `[OnChanged(nameof(heat)), Local]` / `[OnChanged(nameof(heat)), Local, Verified]` (this machine) with `()`, `(T newValue)`, or `(T oldValue, T newValue)`. The C# analyzer validates the field name and exact signature at compile time.
+- **Reactive field handlers (`[OnChanged]`)**: mark a method `[OnChanged(nameof(heat))]` (match-side) or `[OnChanged(nameof(heat)), Local]` / `[OnChanged(nameof(heat)), Local, Verified]` (this machine) with `()`, `(T newValue)`, or `(T oldValue, T newValue)`. The C# analyzer validates the field name and exact signature at compile time. A static field is watched by a static method: [below](#watching-a-static-field).
 - **Checkpoints (`SaveCheckpoint` / `LoadCheckpoint`)**: `PurrRunner.Current.SaveCheckpoint()` captures a deterministic snapshot byte array; `LoadCheckpoint(bytes)` schedules restoration to take effect on the next simulation tick (note: pooled/reused visual GameObjects reset their view state cleanly once that next tick renders).
 - **Live hot reload**: while Play Mode is running, rebuilding the simulation hot-reloads in place (`PurrRunner.BuildsTaken`, `BuildsStartedOver`, `LastBuildSaid`). Note that in Unity, changing C# source files triggers a domain reload; pure `.purr` or native library rebuilds preserve live match state across logic edits and compatible field additions.
+
+### Watching a static field
+
+A static field of a simulated class is one value for the whole match. A static `[OnChanged]` method watches it, with the same three signatures:
+
+```csharp
+public class Convoy : SimulatedIdentity
+{
+    public static int scrap;          // the match's: every machine has the same
+    [Local] public static int shown;  // this machine's own
+
+    [OnChanged(nameof(scrap))]
+    static void ScrapMatch(int now)
+    {
+        if (now >= 10) scrap = 0;
+    }
+
+    [OnChanged(nameof(scrap)), Local]
+    static void ScrapHere(int now) => shown = now;
+}
+```
+
+- The method is static exactly where the field is: a mix is an error that says which to change (PCS0555).
+- **An instance `[OnChanged, Local]` method is this machine's C#**, on the object that shows the entity: it plays its `AudioSource`, sets its `Animator`, calls any script.
+- **A static `[OnChanged, Local]` method has no object**, so it is compiled with the simulation's code and reaches no Unity object (PCS0510). It changes `[Local]` static fields, as above. For a sound, a HUD or a log, read the static field in a `[View]` method.

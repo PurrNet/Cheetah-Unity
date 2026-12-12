@@ -63,6 +63,50 @@ For an object with a dynamic `PurrRigidbody`, clear its velocities and move `rb.
     rb.linearVelocity = Vector3.zero;
     rb.angularVelocity = Vector3.zero;
     rb.position = home;
-    entity.Snap();
+    entity.Snap(); // shown there in the next frame, never at the old place first
 }
 ```
+
+In a method that calls `entity.Snap()`, what you write to `rb.position` or `rb.rotation` is the object's `transform`
+too, at that line: no `transform.position = home;` beside it. Elsewhere the `transform` follows the body as the
+physics next steps, so an object moved without a `Snap` glides there.
+
+## Putting an object under another
+
+`transform.SetParent` works in simulated code as it does in Unity, for an object of the scene, a part of a prefab or
+one the match spawned. Unity's hierarchy follows: the GameObject is under the new parent's on every machine, moves
+with it, and is off while it is off.
+
+```csharp
+public class Hand : SimulatedIdentity
+{
+    public Crate held;
+
+    [Command, WithOwnership]
+    public void Take(Crate crate)
+    {
+        if (crate == null || held != null) return;
+        held = crate;
+        crate.transform.SetParent(transform, false);          // under the hand...
+        crate.transform.localPosition = new Vector3(0, 1, 1); // ...here
+    }
+
+    [Command, WithOwnership]
+    public void Drop()
+    {
+        if (held == null) return;
+        held.transform.SetParent(null); // stays where it is in the world
+        held = null;
+    }
+}
+```
+
+- **`SetParent(parent)` keeps the object's place in the world**, and **`SetParent(parent, false)` keeps its local
+  place**, as in Unity. `transform.parent = parent` is the first.
+- **The parent changes as the tick ends.** Code later in the same tick still finds the object under its old parent.
+- **To set a local place with the parent, write `SetParent(parent, false)` first.** After `SetParent(parent)` the
+  local place is worked out from the world's as the tick ends, which would undo a `localPosition` or `localRotation`
+  written after it, so that is an error (PCS0589) at the `SetParent`.
+- **Put back under the parent it had in the scene or the prefab**, the object is back where it was in Unity's
+  hierarchy, under the same plain GameObjects and among the same siblings. So is one the match lets go of.
+- **Destroying a parent destroys what is under it.** Call `SetParent(null)` first for what should stay.

@@ -680,7 +680,11 @@ namespace PurrNet.Simulation.Unity
                     game = library.Game,
                     pack = library.Pack,
                     packSize = (UIntPtr)library.PackSize,
+#if UNITY_EDITOR
+                    libraryDir = Str(PlayLink.Open?.Invoke(this) ?? PurrLibrary.BuildFolder),
+#else
                     libraryDir = library.Game != IntPtr.Zero ? IntPtr.Zero : Str(PurrLibrary.BuildFolder),
+#endif
                     projectKey = string.IsNullOrEmpty(key) ? IntPtr.Zero : Str(key),
                     startHeld = (byte)(holdsStarts ? 1 : 0), // For the editor's scenes (OpenWithEditorScenes)
                 };
@@ -1012,6 +1016,7 @@ namespace PurrNet.Simulation.Unity
             }
             UnityEngine.SceneManagement.SceneManager.sceneLoaded -= SceneLoaded;
             UnityEngine.SceneManagement.SceneManager.sceneUnloaded -= SceneUnloaded;
+            AllHome();
             foreach (var byId in new[] { shown, shownLocal })
             {
                 foreach (var view in byId.Values)
@@ -2297,10 +2302,29 @@ namespace PurrNet.Simulation.Unity
             if (view.Authored)
             {
                 view.gameObject.SetActive(false);
-                Home(view);
-                ViewUnbound?.Invoke(view);
+                var instance = view.HomeInstance;
+                if (ComeHome(view, false))
+                {
+                    Home(view);
+                    ViewUnbound?.Invoke(view);
+                }
+                else
+                {
+                    strays.Remove(view);
+                    ViewDestroyed?.Invoke(view);
+                    Destroy(view.gameObject);
+                }
+                if (instance != null) PartCame(instance);
                 return;
             }
+            if (PartsAway(view)) return; // Let go once they're back (PurrRunner.Parents.cs)
+            LetGo(view);
+        }
+
+        // ...one made from a prefab, with every part of its instance in it
+        void LetGo(PurrEntity view)
+        {
+            homesIn.Remove(view.transform);
             var from = view.MadeFrom;
             if (from != null && Spawner != null)
             {
@@ -2409,7 +2433,7 @@ namespace PurrNet.Simulation.Unity
             if (a.scene)
             {
                 // A scene's own GameObject, where the scene is open
-                found = PurrUnityMap.FindInScene(SceneOf(row, asset), path);
+                found = FoundInScene(SceneOf(row, asset), path);
             }
             else if (node == 0)
             {
@@ -2432,7 +2456,7 @@ namespace PurrNet.Simulation.Unity
                     at = Packet.Entity(up);
                     if (!SourceOf(up, out var upAsset, out var upNode) || upAsset != asset || upNode != 0) continue;
                     var instance = ViewOf(up);
-                    found = instance != null ? PurrUnityMap.Find(instance.transform, path) : null;
+                    found = instance != null ? FoundIn(instance.transform, path) : null;
                     break;
                 }
             }
@@ -2483,8 +2507,10 @@ namespace PurrNet.Simulation.Unity
         // Purr's Transform, where the entity has one: its local placement under its parent's GameObject. An entity
         // with none is never written: its GameObject stays where its prefab or its scene put it under its Unity
         // parent, and moves with an ancestor that has one through Unity's own hierarchy.
-        // A GameObject of Unity's scene or prefab instance stays where it is in Unity's hierarchy: its placement is
-        // Purr's under its parent entity's, through the GameObjects between them. Its parent is placed first.
+        // A GameObject of Unity's scene or prefab instance stays where its file has it in Unity's hierarchy while its
+        // entity is under the parent its file gave it: its placement is Purr's under its parent entity's, through the
+        // GameObjects between them. Once the match gives it another parent it is that one's child in Unity too, and is
+        // back where its file has it as the match puts it back (PurrRunner.Parents.cs). Its parent is placed first.
         void Place(PurrEntity view, int row)
         {
             if (view.PlacedAt == frames) return;
@@ -2720,7 +2746,12 @@ namespace PurrNet.Simulation.Unity
             var under = parent != null ? parent.transform : null;
             var moved = view.transform;
             var above = moved.parent;
-            if (!view.Authored && above != under)
+            if (view.Authored)
+            {
+                Reparent(view, moved, over, parent, value != null);
+                above = moved.parent;
+            }
+            else if (above != under)
             {
                 moved.SetParent(under, false);
                 above = moved.parent;
@@ -3094,7 +3125,9 @@ namespace PurrNet.Simulation.Unity
         {
             foreach (var view in byId.Values)
             {
-                if (view != null && !view.Authored && view.transform.parent == null && view.gameObject.scene == from)
+                // (A part of a prefab's instance the match put at the top is the match's alone, as the instance is)
+                if (view != null && (!view.Authored || !ReferenceEquals(view.HomeInstance, null)) && view.transform.parent == null
+                    && view.gameObject.scene == from)
                 {
                     UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(view.gameObject, to);
                 }
@@ -3145,6 +3178,7 @@ namespace PurrNet.Simulation.Unity
         void SceneUnloaded(UnityEngine.SceneManagement.Scene scene)
         {
             scenesStarted.Remove(scene);
+            homesOf.Remove(scene);
             scenesLeft.RemoveAll(left => left.scene == scene); // Another unloaded it: a scene loaded alone, say
             if (sceneUnloads.Remove(scene)) return;
             foreach (var pair in sceneOf)

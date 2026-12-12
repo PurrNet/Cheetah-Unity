@@ -23,6 +23,33 @@ namespace PurrNet.Simulation.Unity
             public string path;
             public bool scene;
             public string[] nodes;
+
+            [NonSerialized] int[] above;
+
+            // The node an entity of `node` is under as the bake writes it: the nearest above it in its file that is a
+            // node too, 0 (the prefab's root, or the scene's own entity) where no other is. -1 for node 0 and for none.
+            internal int Above(int node)
+            {
+                if (nodes == null || (uint)node >= (uint)nodes.Length) return -1;
+                if (above == null)
+                {
+                    var of = new Dictionary<string, int>(nodes.Length, StringComparer.Ordinal);
+                    for (var i = 0; i < nodes.Length; i++) of[nodes[i]] = i;
+                    var found = new int[nodes.Length];
+                    for (var i = 0; i < nodes.Length; i++)
+                    {
+                        found[i] = i == 0 ? -1 : 0;
+                        for (var path = Outer(nodes[i]); path.Length > 0; path = Outer(path))
+                        {
+                            if (!of.TryGetValue(path, out var at)) continue;
+                            found[i] = at;
+                            break;
+                        }
+                    }
+                    above = found;
+                }
+                return above[node];
+            }
         }
 
         public Asset[] assets = Array.Empty<Asset>();
@@ -187,17 +214,75 @@ namespace PurrNet.Simulation.Unity
                         if (root.name == name) nth++;
                     }
                 }
-                var part = new System.Text.StringBuilder(name.Length + 4);
-                foreach (var c in name)
-                {
-                    if (c == '/' || c == '#' || c == '\\') part.Append('\\');
-                    part.Append(c);
-                }
-                if (nth > 0) part.Append('#').Append(nth);
-                parts.Add(part.ToString());
+                parts.Add(Part(name, nth));
             }
             parts.Reverse();
             return string.Join("/", parts);
+        }
+
+        // Every GameObject under `top` (a prefab's instance; null: the scene whose roots are `roots`), by the path Find
+        // or FindInScene finds it by
+        internal static Dictionary<string, Transform> Paths(Transform top, List<GameObject> roots)
+        {
+            var found = new Dictionary<string, Transform>(StringComparer.Ordinal);
+            var level = new List<Transform>();
+            if (top != null)
+            {
+                found[""] = top;
+                for (var i = 0; i < top.childCount; i++) level.Add(top.GetChild(i));
+            }
+            else
+            {
+                foreach (var root in roots) level.Add(root.transform);
+            }
+            var left = new Stack<(string path, List<Transform> children)>();
+            left.Push(("", level));
+            var named = new Dictionary<string, int>(StringComparer.Ordinal); // How many of a name came among these siblings
+            while (left.Count > 0)
+            {
+                var (path, children) = left.Pop();
+                named.Clear();
+                foreach (var child in children)
+                {
+                    var name = child.name;
+                    named.TryGetValue(name, out var nth);
+                    named[name] = nth + 1;
+                    var at = path.Length > 0 ? path + "/" + Part(name, nth) : Part(name, nth);
+                    found[at] = child;
+                    if (child.childCount == 0) continue;
+                    var under = new List<Transform>(child.childCount);
+                    for (var i = 0; i < child.childCount; i++) under.Add(child.GetChild(i));
+                    left.Push((at, under));
+                }
+            }
+            return found;
+        }
+
+        // A name as a path has it: escaped, and which of its name among its siblings it is, from the second on
+        static string Part(string name, int nth)
+        {
+            var part = new System.Text.StringBuilder(name.Length + 4);
+            foreach (var c in name)
+            {
+                if (c == '/' || c == '#' || c == '\\') part.Append('\\');
+                part.Append(c);
+            }
+            if (nth > 0) part.Append('#').Append(nth);
+            return part.ToString();
+        }
+
+        // A path without its last part: "" for one of one part. A '/' is a name's own where an odd number of '\'
+        // comes before it.
+        static string Outer(string path)
+        {
+            for (var i = path.Length - 1; i > 0; i--)
+            {
+                if (path[i] != '/') continue;
+                var escapes = 0;
+                while (escapes < i && path[i - 1 - escapes] == '\\') escapes++;
+                if (escapes % 2 == 0) return path.Substring(0, i);
+            }
+            return "";
         }
 
         static Transform Child(Transform parent, string part)

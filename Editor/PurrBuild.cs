@@ -85,6 +85,7 @@ namespace PurrNet.Simulation.Editor
             // the new domain adopts it via SessionState (notes/speed/editor-cost.md).
             AssemblyReloadEvents.beforeAssemblyReload += Detach;
             EditorApplication.quitting += Kill;
+            WatchLibraries();
             EditorApplication.update += Update;
             EditorApplication.playModeStateChanged += BeforePlay;
             // A compile that loads nothing afterwards (the scripts' reload is put off while the game plays, by
@@ -208,7 +209,7 @@ namespace PurrNet.Simulation.Editor
         {
             due = true;
             dueAt = 0;
-            if (!Building && EditorApplication.isPlaying && !leavingPlay && PurrSettings.instance.buildWhilePlaying
+            if (!Building && EditorApplication.isPlaying && !leavingPlay && !PurrRemotePlay.HoldBuild && PurrSettings.instance.buildWhilePlaying
                 && !EditorApplication.isUpdating && !unityCompiles && !PurrToolchain.Coming() && !PurrLive.Compiling)
             {
                 due = false;
@@ -260,11 +261,137 @@ namespace PurrNet.Simulation.Editor
             PurrRunner.MapSerial++;
         }
 
+        // Unity may wait for focus before importing an external save. Let the usual build debounce
+        // run while the programmer stays in the IDE. Only the editor thread may touch Unity's API.
+        static readonly Dictionary<string, FileSystemWatcher> libraries = new Dictionary<string, FileSystemWatcher>();
+        static readonly List<string> missingLibraries = new List<string>();
+        static double retryLibrariesAt;
+        static int libraryChanged;
+        const string Dependencies = "Library/Purr/shared-deps.json";
+
+        [Serializable]
+        sealed class PackageFolders
+        {
+            public string[] folders = Array.Empty<string>();
+        }
+
+        static void WatchLibraries()
+        {
+            RefreshWatches();
+            AssemblyReloadEvents.beforeAssemblyReload += StopWatching;
+            EditorApplication.quitting += StopWatching;
+        }
+
+        // purr resolves the graph, including transitive dependencies outside Assets. Update the
+        // watches even on a failed check so saving the fix wakes the editor up again.
+        static void RefreshWatches()
+        {
+            var assets = Application.dataPath.TrimEnd('/') + "/";
+            var roots = new HashSet<string> { assets };
+            try
+            {
+                var deps = Path.Combine(PurrSettings.ProjectFolder, Dependencies);
+                if (File.Exists(deps))
+                {
+                    var json = "{\"folders\":" + File.ReadAllText(deps) + "}";
+                    foreach (var dir in JsonUtility.FromJson<PackageFolders>(json).folders ?? Array.Empty<string>())
+                    {
+                        if (string.IsNullOrEmpty(dir)) continue;
+                        var root = dir.Replace('\\', '/').TrimEnd('/') + "/";
+                        if (!root.StartsWith(assets, StringComparison.Ordinal)) roots.Add(root);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                // A build can be replacing the list during domain reload. Keep the existing watches until it finishes.
+                if (libraries.Count != 0) return;
+            }
+
+            missingLibraries.Clear();
+            foreach (var dir in roots)
+                if (dir != assets && !Directory.Exists(dir)) missingLibraries.Add(dir);
+            roots.ExceptWith(missingLibraries);
+            var stale = new List<string>();
+            foreach (var item in libraries)
+                if (!roots.Contains(item.Key)) stale.Add(item.Key);
+            foreach (var dir in stale)
+            {
+                libraries[dir].Dispose();
+                libraries.Remove(dir);
+            }
+            foreach (var dir in roots)
+            {
+                if (libraries.ContainsKey(dir)) continue;
+                FileSystemWatcher watcher = null;
+                try
+                {
+                    watcher = new FileSystemWatcher(dir)
+                    {
+                        IncludeSubdirectories = true,
+                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite
+                    };
+                    watcher.Changed += LibraryChanged;
+                    watcher.Created += LibraryChanged;
+                    watcher.Deleted += LibraryChanged;
+                    watcher.Renamed += LibraryChanged;
+                    watcher.Error += WatchFailed;
+                    watcher.EnableRaisingEvents = true;
+                    libraries.Add(dir, watcher);
+                }
+                catch (Exception e) when (e is IOException || e is NotSupportedException || e is UnauthorizedAccessException || e is ArgumentException)
+                {
+                    watcher?.Dispose();
+                    if (dir != assets)
+                        Debug.LogWarning($"Purr: can't watch {dir} for package changes. Use Build now after editing it. {e.Message}");
+                }
+            }
+        }
+
+        static void StopWatching()
+        {
+            foreach (var watcher in libraries.Values) watcher.Dispose();
+            libraries.Clear();
+        }
+
+        static bool LibrarySource(string path) => path != null &&
+            (path.EndsWith(".purr", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(Path.GetFileName(path), "purr.packages", StringComparison.OrdinalIgnoreCase));
+
+        static void LibraryChanged(object sender, FileSystemEventArgs change)
+        {
+            if (LibrarySource(change.Name) || (change is RenamedEventArgs moved && LibrarySource(moved.OldName)))
+                System.Threading.Interlocked.CompareExchange(ref libraryChanged, 1, 0);
+        }
+
+        // A buffer overflow drops an unknown set of edits. Invalidate once and reattach the watchers.
+        static void WatchFailed(object sender, ErrorEventArgs error)
+        {
+            System.Threading.Interlocked.Exchange(ref libraryChanged, 2);
+        }
+
         static void Update()
         {
+            var changed = System.Threading.Interlocked.Exchange(ref libraryChanged, 0);
+            if (changed == 2)
+            {
+                StopWatching();
+                RefreshWatches();
+            }
+            // A manifest may arrive before the referenced checkout. Only poll these absent roots.
+            if (missingLibraries.Count > 0 && EditorApplication.timeSinceStartup >= retryLibrariesAt)
+            {
+                retryLibrariesAt = EditorApplication.timeSinceStartup + 1;
+                if (missingLibraries.Exists(Directory.Exists))
+                {
+                    RefreshWatches();
+                    changed = 1;
+                }
+            }
+            if (changed != 0) Changed();
             if (EditorApplication.isPlaying)
             {
-                FollowMap();
+                if (!PurrRemotePlay.Active) FollowMap(); // Shared Play keeps the opening layout and scene map.
                 if (!leavingPlay)
                 {
                     HoldScripts();
@@ -286,7 +413,7 @@ namespace PurrNet.Simulation.Editor
             {
                 // The game plays: what changed is built as it would be outside Play, and the match takes the build
                 // in. Nothing else is done here until Play ends: the C# purr wrote is Unity's to compile then.
-                if (leavingPlay || !PurrSettings.instance.buildWhilePlaying) return;
+                if (leavingPlay || PurrRemotePlay.HoldBuild || !PurrSettings.instance.buildWhilePlaying) return;
                 // A script that changed is lowered first (PurrLive), where Unity leaves its compile for Play's end
                 if (PurrLive.Update()) return;
                 if (!due || EditorApplication.timeSinceStartup - dueAt < 0.05) return;
@@ -561,7 +688,7 @@ namespace PurrNet.Simulation.Editor
                 // From the project's folder, so what purr says names the project's files as Unity does (Assets/...).
                 // A batch run (a build server's, a test's) holds the project to the files of the Inspector's listeners
                 // it has, where the editor writes them again (--batch, notes/unity.md, The Inspector's listeners).
-                Arguments = "unity Assets -o Library/Purr --assets Assets --once" + (Application.isBatchMode && !AsEditor ? " --batch" : ""),
+                Arguments = "unity Assets -o Library/Purr --assets Assets --once --bindings-deps " + Dependencies + (Application.isBatchMode && !AsEditor ? " --batch" : ""),
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -668,6 +795,7 @@ namespace PurrNet.Simulation.Editor
                 Progress.Remove(task);
             }
             task = -1;
+            RefreshWatches();
             var generated = GeneratedStamp() != generatedBefore;
             if (generated) SessionState.SetBool(RefreshKey, true);
             // A mesh of a MeshCollider or an AnimatorController the build named and found no export of is exported now,
@@ -681,7 +809,7 @@ namespace PurrNet.Simulation.Editor
             if (!unsaid && !(deferIfOwed && PurrMeshes.Owed)) Ended(building, lines, code);
             if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
             {
-                if (code == 0) PurrRunner.CheckBuild();
+                if (code == 0) PurrRemotePlay.Built();
                 EndedInPlay(generated);
             }
             return true;

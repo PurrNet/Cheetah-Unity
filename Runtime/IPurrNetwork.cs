@@ -1,5 +1,28 @@
 namespace PurrNet.Simulation.Unity
 {
+#if UNITY_EDITOR
+    // The editor owns pairing, builds and the lifetime of a private watch folder. Only the transport knows
+    // the sender of a datagram and how to send a reliable reply to that same peer.
+    internal interface IPlayLink
+    {
+        void Send(uint peer, byte[] packet);
+        void Peers(System.Collections.Generic.List<uint> peers);
+    }
+
+    internal static class PlayLink
+    {
+        internal static System.Func<PurrRunner, string> Open;
+        internal static System.Action<IPlayLink, uint, bool, byte[], int, int> Receive;
+        internal const uint Magic = 0x31524c50;
+        internal static bool Take(IPlayLink link, uint peer, bool server, byte[] bytes, int at, int size)
+        {
+            if (Receive == null || size < 4 || System.BitConverter.ToUInt32(bytes, at) != Magic) return false;
+            Receive(link, peer, server, bytes, at, size);
+            return true;
+        }
+    }
+#endif
+
     // What carries the game's matches in the place of Purr's own rooms and ports: Unity's side of purr/embed.h's
     // "The match's network from the other program". With one, Session.Open() opens the match on it and
     // Session.Join(text) joins through it; Session.Connect is as it was.

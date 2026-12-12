@@ -58,7 +58,27 @@ namespace PurrNet.Simulation.Unity
     /// </para>
     /// </summary>
     public unsafe partial class PurrManagerNetwork : IPurrNetwork, IPurrNetworkStart, IPurrNetworkScenes, IPurrNetworkPlayers
+#if UNITY_EDITOR
+        , IPlayLink
+#endif
     {
+#if UNITY_EDITOR
+        void IPlayLink.Peers(List<uint> peers)
+        {
+            // The server can hear its own join before its local client has an ID.
+            foreach (var player in manager.players)
+                if (!player.isBot && !(manager.isClient && player == manager.localPlayer))
+                    peers.Add((uint)player.id.value);
+        }
+
+        void IPlayLink.Send(uint peer, byte[] packet)
+        {
+            var data = new PurrMatchDatagram { bytes = packet, size = packet.Length };
+            if (doing == PurrNetworkAsk.Host && players.Contains(peer))
+                manager.Send(new PlayerID(peer, false), data, Channel.ReliableOrdered);
+            else if (doing == PurrNetworkAsk.Join) manager.SendToServer(data, Channel.ReliableOrdered);
+        }
+#endif
         // What others join the match by, where the game asks (Session.room): PurrNet's connection, which has no
         // address of the match's own
         public const string Place = "purrnet";
@@ -968,6 +988,9 @@ namespace PurrNet.Simulation.Unity
         // A record of the frame's batch: [u32 peer][u32 size][the datagram, padded to 4 bytes]
         void Take(uint peer, ref PurrMatchDatagram data)
         {
+#if UNITY_EDITOR
+            if (PlayLink.Take(this, peer, doing == PurrNetworkAsk.Host, data.bytes, data.at, data.size)) return;
+#endif
             if (data.bytes == null || data.size <= 0 || data.size > Longest)
             {
                 Dropped++;

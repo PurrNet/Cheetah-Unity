@@ -39,7 +39,8 @@ namespace PurrNet.Simulation.Unity
         // this assembly doesn't know: PurrIdentities sets it and reads it), null for an object with none
         [NonSerialized] internal object Identities;
         // A GameObject of a scene, or inside a prefab's instance, that an entity of its UnityEngine.Source shows through:
-        // hidden while its entity's gone, rather than destroyed, and placed where it is in Unity's hierarchy
+        // hidden while its entity's gone, rather than destroyed, and left where its file has it in Unity's hierarchy until
+        // the match gives its entity another parent (PurrRunner.Parents.cs)
         internal bool Authored;
         // What it was made for, which a rollback giving the handle to another entity changes: the entity's spawn
         // (0: not known), its UnityEngine.Source (-1: none), and the prefab it's an instance of (null: a scene's)
@@ -54,6 +55,14 @@ namespace PurrNet.Simulation.Unity
         internal bool Moved;
         internal Vector3 HomeAt, HomeSize;
         internal Quaternion HomeTurn;
+        // An Authored object the match put under another parent than its file's (PurrRunner.Parents.cs), and where its
+        // file has it in Unity's hierarchy: its parent there (none, where HomeTop says it was at the top of HomeScene),
+        // its place among that one's children, and the prefab's instance it is a part of (null for a scene's object).
+        // [NonSerialized]: a copy of the object, made by a script's Instantiate, is nobody's stray
+        [NonSerialized] internal bool Strayed, HomeTop;
+        [NonSerialized] internal Transform HomeParent, HomeInstance;
+        [NonSerialized] internal int HomePlace;
+        [NonSerialized] internal UnityEngine.SceneManagement.Scene HomeScene;
         // Where the runner last put the GameObject for its entity, as a child of its parent entity's object (or at the
         // root): under which entity's object, whether its entity had a Transform, and that Transform. A frame whose
         // packet has the same asks Unity nothing of the object, and one with another Transform writes it without

@@ -147,6 +147,75 @@ bool restored = runner.LoadCheckpoint(checkpoint, out string loadSaid);
 - `SaveCheckpoint(out string said)` returns a complete deterministic binary snapshot (`byte[]`, non-null on success) and populates `said` with a status/error sentence; `LoadCheckpoint(bytes, out string said)` returns `true` when restored.
 - Note: if your test or editor script imports both `System.IO` and `PurrNet.Simulation`, qualify `System.IO.Path` and `System.IO.Directory` explicitly (or add `using Path = System.IO.Path; using Directory = System.IO.Directory;`).
 
+## Recording, replaying and going back in time
+
+On the machine that runs the match, the runner can record every tick, show an earlier one again, and replay a
+recording while it checks that each tick comes out the same. The editor's window for it is **Window > Purr > Time
+Travel**; a test does the same through `PurrRunner`:
+
+```csharp
+[UnityTest]
+public IEnumerator TheMatchReplaysTheSame()
+{
+    yield return new WaitForSeconds(2);                  // play something
+
+    Assert.IsTrue(runner.Pause(), runner.Travel.Why);
+    byte[] recording = runner.Recording();               // the match from its start, null with nothing recorded
+    uint last = runner.Travel.last;
+    Assert.IsTrue(runner.ShowTick(last));
+    ulong played = runner.Travel.hash;                   // the world after the last tick
+
+    Assert.IsTrue(runner.Replay(recording), runner.Travel.Refused);
+    Assert.IsTrue(runner.ShowTick(runner.Travel.last));  // every tick up to it is made again and checked
+    yield return null;
+    Assert.AreEqual(0u, runner.Travel.differs, "the first tick that came out otherwise");
+    Assert.AreEqual(0u, runner.Travel.unreadable, "the first tick this build couldn't replay");
+    Assert.AreEqual(runner.Travel.last, runner.Travel.checkedTo);
+    Assert.AreEqual(played, runner.Travel.hash);
+
+    runner.EndReplay();                                  // back to the match, paused where it was
+    runner.Resume();
+}
+```
+
+What is kept is set on the runner:
+
+- **`timeTravel`**: `PurrTimeTravel.Editor` (what a new runner has), `EditorAndPlayers` (built players too, so a
+  tester's recording comes with a bug report) or `Off`.
+- **`keepSeconds`** (10): how many seconds of the latest ticks show at once. Earlier ones are made again from the
+  recording's start, which takes longer.
+- **`KeepTicks()`** applies the two after you change them while the match runs. A match that wasn't recorded is
+  recorded from then on.
+
+| Call | What it does |
+|---|---|
+| `Pause()`, `Resume()` | stops the match at its latest tick, and lets it go on. While a recording shows: stops and plays it |
+| `Step()` | one tick on |
+| `ShowTick(tick)` | shows the world after `tick` ticks, from `Travel.first` to `Travel.last` |
+| `ContinueFromHere()` | the match goes on from the tick shown, and the ticks after it are gone |
+| `Recording()`, `SaveRecording(path)` | the match's recording as bytes, or written to a `.purrrec` file |
+| `Replay(bytes)`, `ReplayFile(path)` | shows a recording from its first tick, paused; the match waits |
+| `EndReplay()` | back to the match, paused where it was |
+
+Each but `Recording()` and `EndReplay()` returns `false` when it can't be done. `Travel.Why` says why the match can't
+pause, and `Travel.Refused` why the last recording wasn't taken.
+
+`runner.Travel` (a `PurrTravel`) says where it is, as of the last call or frame:
+
+| Field | What it is |
+|---|---|
+| `state` | `Off` (nothing is kept), `None` (no match it can pause), `Live`, `Paused` or `Replay` |
+| `first`, `last`, `shown` | the first and last tick that show, and the one shown |
+| `kept` | the first tick that shows at once |
+| `hash` | the hash of the world shown: the same on every machine for the same tick |
+| `checkedTo` | replaying: how many ticks were made again and checked |
+| `differs` | ...the first tick whose world wasn't the recording's, 0 for none. `expected` and `got` are its two hashes |
+| `unreadable` | ...the first tick this build couldn't replay, 0 for none |
+| `otherBuild` | the recording is from a build with other simulation code (1) or other data (2, whose ticks aren't checked) |
+
+With players of other machines in the match, pausing stops only what this machine shows: the match goes on behind it
+(`background` is 1), and `Resume()` shows its latest tick.
+
 ## Running them
 
 In the editor: Window > General > Test Runner, PlayMode. From a command line, after the editor has built the game
