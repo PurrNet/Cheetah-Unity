@@ -74,8 +74,15 @@ namespace PurrNet.Simulation.Unity
             // The simulated classes on the GameObject showing the entity, as Tell left them there
             internal override SimulatedIdentity[] Beside(Entity entity)
             {
+                ViewObject(entity, out var beside);
+                return beside;
+            }
+
+            internal override global::UnityEngine.Component ViewObject(Entity entity, out SimulatedIdentity[] beside)
+            {
                 var view = Runner != null ? Runner.ShownAs(entity.birth, entity.lineage) : null;
-                return ReferenceEquals(view, null) ? null : view.Identities as SimulatedIdentity[];
+                beside = ReferenceEquals(view, null) ? null : view.Identities as SimulatedIdentity[];
+                return view;
             }
 
             // A component that is a struct of the game's, read as PurrEntity.Get<T> reads it

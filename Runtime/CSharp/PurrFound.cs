@@ -45,6 +45,8 @@ namespace PurrNet.Simulation.Unity
 
     sealed unsafe class PurrFoundOf<T> : global::PurrNet.Simulation.FoundReader<T>
     {
+        static readonly bool StructRows = typeof(T).IsValueType;
+        PurrSchema viewSchema;
         PurrRunner runner;
         int serial = -1; // The packet the pointers are into (PurrRunner.PacketSerial)
         int type = -1, local = -1;
@@ -61,7 +63,15 @@ namespace PurrNet.Simulation.Unity
         {
             runner = with;
             var schema = with.Schema;
-            type = PurrValue<T>.Index(schema);
+            // A static view with just a Unity wrapper iterates the matching component's
+            // entity handles. The weaver gets each wrapper from its shown object (OwnAt).
+            if (StructRows)
+                type = PurrValue<T>.Index(schema);
+            else if (schema != viewSchema)
+            {
+                viewSchema = schema;
+                type = ViewType(schema);
+            }
             if (type < 0)
             {
                 serial = -1;
@@ -69,10 +79,21 @@ namespace PurrNet.Simulation.Unity
                 return 0;
             }
             size = schema.types[type].size;
-            local = PurrValue<T>.LocalIndex(schema);
+            local = StructRows ? PurrValue<T>.LocalIndex(schema) : -1;
             localSize = local >= 0 ? schema.types[local].size : 0;
             Point(with);
             return count;
+        }
+
+        static int ViewType(PurrSchema schema)
+        {
+            switch (typeof(T).Name)
+            {
+                case "PurrRigidbody": return schema.TypeIndex("Box3D.Body");
+                case "PurrRigidbody2D": return schema.TypeIndex("Box2D.Body");
+                case "PurrAnimator": return schema.TypeIndex("Animator.Animated");
+                default: return -1;
+            }
         }
 
         void Point(PurrRunner with)

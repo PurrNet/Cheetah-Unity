@@ -218,6 +218,13 @@ namespace PurrNet.Simulation
                 throw new InvalidOperationException(
                     $"FindAll<{typeof(T).Name}>() finds the entities that have a component: {typeof(T).Name} is no component (a struct that implements IComponent).");
             }
+            return ViewRows<T>();
+        }
+
+        // A woven static view can also iterate the entities of a body or animator. It reads
+        // only the handles, never a row as a Unity object. Public FindAll still requires a struct.
+        internal static Found<T> ViewRows<T>()
+        {
             var rows = Rows;
             if (rows == null) return default;
             var reader = rows.Find<T>(out var count, out var frame);

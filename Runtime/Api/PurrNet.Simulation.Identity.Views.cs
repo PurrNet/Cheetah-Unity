@@ -70,7 +70,7 @@ namespace PurrNet.Simulation
 
         internal override void Begin()
         {
-            found = FoundRows.Of<T>();
+            found = FoundRows.ViewRows<T>();
             at = 0;
         }
 
@@ -246,7 +246,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>A static [View] of the class `type` that runs for each entity with the component `T` its filters keep.</summary>
-        public static void StaticViewOver<T>(Type type, string method, IdentityStaticEach each) where T : struct =>
+        public static void StaticViewOver<T>(Type type, string method, IdentityStaticEach each) =>
             StaticEach(type, method, each, typeof(T), new IdentityFound<T>());
 
         /// <summary>...for each entity the server confirmed with the component `T`, its components all [Verified].</summary>
@@ -319,11 +319,13 @@ namespace PurrNet.Simulation
         {
             if (ReferenceEquals(one, null))
             {
-                var beside = IdentityHost.Current?.Beside(entity);
-                if (beside == null) return null;
-                for (var i = 0; i < beside.Length && ReferenceEquals(one, null); i++)
-                    if (!ReferenceEquals(beside[i], null) && !beside[i].lost) one = beside[i];
-                if (ReferenceEquals(one, null)) return null;
+                var host = IdentityHost.Current;
+                if (host == null) return null;
+                var view = host.ViewObject(entity, out var beside);
+                if (beside != null)
+                    for (var i = 0; i < beside.Length; i++)
+                        if (!ReferenceEquals(beside[i], null) && !beside[i].lost) return Own<T>(beside[i]);
+                return ReferenceEquals(view, null) ? null : view.GetComponent<T>();
             }
             return Own<T>(one);
         }

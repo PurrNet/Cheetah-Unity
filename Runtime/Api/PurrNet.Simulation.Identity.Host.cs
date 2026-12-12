@@ -96,6 +96,13 @@ namespace PurrNet.Simulation
         // The simulated classes on the GameObject that shows `entity` this frame: null where none shows it
         internal abstract SimulatedIdentity[] Beside(Entity entity);
 
+        // A static view can select a body on a GameObject without a SimulatedIdentity.
+        internal virtual global::UnityEngine.Component ViewObject(Entity entity, out SimulatedIdentity[] beside)
+        {
+            beside = Beside(entity);
+            return null;
+        }
+
         // The player PurrNet has at a place of the match (PurrNet's server for none), and a PurrNet player's place in
         // the match (0 for none): what plain C# reads of a simulated PlayerID, and what it hands the match
         internal abstract PlayerID Player(uint place);

@@ -268,7 +268,7 @@ namespace PurrNet.Simulation.Editor
                 PurrBuild.Changed();
             }
             EditorGUI.BeginChangeCheck(); // What the simulation takes of an object, which builds nothing (PurrObjectHintsGUI)
-            settings.hintInInspector = EditorGUILayout.Toggle(new GUIContent("Hint in the Inspector", "A blue S marks simulated components. A gray S means the simulation left something out. Hover over the S for details."), settings.hintInInspector);
+            settings.hintInInspector = EditorGUILayout.Toggle(new GUIContent("Hint in the Inspector", "A blue S marks simulated components. A gray S marks omissions."), settings.hintInInspector);
             settings.hintInHierarchy = EditorGUILayout.Toggle(new GUIContent("Mark in the Hierarchy", "A small mark at the right of an object's row in the Hierarchy where it becomes an entity of the match, amber where something on it is not taken; its tooltip says what."), settings.hintInHierarchy);
             if (EditorGUI.EndChangeCheck())
             {

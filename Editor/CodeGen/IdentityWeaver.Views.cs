@@ -135,6 +135,7 @@ namespace PurrNet.Simulation.CodeGen
                     int Find(string what) => view.Takes.FindIndex(t => t == what || t == "in " + what);
                     var identity = Find("identity");
                     var component = Find("component");
+                    var own = Find("own");
                     var confirmedOnly = view.Takes.FindIndex(t => Taken(t).Verified && Taken(t).What == "component");
                     var with = Filters(method, "WithAttribute");
                     // ...and where it takes components [Verified] alone, the confirmed world's rows of the first
@@ -142,7 +143,8 @@ namespace PurrNet.Simulation.CodeGen
                     var over = identity >= 0 ? Bare(method.Parameters[identity].ParameterType)
                         : component >= 0 ? Bare(method.Parameters[component].ParameterType)
                         : made.OverVerified ? Bare(method.Parameters[confirmedOnly].ParameterType)
-                        : with.FirstOrDefault(w => IsIdentity(Resolve(w))) ?? with.FirstOrDefault();
+                        : with.FirstOrDefault(w => IsIdentity(Resolve(w))) ?? with.FirstOrDefault()
+                            ?? (own >= 0 ? Bare(method.Parameters[own].ParameterType) : null);
                     if (over == null)
                     {
                         Say(true, method, null, $"{type.Name}.{view.Method} runs for each entity, and names no component, simulated class or [With] to go through: compile the scripts again (right-click a script of {module.Assembly.Name.Name} > Reimport)");

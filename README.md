@@ -154,7 +154,7 @@ build the player again, or its Join is refused with a sentence that says so.
 - **What only this machine shows**: animations, sounds, particles and UI belong outside the match. Put them in a
   `[View]` method, which runs every frame on this machine, or in `View(() => animator.SetTrigger("Hit"));` inside a
   simulated method ([What only this machine shows](Documentation~/views.md)).
-- **Inspector**. Look for an **S** on [component headers](Documentation~/hints.md). Hover for details.
+- **Inspector**. Look for an **S** on [component headers](Documentation~/hints.md).
   In Play, open **Window > PurrNet Simulation > World** to see the selected entity's fields.
 - **Physics**: your colliders are the match's as you made them. A body the match moves is a `PurrRigidbody` (Add
   Component > PurrNet Simulation > Purr Rigidbody; in 2D, `PurrRigidbody2D`), with the fields and members of Unity's

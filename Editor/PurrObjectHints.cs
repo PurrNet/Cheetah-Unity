@@ -33,7 +33,6 @@ namespace PurrNet.Simulation.Editor
     public sealed class PurrHintRow
     {
         internal Component source; // The actual header, even with repeated kinds or scripts with the same short name
-        internal GUIContent badge;
         public string component; // As the Inspector names it: Rigidbody, a script's class
         public PurrHintWord word;
         public string detail;    // After the word, or null
@@ -151,13 +150,13 @@ namespace PurrNet.Simulation.Editor
             public RecordAsset[] assets;
         }
 
-        static Dictionary<string, Kind> kinds;                                 // By the name a kind is asked by; null until purr has answered
+        static Dictionary<string, Kind> kinds;                                 // Null until purr has answered
         static Dictionary<string, Dictionary<string, RecordObject>> record;    // By asset GUID, then path; null where there is none
         static long recordWritten = -1;                                        // The record's file's time as it was read
         static string kindsKey;                                                // What the kinds held are the answer to
-        static volatile string fetched;                                        // An answer a background ask got, for the main thread
         static string fetching;                                                // ...the key it is the answer to
-        static Task asking;
+        static Task<string> asking;
+        static bool waitingForToolchain;
 
         /// <summary>Serial of what the hints are worked out from: another each time purr's answer or the record changes.</summary>
         internal static int Serial { get; private set; }
@@ -175,8 +174,7 @@ namespace PurrNet.Simulation.Editor
         // (which is how Unity's files key them), and the package's scripts purr reads
         static List<string> Names()
         {
-            var names = new SortedSet<string>(StringComparer.Ordinal) { nameof(PurrEntity), nameof(UnityOnlyPhysics) };
-            names.UnionWith(PurrTwins);
+            var names = new SortedSet<string>(StartupKinds.Keys, StringComparer.Ordinal);
             foreach (var type in TypeCache.GetTypesDerivedFrom<Component>())
             {
                 if (type.IsGenericType || typeof(MonoBehaviour).IsAssignableFrom(type)) continue;
@@ -189,7 +187,6 @@ namespace PurrNet.Simulation.Editor
         // kept is the answer to. Null where there's no purr.
         static string KeyOf(string purr, List<string> names)
         {
-            if (purr == null) return null;
             var info = new FileInfo(purr);
             return Hash128.Compute($"{purr}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{string.Join("\n", names)}").ToString();
         }
@@ -283,9 +280,13 @@ namespace PurrNet.Simulation.Editor
         static void LoadKinds(double wait)
         {
             var purr = PurrSettings.Find(out _);
+            waitingForToolchain = purr == null && PurrToolchain.Wanted;
+            if (purr == null) return;
             var names = Names();
             var key = KeyOf(purr, names);
-            if (key == null || key == kindsKey) return;
+            if (asking != null && fetching == key && wait <= 0) return;
+            asking = null; // An older request must not overwrite a newer cache hit or synchronous answer.
+            if (key == kindsKey) return;
             if (TakeKept(key)) return;
             if (wait > 0)
             {
@@ -293,9 +294,8 @@ namespace PurrNet.Simulation.Editor
                 if (answer != null && Take(answer, key)) Keep(key, answer);
                 return;
             }
-            if (asking != null && fetching == key) return;
             fetching = key;
-            asking = Task.Run(() => fetched = Ask(purr, names, 60000));
+            asking = Task.Run(() => Ask(purr, names, 60000));
         }
 
         static void Keep(string key, string answer)
@@ -382,11 +382,10 @@ namespace PurrNet.Simulation.Editor
         /// <summary>What a background ask brought, taken on the main thread. Whether anything changed.</summary>
         internal static bool Poll()
         {
-            var answer = fetched;
-            if (answer == null || asking == null || !asking.IsCompleted) return false;
-            fetched = null;
+            if (asking == null || !asking.IsCompleted) return false;
+            var answer = asking.Result;
             asking = null;
-            if (!Take(answer, fetching)) return false;
+            if (answer == null || !Take(answer, fetching)) return false;
             Keep(fetching, answer);
             return true;
         }
@@ -395,6 +394,8 @@ namespace PurrNet.Simulation.Editor
         internal static void Follow()
         {
             LoadRecord();
+            // After a package update the executable can arrive without a change to objects.json.
+            if (waitingForToolchain && PurrToolchain.Installed) LoadKinds(0);
         }
 
         // ---------------------------------------------------------------------------------------------------------
@@ -413,6 +414,27 @@ namespace PurrNet.Simulation.Editor
             "PurrSliderJoint2D", "PurrWheelJoint2D", "PurrFrictionJoint2D",
         };
 
+        // Keep the common marks available during a package download, even with an empty Library. Only the
+        // participation flags are needed here. ObjectHintTests compares them with the compiler's --kinds answer.
+        internal static readonly Dictionary<string, Kind> StartupKinds = Startup();
+        internal static IReadOnlyDictionary<string, Kind> LoadedKinds => kinds;
+
+        static Dictionary<string, Kind> Startup()
+        {
+            var result = new Dictionary<string, Kind>(StringComparer.Ordinal);
+            foreach (var name in new[] { "Transform", "RectTransform", nameof(PurrEntity) })
+                result[name] = new Kind { type = name, word = "simulated", read = true };
+            foreach (var name in new[] { "Rigidbody", "Rigidbody2D", nameof(UnityOnlyPhysics) })
+                result[name] = new Kind { type = name, word = "unity", read = true, keeps = true };
+            foreach (var name in PurrTwins.Concat(new[]
+            {
+                "BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider", "TerrainCollider", "CharacterController",
+                "BoxCollider2D", "CircleCollider2D", "CapsuleCollider2D", "PolygonCollider2D", "EdgeCollider2D",
+                "TilemapCollider2D", "CompositeCollider2D", "PlatformEffector2D"
+            })) result[name] = new Kind { type = name, word = "simulated", read = true, physics = true };
+            return result;
+        }
+
         // The kind of Unity's one of them is read as (PurrHingeJoint: "HingeJoint"), and null of any other component
         static string TwinKind(Component c)
         {
@@ -426,7 +448,7 @@ namespace PurrNet.Simulation.Editor
         // The kinds the bake reads of an object's components, as the record lists them: Unity's colliders by their
         // kind's name, the package's body and joints by their class's, a Rigidbody of Unity's own (which keeps the
         // object's physics Unity's), PurrEntity, UnityOnlyPhysics. Sorted, so two lists of one object compare as sets
-        static List<string> RecordedKinds(GameObject go)
+        static List<string> RecordedKinds(GameObject go, Dictionary<string, Kind> kinds)
         {
             var found = new List<string>();
             go.GetComponents(components);
@@ -437,7 +459,7 @@ namespace PurrNet.Simulation.Editor
                 if (c is PurrEntity) found.Add(name);
                 else if (TwinKind(c) != null) found.Add(name);
                 else if (c is MonoBehaviour && !(c is UnityOnlyPhysics)) continue;
-                else if (kinds != null && kinds.TryGetValue(name, out var kind) && (kind.physics || kind.keeps)) found.Add(name);
+                else if (kinds.TryGetValue(name, out var kind) && (kind.physics || kind.keeps)) found.Add(name);
             }
             found.Sort(StringComparer.Ordinal);
             return found;
@@ -493,7 +515,7 @@ namespace PurrNet.Simulation.Editor
 
         // The record of `go` where it is surely of it, or null; `asset` whether the record has its asset at all (an
         // object the bake had nothing to say of is absent from its asset's record)
-        static RecordObject Recorded(GameObject go, out bool known)
+        static RecordObject Recorded(GameObject go, Dictionary<string, Kind> kinds, out bool known)
         {
             known = false;
             if (record == null) return null;
@@ -524,7 +546,7 @@ namespace PurrNet.Simulation.Editor
             var path = stage != null || EditorUtility.IsPersistent(go) ? PrefabPath(go.transform, root) : PathOf(go.transform, null);
             if (path == null) return null;
             objects.TryGetValue(path, out var found);
-            var now = RecordedKinds(go);
+            var now = RecordedKinds(go, kinds);
             // The runner adds a PurrEntity to show an authored object in Play. Keep its bake warnings.
             if (Application.IsPlaying(go) && found != null && found.kinds?.Contains(nameof(PurrEntity)) != true
                 && go.TryGetComponent<PurrEntity>(out var view) && view.Showing) now.Remove(nameof(PurrEntity));
@@ -558,7 +580,7 @@ namespace PurrNet.Simulation.Editor
 
         // The warnings the bake said of `go`'s components in the prefab they come from: a warning is said only in the
         // file that has the component, so an instance's are in its prefab's record
-        static Note[] FromPrefab(GameObject go)
+        static Note[] FromPrefab(GameObject go, Dictionary<string, Kind> kinds)
         {
             if (record == null || !PrefabUtility.IsPartOfPrefabInstance(go)) return null;
             var source = PrefabUtility.GetCorrespondingObjectFromOriginalSource(go);
@@ -567,7 +589,7 @@ namespace PurrNet.Simulation.Editor
             if (string.IsNullOrEmpty(guid) || !record.TryGetValue(guid, out var objects)) return null;
             var path = PrefabPath(source.transform, source.transform.root.parent);
             if (path == null || !objects.TryGetValue(path, out var found)) return null;
-            return SameKinds(RecordedKinds(source), found.kinds) ? found.notes : null;
+            return SameKinds(RecordedKinds(source, kinds), found.kinds) ? found.notes : null;
         }
 
         // ---------------------------------------------------------------------------------------------------------
@@ -678,11 +700,13 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>What the hint says of `go`: worked out now, from what is held (Load).</summary>
-        public static PurrObjectHint Of(GameObject go)
+        public static PurrObjectHint Of(GameObject go) => Of(go, kinds ?? StartupKinds);
+
+        internal static PurrObjectHint Of(GameObject go, Dictionary<string, Kind> kinds)
         {
             var hint = new PurrObjectHint();
             if (go == null) return hint;
-            var r = Recorded(go, out var known);
+            var r = Recorded(go, kinds, out var known);
             hint.fromBuild = known;
             var why = r?.why ?? Array.Empty<string>();
             var off = known && why.Contains("off");
@@ -729,7 +753,7 @@ namespace PurrNet.Simulation.Editor
                         reasons.Add($"its simulated class {c.GetType().Name}");
                         placed = true;
                     }
-                    else if (kinds != null && kinds.TryGetValue(c.GetType().Name, out var kind) && kind.physics && kind.word == "simulated" && keptBy == null && unitys == null)
+                    else if (kinds.TryGetValue(c.GetType().Name, out var kind) && kind.physics && kind.word == "simulated" && keptBy == null && unitys == null)
                     {
                         if (c is CharacterController || IsPurrBody(c))
                         {
@@ -749,7 +773,7 @@ namespace PurrNet.Simulation.Editor
 
             // A line a component
             var notes = new List<Note>(r?.notes ?? Array.Empty<Note>());
-            var fromPrefab = FromPrefab(go);
+            var fromPrefab = FromPrefab(go, kinds);
             var said = new HashSet<Note>();
             var read = false;
             foreach (var c in present)
@@ -771,7 +795,7 @@ namespace PurrNet.Simulation.Editor
                     hint.rows.Add(script);
                     continue;
                 }
-                if (kinds == null || !kinds.TryGetValue(name, out var kind)) continue; // Not known: silence
+                if (!kinds.TryGetValue(name, out var kind)) continue; // Not known: silence
                 read |= kind.read && !typeof(Transform).IsAssignableFrom(type);
                 // What the bake said of a component of this kind at this object, here and in its prefab
                 var mine = notes.Where(n => n.component == name).ToList();

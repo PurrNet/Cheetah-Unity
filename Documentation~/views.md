@@ -131,6 +131,15 @@ Your IDE's fix wraps it where it stands, and **Make Simulated** wraps such lines
 [Making your scripts simulated](porting.md)). An effect, an `Instantiate` of particles or a sound, is written the
 same way (see [Effects](effects.md)).
 
+## Static views
+
+A static view runs once per matching entity each frame. All its component parameters come from the same
+entity. If one is missing, the view skips that entity. The class containing the method adds no filter.
+Keep simulation changes in ticks, commands or simulated events.
+
+`[View] static void Show(Knight knight, PurrRigidbody body)` receives each shown knight with a body.
+You can also take just `PurrRigidbody body` to see every shown body.
+
 ## What a View is handed
 
 What the lambda reads of the match is handed to it: numbers, bools, enums, vectors, rotations and colors, and an

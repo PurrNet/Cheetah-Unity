@@ -25,6 +25,10 @@ namespace PurrNet.Simulation.Editor
         static UnityEditor.Editor shownIn;
         static GUIStyle badgeStyle;
         static bool triedHeader;
+        static bool dirty = true;
+        static bool hadMatch;
+        static readonly GUIContent Included = new GUIContent("S", "Included in PurrNet simulation");
+        static readonly GUIContent SkippedContent = new GUIContent("S", "Not included in PurrNet simulation");
 
         static PurrObjectHintsGUI()
         {
@@ -51,6 +55,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         static bool On => PurrSettings.instance.hintInInspector || PurrSettings.instance.hintInHierarchy;
+        static bool InMatch => PurrRunner.Current is { Running: true } runner && runner.Packet.InMatch;
 
         // A moving Transform doesn't change which components participate. Structural changes still matter in Play.
         static void ObjectsChanged(ref ObjectChangeEventStream changes)
@@ -63,10 +68,10 @@ namespace PurrNet.Simulation.Editor
             }
         }
 
-        /// <summary>Forgets what was worked out: each hint is worked out again as it is next drawn.</summary>
+        // Keep the previous marks until Update can replace them. Unity can repaint between invalidation and Update.
         internal static void Forget()
         {
-            worked.Clear();
+            dirty = true;
         }
 
         /// <summary>Draws the windows the hints show in again: a switch was turned.</summary>
@@ -81,6 +86,13 @@ namespace PurrNet.Simulation.Editor
         static void Update()
         {
             if (!On || (Application.isPlaying && !PurrSettings.instance.hintInInspector)) return;
+            // The first packet can add a PurrEntity to an object whose headers were already visible.
+            var live = Application.isPlaying && InMatch;
+            if (live != hadMatch)
+            {
+                hadMatch = live;
+                dirty = true;
+            }
             if (!triedHeader && HeaderItems != null && shownIn != null && InstallHeaderItem()) shownIn.Repaint();
             // What purr answered in the background, and a record a build wrote, looked at once a second
             var changed = PurrObjectHints.Poll();
@@ -93,10 +105,20 @@ namespace PurrNet.Simulation.Editor
             {
                 if (serial != PurrObjectHints.Serial && PurrObjectHints.RecordKnown) PurrObjectHints.Load(); // Another purr, after a build
                 serial = PurrObjectHints.Serial;
-                worked.Clear();
-                if (!Application.isPlaying) EditorApplication.RepaintHierarchyWindow();
-                if (shownIn != null) shownIn.Repaint();
+                dirty = true;
             }
+            bool repaintHierarchy = dirty && !Application.isPlaying;
+            if (dirty)
+            {
+                dirty = false;
+                worked.Clear();
+                if (PurrSettings.instance.hintInInspector)
+                {
+                    var go = shownIn != null ? shownIn.target as GameObject : Selection.activeGameObject;
+                    if (go != null) wanted.Add(IdOf(go));
+                }
+            }
+            if (repaintHierarchy) EditorApplication.RepaintHierarchyWindow();
             if (wanted.Count == 0) return;
             taking.Clear();
             taking.AddRange(wanted);
@@ -114,7 +136,7 @@ namespace PurrNet.Simulation.Editor
                 any = true;
             }
             if (!any) return;
-            if (!Application.isPlaying) EditorApplication.RepaintHierarchyWindow();
+            if (!repaintHierarchy && !Application.isPlaying) EditorApplication.RepaintHierarchyWindow();
             if (shownIn != null) shownIn.Repaint();
         }
 
@@ -146,7 +168,10 @@ namespace PurrNet.Simulation.Editor
         // marks line up even where there's no Help icon. Leave the Inspector alone if the API changes.
         static void Header(UnityEditor.Editor editor)
         {
-            if (PurrSettings.instance.hintInInspector && editor.target is GameObject) shownIn = editor;
+            if (!PurrSettings.instance.hintInInspector || !(editor.target is GameObject go)) return;
+            shownIn = editor;
+            if (!triedHeader && HeaderItems != null) InstallHeaderItem();
+            Find(IdOf(go));
         }
 
         static readonly FieldInfo HeaderItems = typeof(EditorGUIUtility).GetField("s_EditorHeaderItemsMethods", BindingFlags.Static | BindingFlags.NonPublic);
@@ -178,24 +203,30 @@ namespace PurrNet.Simulation.Editor
                 }
             }
             if (!hint.badges.TryGetValue(component, out var found)) return null;
-            if (found.word == PurrHintWord.NotTaken) return found;
-            if (hint.playing && (hint.view == null || !hint.view.Showing || (component is Transform && !hint.view.PlacedRow))) return null;
+            if (!hint.playing || found.word == PurrHintWord.NotTaken) return found;
+            // Until the first match frame, the authored component is still our best source.
+            if (hint.view == null || !hint.view.Showing) return InMatch ? null : found;
+            if (component is Transform && !hint.view.PlacedRow) return null;
             return found;
+        }
+
+        internal static GUIContent BadgeContent(PurrHintRow row) => row.word == PurrHintWord.NotTaken ? SkippedContent : Included;
+
+        static Id IdOf(GameObject go)
+        {
+#if UNITY_6000_4_OR_NEWER
+            return go.GetEntityId();
+#else
+            return go.GetInstanceID();
+#endif
         }
 
         static bool ComponentHeader(Rect rect, Object[] targets)
         {
             if (!PurrSettings.instance.hintInInspector || targets.Length != 1 || !(targets[0] is Component component) || component == null) return false;
-            var go = component.gameObject;
-#if UNITY_6000_4_OR_NEWER
-            var hint = Find(go.GetEntityId());
-#else
-            var hint = Find(go.GetInstanceID());
-#endif
-            var row = Badge(hint, component);
+            var row = Badge(Find(IdOf(component.gameObject)), component);
             if (row == null) return false;
             if (Event.current.type != EventType.Repaint) return true;
-            row.badge ??= new GUIContent("S", row.Line);
             badgeStyle ??= new GUIStyle(EditorStyles.miniBoldLabel)
             {
                 alignment = TextAnchor.MiddleCenter, padding = new RectOffset(), fixedHeight = 0,
@@ -205,7 +236,7 @@ namespace PurrNet.Simulation.Editor
             var tint = row.word == PurrHintWord.NotTaken ? Skipped : Marked;
             EditorGUI.DrawRect(new Rect(box.x + 1, box.y, 12, 14), tint);
             EditorGUI.DrawRect(new Rect(box.x, box.y + 1, 14, 12), tint);
-            GUI.Label(box, row.badge, badgeStyle);
+            GUI.Label(box, BadgeContent(row), badgeStyle);
             return true;
         }
 
@@ -213,7 +244,7 @@ namespace PurrNet.Simulation.Editor
         {
             if (!PurrSettings.instance.hintInHierarchy || EditorApplication.isPlayingOrWillChangePlaymode) return;
             var hint = Find(id);
-            if (hint == null || !hint.marked) return;
+            if (hint == null || !hint.marked || hint.markContent == null) return;
             // A dot at the right of the row, short of where Unity draws a prefab instance's arrow
             var dot = new Rect(rect.xMax - 22, rect.y + (rect.height - 6) * 0.5f, 6, 6);
             EditorGUI.DrawRect(dot, hint.notTaken ? Amber : Marked);
