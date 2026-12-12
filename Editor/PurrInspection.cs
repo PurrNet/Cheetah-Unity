@@ -7,8 +7,7 @@ using UnityEngine;
 namespace PurrNet.Simulation.Editor
 {
     // The state the editor's inspector shows, indexed once a frame: the inspected packet's entities with the components
-    // each has, the match's singletons and this machine's own, and what each local part holds. Drawn by the Simulation
-    // section of a selected object's Inspector (PurrInspectorSection) and by the World window (PurrWorldWindow).
+    // each has, the match's singletons and this machine's own, and what each local part holds. Drawn by the World window.
     // notes/unity/inspect.md.
     internal sealed unsafe class PurrInspection
     {

@@ -8,8 +8,8 @@ namespace PurrNet.Simulation.Editor
 {
     // The simulation's state in a window (Window > PurrNet Simulation > World), in Play: every entity of the match and of
     // this machine's local state, an object showing it or not, found by a name or by what it has (`has:Health`); the
-    // match's singletons and this machine's own; and the one picked, its components and fields as the Inspector's
-    // Simulation section has them (PurrInspection). Picking one an object shows selects that object too. What's shown is
+    // match's singletons and this machine's own; and the one picked, its components and fields (PurrInspection).
+    // Picking one an object shows selects that object too. What's shown is
     // the tick the last frame showed: the latest, or the one time travel shows. notes/unity/inspect.md.
     public sealed class PurrWorldWindow : EditorWindow
     {
@@ -35,6 +35,7 @@ namespace PurrNet.Simulation.Editor
             var window = GetWindow<PurrWorldWindow>();
             window.titleContent = new GUIContent("World", "The simulation's entities and singletons, and their values");
             window.Show();
+            window.Picked();
         }
 
         void OnEnable()

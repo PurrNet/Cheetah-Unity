@@ -154,8 +154,8 @@ build the player again, or its Join is refused with a sentence that says so.
 - **What only this machine shows**: animations, sounds, particles and UI belong outside the match. Put them in a
   `[View]` method, which runs every frame on this machine, or in `View(() => animator.SetTrigger("Hit"));` inside a
   simulated method ([What only this machine shows](Documentation~/views.md)).
-- **What the Inspector says**: a line under each GameObject's header says which of its components are in the match,
-  which stay Unity's, and which are not taken ([What the simulation takes of an object](Documentation~/hints.md)).
+- **Inspector**. Look for an **S** on [component headers](Documentation~/hints.md). Hover for details.
+  In Play, open **Window > PurrNet Simulation > World** to see the selected entity's fields.
 - **Physics**: your colliders are the match's as you made them. A body the match moves is a `PurrRigidbody` (Add
   Component > PurrNet Simulation > Purr Rigidbody; in 2D, `PurrRigidbody2D`), with the fields and members of Unity's
   `Rigidbody`; an object with Unity's own `Rigidbody` stays Unity's, outside the match. Right-click a `Rigidbody`

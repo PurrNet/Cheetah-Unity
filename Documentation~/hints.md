@@ -1,72 +1,29 @@
 # What the simulation takes of an object
 
-When you select a GameObject, a line under its header in the Inspector says what the simulation does with each of its
-components, and the Hierarchy marks each object that becomes an entity of the match. You see it as you build your
-scene, before you write a line of code that relies on it, and long before a build error tells you.
+Select one GameObject and look beside each component's menu in the Inspector. The **S** stays visible when
+you collapse a component. Hover over it to see what the simulation takes or why it left something out.
 
-## The three words
+| Component header | Meaning |
+|---|---|
+| Blue **S** | The simulation uses this component. |
+| Gray **S** | The simulation leaves something out. Hover for the reason and what you can change. |
+| No mark | Unity handles the component, or the simulation has no hint for it. |
 
-Each component on the object gets one of three words:
+For example, a crate with a `PurrRigidbody` has blue marks on its Transform, Box Collider and Purr Rigidbody.
+Its Mesh Filter and Mesh Renderer have no marks. A Mesh Collider with no mesh gets a gray mark.
 
-- **Simulated**: the match has it, and the line says what it becomes. A `PurrRigidbody` becomes a body of the match's
-  physics, a `BoxCollider` a box of that body (or, with no `PurrRigidbody` on the object or above it, a static body of
-  its own), a `MeshCollider` the mesh the editor exports for the match (a hull of it, where it's **Convex**), a Terrain's
-  `TerrainCollider` its heights and holes, the `Transform` the match's where the match places the object, and a
-  script whose class derives from `SimulatedIdentity` a simulated class, whose fields are the match's but the `[Local]`
-  ones. A collider of a scene with no `PurrRigidbody` and nothing of your game's on its object is scenery, a static
-  body that stays where Unity has it, so its `Transform` stays Unity's.
-- **Unity's**: the simulation doesn't see it and doesn't need to. A `MeshRenderer`, a `Light`, an `AudioSource`, a plain
-  `MonoBehaviour` stay as they are on the object the player sees: the match places the object, and Unity draws it. The
-  physics of an object under a `UnityOnlyPhysics` is Unity's too, and the line says which `UnityOnlyPhysics` keeps it.
-  So is a `Rigidbody` of Unity's own, with its colliders and those under it: the match's body is a `PurrRigidbody`.
-- **Not taken**, in amber: something you would expect to matter in the match that it leaves out, with what is lost
-  and what to do. A `MeshCollider` that isn't **Convex** on a `PurrRigidbody`, a `TerrainCollider` with no Terrain Data,
-  or a `WheelCollider`; a `NavMeshAgent`, or an `Animator` with Apply Root Motion, on an object of the match, which
-  would move what the match places. Where the build reads the component, it says the same of the object as a warning.
+## Which components participate?
 
-## Where it shows
+- The simulation uses scripts derived from `SimulatedIdentity`, generated simulation components and the
+  Transform when the match places the object. A static floor can have a simulated Box Collider and an
+  unmarked Transform.
+- A Unity `Rigidbody` keeps its colliders in Unity's physics, including those on children. The same applies
+  to physics under `UnityOnlyPhysics`.
+- In Play, the blue marks appear when the object shows an entity. Open **Window > PurrNet Simulation > World**
+  to inspect or edit the selected entity's fields at the current tick. You can also select an entity there.
 
-**In the Inspector**, under the GameObject's header, one line such as:
-
-```
-Simulated: Transform, BoxCollider, PurrRigidbody · Unity's: MeshFilter, MeshRenderer
-```
-
-Click it to open a line a component, after one that says whether the object becomes an entity of the match and why:
-
-```
-An entity of the match: its PurrRigidbody
-Transform — Simulated: the match's Transform where the object is an entity: the match places the object
-BoxCollider — Simulated: a box of the match's body: this object's, the one of the PurrRigidbody above it, or with none a static body of its own
-PurrRigidbody — Simulated: a body of the match's physics (Box3D), with its Mass, drag and gravity
-MeshFilter — Unity's
-MeshRenderer — Unity's
-```
-
-An object with a `WheelCollider` shows `1 not taken`, and its line, in amber:
-
-```
-WheelCollider — Not taken: a WheelCollider, PhysX's vehicle wheel, which the simulation has none of: it's left out. Make a wheel from a ray down (Physics.Raycast) and a force, or put UnityOnlyPhysics on the object
-```
-
-An object with a `Rigidbody` of Unity's own is Unity's physics', and each of its lines says so:
-
-```
-SphereCollider — Unity's: left to Unity's physics by the Rigidbody on this object, a body of Unity's own: the match's is a PurrRigidbody
-Rigidbody — Unity's: a body of Unity's own physics, which moves the object: its colliders and those under it stay Unity's, and the match has none of them. The match's body is the package's PurrRigidbody
-```
-
-An object with a `CharacterController` is an entity of the match, and its line says what it becomes:
-
-```
-CharacterController — Simulated: a character of the match's physics, which its code moves (Move): an upright capsule with its slope limit, step offset and skin width
-```
-
-**In the Hierarchy**, a small dot at the right of the row of each object that becomes an entity of the match: blue,
-or amber where something on the object is not taken. Hover over it to read why.
-
-Nothing is shown for an object the simulation has nothing to say of (a light, a camera, a menu's UI), for several
-objects selected together, or while the game plays. Unity's own Inspectors are left as they are.
+In Edit mode the Hierarchy has a separate dot beside each object that becomes an entity. Blue means the
+object participates and amber means something was left out. Hover for details.
 
 ## Where it comes from
 
@@ -77,7 +34,7 @@ from the last build, which writes it beside the game in `Library/Purr/objects.js
 never has it.
 
 An object you added or changed since the last build (a new object, or another component the build reads) is answered
-by its components alone until the next build, and the entity's line then says "once built". What only the build can
+by its components alone until the next build. What only the build can
 say is left unsaid until then. An object that shares its name with a sibling, or sits under one that does, is always
 answered by its components alone.
 

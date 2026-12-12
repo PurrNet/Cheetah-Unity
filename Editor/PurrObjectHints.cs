@@ -32,6 +32,8 @@ namespace PurrNet.Simulation.Editor
     /// <summary>A line of the hint: a component, its word, and what is said of it.</summary>
     public sealed class PurrHintRow
     {
+        internal Component source; // The actual header, even with repeated kinds or scripts with the same short name
+        internal GUIContent badge;
         public string component; // As the Inspector names it: Rigidbody, a script's class
         public PurrHintWord word;
         public string detail;    // After the word, or null
@@ -54,7 +56,7 @@ namespace PurrNet.Simulation.Editor
         public List<PurrHintRow> rows = new List<PurrHintRow>();
         public bool shown;         // Whether the simulation has anything to say of the object at all
 
-        /// <summary>The line under the Inspector's header: "Simulated: Transform, Rigidbody · Unity's: MeshRenderer · 1 not taken".</summary>
+        /// <summary>Summary of the object's components: "Simulated: Transform, Rigidbody · Unity's: MeshRenderer · 1 not taken".</summary>
         public string summary;
 
         /// <summary>The Hierarchy's mark's tooltip: the entity's line and every "not taken".</summary>
@@ -66,9 +68,11 @@ namespace PurrNet.Simulation.Editor
         /// <summary>Whether the Hierarchy marks the object: an entity of the match, or something not taken.</summary>
         public bool marked;
 
-        // What the GUI draws, made once with the hint (PurrObjectHintsGUI): nothing is made while it draws
-        internal GUIContent summaryContent, entityContent, markContent;
-        internal GUIContent[] rowContents;
+        // Cached for the Hierarchy and Inspector (PurrObjectHintsGUI).
+        internal GUIContent markContent;
+        internal Dictionary<Component, PurrHintRow> badges;
+        internal bool playing;
+        internal PurrEntity view;
 
         public override string ToString() => summary + "\n" + (entityLine != null ? entityLine + "\n" : "") + string.Join("\n", rows.Select(r => r.Line));
     }
@@ -521,6 +525,9 @@ namespace PurrNet.Simulation.Editor
             if (path == null) return null;
             objects.TryGetValue(path, out var found);
             var now = RecordedKinds(go);
+            // The runner adds a PurrEntity to show an authored object in Play. Keep its bake warnings.
+            if (Application.IsPlaying(go) && found != null && found.kinds?.Contains(nameof(PurrEntity)) != true
+                && go.TryGetComponent<PurrEntity>(out var view) && view.Showing) now.Remove(nameof(PurrEntity));
             if (!SameKinds(now, found?.kinds)) return null; // Changed since the build: the types say
             known = true;
             return found;
@@ -749,12 +756,19 @@ namespace PurrNet.Simulation.Editor
             {
                 var type = c.GetType();
                 var name = type.Name;
+                if (c is PurrComponent generated)
+                {
+                    hint.rows.Add(new PurrHintRow { source = c, component = name, word = PurrHintWord.Simulated, detail = generated.PurrName });
+                    continue;
+                }
                 if (c is MonoBehaviour && !(c is PurrEntity) && !(c is UnityOnlyPhysics) && TwinKind(c) == null)
                 {
                     var identity = IdentityOf(type);
-                    hint.rows.Add(identity == 0
+                    var script = identity == 0
                         ? new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "plain C#, which Unity runs and the match doesn't" }
-                        : new PurrHintRow { component = name, word = PurrHintWord.Simulated, detail = identity == 2 ? "a simulated class: its fields are the match's but the [Local] ones" : "a simulated class: its fields are the match's" });
+                        : new PurrHintRow { component = name, word = PurrHintWord.Simulated, detail = identity == 2 ? "a simulated class: its fields are the match's but the [Local] ones" : "a simulated class: its fields are the match's" };
+                    script.source = c;
+                    hint.rows.Add(script);
                     continue;
                 }
                 if (kinds == null || !kinds.TryGetValue(name, out var kind)) continue; // Not known: silence
@@ -815,9 +829,10 @@ namespace PurrNet.Simulation.Editor
                     row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = string.IsNullOrEmpty(kind.becomes) ? null : kind.becomes };
                 }
                 if (row == null) continue;
+                row.source = c;
                 hint.rows.Add(row);
                 // ...and what else the build said of it there, as a "not taken" of its own
-                foreach (var n in mine) hint.rows.Add(new PurrHintRow { component = name, word = PurrHintWord.NotTaken, detail = $"{n.what}, {n.why}" });
+                foreach (var n in mine) hint.rows.Add(new PurrHintRow { source = c, component = name, word = PurrHintWord.NotTaken, detail = $"{n.what}, {n.why}" });
             }
             // What the build said at the object of a component it no longer shows here: said as it was said
             foreach (var n in notes)

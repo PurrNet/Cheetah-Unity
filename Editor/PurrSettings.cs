@@ -55,7 +55,7 @@ namespace PurrNet.Simulation.Editor
         [Tooltip("Play stopped and entered again goes on with the match where it was stopped, where the game allows it.")]
         public bool resumePlay;
 
-        [Tooltip("A line under a GameObject's header in the Inspector says what the simulation takes of it (PurrObjectHintsGUI).")]
+        [Tooltip("Mark simulated components in their Inspector headers.")]
         public bool hintInInspector = true;
 
         [Tooltip("A mark in the Hierarchy at each object that becomes an entity of the match, amber where something on it is not taken.")]
@@ -268,7 +268,7 @@ namespace PurrNet.Simulation.Editor
                 PurrBuild.Changed();
             }
             EditorGUI.BeginChangeCheck(); // What the simulation takes of an object, which builds nothing (PurrObjectHintsGUI)
-            settings.hintInInspector = EditorGUILayout.Toggle(new GUIContent("Hint in the Inspector", "A line under a GameObject's header in the Inspector says what the simulation takes of it: which components are simulated and what each becomes, which stay Unity's, and which are not taken, with why and what to do. It opens to a line a component, and says whether the object becomes an entity of the match and why. Shown where the simulation has something to say of the object."), settings.hintInInspector);
+            settings.hintInInspector = EditorGUILayout.Toggle(new GUIContent("Hint in the Inspector", "A blue S marks simulated components. A gray S means the simulation left something out. Hover over the S for details."), settings.hintInInspector);
             settings.hintInHierarchy = EditorGUILayout.Toggle(new GUIContent("Mark in the Hierarchy", "A small mark at the right of an object's row in the Hierarchy where it becomes an entity of the match, amber where something on it is not taken; its tooltip says what."), settings.hintInHierarchy);
             if (EditorGUI.EndChangeCheck())
             {

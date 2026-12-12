@@ -25,8 +25,8 @@ Start with your own scripts:
 
 - [Making your scripts simulated](porting.md): **Make Simulated** (or `purr port`) changes a `MonoBehaviour` into
   a simulated class, shows each change before it writes anything, and lists what is left for you.
-- [What the simulation takes of an object](hints.md): a line under each GameObject's header in the Inspector,
-  and a mark in the Hierarchy, say which of its components are simulated, which stay Unity's and which are not taken.
+- [What the simulation takes of an object](hints.md). Look for an **S** on each simulated component's header
+  in the Inspector and a dot beside the object in the Hierarchy.
 
 What your simulated code can use, page by page:
 
