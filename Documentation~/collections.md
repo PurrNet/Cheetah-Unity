@@ -94,6 +94,6 @@ Every message names the line and says what to write.
 Plain C# (`MonoBehaviour` HUDs, `[View]` methods) can read simulated lists of numbers, booleans, enums, vectors, `Entity`,
 simulated class references, `ScriptableObject` assets, and structs of them. `List<string>`, `Dictionary<K, V>`, and
 `HashSet<T>` are kept, rolled back, and hashed deterministically by the simulation, but do not live-sync directly to plain
-C# yet — if a HUD or test needs to display their contents (such as an event log, resource counts, or discovered IDs),
+C# yet. If a HUD or test needs to display their contents (such as an event log, resource counts, or discovered IDs),
 mirror them into a synced `List<int>` or `public string` field (for example building the string with a `StringBuilder` loop) whenever the
 simulation updates them.

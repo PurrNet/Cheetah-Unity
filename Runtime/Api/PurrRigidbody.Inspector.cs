@@ -12,9 +12,9 @@ namespace PurrNet.Simulation
     [CustomEditor(typeof(PurrRigidbody)), CanEditMultipleObjects]
     sealed class PurrRigidbodyInspector : Editor
     {
-        static readonly GUIContent AutomaticCenterOfMass = new GUIContent("Automatic Center Of Mass", "The center of mass is worked out from the object's colliders. Off, it is where Center Of Mass says, in the object's own space.");
-        static readonly GUIContent Constraints = new GUIContent("Constraints", "What the simulation's physics never moves the body along, and never turns it about.");
-        static readonly GUIContent Rewind = new GUIContent("Rewind", "Keep this body's collider history for lag-compensated PurrPhysics.Rewind queries (requires [assembly: Settings(maxRewind = ...)]).");
+        static readonly GUIContent AutomaticCenterOfMass = new GUIContent("Automatic Center Of Mass", "Compute the center of mass from the object's colliders. When off, it uses Center Of Mass, in local space.");
+        static readonly GUIContent Constraints = new GUIContent("Constraints", "Axes the body never moves along or turns around.");
+        static readonly GUIContent Rewind = new GUIContent("Rewind", "Keep this body's collider history for lag-compensated PurrPhysics.Rewind queries. Needs [assembly: Settings(maxRewind = ...)].");
         static readonly GUIContent FreezePosition = new GUIContent("Freeze Position");
         static readonly GUIContent FreezeRotation = new GUIContent("Freeze Rotation");
         static readonly string[] Axes = { "X", "Y", "Z" };
@@ -62,7 +62,30 @@ namespace PurrNet.Simulation
             }
             EditorGUILayout.PropertyField(rewind, Rewind);
             serializedObject.ApplyModifiedProperties();
+            if (!InPlay) return;
+            // What the match alone knows, as Unity's own Info has it: shown on a machine that can't change the match too
+            GUI.enabled = true;
+            infoOpen = EditorGUILayout.Foldout(infoOpen, "Info", true);
+            if (!infoOpen) return;
+            var body = (PurrRigidbody)target;
+            using (new EditorGUI.DisabledScope(true))
+            {
+                EditorGUI.indentLevel++;
+                EditorGUILayout.FloatField("Speed", body.linearVelocity.magnitude);
+                EditorGUILayout.Vector3Field("Velocity", body.linearVelocity);
+                EditorGUILayout.Vector3Field("Angular Velocity", body.angularVelocity);
+                EditorGUILayout.Vector3Field("World Center Of Mass", body.worldCenterOfMass);
+                EditorGUILayout.Toggle("Sleeping", body.IsSleeping());
+                EditorGUI.indentLevel--;
+            }
         }
+
+        static bool infoOpen;
+
+        // Whether one object of a running match is looked at
+        bool InPlay => targets.Length == 1 && IdentityHost.Current != null && IdentityHost.Current.Shows((Component)target);
+
+        public override bool RequiresConstantRepaint() => InPlay;
 
         // A row of three boxes, X Y Z, for the three bits from `first` up
         void Axis(GUIContent label, int first)

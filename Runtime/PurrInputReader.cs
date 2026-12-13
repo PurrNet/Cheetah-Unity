@@ -128,7 +128,10 @@ namespace PurrNet.Simulation.Unity
             axesThere = -1;
         }
 
-        /// <summary>Which of JoystickAxisNames the project's Input Manager has, a bit each: none where it isn't how the project reads input.</summary>
+        /// <summary>
+        /// The entries of JoystickAxisNames that the project's Input Manager has, one bit each, or 0 if the project
+        /// doesn't read input with it.
+        /// </summary>
         internal static int JoystickAxesThere()
         {
             var there = 0;

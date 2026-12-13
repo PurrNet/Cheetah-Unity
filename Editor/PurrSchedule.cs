@@ -118,44 +118,36 @@ namespace PurrNet.Simulation.Editor
         static string shown = ""; // What the lines are of (Stamp)
         static PurrSpan[][] lines = Array.Empty<PurrSpan[]>();
 
-        /// <summary>Whether purr is being asked now.</summary>
+        /// <summary>Whether purr is being asked for the schedule now.</summary>
         public static bool Running => process != null;
 
-        /// <summary>Whether purr gave no schedule the last time: the lines are what it said instead.</summary>
+        /// <summary>Whether purr failed to give a schedule. The lines then hold its error.</summary>
         public static bool Failed { get; private set; }
 
-        /// <summary>How the lines came to be, in a few words: when they were asked for, or that there are none.</summary>
+        /// <summary>When the schedule was loaded, or that there is none.</summary>
         public static string State { get; private set; } = "not asked for yet";
 
-        /// <summary>The schedule's text, names as the C# has them: its lines, joined.</summary>
+        /// <summary>The schedule's text, with C# names.</summary>
         public static string Text { get; private set; } = "";
 
-        /// <summary>The schedule line by line, each in pieces: plain text, and names with their places.</summary>
+        /// <summary>The schedule's lines, split into plain text and names that link to code.</summary>
         public static IReadOnlyList<PurrSpan[]> Lines => lines;
 
         /// <summary>
-        /// The shown lines of the game's simulated classes, which no tick runs and the schedule so has none of:
-        /// method by method, each line with its place, whether it is shown once or kept true, and what it is
-        /// handed or follows. Empty for a game with none, and where purr gave no schedule.
+        /// The view lines of simulated classes, which are not part of any tick. Empty if there are none.
         /// </summary>
         public static IReadOnlyList<PurrSpan[]> ShownLines => shownLines;
 
-        /// <summary>What the window draws: the schedule, and under it, after an empty line, the shown lines.</summary>
+        /// <summary>Everything the window shows: the schedule, then the view lines.</summary>
         public static IReadOnlyList<PurrSpan[]> All => all;
 
-        /// <summary>
-        /// The text of all of it, as the window's Copy takes it: purr's own text, with none of the window's marks,
-        /// and after an empty line the shown lines.
-        /// </summary>
+        /// <summary>The text that the window's Copy button copies.</summary>
         public static string AllText => shownLines.Length == 0 ? Text
             : Text + "\n\n" + string.Join("\n", shownLines.Select(line => string.Concat(line.Select(span => span.text))));
 
         static PurrSpan[][] shownLines = Array.Empty<PurrSpan[]>(), all = Array.Empty<PurrSpan[]>();
 
-        /// <summary>
-        /// Whether the game was built again since the schedule was asked for (or it never was), with no build and no
-        /// asking going on: the time to ask.
-        /// </summary>
+        /// <summary>Whether the game was built after the schedule was loaded, and nothing is running now.</summary>
         public static bool Outdated => process == null && !PurrBuild.Building && shown != Stamp();
 
         // What a schedule is of: the build it follows, by the editor's count of them and by when the outline was
@@ -166,7 +158,7 @@ namespace PurrNet.Simulation.Editor
             return PurrBuild.Builds + "|" + (File.Exists(outline) ? File.GetLastWriteTimeUtc(outline).Ticks : 0);
         }
 
-        /// <summary>Whether the lines are the last build's own text, read from its file with nothing started.</summary>
+        /// <summary>Whether the schedule was read from the last build.</summary>
         public static bool FromBuild { get; private set; }
 
         // The schedule's text as the last build left it (purr unity writes schedule.txt beside its outline: what
@@ -187,15 +179,13 @@ namespace PurrNet.Simulation.Editor
             }
             Took(0, new List<string>(text), new List<string>());
             FromBuild = true;
-            State += ", the last build's";
+            State += ", from the last build";
             return true;
         }
 
         /// <summary>
-        /// Takes the schedule of the game: the last build's own text where it left one, which is read here and now,
-        /// with nothing started. Without one (a game with an error has none) purr is asked for the schedule of the
-        /// game as it is, and this returns at once: Poll says when it has answered. False where purr can't be asked,
-        /// which the lines then say why.
+        /// Loads the last build's schedule, or asks purr for it in the background (see <see cref="Poll"/>). Returns
+        /// false if it can't, with the reason in the lines.
         /// </summary>
         public static bool Start()
         {
@@ -244,7 +234,7 @@ namespace PurrNet.Simulation.Editor
             return true;
         }
 
-        /// <summary>True once purr has answered what Start asked: the lines are the new ones.</summary>
+        /// <summary>Returns true once the schedule asked for with <see cref="Start"/> has arrived.</summary>
         public static bool Poll()
         {
             if (process == null) return false;
@@ -253,7 +243,7 @@ namespace PurrNet.Simulation.Editor
             return true;
         }
 
-        /// <summary>Takes the schedule and returns once it is there: false where there is none.</summary>
+        /// <summary>Loads the schedule and waits for it. Returns false if there is none.</summary>
         public static bool Now()
         {
             if (!Start()) return false;
@@ -282,7 +272,7 @@ namespace PurrNet.Simulation.Editor
                 if (late)
                 {
                     process.Kill();
-                    errors.Add($"purr took longer than {LimitSeconds} seconds over the schedule and was ended: run `purr {Arguments}` in the project's folder to see what it waits for");
+                    errors.Add($"purr was stopped after {LimitSeconds} seconds. Run `purr {Arguments}` in the project folder to see where it hangs");
                 }
                 else
                 {
@@ -315,7 +305,7 @@ namespace PurrNet.Simulation.Editor
                 shownLines = Array.Empty<PurrSpan[]>();
                 all = lines;
                 Text = string.Join("\n", errors);
-                State = "purr gave no schedule, and says why";
+                State = "no schedule, see the errors";
                 return;
             }
             var known = new Known();
@@ -520,9 +510,9 @@ namespace PurrNet.Simulation.Editor
                 var listed = new List<PurrSpan[]>();
                 if (shownOnes.Count == 0) return listed.ToArray();
                 PurrSpan[] Plain(string text) => new[] { new PurrSpan { text = text } };
-                listed.Add(Plain("Views and raises: plain C# on each machine that shows the object. No tick runs them and they change nothing of the simulation."));
-                listed.Add(Plain("  shown once: played in the frame after the tick that passes the line, as predicted, and not taken back"));
-                listed.Add(Plain("  kept true:  run when the object is first shown, and in each frame a field the line follows changed"));
+                listed.Add(Plain("Views and raises: plain C# that runs on each machine showing the object, outside the simulation."));
+                listed.Add(Plain("  shown once: plays in the frame after its tick, even if that tick was a wrong prediction"));
+                listed.Add(Plain("  kept true:  runs when the object first shows, and each frame a field it reads has changed"));
                 string method = null;
                 foreach (var (of, line) in shownOnes.OrderBy(one => one.of.@class, StringComparer.Ordinal).ThenBy(one => one.line.method, StringComparer.Ordinal)
                     .ThenBy(one => one.line.line))
@@ -541,7 +531,7 @@ namespace PurrNet.Simulation.Editor
                     else
                     {
                         var handed = (line.values ?? Array.Empty<Handed>()).Select(value => value.name).ToArray();
-                        says = "shown once" + (line.lines > 1 ? $", {line.lines} lines" : "") + (handed.Length > 0 ? ", handed " + string.Join(", ", handed) : ", handed nothing");
+                        says = "shown once" + (line.lines > 1 ? $", {line.lines} lines" : "") + (handed.Length > 0 ? ", takes " + string.Join(", ", handed) : "");
                         if (line.reads != null && line.reads.Length > 0) says += ", reads " + string.Join(", ", line.reads) + " from the object";
                     }
                     var located = !string.IsNullOrEmpty(of.file) && line.line > 0;
@@ -707,15 +697,14 @@ namespace PurrNet.Simulation.Editor
             }
         }
 
-        /// <summary>A place's file by its full path.</summary>
+        /// <summary>The full path of a place's file.</summary>
         public static string FullPath(PurrPlace place)
         {
             return Path.IsPathRooted(place.file) ? place.file : Path.Combine(PurrSettings.ProjectFolder, place.file);
         }
 
         /// <summary>
-        /// Opens a place: C# and Purr in the code editor at its line, anything else (a prefab, a scene) shown in the
-        /// Project window. False where its file is gone.
+        /// Opens a place in the code editor, or selects it in the Project window. Returns false if its file is gone.
         /// </summary>
         public static bool Open(PurrPlace place)
         {

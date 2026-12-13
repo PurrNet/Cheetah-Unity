@@ -54,10 +54,7 @@ namespace PurrNet.Simulation.Editor
         static List<PurrHint> held;
         static List<string> contradicted = new List<string>();
 
-        /// <summary>
-        /// The hints the schedule of the last build holds, in the hints files' order. Before a build has ended since
-        /// the scripts loaded: what the last build's schedule holds of the hints as the last compile wrote them.
-        /// </summary>
+        /// <summary>The performance hints of the last build.</summary>
         public static IReadOnlyList<PurrHint> Held
         {
             get
@@ -67,10 +64,7 @@ namespace PurrNet.Simulation.Editor
             }
         }
 
-        /// <summary>
-        /// What the lowering said keeps a method on one thread while the schedule runs it across threads: its
-        /// mistakes, each as the Console was told once.
-        /// </summary>
+        /// <summary>Hints that the last build's schedule contradicts.</summary>
         public static IReadOnlyList<string> Contradicted
         {
             get
@@ -139,7 +133,7 @@ namespace PurrNet.Simulation.Editor
                 var hold = HeldHints.Of(hint.methods, hint.asks ? hint.reason : null, threads, known, kept);
                 if (hold == Hold.Contradicted && threads.TryGet(known[0], out var first))
                 {
-                    mistakes.Add($"{hint.file}({hint.line},{hint.column}): {hint.id} says `{string.Join("`, `", known)}` is kept on one thread, and the schedule says `{known[0]} {first.Text}`");
+                    mistakes.Add($"{hint.file}({hint.line},{hint.column}): {hint.id} says `{string.Join("`, `", known)}` is kept on one thread, but the schedule says `{known[0]} {first.Text}`");
                 }
                 // What the C# alone decides the compile reported, and the IDE shows: only what was asked of the
                 // schedule is the editor's to say
@@ -183,7 +177,7 @@ namespace PurrNet.Simulation.Editor
             return text.Length == 0 ? Array.Empty<string>() : text.Split(Separator);
         }
 
-        /// <summary>The Console's entries of the hints, each as it was said: for what follows them, and the tests.</summary>
+        /// <summary>The hints as they were logged in the Console.</summary>
         public static IReadOnlyList<string> Said => Kept(SaidKey).Select(entry => entry.Substring(entry.IndexOf('\n') + 1)).ToArray();
 
         // The scripts loaded, so a compile may have written the hints again: an entry whose hint is no longer at
@@ -290,7 +284,7 @@ namespace PurrNet.Simulation.Editor
         static string Text(PurrHint hint)
         {
             var named = hint.methods.Length == 0 ? "" : string.Concat(PurrSchedule.Made(new[] { hint.methods[0] })[0].Select(span => span.text));
-            return hint + (named.Length == 0 ? "" : $"\n(Window > PurrNet Simulation > Schedule says why, at `{named}`)");
+            return hint + (named.Length == 0 ? "" : $"\n(See `{named}` in Tools > PurrNet Simulation > Schedule)");
         }
 
         // The lowering's mistakes are said once each since the editor opened, as warnings that ask for a report:
@@ -304,8 +298,7 @@ namespace PurrNet.Simulation.Editor
                 if (!told.Add(mistake)) continue;
                 var file = mistake.Substring(0, Math.Max(0, mistake.IndexOf('(')));
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(file), "{0}",
-                    "purr: " + mistake + ".\nThe hint is wrong here, not your code: the schedule is what the game runs by. " +
-                    "This is a mistake of PurrNet Simulation's own: please report it, with this message and the method it names.");
+                    "purr: " + mistake + ".\nThis is a bug in PurrNet Simulation, not in your code. Report it with this message.");
             }
             SessionState.SetString(MistakesKey, string.Join(Separator.ToString(), told));
         }

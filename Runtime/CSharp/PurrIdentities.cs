@@ -455,8 +455,8 @@ namespace PurrNet.Simulation.Unity
                 }
                 if (lacking != null)
                     Say(global::UnityEngine.Application.isEditor
-                        ? $"Purr: the game was built with a {type.Name} asset the project has no longer ({lacking}, among others maybe), so plain C# is handed null for its row: the game is built again as the editor sees the change, and the match takes that build in"
-                        : $"Purr: this player has no {type.Name} asset for a row the game was built with ({lacking}, among others maybe), so plain C# is handed null for it: build the player with the package's build processor in the project (Unity's own Build), which links each one", null);
+                        ? $"Purr: the {type.Name} asset {lacking} (and maybe others) is no longer in the project, so plain C# gets null for it until the game builds again."
+                        : $"Purr: this player is missing the {type.Name} asset {lacking} (and maybe others), so plain C# gets null for it. Build the player again in Unity with the PurrNet Simulation package.", null);
                 return assets;
             }
         }
@@ -588,6 +588,11 @@ namespace PurrNet.Simulation.Unity
             PurrRunner.BeforeFrame = Send;
             PurrRunner.Simulates = Simulates;
             PurrRunner.SimulatedOver = Over;
+#if UNITY_EDITOR
+            PurrRunner.Inspected = Inspect; // PurrIdentities.Inspect.cs
+            PurrRunner.InspectedClasses = InspectedClasses;
+            PurrRunner.InspectedAs = InspectedAs;
+#endif
         }
 
         // The nearest object with a simulated class, `of`'s own or one above it: what a NetworkIdentity on a
@@ -1677,7 +1682,7 @@ namespace PurrNet.Simulation.Unity
                     of.Put(one, (IntPtr)bytes, wrote);
                     if (runner.LocalSend(of.Local, view.Entity.Birth, view.Entity.Lineage) || refused) continue;
                     refused = true;
-                    host.Say($"Purr: the game took none of what plain C# wrote in {of.Type.FullName}'s [Local] fields on {one.name}: a text that isn't UTF-8, or a build of the game other than the scripts' (it is built from the scripts as they compile; see the Console for why it wasn't)", one);
+                    host.Say($"Purr: the game refused {of.Type.FullName}'s [Local] fields set on {one.name}. Either a text isn't valid UTF-8, or the scripts changed since the game was built. Build the game again (see the Console if it fails).", one);
                 }
             }
             pending.RemoveRange(kept, pending.Count - kept);

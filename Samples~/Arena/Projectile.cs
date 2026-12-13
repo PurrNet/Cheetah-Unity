@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace Arena
 {
-    // A shot: flies straight, hurts the first player it meets, and ends at a wall, a pillar or after two seconds.
-    // `partial` because it shows an effect with View(() => ...), which the simulation's compile adds code for.
+    // A shot. It hits the first player it meets, and ends at a wall, a pillar or after two seconds.
+    // It is `partial` because it uses View(() => ...).
     public partial class Projectile : SimulatedIdentity
     {
         public float speed = 14;
@@ -25,7 +25,7 @@ namespace Arena
                 var target = hit.transform.GetComponent<Player>();
                 if (target != null && target != shooter) target.TakeHit(shooter);
                 var point = hit.point;
-                // Not simulated: each machine shows it once, as this tick is final there
+                // Plain C# that runs once on each machine
                 View(() => Instantiate(hitEffect, point, Quaternion.identity));
                 Destroy(gameObject);
                 return;

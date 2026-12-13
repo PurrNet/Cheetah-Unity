@@ -50,7 +50,7 @@ namespace PurrNet.Simulation.CodeGen
         // IdentityWeave's: how a value is laid out against C#'s
         const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsList = 16, InLocal = 32;
         const string ListName = "System.Collections.Generic.List`1";
-        const string ShownKinds = "numbers, bools, enums, text, Unity's and Unity.Mathematics' vectors, Entity, references to other simulated classes, the game's ScriptableObject assets, lists of those but text, and structs of them";
+        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, simulated class references, ScriptableObject assets, lists of those except text, and structs of them";
 
         // A field of a simulated class that is the simulation's: the match's state, or this machine's ([Local])
         sealed class State
@@ -182,7 +182,7 @@ namespace PurrNet.Simulation.CodeGen
                 }
             }
             if (ordered.Count > 0 && facts == null)
-                Say(false, null, null, $"{module.Assembly.Name.Name} was post-processed without what the lowering writes of its simulated classes as Unity compiles it (Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json): its classes get no [RequireComponent] until the scripts compile again");
+                Say(false, null, null, $"{module.Assembly.Name.Name} compiled without Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json, so its simulated classes get no [RequireComponent]. Reimport one of its scripts to compile it again");
             foreach (var identity in ordered)
             {
                 if (identity.Facts != null) Halves(identity);
@@ -225,7 +225,7 @@ namespace PurrNet.Simulation.CodeGen
                     if (field == null) continue;
                     var state = new State { Field = field, Name = fact.Name ?? Named(field), Local = fact.Kind == "local" };
                     // A tag the match keeps as a number is the object's own value to plain C#, said where it is read
-                    if (fact.Tag) state.Lacks = "text of a field read as a tag (it keeps which of the game's tags the field holds, a number)";
+                    if (fact.Tag) state.Lacks = "the text of tag fields";
                     if (state.Local) Uses(state, fact.Lowered);
                     identity.States.Add(state);
                 }
@@ -304,17 +304,17 @@ namespace PurrNet.Simulation.CodeGen
                 else if (line.Once)
                 {
                     var number = line.Plays.StartsWith(OncePrefix, StringComparison.Ordinal) ? type.Fields.FirstOrDefault(f => f.Name == LinePrefix + line.Plays.Substring(OncePrefix.Length)) : null;
-                    if (plays.Parameters.Count != line.Values) differs = $"the game hands it {Count(line.Values, "value")} and the compiled class's `{line.Plays}` takes {plays.Parameters.Count}";
+                    if (plays.Parameters.Count != line.Values) differs = $"the game sends {Count(line.Values, "value")}, but the compiled `{line.Plays}` takes {plays.Parameters.Count}";
                     else if (number == null || !number.HasConstant || !(number.Constant is int)) differs = $"the compiled class has no number for `{line.Plays}`";
-                    else if ((int)number.Constant != line.Id) differs = $"the game sends it as line {line.Id} and the compiled class plays `{line.Plays}` for line {(int)number.Constant}";
-                    else if (!Implements(type, OnceInterface)) differs = "the compiled class is no IShownOnce, so nothing would play it";
+                    else if ((int)number.Constant != line.Id) differs = $"the game sends line {line.Id}, but the compiled `{line.Plays}` plays line {(int)number.Constant}";
+                    else if (!Implements(type, OnceInterface)) differs = "the compiled class isn't an IShownOnce";
                 }
                 else
                 {
                     var missing = line.Follows.FirstOrDefault(f => !type.Fields.Any(field => field.Name == CopyPrefix + f && !field.IsStatic));
-                    if (plays.Parameters.Count != 0) differs = $"the compiled class's `{line.Plays}` takes values, and a line kept true is handed none";
-                    else if (missing != null) differs = $"it follows `{missing}`, of which the compiled class keeps no copy";
-                    else if (!Implements(type, KeptInterface)) differs = "the compiled class is no IShownKept, so nothing would keep it true";
+                    if (plays.Parameters.Count != 0) differs = $"the compiled `{line.Plays}` takes values, but should take none";
+                    else if (missing != null) differs = $"the compiled class keeps no copy of `{missing}`";
+                    else if (!Implements(type, KeptInterface)) differs = "the compiled class isn't an IShownKept";
                 }
                 if (differs == null) continue;
                 Disagrees(identity, line.Method, $"the {(line.Once ? "line shown once" : "line kept true")} at line {line.Line} of `{line.Method}`: {differs}");
@@ -324,7 +324,7 @@ namespace PurrNet.Simulation.CodeGen
             {
                 if (!method.Name.StartsWith(OncePrefix, StringComparison.Ordinal) && !method.Name.StartsWith(KeptPrefix, StringComparison.Ordinal)) continue;
                 if (record.Any(l => l.Plays == method.Name)) continue;
-                Disagrees(identity, null, $"the compiled class has `{method.Name}`, a View or a raise the record says nothing of");
+                Disagrees(identity, null, $"the compiled class has `{method.Name}`, which isn't in the file");
                 return;
             }
         }
@@ -336,7 +336,7 @@ namespace PurrNet.Simulation.CodeGen
             var name = module.Assembly.Name.Name;
             // Said at the method the line is written in, where the assembly says where that is
             var at = method == null ? null : identity.Type.Methods.FirstOrDefault(m => m.Name == method && m.DebugInformation.HasSequencePoints);
-            Say(true, at, null, $"{identity.Type.Name}'s Views and raises were compiled twice and not alike: {what}. The record is what the lowering wrote as Unity compiled {name} (Library/Purr/csharp/{name}.identities.json), which the game is built from, and the class is what the same compile's generator wrote: one of them is another compile's. Compile the scripts again (right-click a script of {name} > Reimport); if it stays, delete Library/Purr/csharp and Library/Bee and open the project again, and report it");
+            Say(true, at, null, $"{identity.Type.Name}'s Views and raises don't match Library/Purr/csharp/{name}.identities.json: {what}. Reimport a script of {name} to compile it again. If this stays, delete Library/Purr/csharp and Library/Bee, reopen the project and report it");
         }
 
         static TypeDefinition Outermost(TypeDefinition type)
@@ -434,7 +434,7 @@ namespace PurrNet.Simulation.CodeGen
                 if (leaf.Kind == AsText || leaf.Kind == AsNone)
                 {
                     state.Lacks = leaf.Kind == AsText ? "lists of text" : element.IsArray || element.Name.StartsWith("List`", StringComparison.Ordinal) ? "lists of lists"
-                        : element.IsValueType ? "lists of structs of the game's own (" + element.Name + ")" : "lists of " + element.Name;
+                        : element.IsValueType ? "lists of your own structs (" + element.Name + ")" : "lists of " + element.Name;
                     return false;
                 }
                 leaf.Type = element;
@@ -457,7 +457,7 @@ namespace PurrNet.Simulation.CodeGen
                 if (!Lay(state, field.FieldType, path, name + "." + Named(field), depth + 1)) return false;
                 path.RemoveAt(path.Count - 1);
             }
-            if (!any) state.Lacks = "structs with nothing in them (" + type.Name + ")";
+            if (!any) state.Lacks = "empty structs (" + type.Name + ")";
             return any;
         }
 
@@ -678,7 +678,7 @@ namespace PurrNet.Simulation.CodeGen
 
         // ---- The code that is plain C# ----
 
-        // A helper method on a simulated class reached only from lowered (simulated) methods — never from plain C# —
+        // A helper method on a simulated class reached only from lowered (simulated) methods, never from plain C#,
         // runs in the simulation, not as plain C#, so scanning it as plain C# would emit false-positive warnings.
         void LoweredHelpers()
         {
@@ -863,9 +863,9 @@ namespace PurrNet.Simulation.CodeGen
             }
             if (state.WarnedWrite) return false;
             state.WarnedWrite = true;
-            var why = state.Bit >= 64 ? "the class has more than 64 [Local] fields, and the first 64 are the ones a write of reaches the simulation"
-                : $"a write from plain C# doesn't pass {(state.Leaves.Count == 0 ? state.Lacks : "lists")} yet (it passes numbers, bools, enums, text, Unity's and Unity.Mathematics' vectors, Entity, references to other simulated classes, and structs of them)";
-            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is written here in plain C#, and the simulation's own code, which reads it, is not shown what is written: {why}. Keep what the simulation needs of it in a [Local] field of one of those types");
+            var why = state.Bit >= 64 ? "only a class's first 64 [Local] fields do. Remove [Local] fields or split the class"
+                : $"{(state.Leaves.Count == 0 ? state.Lacks : "lists")} can't be passed yet. Use numbers, bools, enums, text, vectors, Entity, simulated class references or structs of them";
+            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is set here in plain C#, but the value doesn't reach simulated code: {why}");
             return false;
         }
 
@@ -877,10 +877,8 @@ namespace PurrNet.Simulation.CodeGen
         {
             if (state.WarnedWrite || method.IsSetter && Marked(method, "CompilerGeneratedAttribute", "System.Runtime.CompilerServices")) return;
             state.WarnedWrite = true;
-            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is written here in plain C#, and the simulation's code for this machine (a static [View, Native] or [On<T>, Local], or a .purr view) writes it and never reads it: "
-                + "what is written here is lost. It is sent nowhere, and the value the simulation writes is stored over it in a later frame. "
-                + "To change what the match holds, call a [Command] that changes it; to tell this machine's view something, write a [Local] field the view reads and have the view set this one from it; "
-                + "or, if the field is plain C#'s alone, take it out of what the view writes");
+            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is set here in plain C#, but view code overwrites it and never reads it. "
+                + "To change the match, call a [Command]. To tell a view something, set a [Local] field the view reads");
         }
 
         // The write at `at` (a field stored, or its address taken) followed by IdentityWeave.Wrote(object, bit). The
@@ -985,7 +983,7 @@ namespace PurrNet.Simulation.CodeGen
             }
             if (state.Warned) return;
             state.Warned = true;
-            Say(false, method, at, $"{type.Name}.{state.Name} is read here in plain C#, where it is the value the object was made with: plain C# isn't shown the match's {state.Lacks} yet (it is shown {ShownKinds}). Keep what plain C# needs of it in a field of one of those types");
+            Say(false, method, at, $"{type.Name}.{state.Name} is read here in plain C#, which can't see the match's {state.Lacks} yet and only gets the starting value. Keep what plain C# needs in a field of a supported type: {ShownKinds}");
         }
 
         // The classes a field refers to other entities by (itself, a list's elements, a struct's fields): plain code
@@ -1538,13 +1536,13 @@ namespace PurrNet.Simulation.CodeGen
                 value.Kind = Laid(of, out value.Size, out value.Whole);
                 if (value.Kind == AsNone && IsRow(of)) value.Kind = AsRow;
                 if (value.Kind == AsNone)
-                    Say(false, method, null, $"{type.Name}.{method.Name} takes `{parameter.Name}`, a {of.Name} a call from plain C# can't pass yet (numbers, bools, enums, text, Unity's and Unity.Mathematics' vectors, Entity and the game's ScriptableObject assets are passed): a call of it sends nothing, and says so");
+                    Say(false, method, null, $"{type.Name}.{method.Name} takes `{parameter.Name}`, but plain C# can't pass a {of.Name} to a command yet, so calls from plain C# send nothing. Pass numbers, bools, enums, text, vectors, Entity or ScriptableObject assets");
                 values.Add(value);
             }
             var fact = identity?.Facts?.Commands.FirstOrDefault(c => c.Method == method.Name);
             if (fact != null && fact.Payload != values.Count)
             {
-                Say(true, method, null, $"{type.Name}.{method.Name} sends {fact.Payload} values by the lowering's reading and {values.Count} by the post-processor's: the two were built apart. Update the package, and report this if it stays");
+                Say(true, method, null, $"{type.Name}.{method.Name} sends {fact.Payload} values in the game but {values.Count} in the compiled class. Update the package, and report this if it stays");
                 return;
             }
 
@@ -1728,7 +1726,7 @@ namespace PurrNet.Simulation.CodeGen
             if (disallow == null || require == null)
             {
                 if (!stampsMissed)
-                    Say(true, null, null, "the post-processor found no UnityEngine.DisallowMultipleComponent or RequireComponent to mark the simulated classes with, so Unity's editor would let an object have two of a class, or one without what it needs: this Unity's own assemblies are not the ones the package knows");
+                    Say(true, null, null, "UnityEngine.DisallowMultipleComponent or RequireComponent wasn't found, so the editor won't enforce what simulated classes need. This Unity version may be unsupported. Update the package or report this");
                 stampsMissed = true;
                 return;
             }
@@ -1762,7 +1760,7 @@ namespace PurrNet.Simulation.CodeGen
                 var found = ClassNamed(name);
                 if (found == null)
                 {
-                    Say(false, null, null, $"{type.Name} needs `{needed}` on its entity, and no assembly this one references has the class {name}: Unity's editor will not add it with {type.Name}, and the build's own check is the one that holds");
+                    Say(false, null, null, $"{type.Name} needs `{needed}`, but its assembly doesn't reference {name}, so the editor won't add it with {type.Name}. Reference the assembly that has it, or add it yourself");
                     continue;
                 }
                 // A class's own, and one above it, whose component its entity has with it: the object's one script
@@ -1807,7 +1805,7 @@ namespace PurrNet.Simulation.CodeGen
                 if (serialize == null || formerly == null || through == null)
                 {
                     if (!savesMissed)
-                        Say(true, null, null, "the post-processor found no UnityEngine.SerializeField, FormerlySerializedAsAttribute or PurrNet.Simulation.IdentityThroughAttribute to save a field typed by an interface with, so the Inspector would show no such field: this Unity's own assemblies, or the package's API, are not the ones the package knows");
+                        Say(true, null, null, "UnityEngine.SerializeField, FormerlySerializedAsAttribute or PurrNet.Simulation.IdentityThroughAttribute wasn't found, so interface fields won't show in the Inspector. This Unity version may be unsupported. Update the package or report this");
                     savesMissed = true;
                     return;
                 }
@@ -1941,7 +1939,7 @@ namespace PurrNet.Simulation.CodeGen
             var when = UnityType("RuntimeInitializeLoadType")?.Fields.FirstOrDefault(f => f.Name == "SubsystemRegistration");
             if (onLoad == null || when == null || !when.HasConstant)
             {
-                Say(true, null, null, "the post-processor found no UnityEngine.RuntimeInitializeOnLoadMethodAttribute to mark its code with, so the assembly's simulated classes would never be said to the runtime: this Unity's own assemblies are not the ones the package knows");
+                Say(true, null, null, "UnityEngine.RuntimeInitializeOnLoadMethodAttribute wasn't found, so this assembly's simulated classes won't run. This Unity version may be unsupported. Update the package or report this");
                 return;
             }
             var imported = module.ImportReference(onLoad);

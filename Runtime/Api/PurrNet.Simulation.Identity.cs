@@ -16,97 +16,80 @@ namespace PurrNet.Simulation
         // What a call here says outside lowered code, until Unity's side of an identity is built: plain C# (Update and
         // Unity's other messages) reads an identity's fields, and asks the simulation for changes through a [Command]
         internal static InvalidOperationException Simulated(string what) =>
-            new InvalidOperationException($"{what} is the simulation's: it runs in a [Simulate], [On<T>], [View] or [Command] method, as Purr");
+            new InvalidOperationException($"{what} only works in [Simulate], [On<T>], [View] and [Command] methods");
 
-        /// <summary>
-        /// The entity this identity is on: Purr's <c>this</c>. In plain C# (Update and Unity's other messages) it is
-        /// the entity this object shows, and none while it shows none (PurrNet.Simulation.Identity.Host.cs).
-        /// </summary>
+        /// <summary>The entity this object shows, or none if it shows none.</summary>
         public Entity entity => shown;
 
-        /// <summary>
-        /// The player who owns this entity, or <c>default</c> when unowned. In simulated code this reads the entity's
-        /// <c>Owner</c> component; in plain C# (<c>[View]</c>, <c>[On&lt;T&gt;, Local]</c>, <c>View(() =&gt; ...)</c>,
-        /// <c>Update</c>) it reads the match's <c>Owner</c> for the entity this object shows and maps it to PurrNet's
-        /// <c>PlayerID</c>.
-        /// </summary>
+        /// <summary>The player who owns this entity, or <c>default</c> if nobody does.</summary>
         public PlayerID owner => IdentityHost.OwnerOf(this);
 
         /// <summary>
-        /// Whether this machine's local player owns this entity. Plain C# only (<c>[View]</c>,
-        /// <c>[On&lt;T&gt;, Local]</c>, <c>View(() =&gt; ...)</c>, <c>Update</c>): refused in simulated code because
-        /// simulated code runs identically on every machine.
+        /// Whether this machine's player owns this entity. Can't be used in simulated code, because it differs between
+        /// machines.
         /// </summary>
         public bool isOwner => IdentityHost.IsOwnerOf(this);
 
         /// <summary>
-        /// Gives ownership of this entity to <paramref name="player"/> (attaches or updates its <c>Owner</c> component).
-        /// Right after <c>Instantiate</c> or <c>Spawn</c>, this attaches <c>Owner</c> as part of spawning the entity;
-        /// on an existing entity, it applies at the end of the tick.
+        /// Makes <paramref name="player"/> the owner of this entity at the end of the tick, or at once if you just
+        /// spawned it.
         /// </summary>
         public void GiveOwnership(PlayerID player) => throw Simulated("GiveOwnership");
 
-        /// <summary>Removes ownership of this entity (removes its <c>Owner</c> component at the end of the tick).</summary>
+        /// <summary>Removes this entity's owner at the end of the tick.</summary>
         public void RemoveOwnership() => throw Simulated("RemoveOwnership");
 
         /// <summary>
-        /// Whether the entity has the component. At the top of a method the simulation calls,
-        /// <c>if (!HasComponent&lt;T&gt;()) return;</c> is the method's filter: it runs for the entities that have one.
-        /// In plain C# it is asked of the entity this object shows, this frame: false while it shows none.
+        /// Whether the entity has the component. Start a simulated method with <c>if (!HasComponent&lt;T&gt;())
+        /// return;</c> to run it only for entities that have it.
         /// </summary>
         public bool HasComponent<T>() => IdentityHost.Has<T>(this);
 
         /// <summary>
-        /// Gives the entity the component, with its default values, at the end of the tick. One it has already gets
-        /// those values. To give it values, <c>AddComponent(new Poisoned { ticks = 3 })</c>.
+        /// Adds the component with default values at the end of the tick. If the entity already has it, its values are
+        /// reset.
         /// </summary>
         public T AddComponent<T>() => throw Simulated("AddComponent");
 
-        /// <summary>Gives the entity the component with these values, at the end of the tick.</summary>
+        /// <summary>Adds the component with these values at the end of the tick.</summary>
         public void AddComponent<T>(T component) where T : IComponent => throw Simulated("AddComponent");
 
-        /// <summary>Takes the component off the entity, at the end of the tick. Nothing happens where it has none.</summary>
+        /// <summary>Removes the component at the end of the tick. Does nothing if the entity doesn't have it.</summary>
         public void RemoveComponent<T>() => throw Simulated("RemoveComponent");
 
         /// <summary>
-        /// Destroys an entity at the end of the tick. <c>Destroy(gameObject)</c> is this entity's too, and
-        /// <c>Destroy(this)</c> takes this component off it, as in Unity.
+        /// Destroys an entity at the end of the tick. <c>Destroy(this)</c> removes only this component, as in Unity.
         /// </summary>
         public static void Destroy(Entity entity) => throw Simulated("Destroy");
 
         /// <summary>
-        /// Sends an event to this entity, handled at the end of the tick. For a world-wide broadcast to all listeners
-        /// in the match, call <c>Match.Send(value)</c>.
+        /// Sends an event to this entity, handled at the end of the tick. To send it to the whole match, use
+        /// <c>Match.Send(value)</c>.
         /// </summary>
         public void Send<T>(T value) where T : struct, IEvent => throw Simulated("Send");
 
         /// <summary>
-        /// This machine's lines inside simulated code: <c>View(() => { animator.SetTrigger("Hit"); hitSound.Play(); });</c>.
-        /// The lambda reaches Unity's objects and runs as plain C# on each machine, once, after the tick that passed this
-        /// line, as predicted (never taken back where the prediction was wrong). What it reads of the simulation is copied
-        /// here, at the line; it changes nothing of the simulation. In plain C# it runs at once.
-        /// notes/csharp/views.md.
+        /// Runs plain C# once on each machine from simulated code, like <c>View(() => hitSound.Play());</c>. It can use
+        /// Unity's objects but can't change the match. It runs as predicted and isn't undone if the prediction was
+        /// wrong.
         /// </summary>
         protected void View(Action view) => view?.Invoke();
 
         /// <summary>
-        /// <c>View(verified: true, () => deathScreen.SetActive(true));</c> runs the lambda only once the server confirmed
-        /// the tick that passed this line: later, never twice, and never where the prediction was wrong.
-        /// <c>verified: false</c> is <c>View(() => ...)</c>.
+        /// Same as <c>View(() => ...)</c>, but with <c>verified: true</c> it waits until the server confirms the tick.
         /// </summary>
         protected void View(bool verified, Action view) => view?.Invoke();
 
         /// <summary>
-        /// Every entity that has the identity, in a foreach: <c>foreach (var enemy in FindAll&lt;Enemy&gt;())</c> is a
-        /// query over <c>Enemy</c>, each row a typed handle whose fields are read and written where they are.
-        /// <c>.Parallel()</c> asks for the loop to run on threads (an error where it can't), and <c>.Indexed()</c>
-        /// says it must be indexed. For rows of several components, take a <c>Query&lt;Row&gt;</c> parameter.
-        /// In plain C#, <c>FindAll&lt;Bullet&gt;()</c> of a component struct is this frame's rows, read-only.
+        /// Every entity with <typeparamref name="T"/>, for a <c>foreach</c>: <c>foreach (var enemy in
+        /// FindAll&lt;Enemy&gt;())</c>. Add <c>.Parallel()</c> to run the loop on several threads. In plain C# it finds
+        /// this frame's component structs, read-only.
         /// </summary>
         protected static Found<T> FindAll<T>() => Match.FindAll<T>();
 
         /// <summary>
-        /// Makes an entity with these components, at the end of the tick: <c>Spawn(new Body { radius = 2 }, new Ball())</c>.
+        /// Spawns an entity with these components at the end of the tick: <c>Spawn(new Body { radius = 2 }, new
+        /// Ball())</c>.
         /// </summary>
         protected static Entity Spawn<T1>(T1 a) where T1 : IComponent => Match.Spawn(a);
         protected static Entity Spawn<T1, T2>(T1 a, T2 b) where T1 : IComponent where T2 : IComponent => Match.Spawn(a, b);
@@ -209,14 +192,13 @@ namespace PurrNet.Simulation
             if (typeof(SimulatedIdentity).IsAssignableFrom(typeof(T)))
             {
                 throw new InvalidOperationException(
-                    $"FindAll<{typeof(T).Name}>() goes through the simulation's {typeof(T).Name}s in its own code ([Simulate], [On<T>], a static [View, Native]). " +
-                    $"In plain C#, the objects that show them are Unity's: FindObjectsByType<{typeof(T).Name}>(FindObjectsSortMode.None), " +
-                    $"or keep them in a list as each one's OnEnable runs. FindAll<T>() in plain C# reads a component struct's rows (struct {typeof(T).Name}Data : IComponent).");
+                    $"FindAll<{typeof(T).Name}>() only works in simulated code ([Simulate], [On<T>], a static [View, Native]). " +
+                    $"In plain C#, use FindObjectsByType<{typeof(T).Name}>(FindObjectsSortMode.None).");
             }
             if (!typeof(T).IsValueType || !typeof(IComponent).IsAssignableFrom(typeof(T)))
             {
                 throw new InvalidOperationException(
-                    $"FindAll<{typeof(T).Name}>() finds the entities that have a component: {typeof(T).Name} is no component (a struct that implements IComponent).");
+                    $"FindAll<{typeof(T).Name}>() needs a component. {typeof(T).Name} must be a struct that implements IComponent.");
             }
             return ViewRows<T>();
         }
@@ -238,15 +220,18 @@ namespace PurrNet.Simulation
     public static class Identities
     {
         /// <summary>
-        /// The same reference as the tick started: what it reads is the entity's values before any system of this
-        /// tick ran, so no system waits over it. <c>target.Previous() == null</c> asks whether it had one then.
+        /// This reference as it was at the start of the tick. Reading it doesn't wait for other methods of the tick.
         /// </summary>
         public static T Previous<T>(this T identity) where T : SimulatedIdentity => throw SimulatedIdentity.Simulated("Previous");
 
-        /// <summary>The entity's component, as a reference: <c>hit.attacker.GetComponent&lt;Health&gt;().value -= 1</c>.</summary>
+        /// <summary>
+        /// A reference to the entity's component: <c>hit.attacker.GetComponent&lt;Health&gt;().value -= 1</c>.
+        /// </summary>
         public static T GetComponent<T>(this Entity entity) where T : IComponent => throw SimulatedIdentity.Simulated("GetComponent");
 
-        /// <summary>Whether the entity has the component, and through <c>out</c>, a reference to it.</summary>
+        /// <summary>
+        /// Whether the entity has the component, with a reference to it in <paramref name="component"/>.
+        /// </summary>
         public static bool TryGetComponent<T>(this Entity entity, out T component) where T : IComponent => throw SimulatedIdentity.Simulated("TryGetComponent");
 
         /// <summary>Whether the entity has the component.</summary>

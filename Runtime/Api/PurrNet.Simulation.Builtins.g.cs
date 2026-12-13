@@ -2,7 +2,7 @@
 // Purr's built-ins as C#, written by `purrc --csharp-api` from the compiler's own tables. Don't edit it:
 // run `purrc --csharp-api <this file>` again. The lowering reads these declarations and runs no body. Plain C#
 // that calls one is told the member is the simulation's (PlainCSharp.Simulated), except Session's requests,
-// which ask the running game (PlainCSharp.Ask).
+// which ask the running game (PlainCSharp.Ask), and Session.Disconnected, which it raises.
 // </auto-generated>
 
 using PurrNet.Simulation.Builtins;
@@ -10,122 +10,107 @@ using PurrNet.Simulation.Builtins;
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// The engine's settings for the game, as Purr's <c>settings { ... }</c> has them: <c>[assembly: Settings(title =
-    /// "Asteroids", tickRate = 30)]</c>.
+    /// The game's settings: <c>[assembly: Settings(title = "Asteroids", tickRate = 30)]</c>.
     /// </summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Assembly)]
     public sealed class SettingsAttribute : global::System.Attribute
     {
         /// <summary>
-        /// The prefab or scene the program starts in. Name its declaration, such as Levels.Start; --scene overrides it.
-        /// Without it: Main.
+        /// The prefab or scene the game starts in, like Levels.Start. <c>--scene</c> overrides it. Default: Main.
         /// </summary>
         public global::System.Type startScene;
 
         /// <summary>
-        /// Maximum historical physics query age in seconds. Zero disables collider history. Input viewTime is
-        /// engine-stamped and server-validated; games still validate firing and aim. Without it: 0.
+        /// How many seconds back physics queries can look, for lag compensation. 0 turns it off and keeps no collider
+        /// history. Default: 0.
         /// </summary>
         public float maxRewind;
 
         /// <summary>
-        /// The game's name as text, which code reads as <c>Application.title</c>. Without it, it's the game's name: its
-        /// folder's under purr, its target's under CMake. <c>--title</c> and CMake's <c>TITLE</c> take precedence.
-        /// Without it: the game's name.
+        /// The game's title, also in <c>Application.title</c>. <c>--title</c> and CMake's <c>TITLE</c> override it.
+        /// Default: the game's name.
         /// </summary>
         public string title;
 
         /// <summary>
-        /// How many times a second the match ticks, from 1 to 1000: <c>Time.dt</c> is 1 / tickRate, and code reads the
-        /// rate as <c>Time.tickRate</c>. The machine that runs the match decides, and every player ticks at its rate. A
-        /// new rate takes effect when a match starts. Without it: 60.
+        /// Ticks per second, from 1 to 1000. The host's value is used for every player. A change takes effect in the
+        /// next match. Default: 60.
         /// </summary>
         public int tickRate;
 
         /// <summary>
-        /// How many players a match takes, from 1 to 65536. The world keeps an input for each, and every player's input
-        /// goes to every other each tick, so a match's traffic grows with the square of its players. Builds with
-        /// different maxPlayers can't play together. Without it: 16.
+        /// The most players in a match, from 1 to 65536. Network traffic grows with the square of it. Players need
+        /// builds with the same value to play together. Default: 16.
         /// </summary>
         public int maxPlayers;
 
         /// <summary>
-        /// The app's ID on phones, like <c>com.studio.game</c>: what Android and iOS, and their app stores, know it by,
-        /// the same for every version. Parts of letters and digits, each starting with a letter, between dots. Without
-        /// it, builds are <c>dev.purrnet.&lt;the game's name&gt;</c>, which is fine for testing; <c>purr build
-        /// --android --release</c> needs one. Without it: dev.purrnet.&lt;the game's name&gt;.
+        /// The app ID for Android and iOS, like <c>com.studio.game</c>. Keep it the same for every version. Android
+        /// release builds need one. Default: dev.purrnet.&lt;the game's name&gt;.
         /// </summary>
         public string appId;
 
         /// <summary>
-        /// The version people see, like <c>1.2.0</c>: one to three numbers between dots, which Android and iOS both
-        /// take. Each build's version code, which app stores order updates by, goes up by itself. Without it: 1.0.
+        /// The version players see, like <c>1.2.0</c>: one to three numbers separated by dots. The version code for app
+        /// stores goes up by itself. Default: 1.0.
         /// </summary>
         public string version;
 
         /// <summary>
-        /// When the machine running a room's match leaves or stops answering, another player's machine takes the match
-        /// over from the last tick it verified, and the others join it again as the same players. Private scenes the
-        /// new host wasn't in are lost, so a game with host migration keeps no secrets. <c>Session.End()</c> ends a
-        /// match instead. Without it: false.
+        /// When the host leaves or stops responding, another player's machine takes over the match. It can only restore
+        /// what that player could see, so don't use it in games that hide state from players. Default: false.
         /// </summary>
         public bool hostMigration;
 
         /// <summary>
-        /// How clients keep up with the match. <c>Prediction.Rollback</c>: a client runs ahead of the server with no
-        /// input delay, guessing other players' inputs, and runs ticks again when a guess was wrong; when that costs
-        /// more than a frame's budget, it delays its input a tick at a time until it fits. <c>Prediction.Delay</c>:
-        /// clients never predict: inputs are delayed so every player's reach the server before its tick, and ticks run
-        /// once, as the server confirms them, at the cost of input delay. Without it: Prediction.Rollback.
+        /// How clients keep up with the match. <c>Prediction.Rollback</c> has little or no input delay: clients guess
+        /// other players' inputs and run ticks again when a guess was wrong. <c>Prediction.Delay</c> never guesses, but
+        /// delays input until it can reach the server in time. Default: Prediction.Rollback.
         /// </summary>
         public Prediction prediction;
 
         /// <summary>
-        /// With <c>Prediction.Rollback</c>: how far from this player's own entities a client predicts, in world units.
-        /// Entities farther than that aren't run in its predicted ticks: they stay as the server last confirmed them,
-        /// and what's near meets them there as they are. They tick once each, as the server confirms them, as with
-        /// <c>Prediction.Delay</c>. Where an entity is comes from its <c>[Position]</c> fields, or its
-        /// <c>Transform</c>; one with neither is always predicted. Without it, a client predicts everything. Without
-        /// it: none.
+        /// With <c>Prediction.Rollback</c>, how far from this player's entities a client predicts, in world units.
+        /// Entities farther away show their last confirmed state. Needs a <c>[Position]</c> field or a
+        /// <c>Transform</c>. Without it, everything is predicted. Default: none.
         /// </summary>
         public float predictionRange;
 
         /// <summary>
-        /// Whether the program the game runs in shows its stats, like the frame rate and the ping: a setting its host
-        /// reads. The standard host shows nothing for it. Without it: false.
+        /// Asks the host program to show stats, like the frame rate and ping. The standard host shows none. Default:
+        /// false.
         /// </summary>
         public bool stats;
 
         /// <summary>
-        /// Splits the match's world across servers by where things are, for worlds bigger than one server holds: each
-        /// region a shard of its own, with entities moving between them as they move. Game code doesn't change; code
-        /// that changes something across a border waits until its shard owns it. Needs <c>reach</c>. Where an entity is
-        /// comes from its <c>[Position]</c> fields, or its <c>Transform</c>. Without it: false.
+        /// Splits the world between several servers by position, for worlds too big for one. Game code stays the same.
+        /// Needs <c>reach</c>, and a <c>[Position]</c> field or <c>Transform</c> on entities. Default: false.
         /// </summary>
         public bool shards;
 
         /// <summary>
-        /// With <c>shards</c>: how far anything in the game looks or acts, in world units: sight, an attack's range, a
-        /// query for what's nearby. Code near a border sees that far across it, and no region is narrower than twice
-        /// it. Without it: none.
+        /// With <c>shards</c>, how far anything in the game can see or act, in world units. Regions are at least twice
+        /// this wide. Default: none.
         /// </summary>
         public float reach;
 
         /// <summary>
-        /// Whether the program the game runs in has its debug views on: a setting its host reads. The standard host
-        /// shows nothing for it. Without it: false.
+        /// Asks the host program to show its debug views. The standard host shows none. Default: false.
         /// </summary>
         public bool debugViews;
 
         /// <summary>
-        /// On the machine that runs the match, a tick runs on the job threads while the frame's views run, so a frame
-        /// with a tick takes the longer of the two rather than both. For that, views read the match as of the frame
-        /// before: what they show is one frame older, and input is felt that much later, though it reaches the match as
-        /// soon. A game's C that both the match's code and its views call is then called from two threads at once.
-        /// Nothing changes on a machine that joined a match another runs. <c>--ticks-alongside</c> turns it on too,
-        /// whatever this says. Without it: false.
+        /// Runs the host's ticks on job threads while views run, so frames take less time. Views then show the match
+        /// one frame later. C code that both the match and views call must be thread safe. <c>--ticks-alongside</c>
+        /// also turns it on. Default: false.
         /// </summary>
         public bool ticksAlongsideViews;
+
+        /// <summary>
+        /// Checks who can join, like with a Steam ticket or a login token. Set it to a
+        /// <c>MatchAuthenticator&lt;T&gt;</c>: <c>authenticator = typeof(SteamAuth)</c>. Without it, anyone can join.
+        /// </summary>
+        public global::System.Type authenticator;
     }
 
     /// <summary>
@@ -158,7 +143,7 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// Which queued local worker call a free thread takes first.
+    /// The order in which waiting worker calls get a free thread.
     /// </summary>
     public enum WorkerPriority
     {
@@ -184,16 +169,19 @@ namespace PurrNet.Simulation
     {
         Left = 0,
         TimedOut = 1,
-        Refused = 2,
+        WrongBuild = 2,
         ServerLeft = 3,
         Failed = 4,
         Ended = 5,
         Kicked = 6,
         Banned = 7,
+        Full = 8,
+        Closed = 9,
+        Denied = 10,
     }
 
     /// <summary>
-    /// What sampling a clip does past its end: hold its last pose (<c>Clamp</c>, the default) or wrap (<c>Loop</c>).
+    /// What happens past a clip's end: hold the last pose (<c>Clamp</c>, the default) or start over (<c>Loop</c>).
     /// </summary>
     public enum Playback
     {
@@ -202,7 +190,7 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// A humanoid role, by Unity's HumanBodyBones names and order.
+    /// A human bone, with the names and order of Unity's HumanBodyBones.
     /// </summary>
     public enum HumanoidBone
     {
@@ -264,7 +252,7 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// How a humanoid role was assigned.
+    /// How a human bone was assigned.
     /// </summary>
     public enum HumanoidBoneStatus
     {
@@ -275,7 +263,7 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// Why a RetargetMap couldn't be prepared.
+    /// Why a RetargetMap couldn't be made.
     /// </summary>
     public enum RetargetError
     {
@@ -291,40 +279,38 @@ namespace PurrNet.Simulation
 namespace PurrNet.Simulation.Builtins
 {
     /// <summary>
-    /// The match's clock: a singleton every system and view can take. It's the tick's, the same on every machine; a
-    /// view's own frame time is <c>Frame.dt</c>.
+    /// The match's clock, the same on every machine.
     /// </summary>
     public struct Time : ISingleton
     {
         /// <summary>
-        /// The length of a tick in seconds: the same every tick.
+        /// The length of a tick in seconds.
         /// </summary>
         public float dt;
 
         /// <summary>
-        /// The tick the match is at, counting from 0.
+        /// The current tick, counting from 0.
         /// </summary>
         public int tick;
 
         /// <summary>
-        /// The seconds since the match started: <c>tick * dt</c>. Views see it blended between ticks, so it moves every
-        /// frame. A float gets coarser as it grows: what has to be exact counts in <c>tick</c>.
+        /// Seconds since the match started. Views see it move smoothly between ticks. To compare exact times, use
+        /// <c>tick</c>.
         /// </summary>
         public float t;
 
         /// <summary>
-        /// The ticks in a second: 1 / <c>dt</c> to the nearest whole number.
+        /// Ticks per second.
         /// </summary>
         public int tickRate;
 
         /// <summary>
-        /// The <c>maxRewind</c> setting: how far back, in seconds, historical physics queries may look.
+        /// The <c>maxRewind</c> setting: how many seconds back physics queries can look.
         /// </summary>
         public float maxRewind;
 
         /// <summary>
-        /// The match's seed, from 0 to 2147483647: the machine that starts the match picks it, so no two matches go the
-        /// same, and every player has it with the world.
+        /// The match's random seed, from 0 to 2147483647. It is different in each match and the same for every player.
         /// </summary>
         public int seed;
     }
@@ -333,7 +319,7 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// Which tick a view's world shows, and how far it's blended towards the next.
+    /// Which tick a view shows, and how far it is between that tick and the next.
     /// </summary>
     public struct ViewTime
     {
@@ -346,121 +332,115 @@ namespace PurrNet.Simulation
 namespace PurrNet.Simulation.Builtins
 {
     /// <summary>
-    /// A random number generator's state, 8 bytes that live where the game puts them: a field of a component, of a
-    /// singleton or of local state, or a local. Each <c>Next</c> call steps it, and its numbers are the same on every
-    /// machine. <c>Random.NextInt(6)</c> on the type, with no generator of the game's, rolls the match's or the frame's
-    /// dice: that form isn't declared here, as a C# struct can't have a static and an instance method that take the
-    /// same.
+    /// A random number generator. Keep it in a field or a local. It gives the same numbers on every machine.
     /// </summary>
     public struct Random
     {
         /// <summary>
-        /// All there is to the generator: copy it to keep where a sequence is, and set it to go on from there. 0 is one
-        /// nothing seeded yet.
+        /// The generator's state. Copy it to save your place and set it to return there. 0 means it has no seed yet.
         /// </summary>
         public long state;
 
         /// <summary>
-        /// A random int from 0 to 2147483647, like <c>Math.Hash</c>'s, so <c>%</c> never goes negative.
+        /// A random int from 0 to 2147483647.
         /// </summary>
         public int NextInt() => throw PlainCSharp.Simulated("Random.NextInt");
 
         /// <summary>
-        /// A random int from 0 up to <c>max</c>, <c>max</c> excluded: <c>NextInt(6)</c> is 0 to 5. 0 when <c>max</c>
-        /// isn't above 0.
+        /// A random int from 0 up to, but not including, <c>max</c>: <c>NextInt(6)</c> gives 0 to 5. Gives 0 if
+        /// <c>max</c> is 0 or less.
         /// </summary>
         public int NextInt(int max) => throw PlainCSharp.Simulated("Random.NextInt");
 
         /// <summary>
-        /// A random int from <c>min</c> up to <c>max</c>, <c>max</c> excluded: <c>NextInt(1, 7)</c> is a die.
-        /// <c>min</c> when <c>max</c> isn't above it.
+        /// A random int from <c>min</c> up to, but not including, <c>max</c>: <c>NextInt(1, 7)</c> rolls a die. Gives
+        /// <c>min</c> if <c>max</c> isn't greater.
         /// </summary>
         public int NextInt(int min, int max) => throw PlainCSharp.Simulated("Random.NextInt");
 
         /// <summary>
-        /// A random float from 0 up to 1, 1 excluded.
+        /// A random float from 0 up to, but not including, 1.
         /// </summary>
         public float NextFloat() => throw PlainCSharp.Simulated("Random.NextFloat");
 
         /// <summary>
-        /// A random float from 0 up to <c>max</c>, <c>max</c> excluded. 0 when <c>max</c> isn't above 0.
+        /// A random float from 0 up to, but not including, <c>max</c>. Gives 0 if <c>max</c> is 0 or less.
         /// </summary>
         public float NextFloat(float max) => throw PlainCSharp.Simulated("Random.NextFloat");
 
         /// <summary>
-        /// A random float from <c>min</c> up to <c>max</c>, <c>max</c> excluded. <c>min</c> when <c>max</c> isn't above
-        /// it.
+        /// A random float from <c>min</c> up to, but not including, <c>max</c>. Gives <c>min</c> if <c>max</c> isn't
+        /// greater.
         /// </summary>
         public float NextFloat(float min, float max) => throw PlainCSharp.Simulated("Random.NextFloat");
 
         /// <summary>
-        /// True or false, each as likely.
+        /// Randomly true or false.
         /// </summary>
         public bool NextBool() => throw PlainCSharp.Simulated("Random.NextBool");
 
         /// <summary>
-        /// A float2 with each component from 0 up to 1: a point in the unit square.
+        /// A random point in the unit square, with components from 0 up to 1.
         /// </summary>
         public global::Unity.Mathematics.float2 NextFloat2() => throw PlainCSharp.Simulated("Random.NextFloat2");
 
         /// <summary>
-        /// A float2 with each component from <c>min</c>'s up to <c>max</c>'s: a point in a rectangle.
+        /// A random point in the rectangle from <c>min</c> to <c>max</c>.
         /// </summary>
         public global::Unity.Mathematics.float2 NextFloat2(global::Unity.Mathematics.float2 min, global::Unity.Mathematics.float2 max) => throw PlainCSharp.Simulated("Random.NextFloat2");
 
         /// <summary>
-        /// A float3 with each component from 0 up to 1: a point in the unit cube.
+        /// A random point in the unit cube, with components from 0 up to 1.
         /// </summary>
         public global::Unity.Mathematics.float3 NextFloat3() => throw PlainCSharp.Simulated("Random.NextFloat3");
 
         /// <summary>
-        /// A float3 with each component from <c>min</c>'s up to <c>max</c>'s: a point in a box.
+        /// A random point in the box from <c>min</c> to <c>max</c>.
         /// </summary>
         public global::Unity.Mathematics.float3 NextFloat3(global::Unity.Mathematics.float3 min, global::Unity.Mathematics.float3 max) => throw PlainCSharp.Simulated("Random.NextFloat3");
 
         /// <summary>
-        /// A float2 of length 1, every direction as likely.
+        /// A random 2D direction of length 1.
         /// </summary>
         public global::Unity.Mathematics.float2 NextFloat2Direction() => throw PlainCSharp.Simulated("Random.NextFloat2Direction");
 
         /// <summary>
-        /// A float3 of length 1, every direction as likely.
+        /// A random 3D direction of length 1.
         /// </summary>
         public global::Unity.Mathematics.float3 NextFloat3Direction() => throw PlainCSharp.Simulated("Random.NextFloat3Direction");
 
         /// <summary>
-        /// A rotation, every one as likely.
+        /// A random rotation.
         /// </summary>
         public global::Unity.Mathematics.quaternion NextQuaternionRotation() => throw PlainCSharp.Simulated("Random.NextQuaternionRotation");
 
         /// <summary>
-        /// A generator for a seed: the same seed, the same numbers.
+        /// Creates a generator. The same seed always gives the same numbers.
         /// </summary>
         public Random(int seed) => throw PlainCSharp.Simulated("Random.Random");
 
         /// <summary>
-        /// Rolls a whole number from <c>min</c> up to, not including, <c>max</c>: Purr's <c>Random.NextInt(min,
-        /// max)</c>.
+        /// A random whole number from <c>min</c> up to, but not including, <c>max</c>.
         /// </summary>
         public static int Range(int min, int max) => throw PlainCSharp.Simulated("Random.Range");
 
         /// <summary>
-        /// Rolls a number from <c>min</c> to <c>max</c>: Purr's <c>Random.NextFloat(min, max)</c>.
+        /// A random number from <c>min</c> to <c>max</c>.
         /// </summary>
         public static float Range(float min, float max) => throw PlainCSharp.Simulated("Random.Range");
 
         /// <summary>
-        /// Rolls a number from 0 to 1: Purr's <c>Random.NextFloat()</c>.
+        /// A random number from 0 to 1.
         /// </summary>
         public static float value => throw PlainCSharp.Simulated("Random.value");
 
         /// <summary>
-        /// Rolls a direction, a float3 of length 1: Purr's <c>Random.NextFloat3Direction()</c>.
+        /// A random direction, as a vector of length 1.
         /// </summary>
         public static global::Unity.Mathematics.float3 onUnitSphere => throw PlainCSharp.Simulated("Random.onUnitSphere");
 
         /// <summary>
-        /// Rolls a rotation: Purr's <c>Random.NextQuaternionRotation()</c>.
+        /// A random rotation.
         /// </summary>
         public static global::Unity.Mathematics.quaternion rotation => throw PlainCSharp.Simulated("Random.rotation");
     }
@@ -469,12 +449,12 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// Ties an entity to a player: its input is that player's, and <c>[With(typeof(Owner))]</c> systems run for it.
+    /// The player who owns an entity. Add <c>[With(typeof(Owner))]</c> to a system to run it only for owned entities.
     /// </summary>
     public struct Owner : IComponent
     {
         /// <summary>
-        /// The player the entity belongs to.
+        /// The player who owns the entity.
         /// </summary>
         public PlayerID player;
     }
@@ -483,20 +463,19 @@ namespace PurrNet.Simulation
 namespace PurrNet.Simulation.Builtins
 {
     /// <summary>
-    /// Where an entity is, which way it faces and how big it is, against its parent's (or the world's): the engine's
-    /// hierarchy reads and writes it.
+    /// An entity's position, rotation and scale relative to its parent, or to the world if it has none.
     /// </summary>
     public struct Transform : IComponent
     {
         public global::Unity.Mathematics.float3 localPosition;
 
         /// <summary>
-        /// Its default is <c>quaternion.identity</c>.
+        /// Default: <c>quaternion.identity</c>.
         /// </summary>
         public global::Unity.Mathematics.quaternion localRotation;
 
         /// <summary>
-        /// Its default is <c>float3(1)</c>.
+        /// Default: <c>float3(1)</c>.
         /// </summary>
         public global::Unity.Mathematics.float3 localScale;
 
@@ -507,8 +486,7 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// A set of players permitted to receive state. <c>All</c> and <c>None</c> are values; <c>Only(player)</c> and
-    /// <c>From(players)</c> select players.
+    /// A set of players who can receive state: <c>All</c>, <c>None</c>, <c>Only(player)</c> or <c>From(players)</c>.
     /// </summary>
     public struct Audience
     {
@@ -523,22 +501,22 @@ namespace PurrNet.Simulation
         public static readonly Audience None;
 
         /// <summary>
-        /// An audience containing this player.
+        /// An audience with only this player.
         /// </summary>
         public static Audience Only(PlayerID player) => throw PlainCSharp.Simulated("Audience.Only");
 
         /// <summary>
-        /// An audience containing the listed players; duplicate players count once.
+        /// An audience with these players.
         /// </summary>
         public static Audience From(global::System.Collections.Generic.List<PlayerID> players) => throw PlainCSharp.Simulated("Audience.From");
 
         /// <summary>
-        /// Adds a player to this writable audience value.
+        /// Adds a player to this audience.
         /// </summary>
         public void Add(PlayerID player) => throw PlainCSharp.Simulated("Audience.Add");
 
         /// <summary>
-        /// Removes a player from this writable audience value.
+        /// Removes a player from this audience.
         /// </summary>
         public void Remove(PlayerID player) => throw PlainCSharp.Simulated("Audience.Remove");
 
@@ -549,48 +527,46 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// A shared visibility audience handle. <c>Visibility.Set(group, audience)</c> updates every member; groups don't
-    /// own entities or their lifetime.
+    /// An audience that several entities share. <c>Visibility.Set(group, audience)</c> changes it for all of them.
     /// </summary>
     public struct VisibilityGroup
     {
     }
 
     /// <summary>
-    /// An entity's visibility policy. Its group supplies a shared audience; a scene root's group restricts all entities
-    /// in that scene.
+    /// Controls which players can see an entity. A scene root's group limits every entity in that scene.
     /// </summary>
     public struct Visibility : IComponent
     {
         public VisibilityGroup group;
 
         /// <summary>
-        /// Creates a match-owned shared audience. Group changes are made by match code.
+        /// Creates an audience that several entities can share. Match code only.
         /// </summary>
         public static VisibilityGroup CreateGroup(Audience audience) => throw PlainCSharp.Simulated("Visibility.CreateGroup");
 
         /// <summary>
-        /// Changes the shared group's audience for every member.
+        /// Changes the audience of every entity in the group.
         /// </summary>
         public static void Set(VisibilityGroup group, Audience audience) => throw PlainCSharp.Simulated("Visibility.Set");
 
         /// <summary>
-        /// Releases the shared group. Stale group handles remain restricted rather than becoming public.
+        /// Deletes the group. Entities that still use it stay hidden.
         /// </summary>
         public static void DestroyGroup(VisibilityGroup group) => throw PlainCSharp.Simulated("Visibility.DestroyGroup");
 
         /// <summary>
-        /// Restricts whole component T's audience further than the entity and scene permit.
+        /// Limits who receives component T, within who can see the entity and its scene.
         /// </summary>
         public void Set<T>(Audience audience) where T : struct, IComponent => throw PlainCSharp.Simulated("Visibility.Set");
 
         /// <summary>
-        /// Restricts component T to the live audience of a shared group, within the entity and scene limits.
+        /// Limits component T to a group's audience, within who can see the entity and its scene.
         /// </summary>
         public void Set<T>(VisibilityGroup group) where T : struct, IComponent => throw PlainCSharp.Simulated("Visibility.Set");
 
         /// <summary>
-        /// Removes the component override so its audience follows the entity again.
+        /// Removes the limit on component T, so everyone who can see the entity receives it.
         /// </summary>
         public void Reset<T>() where T : struct, IComponent => throw PlainCSharp.Simulated("Visibility.Reset");
     }
@@ -604,7 +580,7 @@ namespace PurrNet.Simulation
         public global::Unity.Mathematics.float2 uv;
 
         /// <summary>
-        /// Its default is <c>Color.white</c>.
+        /// Default: <c>Color.white</c>.
         /// </summary>
         public global::UnityEngine.Color color;
     }
@@ -618,14 +594,14 @@ namespace PurrNet.Simulation
         public global::Unity.Mathematics.float2 uv;
 
         /// <summary>
-        /// Its default is <c>Color.white</c>.
+        /// Default: <c>Color.white</c>.
         /// </summary>
         public global::UnityEngine.Color color;
     }
 
     /// <summary>
-    /// This machine's part in a match: a local singleton views and local handlers read. Its calls (<c>Open</c>,
-    /// <c>Join</c>, <c>Kick</c>...) are a view's and a local handler's, and the functions they call.
+    /// This machine's connection to a match. Read it in views and local handlers, and call <c>Open</c>, <c>Join</c>,
+    /// <c>Kick</c> and the others there.
     /// </summary>
     [Local]
     public struct Session : ISingleton
@@ -641,7 +617,7 @@ namespace PurrNet.Simulation
         public PlayerID player;
 
         /// <summary>
-        /// The network round trip to the machine that runs the match, in milliseconds.
+        /// The round trip time to the machine that runs the match, in milliseconds.
         /// </summary>
         public int ping;
 
@@ -656,18 +632,18 @@ namespace PurrNet.Simulation
         public bool open;
 
         /// <summary>
-        /// The code of the room the match is in, which others join with: views and local handlers read it.
+        /// The code others use to join the match.
         /// </summary>
         public string room;
 
         /// <summary>
-        /// What others open to join the match: a link on the web, the code elsewhere.
+        /// What to send others so they can join: a link on the web, a code elsewhere.
         /// </summary>
         public string invite;
 
         /// <summary>
-        /// Starts a match on this machine, in <c>Main</c>: it runs the server, and no one else joins until it's opened.
-        /// It leaves the match it's in first.
+        /// Leaves the current match and starts a new one on this machine, in <c>Main</c>. Others can't join until you
+        /// call <c>Open</c>.
         /// </summary>
         public static void Start() => PlainCSharp.Ask(PlainCSharp.Start, "Session.Start");
 
@@ -677,96 +653,100 @@ namespace PurrNet.Simulation
         public static void Start<TScene>(TScene scene) where TScene : struct, IScene => throw PlainCSharp.Simulated("Session.Start");
 
         /// <summary>
-        /// Lets others join the match this machine runs: in a room, whose code is <c>Session.room</c>, and on a port
-        /// too, except on the web: the network's own (Purr's is 7777; on Unity, the transport's, like UDP Transport's
-        /// Server Port).
+        /// Lets others join this machine's match with the code in <c>Session.room</c>, or directly on the default port
+        /// (7777, or the Unity transport's Server Port). The web has no port.
         /// </summary>
         public static void Open() => PlainCSharp.Ask(PlainCSharp.Open, "Session.Open", null, PlainCSharp.NoPort);
 
         /// <summary>
-        /// Lets others join the match this machine runs: in a room, whose code is <c>Session.room</c>, and on
-        /// <c>port</c> too, except on the web.
+        /// Lets others join this machine's match with the code in <c>Session.room</c>, or directly on <c>port</c>. The
+        /// web has no port.
         /// </summary>
         public static void Open(int port) => PlainCSharp.Ask(PlainCSharp.Open, "Session.Open", null, port);
 
         /// <summary>
-        /// No one else joins the match this machine runs from now on; the players in it stay.
+        /// Stops new players from joining this machine's match. Players already in it stay.
         /// </summary>
         public static void Close() => PlainCSharp.Ask(PlainCSharp.Close, "Session.Close");
 
         /// <summary>
-        /// Sends a player on another machine out of the match this machine runs. They get <c>Disconnected</c> with
-        /// <c>Kicked</c> and <c>message</c>, and <c>PlayerLeft</c> follows.
+        /// Removes a player from this machine's match. They get <c>Disconnected</c> with the reason <c>Kicked</c> and
+        /// your <c>message</c>.
         /// </summary>
         public static void Kick(PlayerID player, string message = "") => PlainCSharp.Ask(PlainCSharp.Kick, "Session.Kick", message, PlainCSharp.Number(player));
 
         /// <summary>
-        /// Sends every player on another machine out of the match this machine runs, with <c>message</c>.
+        /// Removes every player on another machine from this machine's match, with your <c>message</c>.
         /// </summary>
         public static void KickAll(string message = "") => PlainCSharp.Ask(PlainCSharp.KickAll, "Session.KickAll", message);
 
         /// <summary>
-        /// Kicks a player of the match this machine runs and keeps them out for the rest of it.
+        /// Kicks a player and stops them from joining this match again.
         /// </summary>
         public static void Ban(PlayerID player, string message = "") => PlainCSharp.Ask(PlainCSharp.Ban, "Session.Ban", message, PlainCSharp.Number(player));
 
         /// <summary>
-        /// Lifts <c>Session.Ban</c>: the player can join the match again, as the same player, while it's open.
+        /// Lets a banned player join the match again.
         /// </summary>
         public static void Unban(PlayerID player) => PlainCSharp.Ask(PlainCSharp.Unban, "Session.Unban", null, PlainCSharp.Number(player));
 
         /// <summary>
-        /// Joins the match in the room with <c>code</c>, its host's <c>Session.room</c>. It leaves the match it's in
-        /// first.
+        /// Leaves the current match and joins the one with this code (the host's <c>Session.room</c>).
         /// </summary>
         public static void Join(string code) => PlainCSharp.Ask(PlainCSharp.Join, "Session.Join", code);
 
         /// <summary>
-        /// Joins the match at <c>address</c>, like "192.168.1.5", on <c>port</c>. It leaves the match it's in first.
+        /// Leaves the current match and joins the one at <c>address</c>, like "192.168.1.5", on <c>port</c>.
         /// </summary>
         public static void Connect(string address, int port = 7777) => PlainCSharp.Ask(PlainCSharp.Connect, "Session.Connect", address, port);
 
         /// <summary>
-        /// Leaves the match: <c>Disconnected</c> follows, and views stop seeing it.
+        /// Leaves the match. <c>Disconnected</c> is sent when it is done.
         /// </summary>
         public static void Leave() => PlainCSharp.Ask(PlainCSharp.Leave, "Session.Leave");
 
         /// <summary>
-        /// Ends the match this machine runs, for everyone: every player goes offline with <c>Ended</c>.
+        /// Ends this machine's match for everyone. Players get <c>Disconnected</c> with the reason <c>Ended</c>.
         /// </summary>
         public static void End() => PlainCSharp.Ask(PlainCSharp.End, "Session.End");
 
         /// <summary>
-        /// Sees an area of a sharded world wherever this machine's player is: this machine follows the shards owning
-        /// it. It holds until <c>Session.Unwatch</c>.
+        /// Called when this machine leaves a match, is removed from one or can't join one, with the reason and a
+        /// message to show ("" if there is none). Add a handler in <c>OnEnable</c> and remove it in <c>OnDisable</c>.
+        /// </summary>
+        public static event global::System.Action<DisconnectReason, string> Disconnected { add => PlainCSharp.Disconnected += value; remove => PlainCSharp.Disconnected -= value; }
+
+        /// <summary>
+        /// Makes an area of a sharded world visible to this machine, wherever its player is, until
+        /// <c>Session.Unwatch</c>.
         /// </summary>
         public static void Watch(global::Unity.Mathematics.float3 center, global::Unity.Mathematics.float3 size) => throw PlainCSharp.Simulated("Session.Watch");
 
         public static void Watch(global::Unity.Mathematics.float2 center, global::Unity.Mathematics.float2 size) => throw PlainCSharp.Simulated("Session.Watch");
 
         /// <summary>
-        /// Stops watching the area <c>Session.Watch</c> asked for.
+        /// Stops watching the area given to <c>Session.Watch</c>.
         /// </summary>
         public static void Unwatch() => throw PlainCSharp.Simulated("Session.Unwatch");
     }
 
     /// <summary>
-    /// A key's or a button's state, each tick.
+    /// The state of a key or button in a tick.
     /// </summary>
     public struct Button
     {
         /// <summary>
-        /// True while the button is held: down at any point since the last tick, so a quick tap is never missed.
+        /// Whether the button was held at any time since the last tick, so quick taps aren't missed.
         /// </summary>
         public bool pressed;
 
         /// <summary>
-        /// True on the tick the button went down.
+        /// Whether the button was pressed this tick.
         /// </summary>
         public bool down;
 
         /// <summary>
-        /// True on the tick the button went up.
+        /// Whether the button was released this tick.
         /// </summary>
         public bool up;
     }
@@ -883,8 +863,7 @@ namespace PurrNet.Simulation.Builtins
         public Button numpadPeriod;
 
         /// <summary>
-        /// What was typed since the last frame, as text: it follows the keyboard's layout, and what's pasted comes
-        /// through it too. Views read it, and the functions they call: it's never in the input.
+        /// The text typed or pasted since the last frame. Only views can read it: it isn't sent as input.
         /// </summary>
         public string text;
     }
@@ -953,8 +932,8 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// This machine's devices, or in match code the input's: what an input's <c>Sample</c>, views and systems that take
-    /// <c>in Devices devices</c> read.
+    /// The input devices: this machine's in an input's <c>Sample</c> and in views, and the player's input in match
+    /// code.
     /// </summary>
     public struct Devices
     {
@@ -966,15 +945,15 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// What Web.Request(url) gives: a request to send, built up a call at a time. Each call gives the request with that
-    /// one thing changed, so they chain: 'await Web.Request(url).SetMethod("POST").SetBody(bytes).Send()'.
+    /// A web request. Create one with Web.Request(url). Each method returns a changed copy, so you can chain them:
+    /// 'await Web.Request(url).SetMethod("POST").SetBody(bytes).Send()'.
     /// </summary>
     public struct WebRequest
     {
         public string url;
 
         /// <summary>
-        /// Its default is <c>"GET"</c>.
+        /// Default: <c>"GET"</c>.
         /// </summary>
         public string method;
 
@@ -986,39 +965,39 @@ namespace PurrNet.Simulation
         public global::System.Collections.Generic.List<byte> body;
 
         /// <summary>
-        /// Seconds its answer may take; 0 or less is no limit
+        /// Seconds to wait for the response; 0 or less is no limit
         /// </summary>
         public float timeout;
 
         /// <summary>
-        /// The request with this method, like "POST" or "DELETE".
+        /// Sets the method, like "POST" or "DELETE".
         /// </summary>
         public WebRequest SetMethod(string value) => throw PlainCSharp.Simulated("WebRequest.SetMethod");
 
         /// <summary>
-        /// The request with this header too, like SetHeader("Content-Type", "text/plain").
+        /// Adds a header, like SetHeader("Content-Type", "text/plain").
         /// </summary>
         public WebRequest SetHeader(string name, string value) => throw PlainCSharp.Simulated("WebRequest.SetHeader");
 
         /// <summary>
-        /// The request with these bytes as its body.
+        /// Sets the body.
         /// </summary>
         public WebRequest SetBody(global::System.Collections.Generic.List<byte> bytes) => throw PlainCSharp.Simulated("WebRequest.SetBody");
 
         /// <summary>
-        /// The request with a time limit: Send fails with IOError.TimedOut when its whole answer hasn't come in this
-        /// many seconds. 0 or less is no limit.
+        /// Sets a time limit in seconds; 0 or less is no limit. Send fails with IOError.TimedOut if the whole response
+        /// hasn't arrived by then.
         /// </summary>
         public WebRequest SetTimeout(float seconds) => throw PlainCSharp.Simulated("WebRequest.SetTimeout");
 
         /// <summary>
-        /// Sends the request and waits for its answer, in local async code. Fails with IOError.
+        /// Sends the request and waits for the response. Local async code only. Fails with IOError.
         /// </summary>
         public PurrTask<WebResponse> Send() => throw PlainCSharp.Simulated("WebRequest.Send");
     }
 
     /// <summary>
-    /// What a request's Send gives: the answer's status, like 200 or 404, and its body.
+    /// The response to a web request: its status, like 200 or 404, and its body.
     /// </summary>
     public struct WebResponse
     {
@@ -1027,8 +1006,8 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// What <c>await Storage.List(prefix)</c> gives a match task: the keys, as a Listed event has them, and whether
-    /// there are <c>more</c> past the last, which <c>await Storage.List(prefix, keys[keys.count - 1])</c> goes on with.
+    /// The keys from <c>await Storage.List(prefix)</c>. If <c>more</c> is true, go on with <c>await
+    /// Storage.List(prefix, keys[keys.count - 1])</c>.
     /// </summary>
     public struct StorageKeys
     {
@@ -1037,47 +1016,45 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// Where one instance is in a BakedPoses: the row it shows, going on to another, and the rows it fades from after a
-    /// jump between clips.
+    /// What one instance shows of a BakedPoses: its current rows, and the rows it fades from.
     /// </summary>
     public struct BakedFrame
     {
         /// <summary>
-        /// x: the row shown, y: the row it goes on to; z and w: the same of the rows it fades from
+        /// x: the current row, y: the next row; z and w: the same for the rows it fades from
         /// </summary>
         public global::Unity.Mathematics.int4 rows;
 
         /// <summary>
-        /// x: how far x is on to y; y: how far z is on to w; z: how much x and y show over z and w (1: all); w: 1 where
-        /// each corner follows its heaviest bone alone
+        /// x: blend from x to y; y: blend from z to w; z: how much of x and y shows over z and w; w: 1 if each vertex
+        /// follows only its heaviest bone
         /// </summary>
         public global::Unity.Mathematics.float4 blend;
 
         /// <summary>
-        /// This frame shown <c>shown</c> of the way (0 to 1) over <c>from</c>, which it fades from.
+        /// This frame blended over <c>from</c>, where <c>shown</c> goes from 0 to 1.
         /// </summary>
         public BakedFrame FadedFrom(BakedFrame from, float shown) => throw PlainCSharp.Simulated("BakedFrame.FadedFrom");
 
         /// <summary>
-        /// ...each corner following its heaviest bone alone (or not): a far instance's, cheaper, where joints blending
-        /// can't be seen.
+        /// Whether each vertex follows only its heaviest bone. Use it for distant instances: it is cheaper and looks
+        /// the same.
         /// </summary>
         public BakedFrame HeaviestBone(bool alone) => throw PlainCSharp.Simulated("BakedFrame.HeaviestBone");
 
         /// <summary>
-        /// One row, still.
+        /// A frame that shows one row.
         /// </summary>
         public static BakedFrame Row(int row) => throw PlainCSharp.Simulated("BakedFrame.Row");
 
         /// <summary>
-        /// <c>t</c> of the way (0 to 1) from one row to the next.
+        /// A frame between two rows, where <c>t</c> goes from 0 to 1.
         /// </summary>
         public static BakedFrame Between(int row, int next, float t) => throw PlainCSharp.Simulated("BakedFrame.Between");
     }
 
     /// <summary>
-    /// A clip's rows in a BakedPoses: <c>count</c> of them from <c>first</c>, evenly over its <c>duration</c>. A clip
-    /// that loops has no row at its end, which is its start.
+    /// The rows of one clip: <c>count</c> rows starting at <c>first</c>, spread evenly over <c>duration</c>.
     /// </summary>
     public struct BakedClip
     {
@@ -1087,15 +1064,14 @@ namespace PurrNet.Simulation
         public bool loops;
 
         /// <summary>
-        /// Its frame <c>seconds</c> in: between the two rows round it. Past the end it stays on its last row, or goes
-        /// round where it loops; before 0, its first.
+        /// The frame at <c>seconds</c>. Past the end it starts over if the clip loops, and otherwise stays on the last
+        /// row.
         /// </summary>
         public BakedFrame At(float seconds) => throw PlainCSharp.Simulated("BakedClip.At");
     }
 
     /// <summary>
-    /// One bone's skinning in a row: the top three rows of its matrix, whose fourth is 0, 0, 0, 1. Blended as rows, a
-    /// matrix is made once a corner.
+    /// The skinning matrix of one bone in a row: its top three rows. The fourth is 0, 0, 0, 1.
     /// </summary>
     public struct BakedBone
     {
@@ -1107,7 +1083,7 @@ namespace PurrNet.Simulation
         public BakedBone Plus(BakedBone b) => throw PlainCSharp.Simulated("BakedBone.Plus");
 
         /// <summary>
-        /// A point, and a direction, through the matrix these rows are the top of
+        /// Transforms a point or a direction by this matrix
         /// </summary>
         public global::Unity.Mathematics.float3 Point(global::Unity.Mathematics.float3 p) => throw PlainCSharp.Simulated("BakedBone.Point");
 
@@ -1117,173 +1093,166 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// A place on a bone that rows carry (BakedPoses.AddSocket)
+    /// A point attached to a bone. Made by BakedPoses.AddSocket.
     /// </summary>
     public struct BakedSocket
     {
         public int bone;
 
         /// <summary>
-        /// Where it is in the model at rest
+        /// Where it is in the rest pose
         /// </summary>
         public BakedBone at;
     }
 
     /// <summary>
-    /// A model's poses, baked. Made for its rest pose, <c>BakedPoses.Of(model.defaultPose)</c>, filled once (rows from
-    /// clips, <c>AddClip</c>, or from poses the game makes, <c>Add</c>), then read by the program that shows its
-    /// instances, which skins each from the rows its frame names.
+    /// The baked poses of a model. Create it with <c>BakedPoses.Of(model.defaultPose)</c>, then add clips with
+    /// <c>AddClip</c> or poses with <c>Add</c>.
     /// </summary>
     public struct BakedPoses
     {
         /// <summary>
-        /// Bones a row: the skeleton's
+        /// Bones in each row
         /// </summary>
         public int bones;
 
         /// <summary>
-        /// Rows so far
+        /// How many rows there are
         /// </summary>
         public int rows;
 
         /// <summary>
-        /// Row by row, bone by bone
+        /// The bones of every row, row by row
         /// </summary>
         public global::System.Collections.Generic.List<BakedBone> skins;
 
         public global::System.Collections.Generic.List<BakedSocket> sockets;
 
         /// <summary>
-        /// Each bone's rest model matrix, inverted
+        /// Each bone's inverse rest matrix
         /// </summary>
         public global::System.Collections.Generic.List<global::Unity.Mathematics.float4x4> unbind;
 
         /// <summary>
-        /// ...and as it is
+        /// Each bone's rest matrix
         /// </summary>
         public global::System.Collections.Generic.List<global::Unity.Mathematics.float4x4> restAt;
 
         public Pose rest;
 
         /// <summary>
-        /// A row of <c>pose</c>, a pose of the model's skeleton: its number, or -1 for a pose of another skeleton, or
-        /// once the rows hold 699,050 bones: what an image of 1024 by 2048 pixels holds, at three pixels a bone.
+        /// Adds a pose and returns its row. Returns -1 if it is for another skeleton, or if there is no room: the limit
+        /// is 699,050 bones in all rows.
         /// </summary>
         public int Add(Pose pose) => throw PlainCSharp.Simulated("BakedPoses.Add");
 
         /// <summary>
-        /// A clip's rows, <c>rate</c> a second (whole steps over its duration), as it plays on this model: one of
-        /// another file binds by its bones' names, as <c>pose.Sample</c> binds it. Its rows stop at the most <c>Add</c>
-        /// takes.
+        /// Adds a clip, sampled about <c>rate</c> times per second. A clip from another file is matched by bone names.
+        /// Stops at the limit of <c>Add</c>.
         /// </summary>
         public BakedClip AddClip(Animation clip, float rate, Playback playback) => throw PlainCSharp.Simulated("BakedPoses.AddClip");
 
         public BakedClip AddClip(Animation clip, float rate) => throw PlainCSharp.Simulated("BakedPoses.AddClip");
 
         /// <summary>
-        /// A place on a bone that rows carry, as a prop in a hand: <c>offset</c> from the bone, in its space. Its
-        /// number, for Socket; -1 for a bone of none of the skeleton's.
+        /// Adds a point at <c>offset</c> from a bone, like a prop in a hand. Returns its number for <c>Socket</c>, or
+        /// -1 if the bone isn't in the skeleton.
         /// </summary>
         public int AddSocket(Bone bone, global::Unity.Mathematics.float4x4 offset) => throw PlainCSharp.Simulated("BakedPoses.AddSocket");
 
         public int AddSocket(Bone bone) => throw PlainCSharp.Simulated("BakedPoses.AddSocket");
 
         /// <summary>
-        /// One bone's rows in <c>frame</c>, blended. Identity for a bone the skeleton hasn't got.
+        /// The skinning matrix of a bone in <c>frame</c>. Identity if the skeleton doesn't have the bone.
         /// </summary>
         public BakedBone BoneRows(BakedFrame frame, int bone) => throw PlainCSharp.Simulated("BakedPoses.BoneRows");
 
         /// <summary>
-        /// One bone's skinning in <c>frame</c>: its model matrix there times its rest one inverted.
+        /// The skinning matrix of a bone in <c>frame</c>: its model matrix times its inverse rest matrix.
         /// </summary>
         public global::Unity.Mathematics.float4x4 BoneSkin(BakedFrame frame, int bone) => throw PlainCSharp.Simulated("BakedPoses.BoneSkin");
 
         /// <summary>
-        /// Four bones' rows <c>t</c> of the way from row <c>from</c> to row <c>to</c> (each a row's first bone), summed
-        /// by weight. Every bone is read, with no branch on a weight: one of zero adds nothing.
+        /// Four bones blended between two rows by <c>t</c> and summed by weight. <c>from</c> and <c>to</c> are the
+        /// first bones of the rows.
         /// </summary>
         public BakedBone Weighed(int from, int to, float t, global::Unity.Mathematics.int4 joints, global::Unity.Mathematics.float4 weights) => throw PlainCSharp.Simulated("BakedPoses.Weighed");
 
         /// <summary>
-        /// A corner's skinning in <c>frame</c> as rows, by its bones and their weights, which sum to 1. Its heaviest
-        /// bone's alone where the frame says (HeaviestBone). A joint the skeleton hasn't got reads another bone's rows,
-        /// or zeros: the mesh's joints are the skeleton's.
+        /// The skinning of a vertex in <c>frame</c>, from its bones and their weights, which must sum to 1.
         /// </summary>
         public BakedBone SkinRows(BakedFrame frame, global::Unity.Mathematics.int4 joints, global::Unity.Mathematics.float4 weights) => throw PlainCSharp.Simulated("BakedPoses.SkinRows");
 
         /// <summary>
-        /// ...as a matrix.
+        /// The skinning of a vertex in <c>frame</c>, as a matrix.
         /// </summary>
         public global::Unity.Mathematics.float4x4 Skin(BakedFrame frame, global::Unity.Mathematics.int4 joints, global::Unity.Mathematics.float4 weights) => throw PlainCSharp.Simulated("BakedPoses.Skin");
 
         /// <summary>
-        /// Where socket <c>socket</c> is in <c>frame</c>, in the model: its bone's skinning times where it is at rest.
-        /// Identity for one there isn't.
+        /// The matrix of a socket in <c>frame</c>, in model space. Identity if there is no such socket.
         /// </summary>
         public global::Unity.Mathematics.float4x4 Socket(BakedFrame frame, int socket) => throw PlainCSharp.Simulated("BakedPoses.Socket");
 
         /// <summary>
-        /// Poses baked for a model whose rest pose is <c>rest</c>: the pose its mesh with bones is at,
-        /// <c>model.defaultPose</c>.
+        /// Creates baked poses for a model. Pass <c>model.defaultPose</c>.
         /// </summary>
         public static BakedPoses Of(Pose rest) => throw PlainCSharp.Simulated("BakedPoses.Of");
     }
 
     /// <summary>
-    /// What an instance shows, kept from frame to frame (a local field of its entity's): a jump to another clip, or
-    /// other rows, fades from what it showed over <c>fadeSeconds</c>, where it would snap.
+    /// Fades an instance from one clip to another over <c>fadeSeconds</c>. Keep it in a local field of its entity.
     /// </summary>
     public struct BakedFader
     {
         /// <summary>
-        /// Its default is <c>0.2</c>.
+        /// Default: <c>0.2</c>.
         /// </summary>
         public float fadeSeconds;
 
         /// <summary>
-        /// What it showed last, without its fade
+        /// The last frame, without its fade
         /// </summary>
         public BakedFrame shown;
 
         /// <summary>
-        /// What it fades from
+        /// The frame it fades from
         /// </summary>
         public BakedFrame from;
 
         /// <summary>
-        /// What it showed: a clip's first row, or the game's own number
+        /// What it shows: a clip's first row, or your own number
         /// </summary>
         public int motion;
 
         /// <summary>
-        /// Whether it has shown anything (Cut: not)
+        /// Whether it has shown anything
         /// </summary>
         public bool showing;
 
         /// <summary>
-        /// How far its fade is, 0 to 1 Its default is <c>1</c>.
+        /// How far the fade is, from 0 to 1. Default: <c>1</c>.
         /// </summary>
         public float faded;
 
         /// <summary>
-        /// <c>clip</c>, <c>seconds</c> in, <c>dt</c> after the last frame.
+        /// Shows <c>clip</c> at <c>seconds</c>. <c>dt</c> is the time since the last frame.
         /// </summary>
         public BakedFrame Play(BakedClip clip, float seconds, float dt) => throw PlainCSharp.Simulated("BakedFader.Play");
 
         /// <summary>
-        /// <c>frame</c>, of <c>kind</c> (the game's number for what it shows: a change of it is a jump), <c>dt</c>
-        /// after the last frame. A jump in the middle of a fade fades from whichever of the two showed more.
+        /// Shows <c>frame</c>. Fades when <c>kind</c>, a number you choose for what it shows, changes. <c>dt</c> is the
+        /// time since the last frame.
         /// </summary>
         public BakedFrame Show(BakedFrame frame, int kind, float dt) => throw PlainCSharp.Simulated("BakedFader.Show");
 
         /// <summary>
-        /// The next frame shown snaps, with no fade: after a time unseen.
+        /// Shows the next frame without a fade. Use it when the instance wasn't visible.
         /// </summary>
         public void Cut() => throw PlainCSharp.Simulated("BakedFader.Cut");
     }
 
     /// <summary>
-    /// A mesh with bones: an <c>asset Mesh&lt;BakedVertex&gt;</c> of a skinned model's file.
+    /// A vertex of a mesh with bones, for an <c>asset Mesh&lt;BakedVertex&gt;</c> of a skinned model's file.
     /// </summary>
     public struct BakedVertex
     {
@@ -1295,37 +1264,37 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// An instance of one: where, which frame, and a tint.
+    /// One instance to draw: its transform, its frame and a tint.
     /// </summary>
     public struct BakedInstance
     {
         /// <summary>
-        /// Its default is <c>float4x4.identity</c>.
+        /// Default: <c>float4x4.identity</c>.
         /// </summary>
         public global::Unity.Mathematics.float4x4 transform;
 
         public BakedFrame frame;
 
         /// <summary>
-        /// Its default is <c>Color.white</c>.
+        /// Default: <c>Color.white</c>.
         /// </summary>
         public global::UnityEngine.Color tint;
     }
 
     /// <summary>
-    /// A bone's transform against its parent's.
+    /// A bone's transform relative to its parent.
     /// </summary>
     public struct BoneTransform
     {
         public global::Unity.Mathematics.float3 position;
 
         /// <summary>
-        /// Its default is <c>quaternion.identity</c>.
+        /// Default: <c>quaternion.identity</c>.
         /// </summary>
         public global::Unity.Mathematics.quaternion rotation;
 
         /// <summary>
-        /// Its default is <c>float3(1)</c>.
+        /// Default: <c>float3(1)</c>.
         /// </summary>
         public global::Unity.Mathematics.float3 scale;
     }
@@ -1334,7 +1303,7 @@ namespace PurrNet.Simulation
 namespace PurrNet.Simulation.Builtins
 {
     /// <summary>
-    /// A clip: sampled into a Pose, as the same on every machine.
+    /// An animation clip. Sampling it gives the same pose on every machine.
     /// </summary>
     public struct Animation
     {
@@ -1344,17 +1313,17 @@ namespace PurrNet.Simulation.Builtins
         public string name => throw PlainCSharp.Simulated("Animation.name");
 
         /// <summary>
-        /// How long it is, in seconds.
+        /// The clip's length in seconds.
         /// </summary>
         public float duration => throw PlainCSharp.Simulated("Animation.duration");
 
         /// <summary>
-        /// The skeleton it was made for, with dynamic bone lookup.
+        /// The skeleton the clip was made for.
         /// </summary>
         public Skeleton skeleton => throw PlainCSharp.Simulated("Animation.skeleton");
 
         /// <summary>
-        /// A new Pose of the clip <c>seconds</c> in: <c>Playback.Loop</c> wraps the time over its duration.
+        /// Creates a pose of the clip at <c>seconds</c>. With <c>Playback.Loop</c> the time wraps around.
         /// </summary>
         public Pose Sample(float seconds, Playback playback = Playback.Clamp) => throw PlainCSharp.Simulated("Animation.Sample");
     }
@@ -1363,17 +1332,17 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// A bone of a skeleton, which a pose reaches without looking up its name: <c>pose[head]</c>.
+    /// A bone of a skeleton: <c>pose[head]</c>.
     /// </summary>
     public struct Bone
     {
         /// <summary>
-        /// Its place in its skeleton, read-only: <c>pose.Models()[bone.index]</c>.
+        /// The bone's index in its skeleton: <c>pose.Models()[bone.index]</c>.
         /// </summary>
         public int index => throw PlainCSharp.Simulated("Bone.index");
 
         /// <summary>
-        /// The same bone of the same skeleton.
+        /// Whether this is the same bone of the same skeleton.
         /// </summary>
         public static bool operator ==(Bone a, Bone b) => throw PlainCSharp.Simulated("Bone.operator");
 
@@ -1386,43 +1355,42 @@ namespace PurrNet.Simulation
 namespace PurrNet.Simulation.Builtins
 {
     /// <summary>
-    /// Every bone's transform: sampled from clips, blended and edited by bone.
+    /// The transform of every bone. Sample clips into it, blend it, or edit bones.
     /// </summary>
     public struct Pose
     {
         /// <summary>
-        /// The skeleton it's a pose of, with dynamic bone lookup.
+        /// The skeleton this pose is for.
         /// </summary>
         public Skeleton skeleton => throw PlainCSharp.Simulated("Pose.skeleton");
 
         /// <summary>
-        /// Samples <c>animation</c> into this pose, reusing its transforms: a clip of another file binds by its bones'
-        /// names.
+        /// Samples <c>animation</c> into this pose. A clip from another file is matched by bone names.
         /// </summary>
         public void Sample(Animation animation, float seconds, Playback playback = Playback.Clamp) => throw PlainCSharp.Simulated("Pose.Sample");
 
         /// <summary>
-        /// Blends this pose <c>weight</c> (0 to 1) of the way towards <c>other</c>, a pose of the same skeleton.
+        /// Blends this pose towards <c>other</c> by <c>weight</c>, from 0 to 1. Both must use the same skeleton.
         /// </summary>
         public void Blend(Pose other, float weight) => throw PlainCSharp.Simulated("Pose.Blend");
 
         /// <summary>
-        /// A bone's transform, against its parent's: <c>pose[head].rotation = ...</c> changes it.
+        /// A bone's transform relative to its parent: <c>pose[head].rotation = ...</c> changes it.
         /// </summary>
         public ref BoneTransform this[Bone bone] => throw PlainCSharp.Simulated("Pose.this[]");
 
         /// <summary>
-        /// A bone's accumulated model-space matrix, for sockets.
+        /// A bone's matrix in model space, for attaching things to it.
         /// </summary>
         public global::Unity.Mathematics.float4x4 Model(Bone bone) => throw PlainCSharp.Simulated("Pose.Model");
 
         /// <summary>
-        /// Every bone's <c>Model</c>, by <c>bone.index</c>, in one pass.
+        /// Every bone's <c>Model</c> matrix, by <c>bone.index</c>.
         /// </summary>
         public global::System.Collections.Generic.List<global::Unity.Mathematics.float4x4> Models() => throw PlainCSharp.Simulated("Pose.Models");
 
         /// <summary>
-        /// Transfers <c>source</c>'s motion onto this pose through a prepared map: false, changing nothing, where it
+        /// Copies the motion of <c>source</c> to this pose with a retarget map. Returns false and changes nothing if it
         /// can't.
         /// </summary>
         public bool Retarget(Pose source, RetargetMap mapping) => throw PlainCSharp.Simulated("Pose.Retarget");
@@ -1432,30 +1400,28 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// Clips, found by name or index: a model's <c>animations</c>, or an asset of a file's. A model's own named ones
-    /// are a contract's fields (<c>SkinnedMesh&lt;V, T&gt;</c>).
+    /// Animation clips, found by name or index. For fixed names, use <c>SkinnedMesh&lt;V, T&gt;</c>.
     /// </summary>
     public struct AnimationCatalog
     {
         /// <summary>
-        /// How many clips it has.
+        /// How many clips there are.
         /// </summary>
         public int count => throw PlainCSharp.Simulated("AnimationCatalog.count");
 
         /// <summary>
-        /// The clip at <c>index</c>: false, and <c>default</c>, past the end.
+        /// The clip at <c>index</c>. False if there is none.
         /// </summary>
         public bool TryGetAt(int index, out Animation result) => throw PlainCSharp.Simulated("AnimationCatalog.TryGetAt");
 
         /// <summary>
-        /// Finds a clip by its exact source name: false, and <c>default</c>, for none or several.
+        /// Finds a clip by its exact name. False if there is none or more than one.
         /// </summary>
         public bool TryGetByName(string name, out Animation result) => throw PlainCSharp.Simulated("AnimationCatalog.TryGetByName");
     }
 
     /// <summary>
-    /// A skeleton's bones, found by name or index. A model's own named ones are a contract's fields
-    /// (<c>SkinnedMesh&lt;V, T&gt;</c>).
+    /// A skeleton's bones, found by name or index. For fixed names, use <c>SkinnedMesh&lt;V, T&gt;</c>.
     /// </summary>
     public struct Bones
     {
@@ -1465,23 +1431,23 @@ namespace PurrNet.Simulation
         public int count => throw PlainCSharp.Simulated("Bones.count");
 
         /// <summary>
-        /// The bone at <c>index</c>: false, and <c>default</c>, past the end.
+        /// The bone at <c>index</c>. False if there is none.
         /// </summary>
         public bool TryGetAt(int index, out Bone result) => throw PlainCSharp.Simulated("Bones.TryGetAt");
 
         /// <summary>
-        /// Finds a bone by its exact source name: false, and <c>default</c>, for none or several.
+        /// Finds a bone by its exact name. False if there is none or more than one.
         /// </summary>
         public bool TryGetByName(string name, out Bone result) => throw PlainCSharp.Simulated("Bones.TryGetByName");
 
         /// <summary>
-        /// A bone's source name; empty for a default Bone or another skeleton's.
+        /// The bone's name, or empty if it isn't from this skeleton.
         /// </summary>
         public string NameOf(Bone bone) => throw PlainCSharp.Simulated("Bones.NameOf");
     }
 
     /// <summary>
-    /// A model's bones and their hierarchy: <c>bones</c>, and lookup by name.
+    /// A model's bones, with lookup by name.
     /// </summary>
     public struct Skeleton
     {
@@ -1491,51 +1457,51 @@ namespace PurrNet.Simulation
         public Bones bones => throw PlainCSharp.Simulated("Skeleton.bones");
 
         /// <summary>
-        /// A bone's source name; empty for a default Bone or another skeleton's.
+        /// The bone's name, or empty if it isn't from this skeleton.
         /// </summary>
         public string NameOf(Bone bone) => throw PlainCSharp.Simulated("Skeleton.NameOf");
 
         /// <summary>
-        /// Finds a bone by its exact source name: false, and <c>default</c>, for none or several.
+        /// Finds a bone by its exact name. False if there is none or more than one.
         /// </summary>
         public bool TryGetByName(string name, out Bone result) => throw PlainCSharp.Simulated("Skeleton.TryGetByName");
 
         /// <summary>
-        /// A new Pose of the skeleton's rest transforms.
+        /// Creates a pose with the skeleton's rest transforms.
         /// </summary>
         public Pose RestPose() => throw PlainCSharp.Simulated("Skeleton.RestPose");
     }
 
     /// <summary>
-    /// A humanoid calibration profile: a reference pose and which bone each role is.
+    /// A reference pose, and which of its bones is each human bone.
     /// </summary>
     public struct HumanoidRig
     {
         public Pose referencePose;
 
         /// <summary>
-        /// A profile discovered from a reference pose: what it can't tell stays inspectable with <c>GetStatus</c>.
+        /// Creates a rig by detecting bones in a reference pose. Check the result with <c>GetStatus</c>.
         /// </summary>
         public static HumanoidRig Auto(Pose referencePose) => throw PlainCSharp.Simulated("HumanoidRig.Auto");
 
         /// <summary>
-        /// The bone a role is: setting one makes it <c>Manual</c>, <c>default</c> unmaps it.
+        /// The bone for this human bone. Setting one marks it <c>Manual</c>; <c>default</c> clears it.
         /// </summary>
         public Bone this[HumanoidBone bone] { get => throw PlainCSharp.Simulated("HumanoidRig.this[]"); set => throw PlainCSharp.Simulated("HumanoidRig.this[]"); }
 
         /// <summary>
-        /// How a role was assigned.
+        /// How this human bone was assigned.
         /// </summary>
         public HumanoidBoneStatus GetStatus(HumanoidBone bone) => throw PlainCSharp.Simulated("HumanoidRig.GetStatus");
     }
 
     /// <summary>
-    /// A prepared humanoid transfer from one skeleton to another, with its settings.
+    /// Copies poses from one humanoid skeleton to another.
     /// </summary>
     public struct RetargetMap
     {
         /// <summary>
-        /// Its default is <c>1</c>.
+        /// Default: <c>1</c>.
         /// </summary>
         public float rootScale;
 
@@ -1543,28 +1509,28 @@ namespace PurrNet.Simulation
         public float headingDegrees;
 
         /// <summary>
-        /// Its default is <c>1</c>.
+        /// Default: <c>1</c>.
         /// </summary>
         public float spineDistribution;
 
         /// <summary>
-        /// Its default is <c>1</c>.
+        /// Default: <c>1</c>.
         /// </summary>
         public float twistDistribution;
 
         /// <summary>
-        /// Prepares the transfer from an export's skeleton, calibrated by <c>sourceRig</c>, to <c>targetRig</c>'s.
+        /// Creates a map from the skeleton of <c>sourceRig</c> to the one of <c>targetRig</c>.
         /// </summary>
         public static Result<RetargetMap, RetargetError> Create(Skeleton source, HumanoidRig sourceRig, HumanoidRig targetRig) => throw PlainCSharp.Simulated("RetargetMap.Create");
 
         /// <summary>
-        /// Bakes a clip onto the target skeleton, <c>sampleRate</c> a second, as an ordinary clip. Fails with
+        /// Converts a clip to the target skeleton, at <c>sampleRate</c> samples per second. Fails with
         /// <c>IOError.InvalidData</c>.
         /// </summary>
         public Result<Animation, IOError> Bake(Animation source, Skeleton target, float sampleRate = 60) => throw PlainCSharp.Simulated("RetargetMap.Bake");
 
         /// <summary>
-        /// Bakes every clip of a catalog onto the target skeleton, in order.
+        /// Converts every clip to the target skeleton.
         /// </summary>
         public Result<AnimationCatalog, IOError> Bake(AnimationCatalog source, Skeleton target, float sampleRate = 60) => throw PlainCSharp.Simulated("RetargetMap.Bake");
     }
@@ -1580,7 +1546,7 @@ namespace PurrNet.Simulation
         public string name => throw PlainCSharp.Simulated("BlendShape.name");
 
         /// <summary>
-        /// The file's default weight, which the model's vertices have already.
+        /// The default weight in the file. The model's vertices already include it.
         /// </summary>
         public float weight => throw PlainCSharp.Simulated("BlendShape.weight");
     }
@@ -1596,54 +1562,54 @@ namespace PurrNet.Simulation
         public int count => throw PlainCSharp.Simulated("BlendShapes.count");
 
         /// <summary>
-        /// The shape at <c>index</c>: false, and <c>default</c>, past the end.
+        /// The shape at <c>index</c>. False if there is none.
         /// </summary>
         public bool TryGetAt(int index, out BlendShape result) => throw PlainCSharp.Simulated("BlendShapes.TryGetAt");
 
         /// <summary>
-        /// Finds a shape by its exact source name: false, and <c>default</c>, for none or several.
+        /// Finds a shape by its exact name. False if there is none or more than one.
         /// </summary>
         public bool TryGetByName(string name, out BlendShape result) => throw PlainCSharp.Simulated("BlendShapes.TryGetByName");
     }
 
     /// <summary>
-    /// A contracted model's skeleton: <c>bones</c> is the contract's struct, its <c>Bone</c> fields the bones it names.
+    /// A skeleton with a struct that names its bones: <c>skeleton.bones.head</c>.
     /// </summary>
     public struct Skeleton<T>
     {
         /// <summary>
-        /// The bones the contract <c>T</c> names, as its <c>Bone</c> fields: <c>hero.skeleton.bones.head</c>.
+        /// The bones named by <c>T</c>'s <c>Bone</c> fields: <c>hero.skeleton.bones.head</c>.
         /// </summary>
         public T bones => throw PlainCSharp.Simulated("Skeleton<T>.bones");
 
         /// <summary>
-        /// A bone's source name; empty for a default Bone or another skeleton's.
+        /// The bone's name, or empty if it isn't from this skeleton.
         /// </summary>
         public string NameOf(Bone bone) => throw PlainCSharp.Simulated("Skeleton<T>.NameOf");
 
         /// <summary>
-        /// Finds a bone by its exact source name: false, and <c>default</c>, for none or several.
+        /// Finds a bone by its exact name. False if there is none or more than one.
         /// </summary>
         public bool TryGetByName(string name, out Bone result) => throw PlainCSharp.Simulated("Skeleton<T>.TryGetByName");
 
         /// <summary>
-        /// A new Pose of the skeleton's rest transforms.
+        /// Creates a pose with the skeleton's rest transforms.
         /// </summary>
         public Pose RestPose() => throw PlainCSharp.Simulated("Skeleton<T>.RestPose");
 
         /// <summary>
-        /// A contracted skeleton is a plain one where one is taken.
+        /// Uses the skeleton where one without named bones is needed.
         /// </summary>
         public static implicit operator Skeleton(Skeleton<T> skeleton) => throw PlainCSharp.Simulated("Skeleton<T>.operator");
     }
 
     /// <summary>
-    /// An entity of the local world, which only local code can hold.
+    /// An entity of the local world. Only local code can store it.
     /// </summary>
     public partial struct LocalEntity
     {
         /// <summary>
-        /// Destroys the entity and its descendants at the end of the frame.
+        /// Destroys the entity and its children at the end of the frame.
         /// </summary>
         public void Destroy() => throw PlainCSharp.Simulated("LocalEntity.Destroy");
 
@@ -1654,14 +1620,14 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// A C library's state the world keeps as pages: a match singleton's field, which only C reads.
+    /// State that a C library keeps in the match world. Only C code can read it.
     /// </summary>
     public partial struct Resident
     {
     }
 
     /// <summary>
-    /// A named model asset's identity, resolved without ownership on <c>Value</c>.
+    /// A reference to a named model asset. Read the model through <c>Value</c>.
     /// </summary>
     public partial struct Asset<T>
     {
@@ -1671,23 +1637,23 @@ namespace PurrNet.Simulation
         public T Value => throw PlainCSharp.Simulated("Asset<T>.Value");
 
         /// <summary>
-        /// A model asset is its identity where one is taken: <c>new Prop { mesh = cube }</c>.
+        /// Uses a model where its asset reference is needed: <c>new Prop { mesh = cube }</c>.
         /// </summary>
         public static implicit operator Asset<T>(T model) => throw PlainCSharp.Simulated("Asset<T>.operator");
     }
 
     /// <summary>
-    /// A grid of cells in 2D, its size fixed or open on each axis: <c>cells[x, y]</c>, <c>cells.size</c>.
+    /// A 2D grid of cells with a fixed or open size: <c>cells[x, y]</c>, <c>cells.size</c>.
     /// </summary>
     public partial struct Grid2<T> where T : struct
     {
         /// <summary>
-        /// A grid of that size, in cells: 0 leaves an axis open.
+        /// Creates a grid with this many cells. A size of 0 leaves that axis open.
         /// </summary>
         public Grid2(int width, int height) => this = Made(width, height);
 
         /// <summary>
-        /// Its cells' places, in a foreach: <c>foreach (var at in grid)</c>.
+        /// Every cell's position: <c>foreach (var at in grid)</c>.
         /// </summary>
         public global::System.Collections.Generic.IEnumerator<global::Unity.Mathematics.int2> GetEnumerator() => Places();
 
@@ -1702,33 +1668,33 @@ namespace PurrNet.Simulation
         public T this[global::Unity.Mathematics.int2 at] { get => Cell(at.x, at.y); set => SetCell(at.x, at.y, value); }
 
         /// <summary>
-        /// The grid's size, 0 on the axes where it's open.
+        /// The grid's size, with 0 for an open axis.
         /// </summary>
         public global::Unity.Mathematics.int2 size => Size();
 
         /// <summary>
-        /// Sets every cell back to zero, keeping the size.
+        /// Sets every cell to zero and keeps the size.
         /// </summary>
         public void Clear() => ClearCells();
 
         /// <summary>
-        /// The grid as bytes, its size and its cells, which <c>FromBytes</c> reads back.
+        /// Saves the grid to bytes. <c>FromBytes</c> reads them back.
         /// </summary>
         public global::System.Collections.Generic.List<byte> ToBytes() => throw PlainCSharp.Simulated("Grid2<T>.ToBytes");
 
         /// <summary>
-        /// The grid that bytes <c>ToBytes</c> wrote are. Fails with <c>IOError.InvalidData</c>.
+        /// Reads a grid from bytes made by <c>ToBytes</c>. Fails with <c>IOError.InvalidData</c>.
         /// </summary>
         public static Grid2<T> FromBytes(global::System.Collections.Generic.List<byte> bytes) => throw PlainCSharp.Simulated("Grid2<T>.FromBytes");
     }
 
     /// <summary>
-    /// A grid of cells in 3D: <c>cells[x, y, z]</c>, <c>cells.size</c>.
+    /// A 3D grid of cells: <c>cells[x, y, z]</c>, <c>cells.size</c>.
     /// </summary>
     public partial struct Grid3<T> where T : struct
     {
         /// <summary>
-        /// A grid of that size, in cells: 0 leaves an axis open.
+        /// Creates a grid with this many cells. A size of 0 leaves that axis open.
         /// </summary>
         public Grid3(int width, int height, int depth) => this = Made(width, height, depth);
 
@@ -1743,40 +1709,40 @@ namespace PurrNet.Simulation
         public T this[global::Unity.Mathematics.int3 at] { get => Cell(at.x, at.y, at.z); set => SetCell(at.x, at.y, at.z, value); }
 
         /// <summary>
-        /// The grid's size, 0 on the axes where it's open.
+        /// The grid's size, with 0 for an open axis.
         /// </summary>
         public global::Unity.Mathematics.int3 size => Size();
 
         /// <summary>
-        /// Sets every cell back to zero, keeping the size.
+        /// Sets every cell to zero and keeps the size.
         /// </summary>
         public void Clear() => ClearCells();
 
         /// <summary>
-        /// The grid as bytes, its size and its cells, which <c>FromBytes</c> reads back.
+        /// Saves the grid to bytes. <c>FromBytes</c> reads them back.
         /// </summary>
         public global::System.Collections.Generic.List<byte> ToBytes() => throw PlainCSharp.Simulated("Grid3<T>.ToBytes");
 
         /// <summary>
-        /// The grid that bytes <c>ToBytes</c> wrote are. Fails with <c>IOError.InvalidData</c>.
+        /// Reads a grid from bytes made by <c>ToBytes</c>. Fails with <c>IOError.InvalidData</c>.
         /// </summary>
         public static Grid3<T> FromBytes(global::System.Collections.Generic.List<byte> bytes) => throw PlainCSharp.Simulated("Grid3<T>.FromBytes");
     }
 
     /// <summary>
-    /// A static mesh: its vertices, of a struct with a position, and its triangles.
+    /// A static mesh: its vertices and triangles.
     /// </summary>
     public partial struct Mesh<V> where V : struct
     {
         /// <summary>
-        /// Reads a static mesh from a file's bytes (a .glb, a .gltf with its buffers inside it, or an .obj), the same
-        /// on every machine. Fails with <c>IOError.InvalidData</c>.
+        /// Reads a static mesh from the bytes of a .glb, .obj or .gltf with embedded buffers. Fails with
+        /// <c>IOError.InvalidData</c>.
         /// </summary>
         public static Mesh<V> Decode(global::System.Collections.Generic.List<byte> bytes) => throw PlainCSharp.Simulated("Mesh<V>.Decode");
     }
 
     /// <summary>
-    /// An animated model's mesh, posed by its skeleton.
+    /// An animated mesh with a skeleton.
     /// </summary>
     public partial struct SkinnedMesh<V> where V : struct
     {
@@ -1786,7 +1752,7 @@ namespace PurrNet.Simulation
         public global::System.Collections.Generic.List<V> vertices => throw PlainCSharp.Simulated("SkinnedMesh<V>.vertices");
 
         /// <summary>
-        /// The model's triangles, three corners each, read-only.
+        /// The model's triangles, as three vertices each. Read-only.
         /// </summary>
         public global::System.Collections.Generic.List<int> indices => throw PlainCSharp.Simulated("SkinnedMesh<V>.indices");
 
@@ -1796,12 +1762,12 @@ namespace PurrNet.Simulation
         public AnimationCatalog animations => throw PlainCSharp.Simulated("SkinnedMesh<V>.animations");
 
         /// <summary>
-        /// The model's bones and their hierarchy.
+        /// The model's bones.
         /// </summary>
         public Skeleton skeleton => throw PlainCSharp.Simulated("SkinnedMesh<V>.skeleton");
 
         /// <summary>
-        /// A new Pose of the model's authored rest transforms, to sample into and edit.
+        /// Creates a pose with the model's rest transforms.
         /// </summary>
         public Pose defaultPose => throw PlainCSharp.Simulated("SkinnedMesh<V>.defaultPose");
 
@@ -1811,20 +1777,19 @@ namespace PurrNet.Simulation
         public BlendShapes blendShapes => throw PlainCSharp.Simulated("SkinnedMesh<V>.blendShapes");
 
         /// <summary>
-        /// The model with shape <c>i</c> at <c>weights[i]</c> (a missing or non-finite weight is the file's default),
-        /// baked on the CPU: the same model with new vertices.
+        /// Creates a copy of the model with shape <c>i</c> at <c>weights[i]</c>. Missing weights use the file's
+        /// default.
         /// </summary>
         public SkinnedMesh<V> Shaped(global::System.Collections.Generic.List<float> weights) => throw PlainCSharp.Simulated("SkinnedMesh<V>.Shaped");
 
         /// <summary>
-        /// Reads a model from a self-contained GLB file's bytes, the same on every machine. Fails with
-        /// <c>IOError.InvalidData</c>.
+        /// Reads a model from the bytes of a GLB file. Fails with <c>IOError.InvalidData</c>.
         /// </summary>
         public static Result<SkinnedMesh<V>, IOError> Decode(global::System.Collections.Generic.List<byte> bytes) => throw PlainCSharp.Simulated("SkinnedMesh<V>.Decode");
     }
 
     /// <summary>
-    /// An animated model's mesh, with the struct that says which animations and bones it has.
+    /// An animated mesh with a struct that names its animations and bones.
     /// </summary>
     public partial struct SkinnedMesh<V, T> where V : struct
     {
@@ -1834,22 +1799,22 @@ namespace PurrNet.Simulation
         public global::System.Collections.Generic.List<V> vertices => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.vertices");
 
         /// <summary>
-        /// The model's triangles, three corners each, read-only.
+        /// The model's triangles, as three vertices each. Read-only.
         /// </summary>
         public global::System.Collections.Generic.List<int> indices => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.indices");
 
         /// <summary>
-        /// The clips the contract <c>T</c> names, as its <c>Animation</c> fields: <c>hero.animations.idle</c>.
+        /// The clips named by <c>T</c>'s <c>Animation</c> fields: <c>hero.animations.idle</c>.
         /// </summary>
         public T animations => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.animations");
 
         /// <summary>
-        /// The model's bones, <c>skeleton.bones</c> the ones the contract <c>T</c> names as its <c>Bone</c> fields.
+        /// The model's bones. <c>skeleton.bones</c> has those named by <c>T</c>'s <c>Bone</c> fields.
         /// </summary>
         public Skeleton<T> skeleton => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.skeleton");
 
         /// <summary>
-        /// A new Pose of the model's authored rest transforms, to sample into and edit.
+        /// Creates a pose with the model's rest transforms.
         /// </summary>
         public Pose defaultPose => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.defaultPose");
 
@@ -1859,18 +1824,18 @@ namespace PurrNet.Simulation
         public BlendShapes blendShapes => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.blendShapes");
 
         /// <summary>
-        /// The model with those shape weights baked in.
+        /// Creates a copy of the model with these shape weights.
         /// </summary>
         public SkinnedMesh<V, T> Shaped(global::System.Collections.Generic.List<float> weights) => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.Shaped");
 
         /// <summary>
-        /// Reads a model from a self-contained GLB file's bytes, checked against the contract. Fails with
+        /// Reads a model from the bytes of a GLB file and checks it has what <c>T</c> names. Fails with
         /// <c>IOError.InvalidData</c>.
         /// </summary>
         public static Result<SkinnedMesh<V, T>, IOError> Decode(global::System.Collections.Generic.List<byte> bytes) => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.Decode");
 
         /// <summary>
-        /// A contracted model is a plain one where one is taken.
+        /// Uses the model where one without named bones and clips is needed.
         /// </summary>
         public static implicit operator SkinnedMesh<V>(SkinnedMesh<V, T> model) => throw PlainCSharp.Simulated("SkinnedMesh<V, T>.operator");
 
@@ -1878,604 +1843,602 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// What a system, view or handler that takes <c>World world</c> reads any entity's components through, by handle;
-    /// with <c>ref World world</c> it changes them too.
+    /// Reads components of any entity. With <c>ref World world</c> it can also change them.
     /// </summary>
     public struct World
     {
         /// <summary>
-        /// Maps the entity's parent space into the world. Identity for an ordinary root.
+        /// The matrix from the entity's parent space to world space.
         /// </summary>
         public global::Unity.Mathematics.float4x4 ParentToWorld(Entity entity) => throw PlainCSharp.Simulated("World.ParentToWorld");
 
         /// <summary>
-        /// Reads the entity's composed world transform, including its ancestors.
+        /// The entity's transform in world space.
         /// </summary>
         public global::Unity.Mathematics.float4x4 LocalToWorld(Entity entity) => throw PlainCSharp.Simulated("World.LocalToWorld");
 
         /// <summary>
-        /// Reads the entity's parent, or the null handle for a root.
+        /// The entity's parent, or the null handle if it has none.
         /// </summary>
         public Entity Parent(Entity entity) => throw PlainCSharp.Simulated("World.Parent");
 
         /// <summary>
-        /// How many children the entity has: the entities whose parent it is.
+        /// How many children the entity has.
         /// </summary>
         public int ChildCount(Entity entity) => throw PlainCSharp.Simulated("World.ChildCount");
 
         /// <summary>
-        /// The entity's child at <c>index</c>, in the order they were given their parent (the first given is 0), or the
-        /// null handle where there is none.
+        /// The entity's child at <c>index</c>, or the null handle if there is none. Children are in the order they were
+        /// added.
         /// </summary>
         public Entity Child(Entity entity, int index) => throw PlainCSharp.Simulated("World.Child");
 
         /// <summary>
-        /// The entity's first child, the first given its parent, or the null handle.
+        /// The entity's first child, or the null handle if it has none.
         /// </summary>
         public Entity FirstChild(Entity entity) => throw PlainCSharp.Simulated("World.FirstChild");
 
         /// <summary>
-        /// The child given the same parent after this one, or the null handle for the last.
+        /// The next child of the same parent, or the null handle for the last one.
         /// </summary>
         public Entity NextSibling(Entity entity) => throw PlainCSharp.Simulated("World.NextSibling");
 
         /// <summary>
-        /// A copy of the entity's component as it is right now, or its zero value when the entity has none. It counts
-        /// as reading every entity's.
+        /// A copy of the entity's component, or default if it has none. A system that calls it waits for every system
+        /// that writes that component.
         /// </summary>
         public T Get<T>(Entity entity) where T : IComponent => throw PlainCSharp.Simulated("World.Get");
 
         /// <summary>
-        /// Whether the entity has the component. It counts as reading every entity's.
+        /// Whether the entity has the component.
         /// </summary>
         public bool Has<T>(Entity entity) where T : IComponent => throw PlainCSharp.Simulated("World.Has");
 
         /// <summary>
-        /// Whether the entity has the component, and through <c>out</c>, a copy of it.
+        /// Whether the entity has the component, with a copy of it in the <c>out</c> parameter.
         /// </summary>
         public bool TryGet<T>(Entity entity, out T value) where T : IComponent => throw PlainCSharp.Simulated("World.TryGet");
 
         /// <summary>
-        /// A copy of the entity's component as it was when this tick started. No system waits over it.
+        /// A copy of the entity's component from the start of this tick. It doesn't make a system wait.
         /// </summary>
         public T GetPrevious<T>(Entity entity) where T : IComponent => throw PlainCSharp.Simulated("World.GetPrevious");
 
         /// <summary>
-        /// Whether the entity had the component when this tick started.
+        /// Whether the entity had the component at the start of this tick.
         /// </summary>
         public bool HasPrevious<T>(Entity entity) where T : IComponent => throw PlainCSharp.Simulated("World.HasPrevious");
 
         /// <summary>
-        /// Whether the entity had the component when this tick started, and through <c>out</c>, a copy of it as it was.
+        /// Whether the entity had the component at the start of this tick, with a copy of it in the <c>out</c>
+        /// parameter.
         /// </summary>
         public bool TryGetPrevious<T>(Entity entity, out T value) where T : IComponent => throw PlainCSharp.Simulated("World.TryGetPrevious");
 
         /// <summary>
-        /// Puts the component back on the entity, right away. It needs <c>ref World</c>, counts as writing every
-        /// entity's, and keeps a system on one thread.
+        /// Changes the entity's component at once. It needs <c>ref World</c> and keeps the system on one thread.
         /// </summary>
         public void Set<T>(Entity entity, T value) where T : IComponent => throw PlainCSharp.Simulated("World.Set");
 
         /// <summary>
-        /// Changes the entity's component where it is: <c>world.Edit(target, (ref Health health) =&gt; { ... })</c>. An
-        /// entity that's gone, or has none, skips the block. Like <c>Set</c>, it needs <c>ref World</c>.
+        /// Changes the entity's component in place: <c>world.Edit(target, (ref Health health) =&gt; { ... })</c>. Skips
+        /// the block if the entity doesn't have it. Needs <c>ref World</c>.
         /// </summary>
         public void Edit<T>(Entity entity, EditBlock<T> block) where T : IComponent => throw PlainCSharp.Simulated("World.Edit");
     }
 
     /// <summary>
-    /// The block <c>world.Edit</c> runs: the component itself, as a <c>ref</c> parameter.
+    /// The code that <c>world.Edit</c> runs on the component.
     /// </summary>
     public delegate void EditBlock<T>(ref T value) where T : IComponent;
 
     /// <summary>
-    /// Purr's math, the same on every machine: component by component on numbers, vectors and colors, and vector,
-    /// quaternion and matrix functions.
+    /// Math functions that give the same results on every machine.
     /// </summary>
     public static partial class Math
     {
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Abs(float x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Abs(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Abs(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Abs(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Abs(double x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Abs(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Abs(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Abs(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static int Abs(int x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.int2 Abs(global::Unity.Mathematics.int2 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.int3 Abs(global::Unity.Mathematics.int3 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.int4 Abs(global::Unity.Mathematics.int4 x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Abs(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Abs");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Sign(float x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Sign(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Sign(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Sign(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Sign(double x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Sign(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Sign(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Sign(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static int Sign(int x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.int2 Sign(global::Unity.Mathematics.int2 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.int3 Sign(global::Unity.Mathematics.int3 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.int4 Sign(global::Unity.Mathematics.int4 x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Sign(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Sign");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static float Min(float a, float b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.float2 Min(global::Unity.Mathematics.float2 a, global::Unity.Mathematics.float2 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.float3 Min(global::Unity.Mathematics.float3 a, global::Unity.Mathematics.float3 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.float4 Min(global::Unity.Mathematics.float4 a, global::Unity.Mathematics.float4 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static double Min(double a, double b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.double2 Min(global::Unity.Mathematics.double2 a, global::Unity.Mathematics.double2 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.double3 Min(global::Unity.Mathematics.double3 a, global::Unity.Mathematics.double3 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.double4 Min(global::Unity.Mathematics.double4 a, global::Unity.Mathematics.double4 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static int Min(int a, int b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.int2 Min(global::Unity.Mathematics.int2 a, global::Unity.Mathematics.int2 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.int3 Min(global::Unity.Mathematics.int3 a, global::Unity.Mathematics.int3 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.int4 Min(global::Unity.Mathematics.int4 a, global::Unity.Mathematics.int4 b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The smaller of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The smaller of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::UnityEngine.Color Min(global::UnityEngine.Color a, global::UnityEngine.Color b) => throw PlainCSharp.Simulated("Math.Min");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static float Max(float a, float b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.float2 Max(global::Unity.Mathematics.float2 a, global::Unity.Mathematics.float2 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.float3 Max(global::Unity.Mathematics.float3 a, global::Unity.Mathematics.float3 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.float4 Max(global::Unity.Mathematics.float4 a, global::Unity.Mathematics.float4 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static double Max(double a, double b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.double2 Max(global::Unity.Mathematics.double2 a, global::Unity.Mathematics.double2 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.double3 Max(global::Unity.Mathematics.double3 a, global::Unity.Mathematics.double3 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.double4 Max(global::Unity.Mathematics.double4 a, global::Unity.Mathematics.double4 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static int Max(int a, int b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.int2 Max(global::Unity.Mathematics.int2 a, global::Unity.Mathematics.int2 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.int3 Max(global::Unity.Mathematics.int3 a, global::Unity.Mathematics.int3 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::Unity.Mathematics.int4 Max(global::Unity.Mathematics.int4 a, global::Unity.Mathematics.int4 b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// The larger of <c>a</c> and <c>b</c>, component by component. If one is NaN, the other.
+        /// The larger of <c>a</c> and <c>b</c>. If one is NaN, gives the other.
         /// </summary>
         public static global::UnityEngine.Color Max(global::UnityEngine.Color a, global::UnityEngine.Color b) => throw PlainCSharp.Simulated("Math.Max");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static float Clamp(float x, float a, float b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.float2 Clamp(global::Unity.Mathematics.float2 x, global::Unity.Mathematics.float2 a, global::Unity.Mathematics.float2 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.float3 Clamp(global::Unity.Mathematics.float3 x, global::Unity.Mathematics.float3 a, global::Unity.Mathematics.float3 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.float4 Clamp(global::Unity.Mathematics.float4 x, global::Unity.Mathematics.float4 a, global::Unity.Mathematics.float4 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static double Clamp(double x, double a, double b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.double2 Clamp(global::Unity.Mathematics.double2 x, global::Unity.Mathematics.double2 a, global::Unity.Mathematics.double2 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.double3 Clamp(global::Unity.Mathematics.double3 x, global::Unity.Mathematics.double3 a, global::Unity.Mathematics.double3 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.double4 Clamp(global::Unity.Mathematics.double4 x, global::Unity.Mathematics.double4 a, global::Unity.Mathematics.double4 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static int Clamp(int x, int a, int b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.int2 Clamp(global::Unity.Mathematics.int2 x, global::Unity.Mathematics.int2 a, global::Unity.Mathematics.int2 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.int3 Clamp(global::Unity.Mathematics.int3 x, global::Unity.Mathematics.int3 a, global::Unity.Mathematics.int3 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::Unity.Mathematics.int4 Clamp(global::Unity.Mathematics.int4 x, global::Unity.Mathematics.int4 a, global::Unity.Mathematics.int4 b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Clamps <c>x</c> between <c>a</c> and <c>b</c>, component by component. NaN gives <c>a</c>.
+        /// Limits <c>x</c> to between <c>a</c> and <c>b</c>. NaN gives <c>a</c>.
         /// </summary>
         public static global::UnityEngine.Color Clamp(global::UnityEngine.Color x, global::UnityEngine.Color a, global::UnityEngine.Color b) => throw PlainCSharp.Simulated("Math.Clamp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Floor(float x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Floor(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Floor(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Floor(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Floor(double x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Floor(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Floor(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Floor(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Floor(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Floor");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Ceil(float x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Ceil(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Ceil(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Ceil(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Ceil(double x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Ceil(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Ceil(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Ceil(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Ceil(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Ceil");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static float Round(float x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static global::Unity.Mathematics.float2 Round(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static global::Unity.Mathematics.float3 Round(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static global::Unity.Mathematics.float4 Round(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static double Round(double x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static global::Unity.Mathematics.double2 Round(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static global::Unity.Mathematics.double3 Round(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static global::Unity.Mathematics.double4 Round(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Rounds to the nearest integer; ties go to even.
+        /// Rounds to the nearest whole number. Halves round to the even one.
         /// </summary>
         public static global::UnityEngine.Color Round(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Round");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Trunc(float x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Trunc(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Trunc(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Trunc(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Trunc(double x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Trunc(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Trunc(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Trunc(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Trunc");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Trunc(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Trunc");
 
@@ -2525,47 +2488,47 @@ namespace PurrNet.Simulation
         public static global::UnityEngine.Color Frac(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Frac");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Sqrt(float x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Sqrt(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Sqrt(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Sqrt(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Sqrt(double x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Sqrt(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Sqrt(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Sqrt(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Sqrt(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Sqrt");
 
@@ -2660,677 +2623,677 @@ namespace PurrNet.Simulation
         public static global::UnityEngine.Color Saturate(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Saturate");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static float Radians(float x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static global::Unity.Mathematics.float2 Radians(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static global::Unity.Mathematics.float3 Radians(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static global::Unity.Mathematics.float4 Radians(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static double Radians(double x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static global::Unity.Mathematics.double2 Radians(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static global::Unity.Mathematics.double3 Radians(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static global::Unity.Mathematics.double4 Radians(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Degrees to radians.
+        /// Converts degrees to radians.
         /// </summary>
         public static global::UnityEngine.Color Radians(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Radians");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static float Degrees(float x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static global::Unity.Mathematics.float2 Degrees(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static global::Unity.Mathematics.float3 Degrees(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static global::Unity.Mathematics.float4 Degrees(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static double Degrees(double x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static global::Unity.Mathematics.double2 Degrees(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static global::Unity.Mathematics.double3 Degrees(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static global::Unity.Mathematics.double4 Degrees(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Radians to degrees.
+        /// Converts radians to degrees.
         /// </summary>
         public static global::UnityEngine.Color Degrees(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Degrees");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Sin(float x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Sin(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Sin(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Sin(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Sin(double x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Sin(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Sin(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Sin(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Sin(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Sin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Cos(float x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Cos(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Cos(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Cos(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Cos(double x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Cos(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Cos(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Cos(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Cos(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Cos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Tan(float x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Tan(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Tan(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Tan(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Tan(double x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Tan(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Tan(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Tan(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Tan(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Tan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Asin(float x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Asin(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Asin(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Asin(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Asin(double x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Asin(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Asin(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Asin(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Asin(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Asin");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Acos(float x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Acos(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Acos(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Acos(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Acos(double x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Acos(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Acos(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Acos(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Acos(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Acos");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Atan(float x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Atan(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Atan(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Atan(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Atan(double x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Atan(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Atan(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Atan(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Atan(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static float Atan2(float y, float x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static global::Unity.Mathematics.float2 Atan2(global::Unity.Mathematics.float2 y, global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static global::Unity.Mathematics.float3 Atan2(global::Unity.Mathematics.float3 y, global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static global::Unity.Mathematics.float4 Atan2(global::Unity.Mathematics.float4 y, global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static double Atan2(double y, double x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static global::Unity.Mathematics.double2 Atan2(global::Unity.Mathematics.double2 y, global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static global::Unity.Mathematics.double3 Atan2(global::Unity.Mathematics.double3 y, global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static global::Unity.Mathematics.double4 Atan2(global::Unity.Mathematics.double4 y, global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Takes (y, x), as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
         /// </summary>
         public static global::UnityEngine.Color Atan2(global::UnityEngine.Color y, global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Exp(float x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Exp(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Exp(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Exp(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Exp(double x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Exp(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Exp(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Exp(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Exp(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Exp");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Exp2(float x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Exp2(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Exp2(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Exp2(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Exp2(double x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Exp2(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Exp2(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Exp2(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Exp2(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Exp2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Log(float x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Log(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Log(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Log(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Log(double x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Log(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Log(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Log(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Log(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Log");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Log2(float x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Log2(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Log2(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Log2(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Log2(double x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Log2(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Log2(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Log2(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Log2(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Log2");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Log10(float x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Log10(global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Log10(global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Log10(global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Log10(double x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Log10(global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Log10(global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Log10(global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Log10(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Log10");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static float Pow(float x, float y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float2 Pow(global::Unity.Mathematics.float2 x, global::Unity.Mathematics.float2 y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float3 Pow(global::Unity.Mathematics.float3 x, global::Unity.Mathematics.float3 y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.float4 Pow(global::Unity.Mathematics.float4 x, global::Unity.Mathematics.float4 y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static double Pow(double x, double y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double2 Pow(global::Unity.Mathematics.double2 x, global::Unity.Mathematics.double2 y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double3 Pow(global::Unity.Mathematics.double3 x, global::Unity.Mathematics.double3 y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::Unity.Mathematics.double4 Pow(global::Unity.Mathematics.double4 x, global::Unity.Mathematics.double4 y) => throw PlainCSharp.Simulated("Math.Pow");
 
         /// <summary>
-        /// Component by component, on numbers, vectors and colors.
+        /// Works on numbers, and on each component of vectors and colors.
         /// </summary>
         public static global::UnityEngine.Color Pow(global::UnityEngine.Color x, global::UnityEngine.Color y) => throw PlainCSharp.Simulated("Math.Pow");
 
@@ -3380,56 +3343,47 @@ namespace PurrNet.Simulation
         public static global::UnityEngine.Color Step(global::UnityEngine.Color edge, global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Step");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static float Lerp(float a, float b, float t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static global::Unity.Mathematics.float2 Lerp(global::Unity.Mathematics.float2 a, global::Unity.Mathematics.float2 b, global::Unity.Mathematics.float2 t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static global::Unity.Mathematics.float3 Lerp(global::Unity.Mathematics.float3 a, global::Unity.Mathematics.float3 b, global::Unity.Mathematics.float3 t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static global::Unity.Mathematics.float4 Lerp(global::Unity.Mathematics.float4 a, global::Unity.Mathematics.float4 b, global::Unity.Mathematics.float4 t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static double Lerp(double a, double b, double t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static global::Unity.Mathematics.double2 Lerp(global::Unity.Mathematics.double2 a, global::Unity.Mathematics.double2 b, global::Unity.Mathematics.double2 t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static global::Unity.Mathematics.double3 Lerp(global::Unity.Mathematics.double3 a, global::Unity.Mathematics.double3 b, global::Unity.Mathematics.double3 t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static global::Unity.Mathematics.double4 Lerp(global::Unity.Mathematics.double4 a, global::Unity.Mathematics.double4 b, global::Unity.Mathematics.double4 t) => throw PlainCSharp.Simulated("Math.Lerp");
 
         /// <summary>
-        /// Linear interpolation: <c>a + (b - a) * t</c>, component by component. Between two colors, channel by
-        /// channel.
+        /// Blends from <c>a</c> to <c>b</c> by <c>t</c>: <c>a + (b - a) * t</c>.
         /// </summary>
         public static global::UnityEngine.Color Lerp(global::UnityEngine.Color a, global::UnityEngine.Color b, float t) => throw PlainCSharp.Simulated("Math.Lerp");
 
@@ -3479,77 +3433,77 @@ namespace PurrNet.Simulation
         public static global::UnityEngine.Color Unlerp(global::UnityEngine.Color a, global::UnityEngine.Color b, global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Unlerp");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static float SmoothStep(float a, float b, float x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static global::Unity.Mathematics.float2 SmoothStep(global::Unity.Mathematics.float2 a, global::Unity.Mathematics.float2 b, global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static global::Unity.Mathematics.float3 SmoothStep(global::Unity.Mathematics.float3 a, global::Unity.Mathematics.float3 b, global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static global::Unity.Mathematics.float4 SmoothStep(global::Unity.Mathematics.float4 a, global::Unity.Mathematics.float4 b, global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static double SmoothStep(double a, double b, double x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static global::Unity.Mathematics.double2 SmoothStep(global::Unity.Mathematics.double2 a, global::Unity.Mathematics.double2 b, global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static global::Unity.Mathematics.double3 SmoothStep(global::Unity.Mathematics.double3 a, global::Unity.Mathematics.double3 b, global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static global::Unity.Mathematics.double4 SmoothStep(global::Unity.Mathematics.double4 a, global::Unity.Mathematics.double4 b, global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Smooth Hermite interpolation between 0 and 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
+        /// Blends smoothly from 0 to 1 as <c>x</c> goes from <c>a</c> to <c>b</c>.
         /// </summary>
         public static global::UnityEngine.Color SmoothStep(global::UnityEngine.Color a, global::UnityEngine.Color b, global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.SmoothStep");
 
         /// <summary>
-        /// Converts sRGB to linear light. RGB clamps to [0,1], NaN gives zero; Color alpha is unchanged.
+        /// Converts sRGB to linear light. RGB is clamped to 0 to 1 and NaN gives 0. A color keeps its alpha.
         /// </summary>
         public static float ToLinear(float value) => throw PlainCSharp.Simulated("Math.ToLinear");
 
         /// <summary>
-        /// Converts linear light to sRGB. RGB clamps to [0,1], NaN gives zero; Color alpha is unchanged.
+        /// Converts linear light to sRGB. RGB is clamped to 0 to 1 and NaN gives 0. A color keeps its alpha.
         /// </summary>
         public static float ToDisplay(float value) => throw PlainCSharp.Simulated("Math.ToDisplay");
 
         /// <summary>
-        /// Converts sRGB to linear light. RGB clamps to [0,1], NaN gives zero; Color alpha is unchanged.
+        /// Converts sRGB to linear light. RGB is clamped to 0 to 1 and NaN gives 0. A color keeps its alpha.
         /// </summary>
         public static global::Unity.Mathematics.float3 ToLinear(global::Unity.Mathematics.float3 value) => throw PlainCSharp.Simulated("Math.ToLinear");
 
         /// <summary>
-        /// Converts linear light to sRGB. RGB clamps to [0,1], NaN gives zero; Color alpha is unchanged.
+        /// Converts linear light to sRGB. RGB is clamped to 0 to 1 and NaN gives 0. A color keeps its alpha.
         /// </summary>
         public static global::Unity.Mathematics.float3 ToDisplay(global::Unity.Mathematics.float3 value) => throw PlainCSharp.Simulated("Math.ToDisplay");
 
         /// <summary>
-        /// Converts sRGB to linear light. RGB clamps to [0,1], NaN gives zero; Color alpha is unchanged.
+        /// Converts sRGB to linear light. RGB is clamped to 0 to 1 and NaN gives 0. A color keeps its alpha.
         /// </summary>
         public static global::UnityEngine.Color ToLinear(global::UnityEngine.Color value) => throw PlainCSharp.Simulated("Math.ToLinear");
 
         /// <summary>
-        /// Converts linear light to sRGB. RGB clamps to [0,1], NaN gives zero; Color alpha is unchanged.
+        /// Converts linear light to sRGB. RGB is clamped to 0 to 1 and NaN gives 0. A color keeps its alpha.
         /// </summary>
         public static global::UnityEngine.Color ToDisplay(global::UnityEngine.Color value) => throw PlainCSharp.Simulated("Math.ToDisplay");
 
@@ -3560,8 +3514,7 @@ namespace PurrNet.Simulation
         public static float DistanceSq(global::Unity.Mathematics.float2 a, global::Unity.Mathematics.float2 b) => throw PlainCSharp.Simulated("Math.DistanceSq");
 
         /// <summary>
-        /// The vector at length 1. One too short to have a direction, like a move with no key held, gives zero, never
-        /// NaN.
+        /// The vector scaled to length 1, or zero if it is too short to have a direction.
         /// </summary>
         public static global::Unity.Mathematics.float2 Normalize(global::Unity.Mathematics.float2 vector) => throw PlainCSharp.Simulated("Math.Normalize");
 
@@ -3576,8 +3529,7 @@ namespace PurrNet.Simulation
         public static float DistanceSq(global::Unity.Mathematics.float3 a, global::Unity.Mathematics.float3 b) => throw PlainCSharp.Simulated("Math.DistanceSq");
 
         /// <summary>
-        /// The vector at length 1. One too short to have a direction, like a move with no key held, gives zero, never
-        /// NaN.
+        /// The vector scaled to length 1, or zero if it is too short to have a direction.
         /// </summary>
         public static global::Unity.Mathematics.float3 Normalize(global::Unity.Mathematics.float3 vector) => throw PlainCSharp.Simulated("Math.Normalize");
 
@@ -3592,8 +3544,7 @@ namespace PurrNet.Simulation
         public static float DistanceSq(global::Unity.Mathematics.float4 a, global::Unity.Mathematics.float4 b) => throw PlainCSharp.Simulated("Math.DistanceSq");
 
         /// <summary>
-        /// The vector at length 1. One too short to have a direction, like a move with no key held, gives zero, never
-        /// NaN.
+        /// The vector scaled to length 1, or zero if it is too short to have a direction.
         /// </summary>
         public static global::Unity.Mathematics.float4 Normalize(global::Unity.Mathematics.float4 vector) => throw PlainCSharp.Simulated("Math.Normalize");
 
@@ -3604,175 +3555,155 @@ namespace PurrNet.Simulation
         public static global::Unity.Mathematics.float3 Cross(global::Unity.Mathematics.float3 a, global::Unity.Mathematics.float3 b) => throw PlainCSharp.Simulated("Math.Cross");
 
         /// <summary>
-        /// The same 32 bits as an int, component by component. This reinterprets float bits without a numeric
-        /// conversion; Math.AsFloat reverses it.
+        /// The same 32 bits read as an int. <c>Math.AsFloat</c> reverses it.
         /// </summary>
         public static int AsInt(float value) => throw PlainCSharp.Simulated("Math.AsInt");
 
         /// <summary>
-        /// The same 32 bits as a float, component by component. This reinterprets int bits without a numeric
-        /// conversion; Math.AsInt reverses it.
+        /// The same 32 bits read as a float. <c>Math.AsInt</c> reverses it.
         /// </summary>
         public static float AsFloat(int bits) => throw PlainCSharp.Simulated("Math.AsFloat");
 
         /// <summary>
-        /// A well-mixed int from 0 to 2147483647, the same for the same value on every machine: random numbers from
-        /// cells, indices and seeds, like <c>Math.Hash(int3(x, y, seed)) % 6</c>. It's xxHash32 of the value's bytes,
-        /// without the top bit.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number: <c>Math.Hash(int3(x,
+        /// y, seed)) % 6</c>.
         /// </summary>
         public static int Hash(int value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// The same 32 bits as an int, component by component. This reinterprets float bits without a numeric
-        /// conversion; Math.AsFloat reverses it.
+        /// The same 32 bits read as an int. <c>Math.AsFloat</c> reverses it.
         /// </summary>
         public static global::Unity.Mathematics.int2 AsInt(global::Unity.Mathematics.float2 value) => throw PlainCSharp.Simulated("Math.AsInt");
 
         /// <summary>
-        /// The same 32 bits as a float, component by component. This reinterprets int bits without a numeric
-        /// conversion; Math.AsInt reverses it.
+        /// The same 32 bits read as a float. <c>Math.AsInt</c> reverses it.
         /// </summary>
         public static global::Unity.Mathematics.float2 AsFloat(global::Unity.Mathematics.int2 bits) => throw PlainCSharp.Simulated("Math.AsFloat");
 
         /// <summary>
-        /// A well-mixed int from 0 to 2147483647, the same for the same value on every machine: random numbers from
-        /// cells, indices and seeds, like <c>Math.Hash(int3(x, y, seed)) % 6</c>. It's xxHash32 of the value's bytes,
-        /// without the top bit.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number: <c>Math.Hash(int3(x,
+        /// y, seed)) % 6</c>.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.int2 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// The same 32 bits as an int, component by component. This reinterprets float bits without a numeric
-        /// conversion; Math.AsFloat reverses it.
+        /// The same 32 bits read as an int. <c>Math.AsFloat</c> reverses it.
         /// </summary>
         public static global::Unity.Mathematics.int3 AsInt(global::Unity.Mathematics.float3 value) => throw PlainCSharp.Simulated("Math.AsInt");
 
         /// <summary>
-        /// The same 32 bits as a float, component by component. This reinterprets int bits without a numeric
-        /// conversion; Math.AsInt reverses it.
+        /// The same 32 bits read as a float. <c>Math.AsInt</c> reverses it.
         /// </summary>
         public static global::Unity.Mathematics.float3 AsFloat(global::Unity.Mathematics.int3 bits) => throw PlainCSharp.Simulated("Math.AsFloat");
 
         /// <summary>
-        /// A well-mixed int from 0 to 2147483647, the same for the same value on every machine: random numbers from
-        /// cells, indices and seeds, like <c>Math.Hash(int3(x, y, seed)) % 6</c>. It's xxHash32 of the value's bytes,
-        /// without the top bit.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number: <c>Math.Hash(int3(x,
+        /// y, seed)) % 6</c>.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.int3 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// The same 32 bits as an int, component by component. This reinterprets float bits without a numeric
-        /// conversion; Math.AsFloat reverses it.
+        /// The same 32 bits read as an int. <c>Math.AsFloat</c> reverses it.
         /// </summary>
         public static global::Unity.Mathematics.int4 AsInt(global::Unity.Mathematics.float4 value) => throw PlainCSharp.Simulated("Math.AsInt");
 
         /// <summary>
-        /// The same 32 bits as a float, component by component. This reinterprets int bits without a numeric
-        /// conversion; Math.AsInt reverses it.
+        /// The same 32 bits read as a float. <c>Math.AsInt</c> reverses it.
         /// </summary>
         public static global::Unity.Mathematics.float4 AsFloat(global::Unity.Mathematics.int4 bits) => throw PlainCSharp.Simulated("Math.AsFloat");
 
         /// <summary>
-        /// A well-mixed int from 0 to 2147483647, the same for the same value on every machine: random numbers from
-        /// cells, indices and seeds, like <c>Math.Hash(int3(x, y, seed)) % 6</c>. It's xxHash32 of the value's bytes,
-        /// without the top bit.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number: <c>Math.Hash(int3(x,
+        /// y, seed)) % 6</c>.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.int4 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// A well-mixed int from 0 to 2147483647, the same for the same value on every machine: xxHash32 of the long's
-        /// 8 bytes, without the top bit: the same number as its halves', <c>Math.Hash(int2(int(x), int(x &gt;&gt;
-        /// 32)))</c>.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number.
         /// </summary>
         public static int Hash(long value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// xxHash32 of the float's exact bits, component by component, without the top bit. The same as
-        /// Math.Hash(Math.AsInt(value)); positive and negative zero hash differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(float value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// xxHash32 of the float's exact bits, component by component, without the top bit. The same as
-        /// Math.Hash(Math.AsInt(value)); positive and negative zero hash differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.float2 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// xxHash32 of the float's exact bits, component by component, without the top bit. The same as
-        /// Math.Hash(Math.AsInt(value)); positive and negative zero hash differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.float3 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// xxHash32 of the float's exact bits, component by component, without the top bit. The same as
-        /// Math.Hash(Math.AsInt(value)); positive and negative zero hash differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.float4 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// Gradient (Perlin) noise at a point: smooth, from -1 to 1, and 0 at every whole number, so its features are
-        /// about a unit across. Scale the point for finer or coarser noise, and add octaves for detail. The same point
-        /// gives the same number on every machine; another seed is another field of noise.
+        /// Smooth Perlin noise from -1 to 1, with features about one unit across. Scale the point to change their size.
+        /// Another seed gives different noise.
         /// </summary>
         public static float Perlin(global::Unity.Mathematics.float2 point, int seed = 0) => throw PlainCSharp.Simulated("Math.Perlin");
 
         /// <summary>
-        /// Simplex noise at a point: smooth, about -1 to 1, with no grid showing through, and cheaper than Perlin in
-        /// 3D. Its features are about a unit across. The same point gives the same number on every machine; another
-        /// seed is another field of noise.
+        /// Smooth simplex noise from about -1 to 1, with features about one unit across. It shows no grid and is
+        /// cheaper than Perlin in 3D. Another seed gives different noise.
         /// </summary>
         public static float Simplex(global::Unity.Mathematics.float2 point, int seed = 0) => throw PlainCSharp.Simulated("Math.Simplex");
 
         /// <summary>
-        /// Cellular (Worley) noise at a point: a feature point in every unit cell, and the distances to the nearest one
-        /// (x) and the next nearest (y), from 0 to about 1.4. <c>y - x</c> is 0 on the borders between cells. The same
-        /// point gives the same distances on every machine; another seed moves every feature point.
+        /// Cellular (Worley) noise: the distance to the nearest point (x) and the second nearest (y), from 0 to about
+        /// 1.4. <c>y - x</c> is 0 on cell borders. Another seed gives different noise.
         /// </summary>
         public static global::Unity.Mathematics.float2 Cellular(global::Unity.Mathematics.float2 point, int seed = 0) => throw PlainCSharp.Simulated("Math.Cellular");
 
         /// <summary>
-        /// Gradient (Perlin) noise at a point: smooth, from -1 to 1, and 0 at every whole number, so its features are
-        /// about a unit across. Scale the point for finer or coarser noise, and add octaves for detail. The same point
-        /// gives the same number on every machine; another seed is another field of noise.
+        /// Smooth Perlin noise from -1 to 1, with features about one unit across. Scale the point to change their size.
+        /// Another seed gives different noise.
         /// </summary>
         public static float Perlin(global::Unity.Mathematics.float3 point, int seed = 0) => throw PlainCSharp.Simulated("Math.Perlin");
 
         /// <summary>
-        /// Simplex noise at a point: smooth, about -1 to 1, with no grid showing through, and cheaper than Perlin in
-        /// 3D. Its features are about a unit across. The same point gives the same number on every machine; another
-        /// seed is another field of noise.
+        /// Smooth simplex noise from about -1 to 1, with features about one unit across. It shows no grid and is
+        /// cheaper than Perlin in 3D. Another seed gives different noise.
         /// </summary>
         public static float Simplex(global::Unity.Mathematics.float3 point, int seed = 0) => throw PlainCSharp.Simulated("Math.Simplex");
 
         /// <summary>
-        /// Cellular (Worley) noise at a point: a feature point in every unit cell, and the distances to the nearest one
-        /// (x) and the next nearest (y), from 0 to about 1.4. <c>y - x</c> is 0 on the borders between cells. The same
-        /// point gives the same distances on every machine; another seed moves every feature point.
+        /// Cellular (Worley) noise: the distance to the nearest point (x) and the second nearest (y), from 0 to about
+        /// 1.4. <c>y - x</c> is 0 on cell borders. Another seed gives different noise.
         /// </summary>
         public static global::Unity.Mathematics.float2 Cellular(global::Unity.Mathematics.float3 point, int seed = 0) => throw PlainCSharp.Simulated("Math.Cellular");
 
         /// <summary>
-        /// xxHash32 of the double's exact binary64 bits, component by component, without the top bit; signed zeros hash
-        /// differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(double value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// xxHash32 of the double's exact binary64 bits, component by component, without the top bit; signed zeros hash
-        /// differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.double2 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// xxHash32 of the double's exact binary64 bits, component by component, without the top bit; signed zeros hash
-        /// differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.double3 value) => throw PlainCSharp.Simulated("Math.Hash");
 
         /// <summary>
-        /// xxHash32 of the double's exact binary64 bits, component by component, without the top bit; signed zeros hash
-        /// differently.
+        /// A random-looking int from 0 to 2147483647. The same value always gives the same number. 0 and -0 give
+        /// different ones.
         /// </summary>
         public static int Hash(global::Unity.Mathematics.double4 value) => throw PlainCSharp.Simulated("Math.Hash");
 
@@ -3783,7 +3714,7 @@ namespace PurrNet.Simulation
         public static double DistanceSq(global::Unity.Mathematics.double2 a, global::Unity.Mathematics.double2 b) => throw PlainCSharp.Simulated("Math.DistanceSq");
 
         /// <summary>
-        /// A double vector at length 1; a squared length at or below the smallest normal double, or NaN, gives zero.
+        /// The vector scaled to length 1, or zero if it is too short to have a direction.
         /// </summary>
         public static global::Unity.Mathematics.double2 Normalize(global::Unity.Mathematics.double2 vector) => throw PlainCSharp.Simulated("Math.Normalize");
 
@@ -3798,7 +3729,7 @@ namespace PurrNet.Simulation
         public static double DistanceSq(global::Unity.Mathematics.double3 a, global::Unity.Mathematics.double3 b) => throw PlainCSharp.Simulated("Math.DistanceSq");
 
         /// <summary>
-        /// A double vector at length 1; a squared length at or below the smallest normal double, or NaN, gives zero.
+        /// The vector scaled to length 1, or zero if it is too short to have a direction.
         /// </summary>
         public static global::Unity.Mathematics.double3 Normalize(global::Unity.Mathematics.double3 vector) => throw PlainCSharp.Simulated("Math.Normalize");
 
@@ -3813,7 +3744,7 @@ namespace PurrNet.Simulation
         public static double DistanceSq(global::Unity.Mathematics.double4 a, global::Unity.Mathematics.double4 b) => throw PlainCSharp.Simulated("Math.DistanceSq");
 
         /// <summary>
-        /// A double vector at length 1; a squared length at or below the smallest normal double, or NaN, gives zero.
+        /// The vector scaled to length 1, or zero if it is too short to have a direction.
         /// </summary>
         public static global::Unity.Mathematics.double4 Normalize(global::Unity.Mathematics.double4 vector) => throw PlainCSharp.Simulated("Math.Normalize");
 
@@ -3825,8 +3756,7 @@ namespace PurrNet.Simulation
         public static float Dot(global::Unity.Mathematics.quaternion a, global::Unity.Mathematics.quaternion b) => throw PlainCSharp.Simulated("Math.Dot");
 
         /// <summary>
-        /// The quaternion at length 1, which a rotation has to be. One too short, like a field nothing set, gives the
-        /// identity, never NaN.
+        /// The quaternion scaled to length 1, or the identity if it is too short, like one that was never set.
         /// </summary>
         public static global::Unity.Mathematics.quaternion Normalize(global::Unity.Mathematics.quaternion rotation) => throw PlainCSharp.Simulated("Math.Normalize");
 
@@ -3877,85 +3807,79 @@ namespace PurrNet.Simulation
         public static global::Unity.Mathematics.double3 Rotate(global::Unity.Mathematics.double4x4 matrix, global::Unity.Mathematics.double3 vector) => throw PlainCSharp.Simulated("Math.Rotate");
 
         /// <summary>
-        /// <c>t</c> from 0 to 1, starting slowly and speeding up (cubic). Past the ends it's at them, and NaN is 0.
+        /// Eases <c>t</c> from 0 to 1, starting slowly. Values outside 0 to 1 are clamped, and NaN gives 0.
         /// </summary>
         public static float EaseIn(float t) => throw PlainCSharp.Simulated("Math.EaseIn");
 
         /// <summary>
-        /// <c>t</c> from 0 to 1, starting fast and settling (cubic): what most UI that arrives uses.
+        /// Eases <c>t</c> from 0 to 1, ending slowly. Good for UI that moves into place.
         /// </summary>
         public static float EaseOut(float t) => throw PlainCSharp.Simulated("Math.EaseOut");
 
         /// <summary>
-        /// <c>t</c> from 0 to 1, slow at both ends and fast in the middle (cubic): for something that moves from one
-        /// place to another.
+        /// Eases <c>t</c> from 0 to 1, slow at both ends. Good for moving from one place to another.
         /// </summary>
         public static float EaseInOut(float t) => throw PlainCSharp.Simulated("Math.EaseInOut");
 
         /// <summary>
-        /// <c>t</c> from 0 to 1, pulling back a little below 0 before going: an anticipation.
+        /// Eases <c>t</c> from 0 to 1, moving back a little below 0 before it starts.
         /// </summary>
         public static float EaseInBack(float t) => throw PlainCSharp.Simulated("Math.EaseInBack");
 
         /// <summary>
-        /// <c>t</c> from 0 to 1, overshooting 1 by about 10% and settling back: a pop.
+        /// Eases <c>t</c> from 0 to 1, going about 10% past 1 before it settles.
         /// </summary>
         public static float EaseOutBack(float t) => throw PlainCSharp.Simulated("Math.EaseOutBack");
 
         /// <summary>
-        /// <c>current</c> moved at most <c>step</c> closer to <c>target</c>, never past it: <c>speed =
-        /// Math.MoveTowards(speed, wanted, 20 * time.dt)</c>. A point moves along the straight line to the other.
+        /// Moves <c>current</c> towards <c>target</c> by at most <c>step</c>, without passing it: <c>speed =
+        /// Math.MoveTowards(speed, wanted, 20 * time.dt)</c>.
         /// </summary>
         public static float MoveTowards(float current, float target, float step) => throw PlainCSharp.Simulated("Math.MoveTowards");
 
         /// <summary>
-        /// <c>current</c> eased towards <c>target</c>: closer by the same share every second whatever <c>dt</c> is,
-        /// where <c>Math.Lerp(a, b, dt * 10)</c> depends on the frame rate. <c>rate</c> is how fast, in shares a
-        /// second: at 10, about two thirds of the way in a tenth of a second.
+        /// Eases <c>current</c> towards <c>target</c> at the same speed for any frame rate. Higher <c>rate</c> is
+        /// faster: at 10, it covers about two thirds of the way in a tenth of a second.
         /// </summary>
         public static float Damp(float current, float target, float rate, float dt) => throw PlainCSharp.Simulated("Math.Damp");
 
         /// <summary>
-        /// <c>current</c> moved at most <c>step</c> closer to <c>target</c>, never past it: <c>speed =
-        /// Math.MoveTowards(speed, wanted, 20 * time.dt)</c>. A point moves along the straight line to the other.
+        /// Moves <c>current</c> towards <c>target</c> by at most <c>step</c>, without passing it: <c>speed =
+        /// Math.MoveTowards(speed, wanted, 20 * time.dt)</c>.
         /// </summary>
         public static global::Unity.Mathematics.float2 MoveTowards(global::Unity.Mathematics.float2 current, global::Unity.Mathematics.float2 target, float step) => throw PlainCSharp.Simulated("Math.MoveTowards");
 
         /// <summary>
-        /// <c>current</c> eased towards <c>target</c>: closer by the same share every second whatever <c>dt</c> is,
-        /// where <c>Math.Lerp(a, b, dt * 10)</c> depends on the frame rate. <c>rate</c> is how fast, in shares a
-        /// second: at 10, about two thirds of the way in a tenth of a second.
+        /// Eases <c>current</c> towards <c>target</c> at the same speed for any frame rate. Higher <c>rate</c> is
+        /// faster: at 10, it covers about two thirds of the way in a tenth of a second.
         /// </summary>
         public static global::Unity.Mathematics.float2 Damp(global::Unity.Mathematics.float2 current, global::Unity.Mathematics.float2 target, float rate, float dt) => throw PlainCSharp.Simulated("Math.Damp");
 
         /// <summary>
-        /// <c>current</c> moved at most <c>step</c> closer to <c>target</c>, never past it: <c>speed =
-        /// Math.MoveTowards(speed, wanted, 20 * time.dt)</c>. A point moves along the straight line to the other.
+        /// Moves <c>current</c> towards <c>target</c> by at most <c>step</c>, without passing it: <c>speed =
+        /// Math.MoveTowards(speed, wanted, 20 * time.dt)</c>.
         /// </summary>
         public static global::Unity.Mathematics.float3 MoveTowards(global::Unity.Mathematics.float3 current, global::Unity.Mathematics.float3 target, float step) => throw PlainCSharp.Simulated("Math.MoveTowards");
 
         /// <summary>
-        /// <c>current</c> eased towards <c>target</c>: closer by the same share every second whatever <c>dt</c> is,
-        /// where <c>Math.Lerp(a, b, dt * 10)</c> depends on the frame rate. <c>rate</c> is how fast, in shares a
-        /// second: at 10, about two thirds of the way in a tenth of a second.
+        /// Eases <c>current</c> towards <c>target</c> at the same speed for any frame rate. Higher <c>rate</c> is
+        /// faster: at 10, it covers about two thirds of the way in a tenth of a second.
         /// </summary>
         public static global::Unity.Mathematics.float3 Damp(global::Unity.Mathematics.float3 current, global::Unity.Mathematics.float3 target, float rate, float dt) => throw PlainCSharp.Simulated("Math.Damp");
 
         /// <summary>
-        /// The shortest turn from one angle to another, in radians, over -PI and up to PI: 0.2 from 6.2 to 0.1, not
-        /// -6.1.
+        /// The shortest turn from one angle to another, in radians, from -PI to PI.
         /// </summary>
         public static float DeltaAngle(float from, float to) => throw PlainCSharp.Simulated("Math.DeltaAngle");
 
         /// <summary>
-        /// The same angle over -PI and up to PI, like a yaw kept from growing as it turns.
+        /// The same angle, wrapped to between -PI and PI.
         /// </summary>
         public static float WrapAngle(float angle) => throw PlainCSharp.Simulated("Math.WrapAngle");
 
         /// <summary>
-        /// <c>current</c> turned at most <c>step</c> radians towards <c>target</c>, the short way round: <c>yaw =
-        /// Math.MoveTowardsAngle(yaw, wanted, turnSpeed * time.dt)</c>. It isn't wrapped: <c>Math.WrapAngle</c> does
-        /// that.
+        /// Turns <c>current</c> towards <c>target</c> the short way by at most <c>step</c> radians: <c>yaw =
+        /// Math.MoveTowardsAngle(yaw, wanted, turnSpeed * time.dt)</c>. Use <c>Math.WrapAngle</c> to wrap the result.
         /// </summary>
         public static float MoveTowardsAngle(float current, float target, float step) => throw PlainCSharp.Simulated("Math.MoveTowardsAngle");
 
@@ -3965,62 +3889,54 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// What a sharded game's code can ask about the border between shards.
+    /// What a sharded game can ask about the border between shards.
     /// </summary>
     public static partial class Shards
     {
         /// <summary>
-        /// Whether this shard owns the entity now, so code running here can change it at once. Code that changes an
-        /// entity another shard owns waits until this one does, and runs again then: see <c>Shards.delay</c>. Always
-        /// true in a game that isn't sharded, or a match that isn't split.
+        /// Whether this shard owns the entity now, so code here can change it without waiting. Always true if the match
+        /// isn't sharded.
         /// </summary>
         public static bool Owns(Entity entity) => throw PlainCSharp.Simulated("Shards.Owns");
 
         /// <summary>
-        /// For a library's code: the two entities act on each other from now on, like two bodies that touch, so a
-        /// sharded world keeps them on one shard until as many <c>Shards.Apart(a, b)</c> say they don't. Nothing in a
-        /// game that isn't sharded.
+        /// For libraries: keeps two entities that affect each other on the same shard until <c>Shards.Apart(a, b)</c>
+        /// is called as many times. Does nothing in a game that isn't sharded.
         /// </summary>
         public static void Together(Entity a, Entity b) => throw PlainCSharp.Simulated("Shards.Together");
 
         /// <summary>
-        /// For a library's code: the entity covers that box this tick, past its position, like a floor or a terrain, so
-        /// every shard near any of it has a copy of it. Say it each tick it does. Nothing in a game that isn't sharded:
-        /// <c>Shards.on</c> says which, so the work of finding the box can be left out.
+        /// For libraries: says which box the entity covers this tick, so every shard near it gets a copy. Call it each
+        /// tick. Does nothing in a game that isn't sharded; check <c>Shards.on</c> before you compute the box.
         /// </summary>
         public static void Spans(Entity entity, global::Unity.Mathematics.float3 center, global::Unity.Mathematics.float3 size) => throw PlainCSharp.Simulated("Shards.Spans");
 
         /// <summary>
-        /// For a library's code: the entity covers that box this tick, past its position, like a floor or a terrain, so
-        /// every shard near any of it has a copy of it. Say it each tick it does. Nothing in a game that isn't sharded:
-        /// <c>Shards.on</c> says which, so the work of finding the box can be left out.
+        /// For libraries: says which box the entity covers this tick, so every shard near it gets a copy. Call it each
+        /// tick. Does nothing in a game that isn't sharded; check <c>Shards.on</c> before you compute the box.
         /// </summary>
         public static void Spans(Entity entity, global::Unity.Mathematics.double3 center, global::Unity.Mathematics.double3 size) => throw PlainCSharp.Simulated("Shards.Spans");
 
         /// <summary>
-        /// For a library's code: the entity covers that box this tick, past its position, like a floor or a terrain, so
-        /// every shard near any of it has a copy of it. Say it each tick it does. Nothing in a game that isn't sharded:
-        /// <c>Shards.on</c> says which, so the work of finding the box can be left out.
+        /// For libraries: says which box the entity covers this tick, so every shard near it gets a copy. Call it each
+        /// tick. Does nothing in a game that isn't sharded; check <c>Shards.on</c> before you compute the box.
         /// </summary>
         public static void Spans(Entity entity, global::Unity.Mathematics.float2 center, global::Unity.Mathematics.float2 size) => throw PlainCSharp.Simulated("Shards.Spans");
 
         /// <summary>
-        /// For a library's code: the entity covers that box this tick, past its position, like a floor or a terrain, so
-        /// every shard near any of it has a copy of it. Say it each tick it does. Nothing in a game that isn't sharded:
-        /// <c>Shards.on</c> says which, so the work of finding the box can be left out.
+        /// For libraries: says which box the entity covers this tick, so every shard near it gets a copy. Call it each
+        /// tick. Does nothing in a game that isn't sharded; check <c>Shards.on</c> before you compute the box.
         /// </summary>
         public static void Spans(Entity entity, global::Unity.Mathematics.double2 center, global::Unity.Mathematics.double2 size) => throw PlainCSharp.Simulated("Shards.Spans");
 
         /// <summary>
-        /// For a library's code: one <c>Shards.Together(a, b)</c> no longer holds, like two bodies that stopped
-        /// touching. With none left, the two go where each is. Nothing in a game that isn't sharded.
+        /// For libraries: undoes one <c>Shards.Together(a, b)</c>. Does nothing in a game that isn't sharded.
         /// </summary>
         public static void Apart(Entity a, Entity b) => throw PlainCSharp.Simulated("Shards.Apart");
 
         /// <summary>
-        /// For a view or a local handler: the number of the shard that owns the entity, as this machine sees it, from
-        /// 0, like a map coloring each shard's own. -1 for an entity no shard this machine follows has. Always 0 in a
-        /// game that isn't sharded.
+        /// The number of the shard that owns the entity, from 0, or -1 if this machine doesn't follow it. Use it in
+        /// views and local handlers. Always 0 in a game that isn't sharded.
         /// </summary>
         public static int Of(Entity entity) => throw PlainCSharp.Simulated("Shards.Of");
 
@@ -4032,20 +3948,18 @@ namespace PurrNet.Simulation
 namespace PurrNet.Simulation.Builtins
 {
     /// <summary>
-    /// Output for whoever runs the game, which changes nothing in the match.
+    /// Logging and assertions. They don't affect the match.
     /// </summary>
     public static partial class Debug
     {
         /// <summary>
-        /// Prints a line: to the terminal under <c>purr run</c>, the browser's console on the web and the system's log
-        /// on Android. Anywhere: systems, views, handlers, functions. A tick run again after a rollback logs again, so
-        /// prefix match state with <c>Time.tick</c>.
+        /// Logs a line. A tick that runs again after a rollback logs again, so include <c>Time.tick</c> when you log
+        /// match state.
         /// </summary>
         public static void Log(string text) => throw PlainCSharp.Simulated("Debug.Log");
 
         /// <summary>
-        /// Nothing while the condition holds. When it doesn't, the program stops, naming the file, the line, the source
-        /// line and the message, if it has one.
+        /// Stops the program if the condition is false, and prints the file, the line and the message.
         /// </summary>
         public static void Assert(bool condition, string message = "") => throw PlainCSharp.Simulated("Debug.Assert");
     }
@@ -4054,36 +3968,35 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// What Purr's Rect has that Unity's doesn't.
+    /// Extra methods for Rect.
     /// </summary>
     public static partial class RectExtensions
     {
         /// <summary>
-        /// The rect with every edge moved in by <c>amount</c>, or out by one under 0, like a border's inside:
-        /// <c>slot.Inset(1)</c>. One too small is left with no size at its middle.
+        /// The rect with every edge moved in by <c>amount</c>, or out if it is negative: <c>slot.Inset(1)</c>.
         /// </summary>
         public static global::UnityEngine.Rect Inset(this global::UnityEngine.Rect rect, float amount) => throw PlainCSharp.Simulated("RectExtensions.Inset");
 
         /// <summary>
-        /// The rect moved, not resized, as little as it takes to be inside <c>bounds</c>, like a tooltip kept on the
-        /// screen: <c>tip.MoveInside(screen)</c>. Wider or taller than them, its left or top edge is at theirs.
+        /// The rect moved just enough to fit inside <c>bounds</c>, like a tooltip on the screen:
+        /// <c>tip.MoveInside(screen)</c>. If it is too large, its left or top edge is aligned.
         /// </summary>
         public static global::UnityEngine.Rect MoveInside(this global::UnityEngine.Rect rect, global::UnityEngine.Rect bounds) => throw PlainCSharp.Simulated("RectExtensions.MoveInside");
     }
 
     /// <summary>
-    /// What Purr's Color has that Unity's doesn't.
+    /// Extra methods for Color.
     /// </summary>
     public static partial class ColorExtensions
     {
         /// <summary>
-        /// The color with this alpha, its red, green and blue as they are: <c>glow.WithAlpha(0.5 * fade)</c>.
+        /// The color with a different alpha: <c>glow.WithAlpha(0.5 * fade)</c>.
         /// </summary>
         public static global::UnityEngine.Color WithAlpha(this global::UnityEngine.Color color, float alpha) => throw PlainCSharp.Simulated("ColorExtensions.WithAlpha");
     }
 
     /// <summary>
-    /// What Purr's text has that C#'s string doesn't.
+    /// Extra methods for text.
     /// </summary>
     public static partial class StringExtensions
     {
@@ -4094,12 +4007,12 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// This machine's files, in local code.
+    /// Reads and writes this machine's files. Local code only.
     /// </summary>
     public static partial class File
     {
         /// <summary>
-        /// Whether a file exists on this machine. Returns false for missing or inaccessible paths.
+        /// Whether a file exists on this machine. False if the path can't be accessed.
         /// </summary>
         public static bool Exists(string path) => throw PlainCSharp.Simulated("File.Exists");
 
@@ -4114,43 +4027,43 @@ namespace PurrNet.Simulation
         public static string ReadAllText(string path) => throw PlainCSharp.Simulated("File.ReadAllText");
 
         /// <summary>
-        /// Creates or replaces a UTF-8 text file. Fails with IOError.
+        /// Writes text to a file as UTF-8, creating or replacing it. Fails with IOError.
         /// </summary>
         public static void WriteAllText(string path, string contents) => throw PlainCSharp.Simulated("File.WriteAllText");
 
         /// <summary>
-        /// Appends UTF-8 text, creating the file if missing. Fails with IOError.
+        /// Adds text to the end of a file as UTF-8, creating it if needed. Fails with IOError.
         /// </summary>
         public static void AppendAllText(string path, string contents) => throw PlainCSharp.Simulated("File.AppendAllText");
 
         /// <summary>
-        /// Reads the whole file into List&lt;byte&gt;. Fails with IOError.
+        /// Reads the whole file as bytes. Fails with IOError.
         /// </summary>
         public static global::System.Collections.Generic.List<byte> ReadAllBytes(string path) => throw PlainCSharp.Simulated("File.ReadAllBytes");
 
         /// <summary>
-        /// Creates or replaces a binary file. Fails with IOError.
+        /// Writes bytes to a file, creating or replacing it. Fails with IOError.
         /// </summary>
         public static void WriteAllBytes(string path, global::System.Collections.Generic.List<byte> contents) => throw PlainCSharp.Simulated("File.WriteAllBytes");
 
         /// <summary>
-        /// Copies a file, over one that's there only with <c>overwrite</c>. Fails with IOError.
+        /// Copies a file. Replaces an existing one only if <c>overwrite</c> is true. Fails with IOError.
         /// </summary>
         public static void Copy(string source, string destination, bool overwrite = false) => throw PlainCSharp.Simulated("File.Copy");
 
         /// <summary>
-        /// Moves a file, over one that's there only with <c>overwrite</c>. Fails with IOError.
+        /// Moves a file. Replaces an existing one only if <c>overwrite</c> is true. Fails with IOError.
         /// </summary>
         public static void Move(string source, string destination, bool overwrite = false) => throw PlainCSharp.Simulated("File.Move");
 
         /// <summary>
-        /// Deletes a file. A missing file succeeds. Fails with IOError.
+        /// Deletes a file. Does nothing if it doesn't exist. Fails with IOError.
         /// </summary>
         public static void Delete(string path) => throw PlainCSharp.Simulated("File.Delete");
     }
 
     /// <summary>
-    /// This machine's folders, in local code.
+    /// Reads and changes this machine's folders. Local code only.
     /// </summary>
     public static partial class Directory
     {
@@ -4160,103 +4073,105 @@ namespace PurrNet.Simulation
         public static bool Exists(string path) => throw PlainCSharp.Simulated("Directory.Exists");
 
         /// <summary>
-        /// Creates missing parents; an existing directory succeeds. Fails with IOError.
+        /// Creates a directory and its parents. Does nothing if it exists. Fails with IOError.
         /// </summary>
         public static void CreateDirectory(string path) => throw PlainCSharp.Simulated("Directory.CreateDirectory");
 
         /// <summary>
-        /// Lists file paths sorted by name, with <c>recursive</c> those of the folders inside too. Fails with IOError.
+        /// Lists the files in a directory, sorted by name. With <c>recursive</c>, includes subfolders. Fails with
+        /// IOError.
         /// </summary>
         public static global::System.Collections.Generic.List<string> GetFiles(string path, bool recursive = false) => throw PlainCSharp.Simulated("Directory.GetFiles");
 
         /// <summary>
-        /// Lists directory paths sorted by name, with <c>recursive</c> those inside them too. Fails with IOError.
+        /// Lists the directories in a directory, sorted by name. With <c>recursive</c>, includes subfolders. Fails with
+        /// IOError.
         /// </summary>
         public static global::System.Collections.Generic.List<string> GetDirectories(string path, bool recursive = false) => throw PlainCSharp.Simulated("Directory.GetDirectories");
 
         /// <summary>
-        /// Deletes a directory: an empty one, or with <c>recursive</c> everything in it. Fails with IOError.
+        /// Deletes an empty directory, or with <c>recursive</c>, everything in it. Fails with IOError.
         /// </summary>
         public static void Delete(string path, bool recursive = false) => throw PlainCSharp.Simulated("Directory.Delete");
 
         /// <summary>
-        /// Moves a directory, refusing an existing destination. Fails with IOError.
+        /// Moves a directory. The destination must not exist. Fails with IOError.
         /// </summary>
         public static void Move(string source, string destination) => throw PlainCSharp.Simulated("Directory.Move");
     }
 
     /// <summary>
-    /// Paths, without touching storage.
+    /// Works with path text. It doesn't access files.
     /// </summary>
     public static partial class Path
     {
         /// <summary>
-        /// Combines two paths without accessing storage.
+        /// Joins two paths.
         /// </summary>
         public static string Combine(string first, string second) => throw PlainCSharp.Simulated("Path.Combine");
 
         /// <summary>
-        /// Returns the last path segment.
+        /// The last part of a path.
         /// </summary>
         public static string GetFileName(string path) => throw PlainCSharp.Simulated("Path.GetFileName");
 
         /// <summary>
-        /// Returns the parent path, or an empty string.
+        /// The parent of a path, or an empty string.
         /// </summary>
         public static string GetDirectoryName(string path) => throw PlainCSharp.Simulated("Path.GetDirectoryName");
 
         /// <summary>
-        /// Returns the extension, including its dot, or an empty string.
+        /// The path's extension with its dot, or an empty string.
         /// </summary>
         public static string GetExtension(string path) => throw PlainCSharp.Simulated("Path.GetExtension");
     }
 
     /// <summary>
-    /// The server's store, from match code, and this machine's storage from local code.
+    /// Saves data: the server's storage in match code, this machine's in local code.
     /// </summary>
     public static partial class Storage
     {
         /// <summary>
-        /// Await until preceding filesystem changes are committed to persistent storage. Fails with IOError.
+        /// Waits until file changes are saved to disk. Fails with IOError.
         /// </summary>
         public static PurrTask Flush() => throw PlainCSharp.Simulated("Storage.Flush");
 
         /// <summary>
-        /// Asks the machine that runs the match to keep the bytes under the key, replacing what it kept there. The file
-        /// is written at the tick's end.
+        /// Saves the bytes under the key in the server's storage at the end of the tick, replacing what was there.
         /// </summary>
         public static void Save(string key, global::System.Collections.Generic.List<byte> bytes) => throw PlainCSharp.Simulated("Storage.Save");
 
         /// <summary>
-        /// Asks for what the machine that runs the match keeps under the key: awaited in a match task, its bytes
-        /// (failing with <c>IOError.NotFound</c> where nothing is kept); otherwise a <c>Loaded</c> event in a later
-        /// tick.
+        /// Loads what the server saved under the key. With <c>await</c> it returns the bytes, or fails with
+        /// <c>IOError.NotFound</c>. Without it, a <c>Loaded</c> event arrives in a later tick.
         /// </summary>
         public static PurrTask<global::System.Collections.Generic.List<byte>> Load(string key) => throw PlainCSharp.Simulated("Storage.Load");
 
         /// <summary>
-        /// Asks for what is kept under the key, answered by a <c>Loaded</c> event to the entity in a later tick.
+        /// Loads what the server saved under the key and sends it to the entity as a <c>Loaded</c> event in a later
+        /// tick.
         /// </summary>
         public static void Load(string key, Entity entity) => throw PlainCSharp.Simulated("Storage.Load");
 
         /// <summary>
-        /// Asks the machine that runs the match to forget what it keeps under the key.
+        /// Deletes what the server saved under the key.
         /// </summary>
         public static void Delete(string key) => throw PlainCSharp.Simulated("Storage.Delete");
 
         /// <summary>
-        /// Asks for the keys that start with the prefix: awaited in a match task, a <c>StorageKeys</c>; otherwise a
-        /// <c>Listed</c> event in a later tick.
+        /// Lists the server's keys that start with the prefix. With <c>await</c> it returns a <c>StorageKeys</c>.
+        /// Without it, a <c>Listed</c> event arrives in a later tick.
         /// </summary>
         public static PurrTask<StorageKeys> List(string prefix) => throw PlainCSharp.Simulated("Storage.List");
 
         /// <summary>
-        /// Asks for the keys that start with the prefix and come after <c>after</c>, the last key of the answer before.
+        /// Lists the keys that start with the prefix and come after <c>after</c>. Pass the last key of the previous
+        /// list.
         /// </summary>
         public static PurrTask<StorageKeys> List(string prefix, string after) => throw PlainCSharp.Simulated("Storage.List");
 
         /// <summary>
-        /// Asks for the keys that start with the prefix, answered by a <c>Listed</c> event to the entity.
+        /// Lists the keys that start with the prefix and sends them to the entity as a <c>Listed</c> event.
         /// </summary>
         public static void List(string prefix, Entity entity) => throw PlainCSharp.Simulated("Storage.List");
 
@@ -4264,20 +4179,18 @@ namespace PurrNet.Simulation
     }
 
     /// <summary>
-    /// HTTP, from local code.
+    /// HTTP requests. Local code only.
     /// </summary>
     public static partial class Web
     {
         /// <summary>
-        /// Await a URL's bytes, fetched over HTTP or HTTPS by this machine: <c>var bytes = await Web.Fetch(url)</c>.
-        /// Local code only, like File. Fails with IOError: NotFound for a page that isn't there (404), InvalidPath for
-        /// a URL that isn't http:// or https://, and Failed for anything else (no connection, another status, a body
-        /// over 64 MiB, or on the web a server whose CORS refuses the page).
+        /// Downloads a URL's bytes: <c>var bytes = await Web.Fetch(url)</c>. Local code only. Fails with IOError:
+        /// NotFound for a 404, InvalidPath if it isn't an http or https URL, Failed for anything else.
         /// </summary>
         public static PurrTask<global::System.Collections.Generic.List<byte>> Fetch(string url) => throw PlainCSharp.Simulated("Web.Fetch");
 
         /// <summary>
-        /// A request to build and send: <c>await Web.Request(url).SetMethod("POST").SetBody(bytes).Send()</c>.
+        /// Creates a web request: <c>await Web.Request(url).SetMethod("POST").SetBody(bytes).Send()</c>.
         /// </summary>
         public static WebRequest Request(string url) => throw PlainCSharp.Simulated("Web.Request");
     }
@@ -4286,7 +4199,7 @@ namespace PurrNet.Simulation
 namespace PurrNet.Simulation.Builtins
 {
     /// <summary>
-    /// The program itself.
+    /// The running program.
     /// </summary>
     public static partial class Application
     {
@@ -4295,7 +4208,7 @@ namespace PurrNet.Simulation.Builtins
         public static readonly string temporaryCachePath;
 
         /// <summary>
-        /// Ends the program after this frame. Views, local handlers and the functions they call; the match can't quit.
+        /// Quits the program after this frame. Only views and local handlers can call it.
         /// </summary>
         public static void Quit() => throw PlainCSharp.Simulated("Application.Quit");
     }
@@ -4304,52 +4217,46 @@ namespace PurrNet.Simulation.Builtins
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// This machine's frame, in local code.
+    /// This machine's current frame. Local code only.
     /// </summary>
     public static partial class Frame
     {
         /// <summary>
-        /// The seconds since this machine's previous frame started, as its host gave them: what moves things that
-        /// aren't the match's, like particles and menus, at the same speed whatever the display's rate. It's there with
-        /// no match too. Local code reads it: views, local handlers and tasks, and the functions they call. The match's
-        /// is <c>Time.dt</c>, a tick's length. It's all <c>Frame</c> has: for a clock, add it up in a field of local
-        /// state and wrap it where it repeats.
+        /// Seconds since this machine's last frame. Use it to move things outside the match, like particles and menus.
+        /// Local code only. In match code, use <c>Time.dt</c>.
         /// </summary>
         public static readonly float dt;
     }
 
     /// <summary>
-    /// What async code waits for, after <c>await</c>.
+    /// Waits for ticks, frames or seconds in async code, with <c>await</c>.
     /// </summary>
     public static partial class Wait
     {
         /// <summary>
-        /// Waits for the match's ticks: the task goes on <c>ticks</c> ticks later, in the task pass at the end of the
-        /// tick. Match code only.
+        /// Waits <c>ticks</c> ticks. Match code only.
         /// </summary>
         public static PurrTask Ticks(int ticks) => throw PlainCSharp.Simulated("Wait.Ticks");
 
         /// <summary>
-        /// Waits for this machine's frames: the task goes on <c>frames</c> frames later, at the end of the frame. Local
-        /// code only.
+        /// Waits <c>frames</c> frames. Local code only.
         /// </summary>
         public static PurrTask Frames(int frames) => throw PlainCSharp.Simulated("Wait.Frames");
 
         /// <summary>
-        /// Waits for <c>seconds</c>: in the match, the nearest whole number of ticks, the same on every machine; in
-        /// local code, this machine's time, frame by frame.
+        /// Waits <c>seconds</c>. In match code it rounds to whole ticks; in local code it uses this machine's time.
         /// </summary>
         public static PurrTask Seconds(float seconds) => throw PlainCSharp.Simulated("Wait.Seconds");
     }
 
     /// <summary>
-    /// Loading and unloading scenes, at the end of the tick.
+    /// Loads and unloads scenes at the end of the tick.
     /// </summary>
     public static partial class Scene
     {
         /// <summary>
-        /// Loads a scene and returns its entity. Optional root components are present before its <c>EarlySpawned</c>
-        /// handlers run at the end of the tick.
+        /// Loads a scene at the end of the tick and returns its root entity. Components you pass are on the root before
+        /// its <c>EarlySpawned</c> handlers run.
         /// </summary>
         public static Entity Load<TScene>(TScene scene) where TScene : struct, IScene => throw PlainCSharp.Simulated("Scene.Load");
 
@@ -4358,8 +4265,8 @@ namespace PurrNet.Simulation
             where TScene : struct, IScene where T1 : struct, IComponent where T2 : struct, IComponent => throw PlainCSharp.Simulated("Scene.Load");
 
         /// <summary>
-        /// Unloads every scene loaded in this world, then loads this one and returns its entity, at the end of the
-        /// tick. Entities in no scene stay.
+        /// Unloads every loaded scene, then loads this one at the end of the tick and returns its root entity. Entities
+        /// outside scenes stay.
         /// </summary>
         public static Entity Switch<TScene>(TScene scene) where TScene : struct, IScene => throw PlainCSharp.Simulated("Scene.Switch");
 
@@ -4368,36 +4275,36 @@ namespace PurrNet.Simulation
             where TScene : struct, IScene where T1 : struct, IComponent where T2 : struct, IComponent => throw PlainCSharp.Simulated("Scene.Switch");
 
         /// <summary>
-        /// Unloads a scene at the end of the tick, destroying every entity in it.
+        /// Unloads a scene and destroys its entities at the end of the tick.
         /// </summary>
         public static void Unload(Entity scene) => throw PlainCSharp.Simulated("Scene.Unload");
 
         /// <summary>
-        /// Whether this machine has prepared the scene.
+        /// Whether this machine has finished loading the scene.
         /// </summary>
         public static bool IsPrepared<TScene>(TScene scene) where TScene : struct, IScene => throw PlainCSharp.Simulated("Scene.IsPrepared");
 
         /// <summary>
-        /// Whether the server has acknowledged a player's readiness for the scene.
+        /// Whether a player has finished loading the scene, as the server knows it.
         /// </summary>
         public static bool IsPrepared<TScene>(TScene scene, PlayerID player) where TScene : struct, IScene => throw PlainCSharp.Simulated("Scene.IsPrepared");
     }
 
     /// <summary>
-    /// JSON, the same on every machine.
+    /// Reads and writes JSON, the same on every machine.
     /// </summary>
     public static partial class Json
     {
         /// <summary>
-        /// Reads JSON as a <c>T</c>: nothing when the text isn't JSON, or a value doesn't fit its field. The same on
-        /// every machine, so the match can read what a command brought.
+        /// Reads JSON as a <c>T</c>, or null if the text isn't valid JSON or doesn't fit <c>T</c>. Works the same on
+        /// every machine.
         /// </summary>
         public static T? Read<T>(string json) where T : struct => throw PlainCSharp.Simulated("Json.Read");
 
         public static T? Read<T>(global::System.Collections.Generic.List<byte> json) where T : struct => throw PlainCSharp.Simulated("Json.Read");
 
         /// <summary>
-        /// The value as JSON, with no spaces. <c>Json.Read&lt;T&gt;</c> of the text gives the value back.
+        /// Writes the value as JSON without spaces. <c>Json.Read&lt;T&gt;</c> reads it back.
         /// </summary>
         public static string Write<T>(T value) => throw PlainCSharp.Simulated("Json.Write");
     }
@@ -4408,19 +4315,18 @@ namespace PurrNet.Simulation
     public static partial class Clipboard
     {
         /// <summary>
-        /// Puts <c>text</c> on this machine's clipboard, after the frame: up to 255 bytes for now.
+        /// Copies <c>text</c> to this machine's clipboard after the frame, up to 255 bytes.
         /// </summary>
         public static void Copy(string text) => throw PlainCSharp.Simulated("Clipboard.Copy");
     }
 
     /// <summary>
-    /// What Purr's List&lt;T&gt; has that C#'s doesn't.
+    /// Extra methods for List&lt;T&gt;.
     /// </summary>
     public static partial class ListExtensions
     {
         /// <summary>
-        /// Makes the list <c>count</c> elements long, in one go: new ones are the element type's zero, and with fewer,
-        /// the rest go.
+        /// Changes the list's length to <c>count</c>. New items are zero.
         /// </summary>
         public static void Resize<T>(this global::System.Collections.Generic.List<T> list, int count) => throw PlainCSharp.Simulated("ListExtensions.Resize");
     }
@@ -4429,7 +4335,7 @@ namespace PurrNet.Simulation
     public static partial class Events
     {
         /// <summary>
-        /// This machine is in a match: a local event.
+        /// This machine joined a match. Local event.
         /// </summary>
         [Local]
         public struct Connected : IEvent
@@ -4437,7 +4343,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// This machine left a match, or was sent out of it: a local event.
+        /// This machine left a match or was removed from it. Local event.
         /// </summary>
         [Local]
         public struct Disconnected : IEvent
@@ -4445,27 +4351,27 @@ namespace PurrNet.Simulation
             public DisconnectReason reason;
 
             /// <summary>
-            /// A kick's or a ban's message.
+            /// Why, in words to show the player. "" if there is nothing to add.
             /// </summary>
             public string message;
         }
 
         /// <summary>
-        /// Sent to each entity as it's spawned, and to a scene's entity as the scene loads.
+        /// Sent to each entity when it is spawned or its scene loads, before <c>Spawned</c>.
         /// </summary>
         public struct EarlySpawned : IEvent
         {
         }
 
         /// <summary>
-        /// Sent to each entity as it's destroyed.
+        /// Sent to each entity when it is destroyed.
         /// </summary>
         public struct Destroyed : IEvent
         {
         }
 
         /// <summary>
-        /// Sent to the world as a player joins the match.
+        /// Sent to the match when a player joins.
         /// </summary>
         public struct PlayerJoined : IEvent
         {
@@ -4473,7 +4379,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// Sent to the world as a player leaves the match.
+        /// Sent to the match when a player leaves.
         /// </summary>
         public struct PlayerLeft : IEvent
         {
@@ -4481,8 +4387,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// Sent to a match entity (or the match) whose local fields are going, for local handlers to let go of what
-        /// they hold.
+        /// Sent to local handlers when a match entity's local fields are about to be removed. Release what they hold
+        /// here.
         /// </summary>
         [Local]
         public struct Forgotten : IEvent
@@ -4490,32 +4396,30 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// Sent as an entity becomes visible to this machine.
+        /// Sent when an entity becomes visible to this machine.
         /// </summary>
         public struct Shown : IEvent
         {
         }
 
         /// <summary>
-        /// Sent as an entity stops being visible to this machine.
+        /// Sent when an entity is no longer visible to this machine.
         /// </summary>
         public struct Hidden : IEvent
         {
         }
 
         /// <summary>
-        /// Sent to each entity once every EarlySpawned of the entities made with it has run, and what those recorded: a
-        /// scene's, once all of its entities' have.
+        /// Sent to each entity after every <c>EarlySpawned</c> handler of the entities spawned with it has run.
         /// </summary>
         public struct Spawned : IEvent
         {
         }
 
         /// <summary>
-        /// What Storage.Load asked the server's store for, as it comes back in a later tick: sent to the entity the
-        /// load named, or to the world. <c>found</c> is false, and <c>bytes</c> empty, where the store has nothing
-        /// under the key. <c>failed</c> is true where what's under it couldn't be read: not the same as nothing there,
-        /// so a game doesn't make it afresh and save over it.
+        /// The answer to Storage.Load, sent in a later tick to the entity you named or to the match. <c>found</c> is
+        /// false if nothing is saved under the key. <c>failed</c> is true if it could not be read: something may still
+        /// be saved, so do not overwrite it.
         /// </summary>
         public struct Loaded : IEvent
         {
@@ -4526,11 +4430,9 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// What Storage.List found in the server's store, as it comes back in a later tick: sent to the entity the
-        /// listing named, or to the world. <c>keys</c> are the keys that start with <c>prefix</c>, past <c>after</c>
-        /// where the listing went on after one, sorted by their bytes: 1,024 at the most, and <c>more</c> is true where
-        /// there are keys past the last, which a listing after it has. <c>failed</c> is true where the store couldn't
-        /// be listed, and <c>keys</c> is then empty.
+        /// The answer to Storage.List, sent in a later tick to the entity you named or to the match. <c>keys</c> has up
+        /// to 1,024 sorted keys that start with <c>prefix</c>. If <c>more</c> is true, list again after the last one.
+        /// If <c>failed</c> is true, the storage could not be listed.
         /// </summary>
         public struct Listed : IEvent
         {

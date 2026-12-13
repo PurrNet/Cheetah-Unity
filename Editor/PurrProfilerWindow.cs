@@ -8,14 +8,14 @@ using UnityEngine;
 
 namespace PurrNet.Simulation.Editor
 {
-    // Where the match's time goes, in a window (Window > PurrNet Simulation > Profiler; notes/unity/profiler-window.md):
+    // Where the match's time goes, in a window (Tools > PurrNet Simulation > Profiler; notes/unity/profiler-window.md):
     // each system of a tick and each view of a frame, by its name in C# and a link to its line, slowest first, over
     // the last second, the last five or since it was cleared; a tick's time over the last seconds as bars; and the
     // runner's own part of Unity's frame. The match times them only while Record is on (PurrRunner.Profiling), which
     // reads the clock around each system and view; off, nothing is timed. Read four times a second while playing.
     public sealed class PurrProfilerWindow : EditorWindow
     {
-        const string MenuPath = "Window/PurrNet Simulation/Profiler";
+        const string MenuPath = "Tools/PurrNet Simulation/Profiler";
         const string RecordKey = "PurrNet.Simulation.ProfilerRecord";
         const double ReadEvery = 0.25, KeptSeconds = 16;
         const float Pad = 6, Number = 76, Graph = 64;
@@ -56,16 +56,16 @@ namespace PurrNet.Simulation.Editor
             public double ms, each, last, runs; // All its runs; one run on average; the last; runs in the span
         }
 
-        [MenuItem(MenuPath)]
+        [MenuItem(MenuPath, false, 102)]
         public static void ShowWindow()
         {
             var window = GetWindow<PurrProfilerWindow>();
-            window.titleContent = new GUIContent("Simulation Profiler", "Where the match's time goes: each system and view, timed while Record is on");
             window.Show();
         }
 
         void OnEnable()
         {
+            titleContent = PurrWindowIcons.Title<PurrProfilerWindow>("Simulation Profiler", "Shows how long each system and view takes while Record is on");
             record = EditorPrefs.GetBool(RecordKey, true);
             Apply();
             EditorApplication.update += Follow;
@@ -144,31 +144,31 @@ namespace PurrNet.Simulation.Editor
             Styles();
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                var recording = GUILayout.Toggle(record, new GUIContent("Record", "Time each system and view of the match: off, nothing is timed"), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false));
+                var recording = GUILayout.Toggle(record, new GUIContent("Record", "Time each system and view of the match"), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false));
                 if (recording != record)
                 {
                     record = recording;
                     EditorPrefs.SetBool(RecordKey, record);
                     Apply();
                 }
-                if (GUILayout.Button(new GUIContent("Clear", "Start \"Since cleared\" from now"), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) Clear();
+                if (GUILayout.Button(new GUIContent("Clear", "Restart \"Since cleared\""), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) Clear();
                 GUILayout.Space(8);
                 span = EditorGUILayout.Popup(span, SpanNames, EditorStyles.toolbarPopup, GUILayout.Width(110));
                 GUILayout.FlexibleSpace();
             }
             if (!EditorApplication.isPlaying)
             {
-                Say("Enter Play: the match's systems and views are timed here while Record is on.");
+                Say("Enter Play with Record on to time the match's systems and views.");
                 return;
             }
             if (PurrRunner.Current == null)
             {
-                Say("No match plays: a scene with a PurrRunner starts one.");
+                Say("No match is running. Open a scene with a PurrRunner.");
                 return;
             }
             if (!record)
             {
-                Say("Record is off, and nothing is timed. Turn it on to see where the match's time goes.");
+                Say("Turn on Record to see where the match's time goes.");
                 return;
             }
             if (history.Count < 2 || Before(SpanSeconds[span]) == null || ReferenceEquals(Before(SpanSeconds[span]), history[history.Count - 1]))
@@ -194,7 +194,7 @@ namespace PurrNet.Simulation.Editor
             GUILayout.Space(Pad * 2);
             Table("Views", "a frame", views, views.Count == 0 ? "The game has no views." : null);
             GUILayout.Space(Pad);
-            EditorGUILayout.LabelField("A system is timed from its first task's start to its last's end: systems that ran at once on several threads add up to more than the tick took.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField("Systems that run at the same time on several threads can add up to more than the tick took.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.EndScrollView();
         }
 
@@ -210,18 +210,18 @@ namespace PurrNet.Simulation.Editor
             var after = newest.afterMs - older.afterMs;
             var line = ticks == 0
                 ? "No tick ran."
-                : $"{ticks / seconds:0} ticks a second, a tick {Ms((systems + after) / ticks)}: its systems {Ms(systems / ticks)}, after them {Ms(after / ticks)} (adds and removes, handlers, tasks)";
+                : $"{ticks / seconds:0} ticks a second, {Ms((systems + after) / ticks)} a tick: systems {Ms(systems / ticks)}, then {Ms(after / ticks)} for adds, removes, handlers and tasks";
             EditorGUILayout.LabelField(line, EditorStyles.boldLabel);
             var again = newest.ticksAgain - older.ticksAgain;
             if (again > 0 && newest.ticksAgain >= older.ticksAgain) // A client's rollbacks, among the ticks above
             {
                 var againMs = newest.againMs - older.againMs;
-                EditorGUILayout.LabelField($"Ran again after a correction: {again / seconds:0} ticks a second, {Ms(againMs / again)} each, {Ms(againMs / seconds)} a second");
+                EditorGUILayout.LabelField($"Predicted again after corrections: {again / seconds:0} ticks a second, {Ms(againMs / again)} each, {Ms(againMs / seconds)} a second");
             }
             var frame = Average(frameRecorder);
             var show = Average(showRecorder);
             if (frame > 0 || show > 0)
-                EditorGUILayout.LabelField($"In Unity's frame: the match {Ms(frame)} (its ticks, views and what it hands Unity), showing it on Unity's objects {Ms(show)}");
+                EditorGUILayout.LabelField($"In Unity's frame: the match {Ms(frame)}, updating Unity's objects {Ms(show)}");
         }
 
         // A tick's time in each quarter second kept, as bars: the last 16 seconds, the newest at the right
@@ -250,7 +250,7 @@ namespace PurrNet.Simulation.Editor
                 if (x < rect.xMin) continue;
                 EditorGUI.DrawRect(new Rect(x + 1, rect.yMax - height, Math.Max(1, width - 2), height), bar);
             }
-            GUI.Label(new Rect(rect.x + 4, rect.y + 2, 260, 16), $"a tick, the most {Ms(most)}", EditorStyles.miniLabel);
+            GUI.Label(new Rect(rect.x + 4, rect.y + 2, 260, 16), $"slowest tick {Ms(most)}", EditorStyles.miniLabel);
         }
 
         List<Shown> Rows(List<PurrProfileRow> newest, List<PurrProfileRow> older, int per)
@@ -289,11 +289,11 @@ namespace PurrNet.Simulation.Editor
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.Label(title, EditorStyles.boldLabel, GUILayout.ExpandWidth(true));
-                GUILayout.Label(new GUIContent("ms " + per, $"Its time in {per}, on average over the span"), header, GUILayout.Width(Number));
-                GUILayout.Label(new GUIContent("%", $"Its share of all the {title.ToLowerInvariant()}' time"), header, GUILayout.Width(Number));
-                GUILayout.Label(new GUIContent("ms a run", "One run's time, on average"), header, GUILayout.Width(Number));
-                GUILayout.Label(new GUIContent("last ms", "Its last run's time"), header, GUILayout.Width(Number));
-                GUILayout.Label(new GUIContent("runs " + per, $"How many times it ran in {per}, on average"), header, GUILayout.Width(Number));
+                GUILayout.Label(new GUIContent("ms " + per, $"Average time in {per}"), header, GUILayout.Width(Number));
+                GUILayout.Label(new GUIContent("%", $"Share of all {title.ToLowerInvariant()}' time"), header, GUILayout.Width(Number));
+                GUILayout.Label(new GUIContent("ms a run", "Average time of one run"), header, GUILayout.Width(Number));
+                GUILayout.Label(new GUIContent("last ms", "Time of the last run"), header, GUILayout.Width(Number));
+                GUILayout.Label(new GUIContent("runs " + per, $"Average runs in {per}"), header, GUILayout.Width(Number));
             }
             if (none != null)
             {

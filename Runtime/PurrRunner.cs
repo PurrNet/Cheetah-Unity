@@ -12,7 +12,7 @@ namespace PurrNet.Simulation.Unity
     [Serializable]
     public sealed class PurrViewRule
     {
-        [Tooltip("A Purr prefab's name, or a component's (Combat.Health): the match's entities, and this machine's local entities, that have it")]
+        [Tooltip("Name of a prefab or component (like Combat.Health). Applies to every entity that has it.")]
         public string match;
         public GameObject prefab;
     }
@@ -55,28 +55,28 @@ namespace PurrNet.Simulation.Unity
     [Icon(PurrIcon.Purr)]
     public sealed unsafe partial class PurrRunner : MonoBehaviour
     {
-        [Tooltip("As the game's command line: --host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder>, --stats")]
+        [Tooltip("Command line options: --host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder>, --stats")]
         public string arguments = "";
 
-        [Tooltip("Another relay's address; empty for Purr's")]
+        [Tooltip("Address of another relay. Leave empty to use Purr's.")]
         public string relay = "";
 
-        [Tooltip("The PurrNet project public key for rooms on PurrLay (when no PurrNet transport carries the match); empty to use the project's linked key (Project Settings or PurrServices), or PurrLay's shared test relay")]
+        [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use the project's linked key, or the shared test relay.")]
         public string projectKey = "";
 
-        [Tooltip("Keep the GameObject of an entity that goes, inactive, for the next entity of its prefab: reset what Unity alone keeps on it (an Animator's state, particles) in OnDisable or OnEnable")]
+        [Tooltip("Keep the GameObject of a removed entity, inactive, and reuse it for the next one from the same prefab. Reset Animators, particles and similar in OnDisable or OnEnable.")]
         public bool pool = true;
 
-        [Tooltip("Keep the game running while its window isn't the one in front (Application.runInBackground), as a Purr game's own window does: a match waits for nobody, and one this machine runs would stop for every player in it")]
+        [Tooltip("Keep the game running when its window loses focus. If the host's game stops, the match stops for every player.")]
         public bool runInBackground = true;
 
-        [Tooltip("Read every component of every shown entity, every singleton and every event from the match each frame, read or not. Off, the game's frame carries only what Unity reads: a component once one of it is enabled on a GameObject or a script asked for it (Read, a PurrEntity's Has, TryGet and Get), a singleton once Get asked for it, an event while something hears it")]
+        [Tooltip("Read every component, singleton and event from the match each frame. When off, only the ones your scripts use are read.")]
         public bool readEverything;
 
-        [Tooltip("Keep a match this machine runs to pause, step, scrub back and replay (Window > Purr > Time Travel): what went into every tick is recorded, and the worlds of the latest ticks are kept")]
+        [Tooltip("Record matches this machine runs, so you can pause, rewind and replay them in Tools > PurrNet Simulation > Time Travel.")]
         public PurrTimeTravel timeTravel = PurrTimeTravel.Editor;
 
-        [Tooltip("Seconds of the latest ticks whose worlds are kept to show at once; ticks before them are made again from the recording's start")]
+        [Tooltip("Seconds of recent ticks to keep ready. Older ticks are replayed from the recording.")]
         [Min(0.1f)]
         public float keepSeconds = 10f;
 
@@ -102,7 +102,19 @@ namespace PurrNet.Simulation.Unity
             if (Current != null) checkBuildRequested = true;
         }
 
-        /// <summary>Turns single-machine tick re-execution desync checks on or off on the running embed.</summary>
+#if UNITY_EDITOR
+        // The editor holds what it builds back while others are in the match: newer builds are taken from `folder`,
+        // where it puts the ones every machine has. null: from the project's own build again, the newest at once
+        // (purr_embed_reload_from).
+        internal void ReloadFrom(string folder)
+        {
+            if (library == null || embed == IntPtr.Zero) return;
+            if (folder == null) library.ReloadFrom(embed, null);
+            else fixed (byte* text = Encoding.UTF8.GetBytes(folder + "\0")) library.ReloadFrom(embed, text);
+        }
+#endif
+
+        /// <summary>Turns the desync check on or off. It runs each tick twice and compares the results.</summary>
         public void SetDesyncCheck(bool on)
         {
             if (library != null && embed != IntPtr.Zero) library.DesyncCheck(embed, on ? (byte)1 : (byte)0);
@@ -203,6 +215,7 @@ namespace PurrNet.Simulation.Unity
         {
             get
             {
+                if (waiting && turnedAway != null) return turnedAway;
                 fixed (byte* message = status.message) return messageText.Of(message, 256);
             }
         }
@@ -521,10 +534,7 @@ namespace PurrNet.Simulation.Unity
             }
         }
 
-        /// <summary>
-        /// The runner is there and no game runs: its network says when one does (PurrNet's connection, before the
-        /// NetworkManager is a server or a client its server let in, and again after that ended).
-        /// </summary>
+        /// <summary>Whether the runner is waiting for its network before it starts the game.</summary>
         public bool Waiting => waiting;
 
         void Begin()
@@ -560,9 +570,11 @@ namespace PurrNet.Simulation.Unity
             }
             holdsStarts = EditorOpening(); // The scenes the editor has open, which its matches start with
             embed = Create();
+            disconnectsHeard = 0;
             profilingApplied = false; // A new embed measures nothing until it's told
             if (embed != IntPtr.Zero && FindDesyncCheck != null && FindDesyncCheck()) library.DesyncCheck(embed, 1);
             if (embed != IntPtr.Zero && networkSelf != 0) library.NetworkSelf(embed, networkSelf);
+            if (embed != IntPtr.Zero) AuthenticationStart(); // Before its first frame: the match it starts with asks too
             quitHeard = false;
             objects.Clear(); // Another game: its fields hold none of the last one's
             objectIds.Clear();
@@ -571,7 +583,7 @@ namespace PurrNet.Simulation.Unity
             Said(); // Why it didn't start, or what its start said
             if (embed == IntPtr.Zero)
             {
-                Debug.LogError("Purr: the game didn't start: see the Console for what purr said.", this);
+                Debug.LogError("Purr: the game didn't start. See the errors above in the Console.", this);
                 enabled = false;
                 return;
             }
@@ -599,7 +611,7 @@ namespace PurrNet.Simulation.Unity
                 case "--connect":
                 case "--seed":
                 case "--data-dir":
-                    if (i + 1 >= words.Count) return words[i] + " with nothing after it";
+                    if (i + 1 >= words.Count) return words[i] + " without a value";
                     i++;
                     break;
                 default:
@@ -616,8 +628,8 @@ namespace PurrNet.Simulation.Unity
             var unknown = UnknownArguments(words);
             if (unknown != null)
             {
-                Debug.LogWarning($"Purr: the runner's Arguments have {unknown}, which the game doesn't take in Unity: it takes " +
-                                 "--host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder> and --stats", this);
+                Debug.LogWarning($"Purr: the runner's Arguments have {unknown}, which isn't supported in Unity. Use " +
+                                 "--host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder> or --stats.", this);
             }
             if (!string.IsNullOrEmpty(pendingConnect))
             {
@@ -681,7 +693,7 @@ namespace PurrNet.Simulation.Unity
                     pack = library.Pack,
                     packSize = (UIntPtr)library.PackSize,
 #if UNITY_EDITOR
-                    libraryDir = Str(PlayLink.Open?.Invoke(this) ?? PurrLibrary.BuildFolder),
+                    libraryDir = Str(PurrLibrary.BuildFolder),
 #else
                     libraryDir = library.Game != IntPtr.Zero ? IntPtr.Zero : Str(PurrLibrary.BuildFolder),
 #endif
@@ -951,7 +963,7 @@ namespace PurrNet.Simulation.Unity
             mapSeen = MapSerial - 1; // Not seen yet: the frames come to FollowMap until it is
             if (mapWarned || now - mapFailed < 1.0) return;
             mapWarned = true;
-            Debug.LogWarning($"Purr: can't read {System.IO.Path.Combine(PurrLibrary.BuildFolder, "unity.json")}: {why}. The match goes on with the prefabs and scenes of the build before, and reads the file as soon as it can: if this stays, close what holds the file open, or build the game again.", this);
+            Debug.LogWarning($"Purr: can't read {System.IO.Path.Combine(PurrLibrary.BuildFolder, "unity.json")}: {why}. The match keeps the last build's prefabs and scenes and tries again. If this stays, close programs using the file, or build the game again.", this);
         }
 
         // The build's map may be another than the one in hand (the editor's half counted MapSerial up), or the last
@@ -1122,6 +1134,8 @@ namespace PurrNet.Simulation.Unity
                 if (!enabled) return;
             }
             Frame(Time.unscaledDeltaTime);
+            HearDisconnects();
+            if (!enabled || embed == IntPtr.Zero) return; // A handler may have ended the runner
             if (dedicatedConnect && State != PurrSessionState.Offline) dedicatedSeenActive = true;
             // The network the game started with ended, and the match with it: the game ends too, and the runner
             // waits for the network again, as it did before the first. Two frames after the match went offline,
@@ -1141,34 +1155,51 @@ namespace PurrNet.Simulation.Unity
             else endedFrames = 0;
         }
 
+        // Session.Disconnected, for plain C#: the C# side sets it. The game's own handlers heard it in the frame
+        internal static Action<PurrDisconnect, string> Disconnected;
+        uint disconnectsHeard; // The status' count, as last said
+
+        // Each match gone from since the last frame. Only one it left for another is there beside a later one, in a frame
+        void HearDisconnects()
+        {
+            var count = status.disconnects;
+            if (embed == IntPtr.Zero || count == disconnectsHeard) return;
+            var left = count > disconnectsHeard ? count - disconnectsHeard - 1 : 0;
+            disconnectsHeard = count;
+            if (count == 0 || Disconnected == null) return;
+            var offline = State == PurrSessionState.Offline;
+            var reason = offline ? (PurrDisconnect)status.reason : PurrDisconnect.Left;
+            var message = offline ? Message : "";
+            for (; left > 0; left--) Disconnected(PurrDisconnect.Left, "");
+            Disconnected(reason, message);
+        }
+
         int endedFrames; // Frames run since the network that starts the game said nothing does, the match offline
 
-        /// <summary>
-        /// How many newer builds of the game the match that plays took in and went on with (a game changed while it
-        /// plays), since this runner started.
-        /// </summary>
+        /// <summary>How many new builds the running match has switched to without restarting.</summary>
         public int BuildsTaken { get; private set; }
 
-        /// <summary>
-        /// How many newer builds the game started over with, since this runner started: a change no match can go
-        /// on across, which the Console says the reason of.
-        /// </summary>
+        /// <summary>How many new builds made the game start over. The Console says why.</summary>
         public int BuildsStartedOver { get; private set; }
 
-        /// <summary>What the game's host last said of a newer build it took in or started over with, or null.</summary>
+        /// <summary>The last message about switching to a new build, or null.</summary>
         public string LastBuildSaid { get; private set; }
 
         // A runner's game started, in Play, with no frame of it run yet: the editor's, which goes on from the match
         // the last Play was stopped in where the developer asked for that (PurrResume)
         internal static Action<PurrRunner> Started;
 
-        /// <summary>Packs the current match world and data layout into in-memory checkpoint bytes, or null if unavailable.</summary>
+        /// <summary>
+        /// Saves the match to bytes you can pass to <see cref="LoadCheckpoint(byte[])"/>. Returns null if it can't.
+        /// </summary>
         public byte[] SaveCheckpoint() => SaveCheckpoint(out _);
 
-        /// <summary>Packs the current match world and data layout into in-memory checkpoint bytes, or null with a reason in <paramref name="said"/>.</summary>
+        /// <summary>
+        /// Saves the match to bytes. If it can't, returns null with the reason in <paramref name="said"/>.
+        /// </summary>
         public byte[] SaveCheckpoint(out string said)
         {
-            said = "no game runs";
+            said = "no game is running";
             if (embed == IntPtr.Zero || library == null) return null;
             const int textSize = 512;
             var text = stackalloc byte[textSize];
@@ -1184,17 +1215,22 @@ namespace PurrNet.Simulation.Unity
             return bytes;
         }
 
-        /// <summary>Restores the match from in-memory checkpoint bytes (from <see cref="SaveCheckpoint()"/>), migrating state by name if the data layout changed.</summary>
+        /// <summary>
+        /// Restores the match from bytes made by <see cref="SaveCheckpoint()"/>. If the data layout changed, fields are
+        /// matched by name.
+        /// </summary>
         public bool LoadCheckpoint(byte[] bytes) => LoadCheckpoint(bytes, out _);
 
-        /// <summary>Restores the match from in-memory checkpoint bytes, returning false with a reason in <paramref name="said"/> if refused.</summary>
+        /// <summary>
+        /// Restores the match from bytes. If it can't, returns false with the reason in <paramref name="said"/>.
+        /// </summary>
         public bool LoadCheckpoint(byte[] bytes, out string said)
         {
-            said = "no game runs";
+            said = "no game is running";
             if (embed == IntPtr.Zero || library == null) return false;
             if (bytes == null || bytes.Length == 0)
             {
-                said = "checkpoint bytes were empty";
+                said = "the checkpoint is empty";
                 return false;
             }
             const int textSize = 512;
@@ -1227,7 +1263,7 @@ namespace PurrNet.Simulation.Unity
 
         bool Checkpoint(bool go, string folder, string name, out string said)
         {
-            said = "no game runs";
+            said = "no game is running";
             if (embed == IntPtr.Zero || library == null) return false;
             var folderText = Encoding.UTF8.GetBytes(folder + "\0");
             var nameText = Encoding.UTF8.GetBytes(name + "\0");
@@ -1373,6 +1409,7 @@ namespace PurrNet.Simulation.Unity
             }
             Count();
             frameMarker.End();
+            Authenticate();
             if (network != null)
             {
                 networkMarker.Begin();
@@ -1397,7 +1434,7 @@ namespace PurrNet.Simulation.Unity
             else TakeSent();
             if (Schema == null || Packet.SchemaHash != Schema.Hash)
             {
-                if (!schemaWarned) Debug.LogWarning("Purr: the view packet isn't the schema's: the game's build and its schema disagree.", this);
+                if (!schemaWarned) Debug.LogWarning("Purr: the game and its schema don't match. Build the game again.", this);
                 schemaWarned = true;
                 Show(false);
                 return;
@@ -2441,7 +2478,7 @@ namespace PurrNet.Simulation.Unity
                 var prefab = PrefabOf(a.guid);
                 if (prefab == null)
                 {
-                    Debug.LogWarning($"Purr: an entity of {a.path} came, which this build can't find: the scene links the prefabs the game spawns as it builds.", this);
+                    Debug.LogWarning($"Purr: the match spawned {a.path}, which isn't in this build. Build the player again.", this);
                     return null;
                 }
                 return MakeFrom(prefab, entity);
@@ -3029,9 +3066,8 @@ namespace PurrNet.Simulation.Unity
         }
 
         /// <summary>
-        /// A network that loads scenes (IPurrNetworkScenes) has <paramref name="scene"/> loaded on this machine. The
-        /// match's root for that scene, now or when it comes, is shown through it; and on the machine that runs
-        /// the match a scene of simulated objects enters the match, unless the match asked for it.
+        /// Call this from an <c>IPurrNetworkScenes</c> network when it has loaded <paramref name="scene"/> on this
+        /// machine.
         /// </summary>
         public void SceneCame(UnityEngine.SceneManagement.Scene scene)
         {
@@ -3216,7 +3252,7 @@ namespace PurrNet.Simulation.Unity
 #else
             var loading = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(path, additive);
             // Asked again each frame the match has the scene: said once a scene a match
-            if (loading == null && scenesMissing.Add(path)) Debug.LogError($"Purr: the match loaded {path}, which isn't in this build: add it to Build Settings.");
+            if (loading == null && scenesMissing.Add(path)) Debug.LogError($"Purr: the match loaded {path}, which isn't in this build. Add it to File > Build Profiles > Scene List.");
             return loading;
 #endif
         }
@@ -3453,7 +3489,7 @@ namespace PurrNet.Simulation.Unity
                 {
                     if (FirstRefusal(typeof(T), NoLocalSingleton))
                     {
-                        Debug.LogError($"Purr: {PurrValue<T>.PurrName} isn't a local singleton of the running build's, so Set<{typeof(T).Name}> wrote nothing", this);
+                        Debug.LogError($"Purr: {PurrValue<T>.PurrName} isn't a local singleton in the running build, so Set<{typeof(T).Name}> wrote nothing.", this);
                     }
                     return false;
                 }
@@ -3467,7 +3503,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (FirstRefusal(typeof(T), NoSingleton))
                 {
-                    Debug.LogError($"Purr: {PurrValue<T>.PurrName} isn't a singleton of the running build's (it's a {laid.kind}): an entity's component is set through its PurrEntity, entity.Set<{typeof(T).Name}>(...)", this);
+                    Debug.LogError($"Purr: {PurrValue<T>.PurrName} isn't a singleton in the running build (it's a {laid.kind}). Set an entity's component with entity.Set<{typeof(T).Name}>(...) on its PurrEntity.", this);
                 }
                 return false;
             }
@@ -3480,7 +3516,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (FirstRefusal(typeof(T), NoMatch))
                 {
-                    Debug.LogWarning($"Purr: Set<{typeof(T).Name}> was called with no match running, so it wrote nothing: {PurrValue<T>.PurrName} is the match's, with local fields beside it", this);
+                    Debug.LogWarning($"Purr: Set<{typeof(T).Name}> was called with no match running, so it wrote nothing.", this);
                 }
                 return false;
             }
@@ -3503,7 +3539,7 @@ namespace PurrNet.Simulation.Unity
             if (PurrValue<T>.Writes(whole)) return true;
             if (FirstRefusal(typeof(T), NotWritable))
             {
-                Debug.LogError($"Purr: {typeof(T).Name} can't be written from a script: Set takes a data struct of dev.purrnet.simulation.generated's (PurrNet.Simulation.Game.X), or a struct of the game's own C# that the build's schema has", this);
+                Debug.LogError($"Purr: {typeof(T).Name} can't be set from a script. Use a struct from dev.purrnet.simulation.generated (PurrNet.Simulation.Game.X), or one your simulated code declares.", this);
             }
             return false;
         }
@@ -3518,8 +3554,8 @@ namespace PurrNet.Simulation.Unity
                 if (FirstRefusal(typeof(T), PurrValue<T>.WhollyLocal ? LocalComponent : NoComponent))
                 {
                     Debug.LogError(PurrValue<T>.WhollyLocal
-                        ? $"Purr: {PurrValue<T>.PurrName} is local state as a whole ([Local] on it), not a component an entity has, so Set<{typeof(T).Name}> on an entity wrote nothing: a local singleton is written by runner.Set, and a local entity's component is the component's own struct"
-                        : $"Purr: {PurrValue<T>.PurrName} isn't a component of the running build's (it's a {laid.kind}), so Set<{typeof(T).Name}> wrote nothing", view);
+                        ? $"Purr: {PurrValue<T>.PurrName} is a [Local] singleton, not a component, so Set<{typeof(T).Name}> on an entity wrote nothing. Use runner.Set."
+                        : $"Purr: {PurrValue<T>.PurrName} isn't a component in the running build (it's a {laid.kind}), so Set<{typeof(T).Name}> wrote nothing.", view);
                 }
                 return false;
             }
@@ -3532,7 +3568,7 @@ namespace PurrNet.Simulation.Unity
                 {
                     if (FirstRefusal(typeof(T), NotThisFrame))
                     {
-                        Debug.LogError($"Purr: {view.name}'s local entity has no {PurrValue<T>.PurrName} this frame, so Set<{typeof(T).Name}> wrote nothing", view);
+                        Debug.LogError($"Purr: {view.name}'s local entity has no {PurrValue<T>.PurrName} this frame, so Set<{typeof(T).Name}> wrote nothing.", view);
                     }
                     return false;
                 }
@@ -3547,7 +3583,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (FirstRefusal(typeof(T), NotThisFrame))
                 {
-                    Debug.LogError($"Purr: {view.name}'s entity has no {PurrValue<T>.PurrName} this frame, so Set<{typeof(T).Name}> wrote nothing", view);
+                    Debug.LogError($"Purr: {view.name}'s entity has no {PurrValue<T>.PurrName} this frame, so Set<{typeof(T).Name}> wrote nothing.", view);
                 }
                 return false;
             }
@@ -3566,13 +3602,13 @@ namespace PurrNet.Simulation.Unity
             type = -1;
             if (embed == IntPtr.Zero || Schema == null)
             {
-                if (FirstRefusal(typeof(T), NoGame)) Debug.LogWarning($"Purr: Set<{typeof(T).Name}> was called with no game running, so it wrote nothing", context);
+                if (FirstRefusal(typeof(T), NoGame)) Debug.LogWarning($"Purr: Set<{typeof(T).Name}> was called with no game running, so it wrote nothing.", context);
                 return false;
             }
             type = PurrValue<T>.Index(Schema);
             if (type < 0)
             {
-                if (FirstRefusal(typeof(T), NoType)) Debug.LogError($"Purr: {typeof(T).Name} is no type of the running build's, so Set wrote nothing", context);
+                if (FirstRefusal(typeof(T), NoType)) Debug.LogError($"Purr: {typeof(T).Name} isn't in the running build, so Set wrote nothing. Build the game again.", context);
                 return false;
             }
             return true;
@@ -3582,7 +3618,7 @@ namespace PurrNet.Simulation.Unity
         {
             if (FirstRefusal(typeof(T), NothingLocalToWrite))
             {
-                Debug.LogError($"Purr: {PurrValue<T>.PurrName} has no local fields, so Set<{typeof(T).Name}> has nothing to write: its fields are the match's, which change through a command (a [Command] method of the game's C#, which a script calls)", context);
+                Debug.LogError($"Purr: {PurrValue<T>.PurrName} has no [Local] fields, so Set<{typeof(T).Name}> can't write it. Change it with a [Command] method.", context);
             }
             return false;
         }
@@ -3596,7 +3632,7 @@ namespace PurrNet.Simulation.Unity
             if (FirstRefusal(typeof(T), changed))
             {
                 var name = PurrValue<T>.PurrName;
-                Debug.LogError($"Purr: {name}.{changed} is the match's, which a script changes through a command, so Set<{typeof(T).Name}> wrote none of the value, its local fields included. Write a [Command] method that changes {changed}, call that, and Set a value whose match fields are as Get reads them.", context);
+                Debug.LogError($"Purr: {name}.{changed} belongs to the match, so Set<{typeof(T).Name}> wrote nothing. Change {changed} with a [Command] method, and change only [Local] fields with Set.", context);
             }
             return true;
         }
@@ -3613,7 +3649,7 @@ namespace PurrNet.Simulation.Unity
             var ok = library.LocalValue(embed, (uint)local, id.birth, id.lineage, bytes, size) != 0;
             if (!ok && FirstRefusal(typeof(T), GameRefused))
             {
-                Debug.LogError($"Purr: the game took none of the {PurrValue<T>.PurrName} a script set: a text that isn't UTF-8, or a value of another build's", this);
+                Debug.LogError($"Purr: the game refused the {PurrValue<T>.PurrName} set by a script. Either a text isn't valid UTF-8, or the value is from another build.", this);
             }
             for (var i = 0; ok && i < localWriter.ObjectCount; i++) GiveObject(local, localWriter.ObjectOffsets[i], id, localWriter.Objects[i]);
             written |= ok;
@@ -3814,9 +3850,9 @@ namespace PurrNet.Simulation.Unity
                 if (left.Length > 0) left.Append(", ");
                 left.Append($"{other.name} in {SceneName(other)}");
             }
-            Debug.LogWarning($"Purr: {sameSingleton.Count} components set the local singleton {chosen.PurrName}, and one is written: {chosen.name} in " +
-                             $"{SceneName(chosen)}, {(inActive ? "the active scene's" : "the first loaded, as the active scene has none")}. Left out: {left}. " +
-                             "Keep one, or put the one meant in the active scene.", chosen);
+            Debug.LogWarning($"Purr: {sameSingleton.Count} components set the local singleton {chosen.PurrName}, but only {chosen.name} in " +
+                             $"{SceneName(chosen)} is used ({(inActive ? "the active scene" : "the first loaded scene with one")}). Ignored: {left}. " +
+                             "Keep one, or put the right one in the active scene.", chosen);
         }
 
         static string SceneName(Component c) => string.IsNullOrEmpty(c.gameObject.scene.name) ? "no scene" : c.gameObject.scene.name;
@@ -3831,7 +3867,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (FirstRefusal(c.GetType(), NoLocalSingleton))
                 {
-                    Debug.LogError($"Purr: {c.PurrName} isn't a local singleton of the running build's laid out as {c.GetType().Name} has it, so {c.name}'s wrote nothing: purr writes dev.purrnet.simulation.generated again as it builds the game", c);
+                    Debug.LogError($"Purr: {c.PurrName} on {c.name} doesn't match the running build's local singleton, so it wrote nothing. Build the game again.", c);
                 }
                 return false;
             }
@@ -3852,7 +3888,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (frames > 0 && FirstRefusal(c.GetType(), GameRefused))
                 {
-                    Debug.LogError($"Purr: the game took none of {c.name}'s {c.PurrName}: a text that isn't UTF-8, or a value of another build's", c);
+                    Debug.LogError($"Purr: the game refused {c.name}'s {c.PurrName}. Either a text isn't valid UTF-8, or the value is from another build.", c);
                 }
                 return false;
             }
@@ -4094,9 +4130,7 @@ namespace PurrNet.Simulation.Unity
                 var one = sessionAsked[i];
                 if (Request(one.kind, one.text, one.number)) continue;
                 Debug.LogError(
-                    $"Purr: {one.member} was called from plain C# and the game didn't take it at the frame's turn: it isn't running yet " +
-                    "(on the web a game takes requests from its first frame on; PurrRunner.Current.Running says when), or the " +
-                    "player it names is none. Call it again once the game runs.", this);
+                    $"Purr: the game refused {one.member}. Either it isn't running yet (check PurrRunner.Current.Running), or the player isn't in the match.", this);
             }
             sessionAsked.Clear();
         }
@@ -4126,7 +4160,7 @@ namespace PurrNet.Simulation.Unity
                     if (state.ask != (uint)PurrNetworkAsk.Idle)
                     {
                         NetworkFailed(state.serial, PurrDisconnect.Failed,
-                            "The match's network was taken away while the match was on it (PurrRunner.Network was set): leave the match first, or set the network before one is opened or joined.");
+                            "The match's network was replaced during the match (PurrRunner.Network was set). Leave the match first, or set the network before opening or joining one.");
                     }
                     if (!(last is UnityEngine.Object gone) || gone != null) last.Stop(this);
                 }
@@ -4310,7 +4344,7 @@ namespace PurrNet.Simulation.Unity
             if (target == null || !target.TryGetComponent<PurrEntity>(out var view) || view.Runner != this || !view.Showing || !view.Local) return false;
             if (FirstRefusal(command, LocalTarget))
             {
-                Debug.LogError($"Purr: {target.name} shows a local entity, which is this machine's and not the match's, so the command {command.Name} wasn't sent: send it to a match entity's GameObject, or to none (the match), and write a local entity's components with its PurrEntity's Set", target);
+                Debug.LogError($"Purr: {command.Name} wasn't sent, because {target.name} shows a local entity. Send it to a match entity, or to none for the whole match. Change a local entity with Set on its PurrEntity.", target);
             }
             return true;
         }
@@ -4353,14 +4387,14 @@ namespace PurrNet.Simulation.Unity
             var type = CommandType(command);
             if (type < 0)
             {
-                Debug.LogError($"Purr: `{command}` is no command of the running build's", this);
+                Debug.LogError($"Purr: the running build has no command `{command}`.", this);
                 return false;
             }
             var laid = Schema.types[type];
             values ??= Array.Empty<object>();
             if (values.Length != laid.fields.Length)
             {
-                Debug.LogError($"Purr: `{command}` takes {laid.fields.Length} values, and {values.Length} were given", this);
+                Debug.LogError($"Purr: `{command}` takes {laid.fields.Length} values, but got {values.Length}.", this);
                 return false;
             }
             writer ??= new PurrCommandWriter(this);
@@ -4370,7 +4404,7 @@ namespace PurrNet.Simulation.Unity
             {
                 var why = PurrCommandValues.Pack(bytes, laid.fields[i], values[i], writer);
                 if (why == null) continue;
-                Debug.LogError($"Purr: `{command}`'s {laid.fields[i].name} {why}", this);
+                Debug.LogError($"Purr: `{command}`'s {laid.fields[i].name} {why}.", this);
                 return false;
             }
             writer.Raw(bytes);
@@ -4384,7 +4418,7 @@ namespace PurrNet.Simulation.Unity
         {
             if (FirstRefusal(typeof(PurrLocalEntityId), LocalTarget + " " + command))
             {
-                Debug.LogError($"Purr: `{command}` was sent to a local entity ({target}), which is this machine's and not the match's, so it wasn't sent: send it to a match entity, or to none (the match), and write a local entity's components with its PurrEntity's Set", this);
+                Debug.LogError($"Purr: `{command}` wasn't sent, because its target is a local entity ({target}). Send it to a match entity, or to none for the whole match. Change a local entity with Set on its PurrEntity.", this);
             }
             return false;
         }
@@ -4416,7 +4450,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (FirstRefusal(typeof(T), LocalTarget))
                 {
-                    Debug.LogError($"Purr: a command ({typeof(T).Name}) goes to the match or to a match entity, and this is a local entity, this machine's: nothing was sent", this);
+                    Debug.LogError($"Purr: {typeof(T).Name} wasn't sent, because its target is a local entity. Send commands to a match entity, or to none for the whole match.", this);
                 }
                 return false;
             }

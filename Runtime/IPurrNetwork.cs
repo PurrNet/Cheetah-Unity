@@ -1,17 +1,17 @@
 namespace PurrNet.Simulation.Unity
 {
 #if UNITY_EDITOR
-    // The editor owns pairing, builds and the lifetime of a private watch folder. Only the transport knows
-    // the sender of a datagram and how to send a reliable reply to that same peer.
+    // The editors of a match, one to another: the editor sends the host's edits (PurrRemotePlay). Only the transport
+    // knows who sent a message and how to send a reliable one back.
     internal interface IPlayLink
     {
         void Send(uint peer, byte[] packet);
         void Peers(System.Collections.Generic.List<uint> peers);
+        string Who(uint peer); // What a developer knows it by
     }
 
     internal static class PlayLink
     {
-        internal static System.Func<PurrRunner, string> Open;
         internal static System.Action<IPlayLink, uint, bool, byte[], int, int> Receive;
         internal const uint Magic = 0x31524c50;
         internal static bool Take(IPlayLink link, uint peer, bool server, byte[] bytes, int at, int size)

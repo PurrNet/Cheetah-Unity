@@ -19,7 +19,7 @@ namespace PurrNet.Simulation.Editor
     // meanwhile, as a checkpoint is.
     //
     // What makes the next Play start the game from its start instead, each said in the Console as it happens:
-    //   - the option is off, or Tools > PurrNet Simulation > Start the Next Play Afresh was chosen;
+    //   - the option is off, or Discard saved match was pressed beside it;
     //   - the match that Play ended in wasn't this machine's own alone (joined to another machine's, or one other
     //     machines can join: they wouldn't be in the match gone on with), or no game ran;
     //   - other scenes are open than when that Play started;
@@ -31,34 +31,31 @@ namespace PurrNet.Simulation.Editor
     public static class PurrResume
     {
         const string Name = "play";
-        const string MenuPath = "Tools/PurrNet Simulation/Start the Next Play Afresh";
         const string ScenesKey = "PurrNet.Simulation.Resume.Scenes"; // The scenes open as this Play started
         const string AskedKey = "PurrNet.Simulation.Resume.Asked";   // This Play's first game was asked to go on
         const string ResumedKey = "PurrNet.Simulation.Resume.Resumed";
         const string SaidKey = "PurrNet.Simulation.Resume.Said";
         const string SavedKey = "PurrNet.Simulation.Resume.Saved";
 
-        /// <summary>Where the match a Play ended in is kept: Library/Purr/resume in the project.</summary>
+        /// <summary>The folder of the saved match: Library/Purr/resume.</summary>
         public static string Folder => Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "resume");
 
         static string SavedFile => Path.Combine(Folder, Name + ".checkpoint");
         static string WithFile => Path.Combine(Folder, Name + ".with");
 
-        /// <summary>A match is saved for the next Play to go on with.</summary>
+        /// <summary>Whether there is a saved match to resume.</summary>
         public static bool HasSaved => File.Exists(SavedFile);
 
-        /// <summary>The Play that started last went on with the match the one before it was stopped in.</summary>
+        /// <summary>Whether the last Play resumed a saved match.</summary>
         public static bool Resumed => SessionState.GetBool(ResumedKey, false);
 
         /// <summary>
-        /// What was said as the Play that started last began: where it went on from, or why it started the game from
-        /// its start. Empty where there was no saved match to speak of.
+        /// What happened when the last Play started: what it resumed, or why it started over. Empty if there was
+        /// nothing to resume.
         /// </summary>
         public static string LastSaid => SessionState.GetString(SaidKey, "");
 
-        /// <summary>
-        /// What was said as the Play that ended last was saved, or why it wasn't. Empty with the option off.
-        /// </summary>
+        /// <summary>What happened when the last Play was saved, or why it wasn't. Empty if the option is off.</summary>
         public static string LastSavedSaid => SessionState.GetString(SavedKey, "");
 
         static PurrResume()
@@ -75,17 +72,7 @@ namespace PurrNet.Simulation.Editor
             if (change == PlayModeStateChange.ExitingPlayMode) Save();
         }
 
-        [MenuItem(MenuPath)]
-        static void Afresh()
-        {
-            Forget();
-            PurrBuild.Notify("The next Play starts the game from its start"); // The menu's answer, in the Scene and Game views
-        }
-
-        [MenuItem(MenuPath, true)]
-        static bool CanAfresh() => HasSaved && !EditorApplication.isPlayingOrWillChangePlaymode;
-
-        /// <summary>Forgets the saved match: the next Play starts the game from its start.</summary>
+        /// <summary>Deletes the saved match, so the next Play starts over.</summary>
         public static void Forget()
         {
             if (!Directory.Exists(Folder)) return;
@@ -114,9 +101,9 @@ namespace PurrNet.Simulation.Editor
             }
             var runner = PurrRunner.Current;
             string why = null, said = null;
-            if (runner == null || !runner.isActiveAndEnabled) why = "no game ran as Play ended";
-            else if (runner.Status.server == 0) why = "the match is another machine's, which this one had joined";
-            else if (runner.Status.open != 0) why = "other machines can join the match, and they wouldn't be in the one gone on with";
+            if (runner == null || !runner.isActiveAndEnabled) why = "no game was running when Play ended";
+            else if (runner.Status.server == 0) why = "another machine ran the match";
+            else if (runner.Status.open != 0) why = "other machines could join the match";
             if (why == null)
             {
                 Directory.CreateDirectory(Folder);
@@ -129,7 +116,7 @@ namespace PurrNet.Simulation.Editor
                 why = said;
             }
             Forget();
-            said = "purr: the next Play starts the game from its start, as the match wasn't saved: " + why +
+            said = "purr: the next Play starts from the beginning, because the match wasn't saved: " + why +
                    " (Project Settings > PurrNet Simulation > Resume the match in the next Play)";
             SessionState.SetString(SavedKey, said); // Kept (LastSavedSaid), and not said in the Console: nothing to fix
         }
@@ -154,22 +141,22 @@ namespace PurrNet.Simulation.Editor
             {
                 if (runner.GoOnFrom(Folder, Name, out var loaded))
                 {
-                    // "Loaded play, from tick 41, carried over to this build; ..." is what a checkpoint says
+                    // "Loaded play, from tick 41, converted to this build; ..." is what a checkpoint says
                     var from = loaded.StartsWith("Loaded " + Name + ", ", StringComparison.Ordinal) ? loaded.Substring(Name.Length + 9) : loaded;
-                    var said = "purr: Play goes on with the match the last Play was stopped in, " + from +
-                               ". To start the game from its start: Tools > PurrNet Simulation > Start the Next Play Afresh before Play, or turn off " +
-                               "Project Settings > PurrNet Simulation > Resume the match in the next Play";
+                    var said = "purr: resumed the last match " + from +
+                               ". To start from the beginning, press Discard saved match before Play, or turn off Resume the match in the next Play, " +
+                               "both in Project Settings > PurrNet Simulation";
                     SessionState.SetBool(ResumedKey, true);
                     SessionState.SetString(SaidKey, said);
-                    PurrBuild.Notify("The match goes on from where Play was stopped");
+                    PurrBuild.Notify("Resumed the last match");
                     return;
                 }
                 why = loaded;
             }
             Forget();
-            var fresh = "purr: Play starts the game from its start, not from where the last Play was stopped: " + why;
+            var fresh = "purr: Play started from the beginning: " + why;
             SessionState.SetString(SaidKey, fresh);
-            PurrBuild.Notify("Play starts the game from its start: " + why); // Asked to go on, so told why not: over the views
+            PurrBuild.Notify("Play started from the beginning: " + why); // Asked to go on, so told why not: over the views
         }
 
         // Why the saved match isn't one to go on with here, or null: what it was saved beside is what there is now
@@ -182,14 +169,14 @@ namespace PurrNet.Simulation.Editor
             }
             catch (IOException)
             {
-                return "nothing says what its match was saved beside (Library/Purr/resume/play.with can't be read)";
+                return "Library/Purr/resume/play.with couldn't be read";
             }
-            if (with.Length != 2) return "what its match was saved beside isn't written whole (Library/Purr/resume/play.with)";
+            if (with.Length != 2) return "Library/Purr/resume/play.with is incomplete";
             if (with[1] != scenes)
             {
-                return "other scenes are open (" + Listed(scenes) + ") than as that Play started (" + Listed(with[1]) + ")";
+                return "different scenes are open (" + Listed(scenes) + ") than when that Play started (" + Listed(with[1]) + ")";
             }
-            if (with[0] != Stamp()) return "the project's prefabs or scenes changed since, and the saved match was made from the ones before";
+            if (with[0] != Stamp()) return "prefabs or scenes changed since the match was saved";
             return null;
         }
 

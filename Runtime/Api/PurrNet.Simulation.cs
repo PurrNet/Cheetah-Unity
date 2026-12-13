@@ -15,25 +15,12 @@ namespace PurrNet.Simulation
     // What a static method is to Purr.
 
     /// <summary>
-    /// The simulation runs this method every tick: once, or once for each entity that has what it asks for.
-    /// <para>
-    /// The order between two methods matters only where one changes what the other reads or changes; any others may
-    /// run at the same time. Those two run in the order they are written: the scripts by their path from the
-    /// project's folder, name by name (<c>Assets/Scripts/Aim.cs</c>, then <c>Assets/Scripts/Enemies/Orc.cs</c>, then
-    /// <c>Assets/Scripts/Move.cs</c>: a folder is among the files beside it, by its name), then a script's methods
-    /// from its top to its bottom. Upper and lower case are one in a path, so the order is the same on Windows,
-    /// macOS and Linux. Moving or renaming a script can therefore change the order: where it matters, say it with
-    /// <see cref="BeforeAttribute"/>, <see cref="AfterAttribute"/>, <see cref="BeforeAttribute{T}"/>,
-    /// <see cref="AfterAttribute{T}"/> or <see cref="StageAttribute"/>, which hold wherever the script is. Unity's
-    /// Script Execution Order takes no part.
-    /// </para>
-    /// <para>
-    /// Inside a simulated class, <c>Match.deltaTime</c> is the tick's length, whatever the frame rate. Name the method
-    /// anything other than Unity's own messages (<c>[Simulate] void Move()</c>, <c>[Simulate] void OnTick()</c>):
-    /// <c>[Simulate] void Update()</c> is an error that says so (PCS0584). To run before or after every normal tick,
-    /// write <c>[Simulate, Before(Stages.Tick)]</c> or <c>[Simulate, After(Stages.Tick)]</c>; after the physics step,
-    /// <c>[Simulate, After(Stages.Physics)]</c>; after another class's tick, <c>[Simulate, After&lt;Player&gt;]</c>.
-    /// </para>
+    /// Runs this method every simulation tick, once per matching entity, or once if it needs none. <para> Methods that
+    /// touch the same data run in script path order, then from top to bottom in each script. Moving or renaming a
+    /// script can change that order. To fix an order, use <see cref="BeforeAttribute"/>, <see cref="AfterAttribute"/>,
+    /// <see cref="BeforeAttribute{T}"/>, <see cref="AfterAttribute{T}"/> or <see cref="StageAttribute"/>. Unity's
+    /// Script Execution Order has no effect. </para> <para> <c>Match.deltaTime</c> is the tick's length. Don't name the
+    /// method after a Unity message like <c>Update</c>. </para>
     /// </summary>
     [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class SimulateAttribute : Attribute { }
 
@@ -41,19 +28,15 @@ namespace PurrNet.Simulation
     // UnityEngine.CoreModule) tells Rider so, so it isn't shown unused; the analyzer's UnusedSuppressor tells Visual Studio's
     // and VS Code's IDE0051 the same.
     /// <summary>
-    /// This machine's code, run every frame as plain C# on Unity's main thread, after the frame's match is stored: a
-    /// simulated class's <c>[View] void Show()</c> for each of its objects, a static <c>[View] static void Hud(in Score
-    /// score)</c> once, after those. It reads the match (the class's fields, the match's singletons it takes), writes
-    /// <c>[Local]</c> fields and reaches Unity's objects. With <see cref="NativeAttribute"/> it is compiled with the
-    /// simulation instead.
+    /// Runs this method every frame on Unity's main thread: once per object for a simulated class, or once for a static
+    /// method. It can read the match, write <c>[Local]</c> fields and use Unity's objects. Add <see
+    /// cref="NativeAttribute"/> to compile it with the simulation.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class ViewAttribute : Attribute { }
 
     /// <summary>
-    /// With <c>[View]</c>: the view is compiled with the simulation and runs in its native frame, before any plain
-    /// <c>[View]</c> of the frame: a class's for its objects across threads, a static one once, with what the
-    /// simulation's views take (its queries, this machine's singletons by <c>ref</c>). It reads the match and writes
-    /// <c>[Local]</c> fields, which plain C# reads; it can't reach Unity's objects (a plain <c>[View]</c> can).
+    /// Compiles a <c>[View]</c> to native code that runs before the frame's other views. It can read the match and
+    /// write <c>[Local]</c> fields, but can't use Unity's objects.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method)] public sealed class NativeAttribute : Attribute { }
 
@@ -61,17 +44,13 @@ namespace PurrNet.Simulation
     public static partial class Events
     {
         /// <summary>
-        /// The object, or this script of it, turned on: as it is spawned on, and each time <c>SetActive(true)</c> turns it
-        /// on or <c>enabled = true</c> the script, as Unity's <c>OnEnable</c> runs (<c>[On&lt;Events.Enabled&gt;] void OnEnabled()</c>).
-        /// It holds nothing. The simulation keeps no event of this name: the build writes the handler as it writes
-        /// <c>OnEnable</c>'s.
+        /// The object or this script was enabled, like Unity's <c>OnEnable</c>. Also sent when it spawns enabled.
         /// </summary>
         public struct Enabled : IEvent { }
 
         /// <summary>
-        /// The object, or this script of it, turned off: each time <c>SetActive(false)</c> turns it off or
-        /// <c>enabled = false</c> the script, and as it is destroyed while on, as Unity's <c>OnDisable</c> runs
-        /// (<c>[On&lt;Events.Disabled&gt;] void OnDisabled()</c>). It holds nothing, and is written as <c>OnDisable</c>'s handler is.
+        /// The object or this script was disabled, like Unity's <c>OnDisable</c>. Also sent when it is destroyed while
+        /// enabled.
         /// </summary>
         public struct Disabled : IEvent { }
     }
@@ -199,34 +178,37 @@ namespace PurrNet.Simulation
         // rows of a component struct this frame shows (Found).
         public static Found<T> FindAll<T>() => FoundRows.Of<T>();
 
-        /// <summary>The tick's length in seconds, scaled by <c>Match.timeScale</c> (and the fixed step's whole length in <c>FixedUpdate</c>).</summary>
+        /// <summary>
+        /// The tick's length in seconds, scaled by <c>Match.timeScale</c>. In <c>FixedUpdate</c>, the fixed step's
+        /// length.
+        /// </summary>
         public static float deltaTime => throw PlainCSharp.Simulated("Match.deltaTime");
 
-        /// <summary>The length of a tick (and fixed step) in seconds, whatever <c>Match.timeScale</c> is.</summary>
+        /// <summary>The length of a tick in seconds, not scaled by <c>Match.timeScale</c>.</summary>
         public static float fixedDeltaTime => throw PlainCSharp.Simulated("Match.fixedDeltaTime");
 
-        /// <summary>The match's time in seconds since it started, scaled by <c>Match.timeScale</c>.</summary>
+        /// <summary>Seconds since the match started, scaled by <c>Match.timeScale</c>.</summary>
         public static float time => throw PlainCSharp.Simulated("Match.time");
 
-        /// <summary>The match's time at the last fixed step in seconds.</summary>
+        /// <summary>The match's time at the last fixed step, in seconds.</summary>
         public static float fixedTime => throw PlainCSharp.Simulated("Match.fixedTime");
 
-        /// <summary>The tick's unscaled length in seconds, in a match that sets <c>Match.timeScale</c>.</summary>
+        /// <summary>The tick's length in seconds, not scaled. For matches that set <c>Match.timeScale</c>.</summary>
         public static float unscaledDeltaTime => throw PlainCSharp.Simulated("Match.unscaledDeltaTime");
 
-        /// <summary>The match's unscaled time in seconds since it started, in a match that sets <c>Match.timeScale</c>.</summary>
+        /// <summary>Seconds since the match started, not scaled. For matches that set <c>Match.timeScale</c>.</summary>
         public static float unscaledTime => throw PlainCSharp.Simulated("Match.unscaledTime");
 
-        /// <summary>The match's own time scale: 0 pauses the match, 1 is its own speed, and a number between slows it.</summary>
+        /// <summary>The match's speed: 0 pauses it, 1 is normal speed.</summary>
         public static float timeScale { get => throw PlainCSharp.Simulated("Match.timeScale"); set => throw PlainCSharp.Simulated("Match.timeScale"); }
 
-        /// <summary>The tick the match is at, counting from 0: Purr's <c>Time.tick</c>.</summary>
+        /// <summary>The current tick, counting from 0.</summary>
         public static int tick => throw PlainCSharp.Simulated("Match.tick");
 
-        /// <summary>The length of a tick in seconds: Purr's <c>Time.dt</c>.</summary>
+        /// <summary>The length of a tick in seconds.</summary>
         public static float dt => throw PlainCSharp.Simulated("Match.dt");
 
-        /// <summary>The seconds since the match started: Purr's <c>Time.t</c>.</summary>
+        /// <summary>Seconds since the match started.</summary>
         public static float t => throw PlainCSharp.Simulated("Match.t");
     }
 }

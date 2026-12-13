@@ -47,8 +47,8 @@ namespace PurrNet.Simulation.Editor
             if (command.context != null && Selection.objects.Length > 1 && command.context != Selection.objects[0]) return;
             var made = MakeSimulated(Selection.gameObjects, true);
             Debug.Log(made == 0
-                ? "Purr: nothing selected has a Rigidbody, a Rigidbody2D or a joint of Unity's that isn't under UnityOnlyPhysics"
-                : $"Purr: {made} of Unity's bodies and joints on the selected objects, and on those their joints hold them to, are now the package's (PurrRigidbody, PurrHingeJoint...). Undo brings them back");
+                ? "Purr: the selection has no Rigidbody, Rigidbody2D or joint to convert outside UnityOnlyPhysics."
+                : $"Purr: converted {made} bodies and joints on the selected and connected objects. Undo to revert.");
         }
 
         [MenuItem(ObjectMenu, true)]
@@ -77,7 +77,7 @@ namespace PurrNet.Simulation.Editor
             var name = of.name;
             var made = MakeSimulatedOn(of.gameObject, true);
             if (made > 0)
-                Debug.Log($"Purr: {made} of Unity's bodies and joints on {name}, and on what its joints hold it to, are now the package's (PurrRigidbody, PurrHingeJoint...). Undo brings them back");
+                Debug.Log($"Purr: converted {made} bodies and joints on {name} and its connected objects. Undo to revert.");
         }
 
         [MenuItem("CONTEXT/Rigidbody/Make Simulated (PurrRigidbody)", true)]
@@ -97,14 +97,13 @@ namespace PurrNet.Simulation.Editor
         static bool CanMakeThis(MenuCommand command) => command.context is Component of && of != null && TwinOf(of.GetType()) != null && !Kept(of);
 
         /// <summary>
-        /// Replaces Unity's Rigidbody, Rigidbody2D and joints on <paramref name="root"/> and under it by the package's
-        /// of the same names, with their values, but those under a UnityOnlyPhysics; and with them the bodies their
-        /// joints hold them to and the joints of the scene that hold to them, so that no joint is left holding to
-        /// nothing. How many were replaced.
+        /// Replaces Unity's Rigidbody, Rigidbody2D and joints on <paramref name="root"/> and its children with the Purr
+        /// components, keeping their values. Skips objects under a UnityOnlyPhysics, and includes connected bodies and
+        /// joints elsewhere in the scene. Returns how many it replaced.
         /// </summary>
         public static int MakeSimulated(GameObject root, bool undo = false) => MakeSimulated(new[] { root }, undo);
 
-        /// <summary>The same of several objects.</summary>
+        /// <summary>Replaces the physics components on several objects.</summary>
         public static int MakeSimulated(IReadOnlyList<GameObject> roots, bool undo = false) => Make(roots, undo, true);
 
         // One object's own, and nothing under it: what a component's menu makes
@@ -133,8 +132,8 @@ namespace PurrNet.Simulation.Editor
                 // A Rigidbody's own Inertia Tensor is the one value the package's has no field for
                 var tensor = new SerializedObject(pair.Key).FindProperty("m_ImplicitTensor");
                 if (tensor != null && tensor.propertyType == SerializedPropertyType.Boolean && !tensor.boolValue)
-                    Debug.LogWarning($"Purr: {pair.Key.name}'s Rigidbody had its own Inertia Tensor, which the simulation doesn't carry: its PurrRigidbody turns as its colliders make it, scaled to its mass, as Unity's Automatic Tensor does. " +
-                                     "Shape the body by its colliders", pair.Value.gameObject);
+                    Debug.LogWarning($"Purr: {pair.Key.name}'s Rigidbody had a custom Inertia Tensor, which isn't supported. Its PurrRigidbody computes it from its colliders. " +
+                                     "Change the colliders to adjust it.", pair.Value.gameObject);
             }
             // The joints go before the bodies they require
             foreach (var old in joints.Concat(bodies))
@@ -143,8 +142,8 @@ namespace PurrNet.Simulation.Editor
                 var blocking = RequiredBy(old);
                 if (blocking != null)
                 {
-                    Debug.LogWarning($"Purr: {old.name}'s {old.GetType().Name} stays beside its {replaced[old].GetType().Name}: {blocking.GetType().Name} on the object requires it. " +
-                                     $"Where {blocking.GetType().Name} is a simulated class, name the {replaced[old].GetType().Name} in its code (`GetComponent<{replaced[old].GetType().Name}>()`), and remove the {old.GetType().Name}", old.gameObject);
+                    Debug.LogWarning($"Purr: {old.name}'s {old.GetType().Name} wasn't removed, because {blocking.GetType().Name} requires it. " +
+                                     $"If {blocking.GetType().Name} is a simulated class, use `GetComponent<{replaced[old].GetType().Name}>()` in it and remove the {old.GetType().Name}.", old.gameObject);
                     continue;
                 }
                 if (undo) Undo.DestroyObjectImmediate(old);
@@ -238,8 +237,8 @@ namespace PurrNet.Simulation.Editor
                     others.RemoveAt(i);
                     if (Kept(joint))
                     {
-                        Debug.LogWarning($"Purr: {joint.name}'s {joint.GetType().Name}, which UnityOnlyPhysics keeps Unity's, holds to nothing now: its Connected Body was {to.name}'s {to.GetType().Name}, which is made the package's. " +
-                                         $"Keep {to.name} Unity's too (UnityOnlyPhysics), or remove the UnityOnlyPhysics above {joint.name}", joint.gameObject);
+                        Debug.LogWarning($"Purr: {joint.name}'s {joint.GetType().Name} is disconnected: it stays Unity's (UnityOnlyPhysics), but {to.name}'s {to.GetType().Name} is now simulated. " +
+                                         $"Add UnityOnlyPhysics to {to.name} too, or remove it above {joint.name}.", joint.gameObject);
                         continue;
                     }
                     joints.Add(joint);
@@ -319,8 +318,8 @@ namespace PurrNet.Simulation.Editor
                         // else one UnityOnlyPhysics keeps (Joined brings any other)
                         else if (other.TryGetComponent(TwinOf(named.GetType()), out var beside)) q.objectReferenceValue = beside;
                         else
-                            Debug.LogWarning($"Purr: {to.name}'s {to.GetType().Name} holds to nothing: its {p.displayName} was {other.name}'s {named.GetType().Name}, which UnityOnlyPhysics keeps Unity's, and a body of the match isn't joined to one of Unity's. " +
-                                             $"Remove the UnityOnlyPhysics above {other.name}, or keep {to.name} Unity's too", to.gameObject);
+                            Debug.LogWarning($"Purr: {to.name}'s {to.GetType().Name} is disconnected: its {p.displayName}, {other.name}'s {named.GetType().Name}, stays Unity's (UnityOnlyPhysics). " +
+                                             $"Remove the UnityOnlyPhysics above {other.name}, or add one to {to.name}.", to.gameObject);
                         break;
                 }
             }

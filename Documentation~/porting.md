@@ -8,12 +8,11 @@ and lists what it left for you with the simulation's own words.
 
 ## Doing it
 
-In the Unity editor, choose the scripts and ask for it in any of three places:
+In the Unity editor, choose the scripts and ask for it in either of two places:
 
 - **Project window**: select scripts or folders, then right-click > **PurrNet Simulation > Make Simulated...**
   (also in the **Assets** menu).
 - **Inspector**: a component's ⋮ menu > **Make Simulated...**, for that component's script.
-- **Tools > PurrNet Simulation > Make Selected Scripts Simulated...**, for what is selected in the Project window.
 
 A window opens with what would change. **Nothing is written until you press Apply.** Then the scripts are written,
 Unity compiles them as after any edit, and the Console says what was written. A script you changed in the meantime
@@ -50,20 +49,20 @@ Each step, in the order it runs:
    (`if (Input.GetMouseButtonDown(0)) TryBuildAt(hit.point);`). Marked, it would read the devices of the player who
    owns the object, and no player owns an object that is the whole match's: every machine would follow the host's
    clicks. Left plain, each player's machine reads its own, and the methods it calls become commands in step 4,
-   handed what the click gave. **This changes who runs the code**, and is listed under "Who runs it changes". Where
+   handed what the click gave. **This changes who runs the code**, and is listed under "Check who runs these now". Where
    one of those commands can't be made, `Update` is marked as any, and the window says why.
 3. **`partial`**, on a class with a View (step 7) or a raise of an event: each runs as plain C# in a part of the class
    made for you, which needs the class to be `partial`.
 4. **Commands.** A method that changes the match's state and that nothing in the match calls (a button's, or a
    UnityEvent's, or the plain `Update` of step 2) becomes a `[Command]`, sent to the server and run there for the
    player who pressed it. **This
-   changes who runs the code**, so the window lists each one apart, under "Who runs it changes", with who calls it.
+   changes who runs the code**, so the window lists each one apart, under "Check who runs these now", with who calls it.
    A value it returned that no script reads is dropped (a command returns nothing: the server runs it later); where a
    script reads it, it is not made a command, and the window names the script.
 5. **Commands for the scripts it leaves alone.** Where a script it leaves alone (a camera's, a HUD's) calls a method of
    the match's that the match calls too (`unit.SetSelected(true)`), a `[Command] RequestSetSelected` that calls it is
    put beside the method, and the script calls that instead. Its file is changed by that one call, and listed under
-   "Who runs it changes".
+   "Check who runs these now".
 6. **The fixes that keep what the script means**, such as a data struct's field made public, or a value a line that
    only shows reads worked out on the line before.
 7. **Views.** The lines of a simulated method that only show things (they reach Unity's objects: an animator, a

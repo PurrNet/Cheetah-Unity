@@ -19,11 +19,11 @@ namespace PurrNet.Simulation.Editor
 
         public override string ToString()
         {
-            return $"{asset}: {path} has {by.Name}, which requires {needs.Name} beside it";
+            return $"{asset}: {path} is missing {needs.Name}, required by {by.Name}";
         }
     }
 
-    // "Add what is missing" (Tools > PurrNet Simulation > Add What Is Missing). A simulated class requires the
+    // Adds what the files of prefabs and scenes lack, as the build refuses them for it. A simulated class requires the
     // components its code takes: the post-processor writes [RequireComponent] on it as Unity compiles, and Unity
     // then adds them with the class. A prefab or a scene saved before the class's code took a component has none
     // in its file. Unity adds it to the objects as it loads the file, in memory alone: the file stays as it was
@@ -31,16 +31,16 @@ namespace PurrNet.Simulation.Editor
     // object). So what is missing is found in the files' text, and added by having Unity load and save each file
     // that lacks something: every prefab and scene under Assets, a class added to an object of a nested prefab
     // (a variant's too) in the file that added it. A scene that is open with changes of its owner's is left for
-    // its owner to save. notes/unity.md, Add what is missing.
+    // its owner to save. PurrBuild calls it and builds again. notes/unity/add-what-is-missing.md.
     public static class PurrRequirements
     {
-        const string MenuPath = "Tools/PurrNet Simulation/Add What Is Missing";
-
         // The base of every simulated class, by name: the editor's assembly is built without the game's API
         const string Identity = "PurrNet.Simulation.SimulatedIdentity";
 
-        // Said after the bake's error of a missing component, in the Console
-        internal const string Offer = "Tools > PurrNet Simulation > Add What Is Missing adds it: in every prefab and scene of the project whose file lacks what a simulated class requires";
+        // Said after the bake's error of a missing component, in the Console, where the build adds none itself: in a
+        // batch run, which holds the project to the files it has, and while the game plays
+        internal const string InBatch = "Open the project in the Unity editor to add it, then commit the prefabs and scenes it saves";
+        internal const string InPlay = "The editor adds it when Play ends";
 
         // Whether a message of the build's is the bake's of a component a simulated class needs and hasn't beside it
         internal static bool Answers(string message)
@@ -49,9 +49,7 @@ namespace PurrNet.Simulation.Editor
             return first.Contains(", which needs ") && first.Contains(" on the same object");
         }
 
-        /// <summary>
-        /// What the files of the project's prefabs and scenes lack, of what their simulated classes require.
-        /// </summary>
+        /// <summary>Finds the required components that are missing in the project's prefabs and scenes.</summary>
         public static List<PurrMissing> Find()
         {
             var found = new List<PurrMissing>();
@@ -63,20 +61,17 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// Has Unity write what Find finds into each file, and says in the Console which files it saved. Returns how
-        /// many components the files gained.
+        /// Adds the missing required components and saves the files. Scenes with unsaved changes are left for you to
+        /// save. Returns how many components it added. Does nothing in Play.
         /// </summary>
         public static int Add()
         {
-            if (EditorApplication.isPlayingOrWillChangePlaymode)
-            {
-                Debug.LogWarning("Purr: nothing was added while the game plays: stop Play, and ask again");
-                return 0;
-            }
+            if (EditorApplication.isPlaying) return 0;
             var requiring = Requiring();
             if (requiring.Count == 0) return 0;
             var scripts = Scripts(requiring);
             var added = 0;
+            var saved = 0;
             var lacking = new List<PurrMissing>();
             // In no order: a file saved while a prefab nested in it still lacks is written without what that prefab
             // lacks (Unity keeps it out of the file around the nested one, which the tests hold it to), so no file
@@ -86,30 +81,24 @@ namespace PurrNet.Simulation.Editor
                 lacking.Clear();
                 Lacks(path, requiring, scripts, lacking);
                 if (lacking.Count == 0) continue;
-                var said = string.Join("; ", lacking.Select(lack => $"{lack.needs.Name} to {lack.path}, which its {lack.by.Name} requires"));
-                if (!(path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ? SavePrefab(path, requiring) : SaveScene(path, requiring, said))) continue;
+                if (!(path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ? SavePrefab(path, requiring) : SaveScene(path, requiring, ref added))) continue;
                 var before = lacking.Count;
                 lacking.Clear();
-                Lacks(path, requiring, scripts, lacking);
+                Lacks(path, requiring, scripts, lacking); // What it lacks still, the build says
+                if (lacking.Count == before) continue;
                 added += before - lacking.Count;
-                var asset = AssetDatabase.LoadMainAssetAtPath(path);
-                if (lacking.Count == 0) Debug.Log($"Purr: {path}: added {said}", asset);
-                else Debug.LogWarning($"Purr: {path} was saved and its file still lacks: {string.Join("; ", lacking)}: add each by hand", asset);
+                saved++;
             }
+            if (saved > 0) PurrBuild.Notify($"Added missing components to {saved} prefab{(saved == 1 ? "" : "s")} or scene{(saved == 1 ? "" : "s")}");
             return added;
         }
 
-        [MenuItem(MenuPath)]
-        static void AddFromMenu()
-        {
-            var lacked = Find().Count;
-            if (lacked == 0) Debug.Log("Purr: nothing is missing: the file of every prefab and scene of the project has the components its simulated classes require");
-            else Add();
-        }
-
-        // A prefab: its contents loaded apart, which is where Unity adds what a class requires, and saved from there
+        // A prefab: its contents loaded apart, which is where Unity adds what a class requires, and saved from there.
+        // One open in Prefab Mode with changes that aren't saved is its owner's to save, which writes what it lacks.
         static bool SavePrefab(string path, Dictionary<Type, Type[]> requiring)
         {
+            var stage = PrefabStageUtility.GetCurrentPrefabStage();
+            if (stage != null && stage.assetPath == path && stage.scene.isDirty) return false;
             var root = PrefabUtility.LoadPrefabContents(path);
             try
             {
@@ -124,15 +113,15 @@ namespace PurrNet.Simulation.Editor
         }
 
         // A scene: saved as it is where it's open, opened beside the others and closed again where it isn't. One that
-        // is open with changes that aren't saved is its owner's to save: its file gets what it lacks then.
-        static bool SaveScene(string path, Dictionary<Type, Type[]> requiring, string said)
+        // is open with changes that aren't saved is its owner's to save: its objects get what they lack (`added`), which the
+        // editor's build reads of them (PurrUnsaved), and its file does as it's saved.
+        static bool SaveScene(string path, Dictionary<Type, Type[]> requiring, ref int added)
         {
             var scene = SceneManager.GetSceneByPath(path);
             var open = scene.IsValid() && scene.isLoaded;
             if (open && scene.isDirty)
             {
-                Complete(scene.GetRootGameObjects(), requiring, true);
-                Debug.LogWarning($"Purr: {path} is open with changes that aren't saved, so it is left for you to save: its file then has {said}");
+                added += Complete(scene.GetRootGameObjects(), requiring, true);
                 return false;
             }
             if (!open)
@@ -143,7 +132,7 @@ namespace PurrNet.Simulation.Editor
                 }
                 catch (Exception e)
                 {
-                    Debug.LogWarning($"Purr: {path} can't be opened to be saved ({e.Message}): open and save it by hand, and its file has {said}");
+                    Debug.LogWarning($"Purr: {path} couldn't be opened ({e.Message}). Open and save it yourself to add its missing components");
                     return false;
                 }
             }
@@ -155,8 +144,9 @@ namespace PurrNet.Simulation.Editor
 
         // Adds to the loaded objects what Unity hasn't added itself as it loaded them. A component that came with a
         // prefab nested in another is that prefab's file's to have.
-        static void Complete(IEnumerable<GameObject> roots, Dictionary<Type, Type[]> requiring, bool undoable)
+        static int Complete(IEnumerable<GameObject> roots, Dictionary<Type, Type[]> requiring, bool undoable)
         {
+            var added = 0;
             foreach (var root in roots)
             {
                 foreach (var component in root.GetComponentsInChildren<MonoBehaviour>(true))
@@ -168,9 +158,11 @@ namespace PurrNet.Simulation.Editor
                         if (component.GetComponent(need) != null) continue;
                         if (undoable) Undo.AddComponent(component.gameObject, need);
                         else component.gameObject.AddComponent(need);
+                        added++;
                     }
                 }
             }
+            return added;
         }
 
         // The simulated classes that require components, each with what it requires

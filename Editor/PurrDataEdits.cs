@@ -46,9 +46,9 @@ namespace PurrNet.Simulation.Editor
                     if (row == null || row.guid != guid || row.file != file) continue;
                     Said++;
                     var when = PurrSettings.instance.buildWhilePlaying
-                        ? "which the match takes in as it plays"
-                        : "when Play ends (Project Settings > PurrNet Simulation > Build while playing is off)";
-                    Debug.LogWarning($"purr: {asset.name} ({asset.GetType().Name}) was changed while the game plays, and the match plays on with the values the game was built with: each {asset.GetType().Name} asset is the build's data, a row of {data.type}. Save the project (File > Save Project) and the game is built with the change, {when}. Unity keeps the change after Play, as it does any asset's.", asset);
+                        ? "now"
+                        : "when Play ends (turn on Build while playing in Project Settings > PurrNet Simulation to build it now)";
+                    Debug.LogWarning($"purr: {asset.name} ({asset.GetType().Name}) changed, but the match keeps the values the game was built with. Save the project (File > Save Project) to build the change in {when}.", asset);
                     break;
                 }
             }

@@ -7,13 +7,10 @@ using UnityEngine;
 namespace PurrNet.Simulation.Unity
 {
     /// <summary>
-    /// The game's matches go on a PurrNet transport: <c>Session.Open()</c> listens on it, <c>Session.Join(text)</c>
-    /// connects through it, and <c>Session.room</c> is what others join by. Nothing of PurrNet but the transport runs:
-    /// no <c>NetworkManager</c>, and none should own the same transport component.
-    /// <para>
-    /// Add a PurrNet transport (UDP Transport) to a GameObject and play: one of these is added beside it. Add this by
-    /// hand to name a transport that is somewhere else, or where the scene has several.
-    /// </para>
+    /// Runs matches on a PurrNet transport, without a <c>NetworkManager</c>. <c>Session.Open()</c> listens on it and
+    /// <c>Session.Join(text)</c> connects through it. <para> It is added next to a PurrNet transport (like UDP
+    /// Transport) when you press Play. Add it yourself to choose a transport on another object, or if the scene has
+    /// several. </para>
     /// </summary>
     [AddComponentMenu("PurrNet Simulation/Match Transport")]
     [DisallowMultipleComponent]
@@ -29,6 +26,8 @@ namespace PurrNet.Simulation.Unity
             for (var i = 0; i < all.Count; i++) peers.Add((uint)all[i].connectionId);
         }
 
+        string IPlayLink.Who(uint peer) => "connection " + peer;
+
         void IPlayLink.Send(uint peer, byte[] packet)
         {
             var data = new ByteData(packet, 0, packet.Length);
@@ -36,10 +35,10 @@ namespace PurrNet.Simulation.Unity
             else if (doing == PurrNetworkAsk.Join) net.SendToServer(data, Channel.ReliableOrdered);
         }
 #endif
-        [Tooltip("The PurrNet transport the game's matches go on. Empty: the one on this GameObject")]
+        [Tooltip("The PurrNet transport that carries the game's matches. Leave empty to use the one on this GameObject.")]
         public GenericTransport transport;
 
-        [Tooltip("The largest message the transport carries unreliably in one piece, in bytes. 0: what is known of it (UDP Transport 1023, Purr Transport 1007), else what it says of itself. A match needs 800")]
+        [Tooltip("Largest unreliable message the transport can send in one piece, in bytes. 0 uses the transport's own limit. Matches need at least 800.")]
         [Min(0)]
         public int datagram;
 
@@ -162,7 +161,7 @@ namespace PurrNet.Simulation.Unity
             if (doing != PurrNetworkAsk.Idle && runner != null && runner.Running)
             {
                 runner.NetworkFailed(acted, PurrDisconnect.Failed,
-                    "The match's transport was disabled or destroyed (its GameObject or its scene went): keep the Match Transport and its transport on a GameObject that lasts as long as the match, as the runner's does.");
+                    "The match's transport was disabled or destroyed. Keep the Match Transport and its transport on a GameObject that lasts as long as the match, like the runner's.");
                 Flush(runner);
             }
             Halt();
@@ -209,7 +208,7 @@ namespace PurrNet.Simulation.Unity
             {
                 Debug.LogException(e, this);
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = $"The transport ({heard.GetType().Name}) threw as it received: {e.Message}" });
+                                    message = $"The transport ({heard.GetType().Name}) threw an exception while receiving: {e.Message}" });
             }
             if (up && !said) Say(from);
             if (incomingSize > 0)
@@ -291,8 +290,8 @@ namespace PurrNet.Simulation.Unity
             if (threw) return;
             threw = true;
             Debug.LogException(e, this);
-            Debug.LogError($"Purr: the match's transport ({(heard != null ? heard.GetType().Name : "none")}) threw as it sent, and the datagrams of that frame are lost as a network loses them. " +
-                           "If it says a message is too big, say what it carries in the Match Transport's Datagram field.", this);
+            Debug.LogError($"Purr: the match's transport ({(heard != null ? heard.GetType().Name : "none")}) threw an exception while sending. This frame's match messages were lost. " +
+                           "If it says a message is too big, set the Match Transport's Datagram field to the size it can send.", this);
         }
 
         // ---- What the match asks ----
@@ -307,13 +306,13 @@ namespace PurrNet.Simulation.Unity
             if (net == null)
             {
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = "The Match Transport has no transport to carry the match: add a PurrNet transport (UDP Transport) beside it, or name one in its Transport field." });
+                                    message = "The Match Transport has no transport. Add a PurrNet transport (like UDP Transport) next to it, or set its Transport field." });
                 return;
             }
             if (!heard.isSupported)
             {
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = $"{heard.GetType().Name} doesn't run on this platform ({Application.platform}): carry the match on a transport that does." });
+                                    message = $"{heard.GetType().Name} doesn't run on {Application.platform}. Use a transport that does." });
                 return;
             }
             moved = state.moved != 0;
@@ -323,7 +322,7 @@ namespace PurrNet.Simulation.Unity
             if (moved && !Placed(state.Text, out address, out placed))
             {
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = $"The match's host left it to another machine, at a place this build's Match Transport can't read ('{state.Text}'): every player of a match needs the same build of the game." });
+                                    message = $"The match moved to another host, but this build can't read its address ('{state.Text}'). Every player needs the same build of the game." });
                 return;
             }
             doing = ask;
@@ -335,8 +334,8 @@ namespace PurrNet.Simulation.Unity
                     routes = heard is PurrTransport || (net is IHostMigrationPeerEndpointTransport says && says.supportsPeerHostMigration);
                     if (migrates && !routes)
                     {
-                        Debug.LogWarning($"Purr: the game's matches change hands when their host leaves (settings {{ hostMigration = true; }}), and {heard.GetType().Name} doesn't say " +
-                                         "how its players' machines are reached, so this match ends for everyone when its host goes. Carry it on UDP Transport, or override Where in a Match Transport of your own.", this);
+                        Debug.LogWarning($"Purr: host migration is on, but players can't reach each other through {heard.GetType().Name}, " +
+                                         "so the match ends when its host leaves. Use UDP Transport, or override Where in your own Match Transport.", this);
                     }
                     // A match that changed hands is taken where its players were told it would be
                     port = moved && placed != 0 ? placed : Port(heard, state.port);
@@ -362,7 +361,7 @@ namespace PurrNet.Simulation.Unity
                 Debug.LogException(e, this);
                 down = false;
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = $"The transport ({heard.GetType().Name}) threw as it started: {e.Message}" });
+                                    message = $"The transport ({heard.GetType().Name}) threw an exception while starting: {e.Message}" });
             }
         }
 
@@ -487,7 +486,7 @@ namespace PurrNet.Simulation.Unity
                 {
                     Debug.LogException(e, this);
                     ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                        message = $"The transport ({heard.GetType().Name}) threw as it reached for the match's new host at {joined}: {e.Message}" });
+                                        message = $"The transport ({heard.GetType().Name}) threw an exception while connecting to the match's new host at {joined}: {e.Message}" });
                 }
             }
             if (doing != PurrNetworkAsk.Host || !(heard is PurrTransport relay)) return;
@@ -508,7 +507,7 @@ namespace PurrNet.Simulation.Unity
                     return;
                 }
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = $"The relay didn't hand over the match's room ({relay.roomName}): {(why != null ? why.Message : "the request was cancelled")}" });
+                                    message = $"The relay couldn't hand over the match's room ({relay.roomName}): {(why != null ? why.Message : "the request was cancelled")}" });
                 return;
             }
             try
@@ -520,7 +519,7 @@ namespace PurrNet.Simulation.Unity
             {
                 Debug.LogException(e, this);
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = $"The transport ({heard.GetType().Name}) threw as it started: {e.Message}" });
+                                    message = $"The transport ({heard.GetType().Name}) threw an exception while starting: {e.Message}" });
             }
         }
 
@@ -710,17 +709,17 @@ namespace PurrNet.Simulation.Unity
             {
             case DisconnectReason.Timeout:
                 end.reason = PurrDisconnect.TimedOut;
-                end.message = up ? $"The host at {joined} stopped answering."
-                                 : $"Nothing answered at {joined} in time: check the address and the port, and that the host has opened its match.";
+                end.message = up ? $"The host at {joined} stopped responding."
+                                 : $"No answer from {joined}. Check the address and port, and that the host has opened its match.";
                 break;
             case DisconnectReason.ServerRequest:
-                end.reason = up ? PurrDisconnect.ServerLeft : PurrDisconnect.Refused;
+                end.reason = up ? PurrDisconnect.ServerLeft : PurrDisconnect.Full;
                 end.message = up ? $"The host at {joined} closed the connection."
-                                 : $"The host at {joined} turned the connection away: it has all the connections its transport allows, or what listens there is no host of this game's transport.";
+                                 : $"The host at {joined} refused the connection. It may be full, or use another transport.";
                 break;
             case DisconnectReason.ConnectionFailed:
                 end.reason = PurrDisconnect.Failed;
-                end.message = $"Nothing answers at {joined}: check the address and the port, that the host has opened its match (Session.Open), and that its firewall and router let the port in.";
+                end.message = $"Can't connect to {joined}. Check the address and port, that the host opened its match (Session.Open), and that its firewall and router allow the port.";
                 break;
             default:
                 end.reason = PurrDisconnect.Failed;
@@ -737,13 +736,13 @@ namespace PurrNet.Simulation.Unity
             var name = heard != null ? heard.GetType().Name : "The transport";
             if (doing == PurrNetworkAsk.Host)
             {
-                end.message = up ? $"{name} stopped listening under the match (was its component disabled?)."
-                    : heard is PurrTransport ? $"{name} couldn't open a room for the match: the Console says what its relay answered."
-                    : $"{name} couldn't listen on port {port.ToString(CultureInfo.InvariantCulture)}: another program on this machine has it, or the system refuses it. Close what has it, or open the match on another port (Session.Open(port), or the transport's Server Port).";
+                end.message = up ? $"{name} stopped listening. Check that its component wasn't disabled."
+                    : heard is PurrTransport ? $"{name} couldn't open a room for the match. See the Console for the relay's answer."
+                    : $"{name} couldn't listen on port {port.ToString(CultureInfo.InvariantCulture)}. Another program may be using it. Close it, or use another port (Session.Open(port) or the transport's Server Port).";
             }
             else
             {
-                end.message = up ? $"{name} lost the connection to {joined}." : $"{name} couldn't reach {joined}: the Console says what it tried.";
+                end.message = up ? $"{name} lost the connection to {joined}." : $"{name} couldn't reach {joined}. See the Console for details.";
             }
             return end;
         }
@@ -787,8 +786,8 @@ namespace PurrNet.Simulation.Unity
             {
                 if (placed > 1)
                 {
-                    Debug.LogWarning($"Purr: the open scenes have {placed} Match Transports, and a game's matches go on one: " +
-                                     $"'{first.name}' has them. Remove the others, or disable them.", first);
+                    Debug.LogWarning($"Purr: the open scenes have {placed} Match Transports, but only " +
+                                     $"'{first.name}' is used. Remove or disable the others.", first);
                 }
                 Keep(runner, first);
                 return first;
@@ -809,8 +808,8 @@ namespace PurrNet.Simulation.Unity
             if (count == 1) return Add(runner, only);
             if (count > 1)
             {
-                Debug.LogWarning($"Purr: the open scenes have {count} PurrNet transports and nothing says which the game's matches go on, so they go on " +
-                                 "Purr's own network. Add a Match Transport (PurrNet Simulation > Match Transport) and name one in its Transport field.", only);
+                Debug.LogWarning($"Purr: the open scenes have {count} PurrNet transports and none is chosen for matches, so they use " +
+                                 "Purr's own network. Add a Match Transport (PurrNet Simulation > Match Transport) and set its Transport field.", only);
             }
             return null;
         }

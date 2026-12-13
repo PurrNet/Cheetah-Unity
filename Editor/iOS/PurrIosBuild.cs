@@ -37,11 +37,11 @@ namespace PurrNet.Simulation.Editor
         {
             var from = Path.Combine(built, "Purr");
             var listed = Path.Combine(from, "sources.txt");
-            if (!File.Exists(listed)) throw new BuildFailedException($"Purr: purr wrote no sources for the iOS player in {from}, so the player would have no game: the Console says what purr said as this build began.");
+            if (!File.Exists(listed)) throw new BuildFailedException($"Purr: {from} has no sources for the iOS player. Fix the purr errors in the Console and build again.");
             var lines = File.ReadAllLines(listed);
             if (lines.Length == 0 || lines[0] != "purr sources 1")
             {
-                throw new BuildFailedException($"Purr: {listed} is another purr's than this package reads: update the package or purr so they agree.");
+                throw new BuildFailedException($"Purr: {listed} was written by a different purr version. Update the package and purr to matching versions.");
             }
             var into = Path.Combine(path, Folder);
             if (Directory.Exists(into)) Directory.Delete(into, true); // An earlier build's, where Unity appends to a project
@@ -79,7 +79,7 @@ namespace PurrNet.Simulation.Editor
                     var file = Folder + "/" + parts[1];
                     if (!File.Exists(Path.Combine(path, file)))
                     {
-                        throw new BuildFailedException($"Purr: {listed} lists {parts[1]}, which purr didn't write.");
+                        throw new BuildFailedException($"Purr: {listed} lists {parts[1]}, which is missing. Build again.");
                     }
                     // `@` is the folder itself, wherever the project is built (quoted: its path may have spaces)
                     var words = parts[2].Split(' ');
@@ -97,10 +97,10 @@ namespace PurrNet.Simulation.Editor
                 }
                 else
                 {
-                    throw new BuildFailedException($"Purr: {listed} has a line this package doesn't know (`{lines[i]}`): update the package or purr so they agree.");
+                    throw new BuildFailedException($"Purr: {listed} has an unknown line (`{lines[i]}`). Update the package and purr to matching versions.");
                 }
             }
-            if (sources == 0) throw new BuildFailedException($"Purr: {listed} lists no file to compile.");
+            if (sources == 0) throw new BuildFailedException($"Purr: {listed} lists no files to compile. Build again.");
             project.WriteToFile(projectPath);
 
             // The pack, where a player's files are (Application.streamingAssetsPath), which PurrLibrary reads
@@ -122,7 +122,7 @@ namespace PurrNet.Simulation.Editor
             plist.ReadFromFile(path);
             var root = plist.root;
             if (root["NSLocalNetworkUsageDescription"] != null) return;
-            root.SetString("NSLocalNetworkUsageDescription", "Finds and plays with players on your local network.");
+            root.SetString("NSLocalNetworkUsageDescription", "Finds and connects to players on your local network.");
             plist.WriteToFile(path);
         }
 

@@ -5,14 +5,14 @@ using UnityEngine;
 
 namespace PurrNet.Simulation.Editor
 {
-    // The game's schedule in a window (Window > PurrNet Simulation > Schedule): purr's own text of it (PurrSchedule),
+    // The game's schedule in a window (Tools > PurrNet Simulation > Schedule): purr's own text of it (PurrSchedule),
     // where each name the game declares is a link to the line that writes it. It is asked for as the window opens
     // and again after each build of the game, while the editor goes on. Only the lines in view are drawn, so a game
     // of a thousand systems scrolls as one of five. Under the schedule, the shown lines of the game's simulated
     // classes (PurrSchedule.ShownLines), which no tick runs. notes/unity.md, The schedule in a window.
     public sealed class PurrScheduleWindow : EditorWindow
     {
-        const string MenuPath = "Window/PurrNet Simulation/Schedule";
+        const string MenuPath = "Tools/PurrNet Simulation/Schedule";
         const float Pad = 6;
 
         Vector2 scroll;
@@ -23,16 +23,16 @@ namespace PurrNet.Simulation.Editor
         [NonSerialized] int widest; // The longest line's letters: how far there is to scroll
         [NonSerialized] double lookedAt;
 
-        [MenuItem(MenuPath)]
+        [MenuItem(MenuPath, false, 103)]
         public static void ShowWindow()
         {
             var window = GetWindow<PurrScheduleWindow>();
-            window.titleContent = new GUIContent("Schedule", "The game's systems in the order a tick runs them, and why");
             window.Show();
         }
 
         void OnEnable()
         {
+            titleContent = PurrWindowIcons.Title<PurrScheduleWindow>("Schedule", "Shows the order systems run in each tick, and why");
             EditorApplication.update += Follow;
         }
 
@@ -91,11 +91,11 @@ namespace PurrNet.Simulation.Editor
             Styles();
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                var again = new GUIContent("Ask again", "Ask purr for the schedule of the game as it is now");
+                var again = new GUIContent("Refresh", "Get the schedule of the game as it is now");
                 if (GUILayout.Button(again, EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) PurrSchedule.Start();
                 var copy = new GUIContent("Copy", "Copy the schedule's text");
                 if (GUILayout.Button(copy, EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) EditorGUIUtility.systemCopyBuffer = PurrSchedule.AllText;
-                GUILayout.Label(PurrSchedule.Running ? "asking purr" : PurrSchedule.State, EditorStyles.miniLabel);
+                GUILayout.Label(PurrSchedule.Running ? "loading" : PurrSchedule.State, EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
             }
             var lines = PurrSchedule.All;

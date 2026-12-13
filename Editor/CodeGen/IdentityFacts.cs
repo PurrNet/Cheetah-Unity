@@ -151,7 +151,7 @@ namespace PurrNet.Simulation.CodeGen
         // no such JSON, having changed nothing.
         public void Use(string json)
         {
-            if (!(new Json(json).Value() is Dictionary<string, object> file)) throw new FormatException("local-uses.json is no JSON object");
+            if (!(new Json(json).Value() is Dictionary<string, object> file)) throw new FormatException("local-uses.json isn't a JSON object");
             var uses = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
             foreach (var entry in List(file, "localFields"))
             {
@@ -243,7 +243,7 @@ namespace PurrNet.Simulation.CodeGen
         // `assembly` is the file's, by its name: the file's own word for it comes first
         void Add(string json, bool own, string assembly)
         {
-            if (!(new Json(json).Value() is Dictionary<string, object> file)) throw new FormatException("the identities file is no JSON object");
+            if (!(new Json(json).Value() is Dictionary<string, object> file)) throw new FormatException("the identities file isn't a JSON object");
             assembly = Text(file, "assembly") ?? assembly;
             foreach (var entry in List(file, "identities"))
             {
@@ -282,7 +282,7 @@ namespace PurrNet.Simulation.CodeGen
                     var timing = Text(shown, "timing");
                     var line = new ShownLine { Once = timing == "once", Method = Text(shown, "method"), Line = Whole(shown, "line"), Plays = Text(shown, "plays"), Id = Whole(shown, "id"), Values = List(shown, "values").Count };
                     if (line.Plays == null || (timing != "once" && timing != "kept"))
-                        throw new FormatException($"the identities file says a View or a raise of `{identity.Class}` with no `plays` or with the timing `{timing}`, where this package knows `once` and `kept`");
+                        throw new FormatException($"the identities file has a View or raise of `{identity.Class}` with no `plays`, or with unknown timing `{timing}`");
                     foreach (var followed in List(shown, "follows"))
                     {
                         if (followed is string name) line.Follows.Add(name);

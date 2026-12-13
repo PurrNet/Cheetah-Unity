@@ -128,7 +128,7 @@ namespace PurrNet.Simulation.CodeGen
             }
             if (state.Warned) return;
             state.Warned = true;
-            Say(false, method, instruction, $"{type.Name}.{state.Name} is a static the simulation keeps for the match, and it is read here in plain C#, where it stays what it was declared as: plain C# isn't shown the match's {state.Lacks} yet (it is shown {ShownKinds}). Keep what plain C# needs of it in a static of one of those types");
+            Say(false, method, instruction, $"{type.Name}.{state.Name} is a simulated static. Plain C# only sees its declared value here, because it can't read {state.Lacks} yet. Keep what plain C# needs in a static of a supported type: {ShownKinds}");
         }
 
         // A static of another assembly's class, the first time this assembly's plain code reads it: what that

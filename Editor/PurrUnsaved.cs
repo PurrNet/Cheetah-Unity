@@ -175,7 +175,7 @@ namespace PurrNet.Simulation.Editor
             }
             if (!saved || !File.Exists(full))
             {
-                Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "purr: couldn't write a copy of {0} with its changes for the build to read, so the match plays it as it is saved: save the scene to play them",
+                Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "purr: couldn't copy the unsaved changes of {0}, so the match uses the saved scene. Save the scene to play them.",
                                      untitled ? "the untitled scene" : scene.path);
                 return false;
             }
@@ -210,7 +210,7 @@ namespace PurrNet.Simulation.Editor
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "purr: {0} is held by another program ({1}): the next build tries again", what, e.Message);
+                    Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "purr: {0} is in use by another program ({1}). The next build tries again.", what, e.Message);
                     return;
                 }
             }
@@ -236,7 +236,7 @@ namespace PurrNet.Simulation.Editor
         {
             var stage = PrefabStageUtility.GetCurrentPrefabStage();
             if (stage == null || !stage.scene.isDirty) return;
-            Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "purr: {0} has changes in Prefab Mode that aren't saved, and the match plays the prefab as it is saved, as Unity's own instances of it are in Play: save the prefab (Ctrl+S in Prefab Mode) to play its changes",
+            Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "purr: {0} has unsaved changes in Prefab Mode, so the match uses the saved prefab. Save it (Ctrl+S in Prefab Mode) to play them.",
                                    stage.assetPath);
         }
     }

@@ -8,11 +8,9 @@ namespace PurrNet.Simulation.Unity
     public sealed unsafe partial class PurrRunner
     {
         /// <summary>
-        /// The PurrNet player at a place of the match (a simulated PlayerID's number: 1 and up), as the world this
-        /// frame shows has it. PurrNet's default, its server, for no player, for a place whose player the network
-        /// gave no id (a server with no client of its own), outside a match, and in the first frame it is asked in.
-        /// In a match on no PurrNet connection (played alone, a transport by itself) PurrNet has no players, and a
-        /// player's id is its place.
+        /// The PurrNet player with this number in the match (1 and up). Returns <c>default</c> if there is no such
+        /// player, outside a match, or on the first frame you ask. Without a PurrNet connection, the player's id is the
+        /// same number.
         /// </summary>
         public PlayerID PlayerOf(uint place)
         {
@@ -22,8 +20,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         /// <summary>
-        /// The place in the match of a PurrNet player: what the match keeps for it. 0, no player, for PurrNet's
-        /// server and for a player the match hasn't.
+        /// A PurrNet player's number in the match, or 0 for the server and for a player who isn't in the match.
         /// </summary>
         public uint PlaceOf(PlayerID player)
         {

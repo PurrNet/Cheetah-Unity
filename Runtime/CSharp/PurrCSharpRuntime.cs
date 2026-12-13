@@ -15,6 +15,29 @@ namespace PurrNet.Simulation.Unity
             // Unity calls this on its main thread, as a program starts playing
             mainThread = global::System.Threading.Thread.CurrentThread.ManagedThreadId;
             PlainCSharp.Requests = Ask;
+            PurrRunner.Disconnected = Gone;
+            global::UnityEngine.Application.quitting -= Forget; // Also as Play stops in the editor
+            global::UnityEngine.Application.quitting += Forget;
+        }
+
+        static void Forget() => PlainCSharp.Disconnected = null;
+
+        // Session.Disconnected: every handler hears it, whatever one before it throws
+        static void Gone(PurrDisconnect reason, string message)
+        {
+            var handlers = PlainCSharp.Disconnected;
+            if (handlers == null) return;
+            foreach (global::System.Action<DisconnectReason, string> handler in handlers.GetInvocationList())
+            {
+                try
+                {
+                    handler((DisconnectReason)reason, message);
+                }
+                catch (global::System.Exception e)
+                {
+                    global::UnityEngine.Debug.LogException(e, handler.Target as global::UnityEngine.Object);
+                }
+            }
         }
 
         static int mainThread;
@@ -28,22 +51,19 @@ namespace PurrNet.Simulation.Unity
             if (global::System.Threading.Thread.CurrentThread.ManagedThreadId != mainThread)
             {
                 throw new global::System.InvalidOperationException(
-                    $"{member} was called from plain C# on a thread that isn't Unity's main thread. The session is asked on the main " +
-                    "thread, where the game's frame runs: call it from a MonoBehaviour's method or a button's handler, or hand " +
-                    "the call over from the other thread (set a flag the main thread reads in Update, or post to " +
-                    "UnitySynchronizationContext).");
+                    $"{member} must be called on Unity's main thread, like from Update or a button's handler.");
             }
             var runner = PurrRunner.Current;
             var connectWaiting = runner != null && runner.Waiting && kind == (int)PurrRequest.Connect;
             if (runner == null || (!runner.Running && !connectWaiting))
             {
                 throw new global::System.InvalidOperationException(
-                    $"{member} was called from plain C# with no game running: " +
+                    $"{member} needs a running game, but " +
                     (runner == null
-                        ? "there is no enabled PurrRunner (Play makes one for a scene that has simulated classes; a scene without them needs a PurrRunner component on a GameObject), or this was before it started. Call it from Start or later."
+                        ? "there is no enabled PurrRunner yet. Add one to the scene, or call this from Start or later."
                         : runner.Waiting
-                            ? "the PurrRunner is waiting for its network to start (only Session.Connect can start a dedicated server connection while waiting)."
-                            : "the PurrRunner is there and its game didn't start (the Console says why, above this)."));
+                            ? "the PurrRunner is still waiting for its network. Only Session.Connect works before that."
+                            : "the PurrRunner's game didn't start. See the errors above in the Console."));
             }
             // A player is named by the id PurrNet has for it (PlainCSharp.Number), and the session by its place in
             // the match
@@ -53,9 +73,7 @@ namespace PurrNet.Simulation.Unity
                 if (place == 0)
                 {
                     throw new global::System.ArgumentException(
-                        $"{member} was given PurrNet's player {number}, who is no player of the match this machine runs: pass " +
-                        "one the match has (a simulated PlayerID field, read in plain C#; PlayerJoined's player), while it " +
-                        "is in the match.", "player");
+                        $"{member}: player {number} isn't in the match this machine runs. Pass a PlayerID from the match, like a simulated PlayerID field.", "player");
                 }
                 number = place;
             }
@@ -67,7 +85,7 @@ namespace PurrNet.Simulation.Unity
             var runner = PurrRunner.Current;
             if (runner == null || !runner.Running)
             {
-                global::UnityEngine.Debug.LogWarning($"Purr: `{command}` was called with no match running, so it goes nowhere");
+                global::UnityEngine.Debug.LogWarning($"Purr: `{command}` was called with no match running, so it wasn't sent.");
                 return;
             }
             // Called on an entity that's none (`view.AsEntity().Toss()` where the view shows none, or shows one of this
@@ -77,7 +95,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (PurrRunner.FirstRefusal(typeof(Entity), "no entity " + command))
                 {
-                    global::UnityEngine.Debug.LogError($"Purr: `{command}` was called on no entity, so it wasn't sent: the Entity is none, as AsEntity() gives for a GameObject that shows none or that shows a local entity (this machine's, which no command goes to). Call PurrCommands.{command}(...) with no entity for the match, or on a match entity");
+                    global::UnityEngine.Debug.LogError($"Purr: `{command}` was called on a GameObject with no match entity, so it wasn't sent. Call it on a match entity, or use PurrCommands.{command}(...) for the whole match.");
                 }
                 return;
             }

@@ -27,7 +27,7 @@ public class CoinSpawner : SimulatedIdentity
 
 - `Random.Range(float min, float max)` and `Random.Range(int min, int max)`
 - `Random.value` (`[0, 1]`), `Random.insideUnitCircle`, `Random.insideUnitSphere`, `Random.onUnitSphere`, `Random.rotation`, `Random.rotationUniform`
-- There is no name collision with `PurrNet.Simulation` — use `UnityEngine.Random` directly.
+- There is no name collision with `PurrNet.Simulation`. Use `UnityEngine.Random` directly.
 
 ## Independent per-entity stream (`PurrNet.Simulation.Builtins.Random`)
 

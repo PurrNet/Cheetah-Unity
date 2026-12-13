@@ -150,8 +150,8 @@ bool restored = runner.LoadCheckpoint(checkpoint, out string loadSaid);
 ## Recording, replaying and going back in time
 
 On the machine that runs the match, the runner can record every tick, show an earlier one again, and replay a
-recording while it checks that each tick comes out the same. The editor's window for it is **Window > Purr > Time
-Travel**; a test does the same through `PurrRunner`:
+recording while it checks that each tick comes out the same. The editor's window for it is **Tools > PurrNet Simulation >
+Time Travel**; a test does the same through `PurrRunner`:
 
 ```csharp
 [UnityTest]

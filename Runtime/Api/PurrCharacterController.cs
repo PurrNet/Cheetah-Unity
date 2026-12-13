@@ -24,7 +24,7 @@ namespace PurrNet.Simulation
         [SerializeField] float m_Radius = 0.5f;
         [SerializeField] float m_Height = 2f;
         [SerializeField] bool m_DetectCollisions = true;
-        [Tooltip("Keep this character's collider history for lag-compensated PurrPhysics.Rewind queries (requires [assembly: Settings(maxRewind = ...)]).")]
+        [Tooltip("Keep this character's collider history for lag-compensated PurrPhysics.Rewind queries. Needs [assembly: Settings(maxRewind = ...)].")]
         [SerializeField] bool m_Rewind;
 
         void OnValidate()

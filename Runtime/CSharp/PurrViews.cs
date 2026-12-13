@@ -374,7 +374,7 @@ namespace PurrNet.Simulation.Unity
                 var hearing = hearings[h];
                 if (!hearing.Said.Verified || hearing.Gone) continue;
                 hearing.Gone = true;
-                global::UnityEngine.Debug.LogWarning($"Purr: {hearing.Said.Class.Name}.{hearing.Said.Method} hears `{hearing.Said.Event.Name}` once the server confirmed it, and the server confirmed one after its entity's GameObject was let go, so nothing heard it. Where the entity is destroyed on the tick the event is sent, take the event without [Verified], which is heard as the tick first runs here, while the GameObject still shows it; or hear it in a class of an object that stays");
+                global::UnityEngine.Debug.LogWarning($"Purr: {hearing.Said.Class.Name}.{hearing.Said.Method} missed a confirmed `{hearing.Said.Event.Name}`, because its entity's GameObject was already gone. Remove [Verified] to hear it right away, or handle it in a class on an object that stays.");
             }
         }
 

@@ -15,9 +15,7 @@ using System.ComponentModel;
 
 namespace PurrNet.Simulation
 {
-    /// <summary>
-    /// What Purr's built-ins do when plain C# calls them. Written into this API's own members; nothing a game calls.
-    /// </summary>
+    /// <summary>What this API's members do when plain C# calls them. Not for game code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static class PlainCSharp
     {
@@ -31,6 +29,10 @@ namespace PurrNet.Simulation
         // can't, its text (a room's code, an address, a message; null for none) and its number (a port, or a player)
         internal static Action<int, string, string, uint> Requests;
 
+        // Session.Disconnected's handlers. The package's runtime says each match left (PurrCSharpRuntime), and forgets
+        // the handlers as the program stops playing, since an editor that keeps its domain keeps statics
+        internal static Action<DisconnectReason, string> Disconnected;
+
         // A player as Session's requests name one from plain C#: PurrNet's id of it, which what takes the request
         // finds the match's player by (0 for none: PurrNet's server is no player of a match)
         internal static int Number(PlayerID player) => unchecked((int)(uint)player.id.value);
@@ -41,16 +43,12 @@ namespace PurrNet.Simulation
             if (requests == null)
             {
                 throw new InvalidOperationException(
-                    $"{member} was called from plain C# before a game could take it: the package's runtime takes Session's " +
-                    "calls from the moment a program starts playing (Play in the editor, or a player), and this was outside " +
-                    "that, in the editor with nothing playing. Call it while the game plays: from Awake or later, on the " +
-                    "main thread.");
+                    $"{member} was called before the game started. Call it during Play, from Awake or later, on the main thread.");
             }
             if ((kind == Join || kind == Connect) && string.IsNullOrWhiteSpace(text))
             {
                 throw new ArgumentException(
-                    $"{member} was given no {(kind == Join ? "code" : "address")}: it joins the match its host's Session.room " +
-                    "names (what a host's menu shows, and what a player types into an address field), and an empty one names none.");
+                    $"{member} needs {(kind == Join ? "a code" : "an address")}. Pass the host's Session.room.");
             }
             if ((kind == Open || kind == Connect) && (number < 0 || number > 65535))
             {
@@ -59,17 +57,12 @@ namespace PurrNet.Simulation
             if ((kind == Kick || kind == Ban || kind == Unban) && number == 0)
             {
                 throw new ArgumentException(
-                    $"{member} was given no player: a PlayerID that is its type's default is PurrNet's server, which is no " +
-                    "player of a match. Pass a player of the match this machine runs, as the simulation's data has it (a " +
-                    "simulated class's PlayerID field, read in plain C#).", "player");
+                    $"{member} needs a player of the match, like a simulated class's PlayerID field. The default PlayerID is the server.", "player");
             }
             requests(kind, member, text, unchecked((uint)number));
         }
 
-        /// <summary>
-        /// What a member of the simulation's API throws when plain C# calls it: where it may be called, and what
-        /// plain C# has in its place where there is something.
-        /// </summary>
+        /// <summary>The exception for a member that only works in simulated code.</summary>
         public static Exception Simulated(string member)
         {
             var dot = member.IndexOf('.');
@@ -83,7 +76,7 @@ namespace PurrNet.Simulation
             case "Debug": instead = " In plain C#, use UnityEngine.Debug."; break;
             case "Time":
             case "Match": instead = " In plain C#, use UnityEngine.Time, and PurrRunner.Current.Status for the match's ticks."; break;
-            case "Random": instead = " In plain C#, use UnityEngine.Random or System.Random: never for what the match decides."; break;
+            case "Random": instead = " In plain C#, use UnityEngine.Random or System.Random, but never to decide match results."; break;
             case "File":
             case "Directory":
             case "Path": instead = " In plain C#, use System.IO."; break;
@@ -93,17 +86,13 @@ namespace PurrNet.Simulation
             case "WebRequest": instead = " In plain C#, use UnityEngine.Networking.UnityWebRequest."; break;
             case "Json": instead = " In plain C#, use UnityEngine.JsonUtility."; break;
             case "Session":
-                instead = " Session's Start(), Open, Close, Kick, KickAll, Ban, Unban, Join, Connect, Leave and End can be called " +
-                          "from plain C# on the main thread; this one is for a [View] method or an [On<T>, Local] handler. A match in " +
-                          "a scene by its name: PurrRunner.Current.Request(PurrRequest.Start, name).";
+                instead = " From plain C#, call Session's Start(), Open, Close, Kick, KickAll, Ban, Unban, Join, Connect, Leave or End " +
+                          "on the main thread. To start a match in a scene by name, call PurrRunner.Current.Request(PurrRequest.Start, name).";
                 break;
             default: instead = ""; break;
             }
             return new InvalidOperationException(
-                $"{member} was called from plain C#, and it is the simulation's: Purr compiles it where it is called " +
-                "from a method marked [Simulate], [On<T>], [View] or [Command], or from a method one of those calls (the " +
-                "compiler says which of them a call belongs in). A method Unity runs as it is, like a MonoBehaviour's " +
-                "own Update or a button's handler, gets no answer from it." + instead);
+                $"{member} only works in simulated code: a [Simulate], [On<T>], [View] or [Command] method, or a method one of those calls." + instead);
         }
     }
 }

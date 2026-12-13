@@ -40,8 +40,8 @@ namespace PurrNet.Simulation.Editor
             var root = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (root == null)
             {
-                Debug.LogWarning($"purr: can't read the objects of the model {path}, so what its instances add plays nothing in the match. " +
-                                 "Reimport it, or unpack its instances (Prefab > Unpack Completely)");
+                Debug.LogWarning($"purr: can't read the model {path}, so objects added to its instances are missing from the match. " +
+                                 "Reimport the model, or unpack its instances (Prefab > Unpack Completely).");
                 return false;
             }
             var text = new StringBuilder("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n");

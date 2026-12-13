@@ -27,7 +27,7 @@ namespace PurrNet.Simulation.Editor
         static readonly char[] invalidFileChars = System.IO.Path.GetInvalidFileNameChars();
 
         /// <summary>
-        /// Default server executable filename for a Unity project's product name (`<ProductName>-server[.exe]`).
+        /// The default file name of a project's server: <c>ProductName-server</c>, with <c>.exe</c> on Windows.
         /// </summary>
         public static string DefaultExecutableName(string productName, bool windows)
         {
@@ -56,8 +56,8 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// Normalizes a server output path (trims whitespace; appends `.exe` on Windows when missing).
-        /// Returns null when the path is empty or contains quotes/newlines.
+        /// Trims a server output path and adds <c>.exe</c> on Windows. Returns null if it is empty or has quotes or
+        /// newlines.
         /// </summary>
         public static string NormalizeOutputPath(string outputPath, bool windows)
         {
@@ -68,11 +68,8 @@ namespace PurrNet.Simulation.Editor
             return trimmed;
         }
 
-        /// <summary>
-        /// Builds the `purr` command line for a Unity dedicated server (`purr build Assets --assets Assets --server
-        /// --embedded-clients [--release] -o "&lt;outputPath&gt;"`). Note: `purr build` does not take `--batch`.
-        /// </summary>
-        public static string BuildArguments(string outputPath, bool release = true)
+        /// <summary>The <c>purr build</c> arguments for a dedicated server.</summary>
+        public static string BuildArguments(string outputPath, bool release = true, bool linux = false)
         {
             if (string.IsNullOrWhiteSpace(outputPath))
                 throw new ArgumentException("Output path must not be empty.", nameof(outputPath));
@@ -81,16 +78,18 @@ namespace PurrNet.Simulation.Editor
                 throw new ArgumentException("Output path must not contain quotes or line breaks.", nameof(outputPath));
             return "build Assets --assets Assets --server --embedded-clients"
                 + (release ? " --release" : "")
+                + (linux ? " --linux" : "")
                 + $" -o \"{trimmed}\"";
         }
 
         /// <summary>
-        /// Parses `-purr-server-out &lt;path&gt;` and optional `-purr-server-debug` from Unity batch command-line arguments.
+        /// Reads <c>-purr-server-out &lt;path&gt;</c>, <c>-purr-server-debug</c> and <c>-purr-server-linux</c> from Unity's command line.
         /// </summary>
-        public static bool TryParseBatchArguments(string[] args, out string outputPath, out bool release, out string error)
+        public static bool TryParseBatchArguments(string[] args, out string outputPath, out bool release, out bool linux, out string error)
         {
             outputPath = null;
             release = true;
+            linux = false;
             error = null;
             if (args != null)
             {
@@ -101,7 +100,7 @@ namespace PurrNet.Simulation.Editor
                     {
                         if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("-", StringComparison.Ordinal))
                         {
-                            error = "Purr: -purr-server-out requires an output executable path (for example `-purr-server-out Builds/MyGame-server`).";
+                            error = "Purr: -purr-server-out needs the output path (for example `-purr-server-out Builds/MyGame-server`).";
                             return false;
                         }
                         outputPath = args[++i].Trim();
@@ -110,11 +109,15 @@ namespace PurrNet.Simulation.Editor
                     {
                         release = false;
                     }
+                    else if (string.Equals(arg, "-purr-server-linux", StringComparison.OrdinalIgnoreCase))
+                    {
+                        linux = true;
+                    }
                 }
             }
             if (string.IsNullOrWhiteSpace(outputPath))
             {
-                error = "Purr: pass `-purr-server-out <path>` with `-executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch` (and optionally `-purr-server-debug` for a debug server that matches Editor Play).";
+                error = "Purr: add `-purr-server-out <path>` to `-executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch`. Add `-purr-server-linux` for a Linux server, and `-purr-server-debug` for a server that editor Play can join.";
                 return false;
             }
             return true;
@@ -158,26 +161,33 @@ namespace PurrNet.Simulation.Editor
             PurrServerBuildWindow.Open();
         }
 
-        /// <summary>
-        /// Builds a release headless dedicated server at <paramref name="outputPath"/> (matches built players).
-        /// </summary>
+        /// <summary>Builds a release dedicated server at <paramref name="outputPath"/>, for built players.</summary>
         public static bool Build(string outputPath, out string error)
         {
             return Build(outputPath, true, out error);
         }
 
         /// <summary>
-        /// Builds a headless dedicated server at <paramref name="outputPath"/>.
-        /// Set <paramref name="release"/> to true for built players (`--release`, default) or false for Editor Play (`DEBUG`).
+        /// Builds a dedicated server at <paramref name="outputPath"/>. Use a release server for built players, and a
+        /// debug one for players in the Editor.
         /// </summary>
         public static bool Build(string outputPath, bool release, out string error)
         {
+            return Build(outputPath, release, false, out error);
+        }
+
+        /// <summary>
+        /// Builds a dedicated server at <paramref name="outputPath"/>. Set <paramref name="linux"/> to build it for
+        /// x64 Linux instead of this machine's system.
+        /// </summary>
+        public static bool Build(string outputPath, bool release, bool linux, out string error)
+        {
             error = null;
-            var windows = Application.platform == RuntimePlatform.WindowsEditor;
+            var windows = !linux && Application.platform == RuntimePlatform.WindowsEditor;
             var normalized = NormalizeOutputPath(outputPath, windows);
             if (normalized == null)
             {
-                error = "Purr: choose a valid output path for the dedicated server executable.";
+                error = "Purr: set a valid output path for the dedicated server.";
                 LogFailure(error);
                 return false;
             }
@@ -186,7 +196,7 @@ namespace PurrNet.Simulation.Editor
 
             if (!PurrPlayerBuild.HasGame)
             {
-                error = "Purr: this project has no simulated classes or .purr files to build a dedicated server from.";
+                error = "Purr: this project has no simulated classes, so there is no dedicated server to build.";
                 LogFailure(error);
                 return false;
             }
@@ -208,7 +218,7 @@ namespace PurrNet.Simulation.Editor
             var parent = System.IO.Path.GetDirectoryName(fullOutput);
             if (!string.IsNullOrEmpty(parent)) System.IO.Directory.CreateDirectory(parent);
 
-            var arguments = BuildArguments(fullOutput, release);
+            var arguments = BuildArguments(fullOutput, release, linux);
             var start = new ProcessStartInfo
             {
                 FileName = purr,
@@ -250,7 +260,7 @@ namespace PurrNet.Simulation.Editor
             }
             catch (Exception e)
             {
-                error = $"Purr: can't start {purr} ({where}), so no dedicated server was built: {e.Message}";
+                error = $"Purr: can't start {purr} ({where}) to build the dedicated server: {e.Message}";
                 LogFailure(error);
                 return false;
             }
@@ -298,7 +308,7 @@ namespace PurrNet.Simulation.Editor
             if (!ended)
             {
                 var tail = snapshot.Count > 0 ? "\n" + string.Join("\n", snapshot) : "";
-                error = $"Purr: purr took longer than {LimitSeconds} seconds to build the dedicated server and was ended. Run `purr {arguments}` in the project's folder to see what it waits for.{tail}";
+                error = $"Purr: the dedicated server build was stopped after {LimitSeconds} seconds. Run `purr {arguments}` in the project folder to see where it hangs.{tail}";
                 LogFailure(error);
                 return false;
             }
@@ -306,15 +316,36 @@ namespace PurrNet.Simulation.Editor
             var reportedError = ReportMessages(snapshot, exitCode);
             if (exitCode != 0)
             {
-                error = reportedError ?? $"Purr: dedicated server build failed with exit code {exitCode}.";
+                error = reportedError ?? $"Purr: the dedicated server build failed with exit code {exitCode}.";
                 return false;
             }
 
             if (!System.IO.File.Exists(fullOutput))
             {
-                error = $"Purr: dedicated server build finished, but no executable was written at {fullOutput}.";
+                error = $"Purr: the dedicated server build finished, but {fullOutput} is missing.";
                 LogFailure(error);
                 return false;
+            }
+
+            var said = new List<string>();
+            if (!Application.isBatchMode) EditorUtility.DisplayProgressBar("PurrNet Simulation: building dedicated server", "Adding the game's authenticator", 1f);
+            try
+            {
+                if (!PurrAuthenticatorBuild.Publish(fullOutput, release, linux ? purr : null, said))
+                {
+                    error = ReportMessages(said, 1);
+                    return false;
+                }
+            }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+            {
+                error = $"Purr: can't copy the game's authenticator next to {fullOutput}: {e.Message}. Stop any server running from there and build again.";
+                LogFailure(error);
+                return false;
+            }
+            finally
+            {
+                if (!Application.isBatchMode) EditorUtility.ClearProgressBar();
             }
 
             if (!Application.isBatchMode)
@@ -325,19 +356,18 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// For headless CI / batch runs:
-        /// `-executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch -purr-server-out &lt;path&gt; [-purr-server-debug]`.
-        /// Exits with code 1 on failure.
+        /// Builds a dedicated server in batch mode: <c>-executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch
+        /// -purr-server-out &lt;path&gt; [-purr-server-linux] [-purr-server-debug]</c>. Exits with code 1 if it fails.
         /// </summary>
         public static void Batch()
         {
-            if (!TryParseBatchArguments(Environment.GetCommandLineArgs(), out var outputPath, out var release, out var parseError))
+            if (!TryParseBatchArguments(Environment.GetCommandLineArgs(), out var outputPath, out var release, out var linux, out var parseError))
             {
                 LogFailure(parseError);
                 if (Application.isBatchMode) EditorApplication.Exit(1);
                 throw new InvalidOperationException(parseError);
             }
-            if (!Build(outputPath, release, out var buildError))
+            if (!Build(outputPath, release, linux, out var buildError))
             {
                 if (Application.isBatchMode) EditorApplication.Exit(1);
                 throw new InvalidOperationException(buildError ?? "Dedicated server build failed.");
@@ -375,8 +405,8 @@ namespace PurrNet.Simulation.Editor
             }
             if (exitCode != 0 && errors.Count == 0)
             {
-                var fallback = $"purr: error: the dedicated server build ended with {exitCode}"
-                    + (lines.Count > 0 ? ", having said:\n" + string.Join("\n", lines) : " and said nothing");
+                var fallback = $"purr: error: the dedicated server build exited with {exitCode}"
+                    + (lines.Count > 0 ? ":\n" + string.Join("\n", lines) : " and no output");
                 errors.Add(fallback);
                 worth.Add(fallback);
             }
@@ -399,27 +429,35 @@ namespace PurrNet.Simulation.Editor
         {
             const string OutputKey = "PurrNet.Simulation.ServerBuild.Output";
             const string ReleaseKey = "PurrNet.Simulation.ServerBuild.Release";
-            static readonly string[] targetLabels = { "Built players (release)", "The editor's Play (debug)" };
+            const string LinuxKey = "PurrNet.Simulation.ServerBuild.Linux";
+            static readonly string[] targetLabels = { "Built players (release)", "Editor Play (debug)" };
+
+            static readonly string[] systemLabels = { "This machine's system", "Linux (x64)" };
 
             string outputPath;
             bool release;
+            bool linux;
             string lastError;
 
             internal static void Open()
             {
-                var window = GetWindow<PurrServerBuildWindow>(true, "Build Dedicated Server", true);
-                window.minSize = new Vector2(480f, 165f);
-                window.maxSize = new Vector2(720f, 220f);
-                window.ShowUtility();
+                var window = GetWindow<PurrServerBuildWindow>();
+                window.minSize = new Vector2(480f, 190f);
+                window.maxSize = new Vector2(720f, 245f);
+                window.Show();
             }
+
+            // Whether the server's file is a Windows program's
+            bool Windows => !linux && Application.platform == RuntimePlatform.WindowsEditor;
 
             void OnEnable()
             {
-                var windows = Application.platform == RuntimePlatform.WindowsEditor;
+                titleContent = PurrWindowIcons.Title<PurrServerBuildWindow>("Dedicated Server", "Build a dedicated server for this machine or Linux");
+                linux = SessionState.GetBool(LinuxKey, false);
                 var defaultPath = System.IO.Path.Combine(
                     PurrSettings.ProjectFolder,
                     "Builds",
-                    DefaultExecutableName(Application.productName, windows));
+                    DefaultExecutableName(Application.productName, Windows));
                 outputPath = SessionState.GetString(OutputKey, defaultPath);
                 release = SessionState.GetBool(ReleaseKey, true);
                 lastError = null;
@@ -430,7 +468,7 @@ namespace PurrNet.Simulation.Editor
                 EditorGUILayout.Space(6f);
 
                 EditorGUILayout.BeginHorizontal();
-                var nextPath = EditorGUILayout.TextField(new GUIContent("Output", "Where the dedicated server executable is written."), outputPath);
+                var nextPath = EditorGUILayout.TextField(new GUIContent("Output", "Where the server executable is written."), outputPath);
                 if (nextPath != outputPath)
                 {
                     outputPath = nextPath;
@@ -438,12 +476,11 @@ namespace PurrNet.Simulation.Editor
                 }
                 if (GUILayout.Button("Browse...", GUILayout.Width(80f)))
                 {
-                    var windows = Application.platform == RuntimePlatform.WindowsEditor;
                     var dir = !string.IsNullOrEmpty(outputPath) ? System.IO.Path.GetDirectoryName(outputPath) : PurrSettings.ProjectFolder;
                     var name = !string.IsNullOrEmpty(outputPath)
                         ? System.IO.Path.GetFileName(outputPath)
-                        : DefaultExecutableName(Application.productName, windows);
-                    var picked = EditorUtility.SaveFilePanel("Build Dedicated Server", dir ?? PurrSettings.ProjectFolder, name, windows ? "exe" : "");
+                        : DefaultExecutableName(Application.productName, Windows);
+                    var picked = EditorUtility.SaveFilePanel("Build Dedicated Server", dir ?? PurrSettings.ProjectFolder, name, Windows ? "exe" : "");
                     if (!string.IsNullOrEmpty(picked))
                     {
                         outputPath = picked;
@@ -452,8 +489,25 @@ namespace PurrNet.Simulation.Editor
                 }
                 EditorGUILayout.EndHorizontal();
 
+                if (Application.platform != RuntimePlatform.LinuxEditor)
+                {
+                    var system = EditorGUILayout.Popup(
+                        new GUIContent("Runs on", "The system the server runs on."),
+                        linux ? 1 : 0,
+                        systemLabels);
+                    if ((system == 1) != linux)
+                    {
+                        linux = system == 1;
+                        SessionState.SetBool(LinuxKey, linux);
+                        // A Windows program's name, and not a Linux one's, ends in .exe
+                        var windows = Application.platform == RuntimePlatform.WindowsEditor;
+                        if (windows && linux && outputPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) outputPath = outputPath.Substring(0, outputPath.Length - 4);
+                        outputPath = NormalizeOutputPath(outputPath, Windows) ?? outputPath;
+                        SessionState.SetString(OutputKey, outputPath);
+                    }
+                }
                 var selected = EditorGUILayout.Popup(
-                    new GUIContent("Joined by", "A server is joined only by clients built the same way: built players (--release) or Editor Play (DEBUG)."),
+                    new GUIContent("Joined by", "Only clients built the same way can join: built players or editor Play."),
                     release ? 0 : 1,
                     targetLabels);
                 if ((selected == 0) != release)
@@ -463,8 +517,8 @@ namespace PurrNet.Simulation.Editor
                 }
 
                 EditorGUILayout.HelpBox(
-                    "Builds a standalone headless native server for this machine's OS (no Unity needed). " +
-                    "Clients must match the selected mode (release player vs debug Editor Play).",
+                    "Builds a headless server. It runs without Unity." +
+                    (linux ? " It needs glibc 2.31 or newer (Ubuntu 20.04, Debian 11). After copying it to the server, run chmod +x on it." : ""),
                     MessageType.None);
 
                 if (!string.IsNullOrEmpty(lastError))
@@ -481,7 +535,7 @@ namespace PurrNet.Simulation.Editor
                     if (GUILayout.Button("Build", GUILayout.Width(90f)))
                     {
                         lastError = null;
-                        if (Build(outputPath, release, out var error))
+                        if (Build(outputPath, release, linux, out var error))
                         {
                             Close();
                             GUIUtility.ExitGUI();

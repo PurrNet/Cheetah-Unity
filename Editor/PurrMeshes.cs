@@ -152,8 +152,8 @@ namespace PurrNet.Simulation.Editor
             var mesh = Find(path, id, isBuiltin);
             if (mesh == null)
             {
-                Cant($"the mesh {id} of {path}", "the editor finds no mesh of that ID there",
-                    kept ? "Give the MeshCollider its mesh again, and save the prefab" : "Give the MeshCollider the model's mesh again");
+                Cant($"the mesh {id} of {path}", "the mesh isn't there anymore",
+                    kept ? "Set the MeshCollider's mesh again and save the prefab." : "Set the MeshCollider's mesh again.");
                 return false;
             }
             return TryWrite(mesh, path, file, from);
@@ -169,7 +169,7 @@ namespace PurrNet.Simulation.Editor
             catch (Exception e)
             {
                 Cant($"the mesh {mesh.name} of {path}", e.Message,
-                    mesh.isReadable ? "Look at what the message says" : "Turn on Read/Write in its model's import settings");
+                    mesh.isReadable ? "Fix the reported problem and save." : "Turn on Read/Write in the model's import settings.");
                 return false;
             }
             return true;
@@ -297,7 +297,7 @@ namespace PurrNet.Simulation.Editor
         internal static void Cant(string what, string why, string fix, string colliders = "MeshColliders")
         {
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                $"purr: can't export {what} for the simulation ({why}), so its {colliders} have no shape there. {fix}");
+                $"purr: can't export {what} ({why}). Its {colliders} won't collide in the match. {fix}");
         }
 
         // A TerrainData of the list, as ExportOne a mesh. A project with no Terrain module has no TerrainCollider either
@@ -319,8 +319,8 @@ namespace PurrNet.Simulation.Editor
             }
             if (data == null)
             {
-                Cant($"the TerrainData {id} of {path}", "the editor finds no TerrainData of that ID there",
-                    "Give the TerrainCollider its terrain's Terrain Data again", "TerrainColliders");
+                Cant($"the TerrainData {id} of {path}", "the TerrainData isn't there anymore",
+                    "Set the TerrainCollider's Terrain Data again.", "TerrainColliders");
                 return false;
             }
             try
@@ -329,7 +329,7 @@ namespace PurrNet.Simulation.Editor
             }
             catch (Exception e)
             {
-                Cant($"the terrain {data.name} of {path}", e.Message, "Look at what the message says", "TerrainColliders");
+                Cant($"the terrain {data.name} of {path}", e.Message, "Fix the reported problem and save.", "TerrainColliders");
                 return false;
             }
             return true;

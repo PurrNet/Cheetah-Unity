@@ -19,8 +19,18 @@ Its Mesh Filter and Mesh Renderer have no marks. A Mesh Collider with no mesh ge
   unmarked Transform.
 - A Unity `Rigidbody` keeps its colliders in Unity's physics, including those on children. The same applies
   to physics under `UnityOnlyPhysics`.
-- When you press Play, the Inspector keeps the scene's marks until the first simulation frame.
-  Open **Window > PurrNet Simulation > World** to inspect or edit the selected entity's fields.
+- The marks are the same in Edit mode and in Play.
+
+## Values in Play
+
+In Play, the Inspector shows the match's current values in your simulated scripts' fields and in a `PurrRigidbody` or
+`PurrRigidbody2D`, whether or not your own code reads them. Change one there and the match goes on with it. A body's
+**Info** shows its speeds and whether it sleeps.
+
+A component is gray where a change wouldn't reach the match:
+
+- Your scripts and bodies, while another machine runs the match or a recording is showing.
+- Colliders, joints and animators, always. They show what the game was built with. Change them outside Play.
 
 In Edit mode the Hierarchy has a separate dot beside each object that becomes an entity. Blue means the
 object participates and amber means something was left out. Hover for details.

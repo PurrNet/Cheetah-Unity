@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace Arena
 {
-    // A player's body. Every machine runs the same ticks of it; the keys it reads are those of the player who owns it,
-    // which the Spawner gave it. Hit three times, it scores a point for the shooter and starts again at its spawn point.
+    // A player's body. It runs on every machine with the keys of the player who owns it.
+    // After three hits it gives the shooter a point and goes back to its spawn point.
     public class Player : SimulatedIdentity
     {
         public float speed = 6;
@@ -13,7 +13,7 @@ namespace Arena
         public int maxHealth = 3;
         public Projectile projectilePrefab;
 
-        // The match's state: what every machine agrees on, rolled back and played again when a late input arrives
+        // The match's state: the same on every machine, and corrected when a prediction was wrong
         public int health = 3;
         public int score;
         public int color; // which of PlayerLook's colors, given by the Spawner in the order players joined
@@ -32,7 +32,7 @@ namespace Arena
             spawnPoint = transform.position; // where the Spawner made it, or where it stands in the scene
         }
 
-        // Once a tick, only for the body of a player who is in the match, with that player's keys
+        // Runs every tick for bodies that have an owner, with that player's keys
         [Simulate, With(typeof(Owner))]
         void Control()
         {
@@ -54,7 +54,7 @@ namespace Arena
             }
         }
 
-        // Called by the projectile that hit this body, inside its tick
+        // Called by the projectile that hit this body, in the same tick
         public void TakeHit(Player shooter)
         {
             health -= 1;
@@ -62,7 +62,7 @@ namespace Arena
             if (health == 0 && shooter != null) shooter.score += 1;
         }
 
-        // Once a tick, for every body, owned or not
+        // Runs every tick for every body, with or without an owner
         [Simulate]
         void Recover()
         {

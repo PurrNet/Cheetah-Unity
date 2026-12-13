@@ -12,8 +12,9 @@ using Id = System.Int32;
 
 namespace PurrNet.Simulation.Editor
 {
-    // A component's own title bar in Edit and Play, and a dot in the Hierarchy in Edit. The GUI only asks for
-    // cached hints. Work out missing ones between frames, never by reading a world inspection packet.
+    // A component's own title bar, the same in Edit and Play, and a dot in the Hierarchy in Edit. The Hierarchy only
+    // asks for cached hints, worked out between frames. An inspected object's is worked out as its header is first
+    // drawn, so its marks never appear a moment after it.
     [InitializeOnLoad]
     static class PurrObjectHintsGUI
     {
@@ -25,10 +26,11 @@ namespace PurrNet.Simulation.Editor
         static UnityEditor.Editor shownIn;
         static GUIStyle badgeStyle;
         static bool triedHeader;
+        static bool loaded;
         static bool dirty = true;
-        static bool hadMatch;
-        static readonly GUIContent Included = new GUIContent("S", "Included in PurrNet simulation");
-        static readonly GUIContent SkippedContent = new GUIContent("S", "Not included in PurrNet simulation");
+        static int forgotten; // How many times: an inspected object's hint older than the last is worked out again as it's drawn
+        static readonly GUIContent Included = new GUIContent("S", "Included in the simulation");
+        static readonly GUIContent SkippedContent = new GUIContent("S", "Not included in the simulation");
 
         static PurrObjectHintsGUI()
         {
@@ -42,20 +44,21 @@ namespace PurrNet.Simulation.Editor
             EditorApplication.update += Update;
             EditorApplication.hierarchyChanged += Forget;
             Undo.undoRedoPerformed += Forget;
-            EditorApplication.playModeStateChanged += _ =>
-            {
-                wanted.Clear();
-                Forget();
-            };
+            EditorApplication.playModeStateChanged += _ => Forget();
             ObjectChangeEvents.changesPublished += ObjectsChanged;
             EditorApplication.delayCall += () =>
             {
-                if (On) PurrObjectHints.Load();
+                if (On) Load();
             };
         }
 
+        static void Load()
+        {
+            loaded = true;
+            PurrObjectHints.Load();
+        }
+
         static bool On => PurrSettings.instance.hintInInspector || PurrSettings.instance.hintInHierarchy;
-        static bool InMatch => PurrRunner.Current is { Running: true } runner && runner.Packet.InMatch;
 
         // A moving Transform doesn't change which components participate. Structural changes still matter in Play.
         static void ObjectsChanged(ref ObjectChangeEventStream changes)
@@ -72,6 +75,7 @@ namespace PurrNet.Simulation.Editor
         internal static void Forget()
         {
             dirty = true;
+            forgotten++;
         }
 
         /// <summary>Draws the windows the hints show in again: a switch was turned.</summary>
@@ -86,14 +90,6 @@ namespace PurrNet.Simulation.Editor
         static void Update()
         {
             if (!On || (Application.isPlaying && !PurrSettings.instance.hintInInspector)) return;
-            // The first packet can add a PurrEntity to an object whose headers were already visible.
-            var live = Application.isPlaying && InMatch;
-            if (live != hadMatch)
-            {
-                hadMatch = live;
-                dirty = true;
-            }
-            if (!triedHeader && HeaderItems != null && shownIn != null && InstallHeaderItem()) shownIn.Repaint();
             // What purr answered in the background, and a record a build wrote, looked at once a second
             var changed = PurrObjectHints.Poll();
             if (EditorApplication.timeSinceStartup - lookedAt > 1)
@@ -144,10 +140,9 @@ namespace PurrNet.Simulation.Editor
         internal static PurrObjectHint Made(GameObject go)
         {
             var hint = PurrObjectHints.Of(go);
+            hint.madeAt = forgotten;
             if (!hint.shown) return hint;
-            hint.playing = Application.IsPlaying(go);
-            if (hint.playing) hint.view = go.GetComponent<PurrEntity>();
-            else hint.markContent = new GUIContent("", hint.tooltip);
+            if (!Application.IsPlaying(go)) hint.markContent = new GUIContent("", hint.tooltip);
             return hint;
         }
 
@@ -157,6 +152,15 @@ namespace PurrNet.Simulation.Editor
             if (worked.TryGetValue(id, out var hint)) return hint;
             wanted.Add(id);
             return null;
+        }
+
+        // ...or worked out now, for the object an Inspector draws: the first time, and after a change
+        internal static PurrObjectHint Inspected(GameObject go)
+        {
+            var id = IdOf(go);
+            if (worked.TryGetValue(id, out var hint) && hint.madeAt == forgotten) return hint;
+            if (!loaded) Load();
+            return worked[id] = Made(go);
         }
 
         static Color Amber => EditorGUIUtility.isProSkin ? new Color(1f, 0.71f, 0.28f) : new Color(0.72f, 0.42f, 0f);
@@ -170,23 +174,56 @@ namespace PurrNet.Simulation.Editor
         {
             if (!PurrSettings.instance.hintInInspector || !(editor.target is GameObject go)) return;
             shownIn = editor;
-            if (!triedHeader && HeaderItems != null) InstallHeaderItem();
-            Find(IdOf(go));
+            if (!triedHeader) InstallHeaderItem(go);
+            Inspected(go);
         }
 
         static readonly FieldInfo HeaderItems = typeof(EditorGUIUtility).GetField("s_EditorHeaderItemsMethods", BindingFlags.Static | BindingFlags.NonPublic);
 
-        static bool InstallHeaderItem()
+        static readonly MethodInfo DrawHeaderItems = typeof(EditorGUIUtility).GetMethod("DrawEditorHeaderItems", BindingFlags.Static | BindingFlags.NonPublic,
+            null, new[] { typeof(Rect), typeof(Object[]), typeof(float) }, null);
+
+        // Unity makes the list as the first component's title bar is drawn after each domain reload, which entering Play
+        // is. Have it made as the object's header is laid out, before any component's, so no title bar is drawn
+        // without the mark. With that call gone from a later Unity, the mark comes with the second drawing.
+        internal static bool InstallHeaderItem(GameObject go)
         {
+            if (HeaderItems == null) return false;
+            if (HeaderItems.GetValue(null) == null)
+            {
+                if (DrawHeaderItems == null || Event.current?.type != EventType.Layout) return false;
+                try
+                {
+                    DrawHeaderItems.Invoke(null, new object[] { new Rect(), new Object[] { go.transform }, 0f });
+                }
+                catch (TargetInvocationException)
+                {
+                    // An item's own, with the list made by then: the title bar that draws it reports it
+                }
+            }
             if (!(HeaderItems.GetValue(null) is IList items)) return false;
             triedHeader = true;
             var types = HeaderItems.FieldType.GetGenericArguments();
             if (types.Length != 1 || !typeof(System.MulticastDelegate).IsAssignableFrom(types[0]) || items.IsReadOnly || items.IsFixedSize) return false;
-            var method = typeof(PurrObjectHintsGUI).GetMethod(nameof(ComponentHeader), BindingFlags.Static | BindingFlags.NonPublic);
-            var draw = System.Delegate.CreateDelegate(types[0], method, false);
+            var draw = System.Delegate.CreateDelegate(types[0], Mark, false);
             if (draw == null) return false;
             if (!items.Contains(draw)) items.Insert(0, draw);
             return true;
+        }
+
+        static readonly MethodInfo Mark = typeof(PurrObjectHintsGUI).GetMethod(nameof(ComponentHeader), BindingFlags.Static | BindingFlags.NonPublic);
+
+        // How many times the mark is among Unity's title bar items, and how many others are (the tests)
+        internal static int Installed(out int others)
+        {
+            var marks = others = 0;
+            if (!(HeaderItems?.GetValue(null) is IList items)) return 0;
+            foreach (System.Delegate item in items)
+            {
+                if (item.Method == Mark) marks++;
+                else others++;
+            }
+            return marks;
         }
 
         internal static PurrHintRow Badge(PurrObjectHint hint, Component component)
@@ -202,12 +239,9 @@ namespace PurrNet.Simulation.Editor
                     if (row.word == PurrHintWord.NotTaken || !hint.badges.ContainsKey(row.source)) hint.badges[row.source] = row;
                 }
             }
-            if (!hint.badges.TryGetValue(component, out var found)) return null;
-            if (!hint.playing || found.word == PurrHintWord.NotTaken) return found;
-            // Until the first match frame, the authored component is still our best source.
-            if (hint.view == null || !hint.view.Showing) return InMatch ? null : found;
-            if (component is Transform && !hint.view.PlacedRow) return null;
-            return found;
+            // What the component is to the simulation, and not whether a match shows it this moment: a mark that went
+            // while Play starts, stops or waits for a match would only distract
+            return hint.badges.TryGetValue(component, out var found) ? found : null;
         }
 
         internal static GUIContent BadgeContent(PurrHintRow row) => row.word == PurrHintWord.NotTaken ? SkippedContent : Included;
@@ -224,7 +258,7 @@ namespace PurrNet.Simulation.Editor
         static bool ComponentHeader(Rect rect, Object[] targets)
         {
             if (!PurrSettings.instance.hintInInspector || targets.Length != 1 || !(targets[0] is Component component) || component == null) return false;
-            var row = Badge(Find(IdOf(component.gameObject)), component);
+            var row = Badge(Inspected(component.gameObject), component);
             if (row == null) return false;
             if (Event.current.type != EventType.Repaint) return true;
             badgeStyle ??= new GUIStyle(EditorStyles.miniBoldLabel)

@@ -26,7 +26,7 @@ namespace PurrNet.Simulation.Editor
                 var from = Path.Combine(built, abi);
                 if (!File.Exists(Path.Combine(from, PurrLibrary.AndroidLibrary)))
                 {
-                    throw new BuildFailedException($"Purr: purr built no {PurrLibrary.AndroidLibrary} for {abi} in {from}, so the player would start with no game: the Console says what purr said as this build began.");
+                    throw new BuildFailedException($"Purr: {PurrLibrary.AndroidLibrary} for {abi} is missing from {from}. Fix the purr errors in the Console and build again.");
                 }
                 var into = Path.Combine(path, "src", "main", "jniLibs", abi);
                 Directory.CreateDirectory(into);
@@ -35,7 +35,7 @@ namespace PurrNet.Simulation.Editor
             }
             if (placed == 0)
             {
-                throw new BuildFailedException("Purr: the player is for none of the CPUs purr builds Android games for (ARM64, x86-64): in Player Settings > Other Settings > Target Architectures, turn ARM64 on, with the IL2CPP scripting backend.");
+                throw new BuildFailedException("Purr: no supported CPU is selected. Turn ARM64 on in Player Settings > Other Settings > Target Architectures, with the IL2CPP scripting backend.");
             }
             Internet(Path.Combine(path, "src", "main", "AndroidManifest.xml"));
         }

@@ -76,7 +76,7 @@ namespace PurrNet.Simulation.Editor
                 if (!SessionState.GetBool(WarnedKey, false))
                 {
                     SessionState.SetBool(WarnedKey, true);
-                    Debug.LogWarning($"Purr: {AssetPath} can't be written, so a pad's sticks, triggers and d-pad read as 0 where the project reads input with the Input Manager alone: make the file writable (check it out in version control), and the editor adds the {missing.Count} entries the simulation reads them by as Play starts", manager.targetObject);
+                    Debug.LogWarning($"Purr: {AssetPath} can't be written, so gamepad sticks, triggers and the d-pad read as 0. Make the file writable (check it out in version control) and press Play again to add the {missing.Count} missing entries.", manager.targetObject);
                 }
                 return 0;
             }
@@ -133,7 +133,7 @@ namespace PurrNet.Simulation.Editor
         static SerializedProperty Field(SerializedProperty entry, string name)
         {
             var field = entry.FindPropertyRelative(name);
-            if (field == null) throw new InvalidOperationException($"{AssetPath}'s entries have no {name} in this Unity: nothing was saved");
+            if (field == null) throw new InvalidOperationException($"{AssetPath}'s entries have no {name} in this Unity version. Nothing was saved");
             return field;
         }
 

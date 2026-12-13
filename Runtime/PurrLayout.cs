@@ -50,7 +50,7 @@ namespace PurrNet.Simulation.Unity
                 if (purr == null)
                 {
                     // A local field ([Local]) is the type's local part's, which the match's value hasn't
-                    if (!Local(field) || local) Say($"Purr: {path}.{field.Name} isn't a field of Purr's {laid.name}, so it reads as zero");
+                    if (!Local(field) || local) Say($"Purr: {path}.{field.Name} isn't a field of the running game's {laid.name}, so it reads as zero. Build the game again.");
                     same = false;
                     continue;
                 }
@@ -66,7 +66,7 @@ namespace PurrNet.Simulation.Unity
                     var made = held != null ? PurrHeld.Make(field.FieldType, purr.type, purr.element, schema, path + "." + field.Name) : null;
                     if (made == null)
                     {
-                        Say($"Purr: {path}.{field.Name} is a {field.FieldType.Name}, which isn't read from the match in Unity, so it reads as nothing");
+                        Say($"Purr: {path}.{field.Name} is a {field.FieldType.Name}, which can't be read from the match, so it stays empty.");
                     }
                     else
                     {
@@ -88,7 +88,7 @@ namespace PurrNet.Simulation.Unity
                 var size = UnsafeUtility.SizeOf(field.FieldType);
                 if (size != purr.size)
                 {
-                    Say($"Purr: {path}.{field.Name} is {size} bytes in C# and Purr's {purr.type} is {purr.size}, so it reads as zero");
+                    Say($"Purr: {path}.{field.Name} is {size} bytes in C# but {purr.size} in the game ({purr.type}), so it reads as zero.");
                     same = false;
                     continue;
                 }
@@ -767,18 +767,18 @@ namespace PurrNet.Simulation.Unity
         // Null once `value` is in `bytes` at `field`'s place; else what's wrong, said after the field's name
         internal static string Pack(byte[] bytes, PurrSchemaField field, object value, PurrCommandWriter writer)
         {
-            if (field.offset + field.size > bytes.Length) return "is past the command's value";
+            if (field.offset + field.size > bytes.Length) return "doesn't fit in the command";
             fixed (byte* start = bytes)
             {
                 var at = start + field.offset;
                 if (field.kind == "text")
                 {
-                    if (value != null && !(value is string)) return $"is text, and a {value.GetType().Name} was given";
+                    if (value != null && !(value is string)) return $"is text, but got a {value.GetType().Name}";
                     *(PurrText*)at = writer.Text((string)value);
                     return null;
                 }
-                if (field.kind == "list") return "is a list, which a command called from C# can't carry yet";
-                if (value == null) return "was given nothing";
+                if (field.kind == "list") return "is a list, which commands from C# can't send yet";
+                if (value == null) return "needs a value";
                 if (value is IConvertible number && !(value is string))
                 {
                     try
@@ -800,7 +800,7 @@ namespace PurrNet.Simulation.Unity
                         if (field.kind == "enum" && (field.size == 1 || field.size == 2))
                         {
                             var n = Convert.ToInt64(number);
-                            if (n < 0 || n >= 1L << (int)(field.size * 8)) return $"is a {field.type}, and {value} isn't one";
+                            if (n < 0 || n >= 1L << (int)(field.size * 8)) return $"is a {field.type}, but got {value}";
                             if (field.size == 1) *at = (byte)n;
                             else *(ushort*)at = (ushort)n;
                             return null;
@@ -808,20 +808,20 @@ namespace PurrNet.Simulation.Unity
                     }
                     catch (Exception e) when (e is InvalidCastException || e is OverflowException || e is FormatException)
                     {
-                        return $"is a {field.type}, and {value} isn't one";
+                        return $"is a {field.type}, but got {value}";
                     }
-                    return $"is a {field.type}, and a {value.GetType().Name} was given";
+                    return $"is a {field.type}, but got a {value.GetType().Name}";
                 }
                 // A player: PurrNet's, sent as its place in the match
                 if (value is PlayerID player)
                 {
-                    if (field.type != "PlayerID" || field.size != 4) return $"is a {field.type}, and a PlayerID was given";
+                    if (field.type != "PlayerID" || field.size != 4) return $"is a {field.type}, but got a PlayerID";
                     *(uint*)at = PurrRunner.PlaceAt(player);
                     return null;
                 }
                 // A struct laid out as Purr's is: vectors, colors, quaternions, an Entity
                 var size = System.Runtime.InteropServices.Marshal.SizeOf(value.GetType());
-                if (size != field.size) return $"is a {field.type} of {field.size} bytes, and a {value.GetType().Name} of {size} was given";
+                if (size != field.size) return $"is a {field.type} of {field.size} bytes, but got a {value.GetType().Name} of {size}";
                 System.Runtime.InteropServices.Marshal.StructureToPtr(value, (IntPtr)at, false);
                 return null;
             }

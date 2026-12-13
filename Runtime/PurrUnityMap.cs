@@ -103,7 +103,7 @@ namespace PurrNet.Simulation.Unity
                 var map = string.IsNullOrWhiteSpace(text) ? null : JsonUtility.FromJson<PurrUnityMap>(text);
                 if (map == null)
                 {
-                    why = "it has no text";
+                    why = "it's empty";
                     return null;
                 }
                 map.assets ??= Array.Empty<Asset>();

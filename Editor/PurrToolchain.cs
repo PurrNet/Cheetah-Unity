@@ -25,12 +25,12 @@ namespace PurrNet.Simulation.Editor
     public static class PurrToolchain
     {
         /// <summary>
-        /// Names where the archives are, in place of the package's own source: an address with `{version}` and
-        /// `{name}` in it, or one that `/v<version>/<name>` is added to.
+        /// Environment variable with the address purr is downloaded from. It can contain <c>{version}</c> and
+        /// <c>{name}</c>.
         /// </summary>
         public const string SourceVariable = "PURR_RELEASES";
 
-        /// <summary>Names the folder fetched purrs are kept in, in place of the user's own.</summary>
+        /// <summary>Environment variable with the folder downloaded purr versions are kept in.</summary>
         public const string FolderVariable = "PURR_TOOLCHAINS";
 
         [Serializable]
@@ -111,23 +111,19 @@ namespace PurrNet.Simulation.Editor
             };
         }
 
-        /// <summary>The purr this package was released with, or null where it names none (a checkout of the repository).</summary>
+        /// <summary>The purr version this package needs, or null in a checkout of the repository.</summary>
         public static string Version => archive != null || missing != null ? version : null;
 
-        /// <summary>Whether the project builds with the package's own purr: it names one, and the project no other.</summary>
+        /// <summary>Whether the project uses the package's own purr.</summary>
         public static bool Wanted => (archive != null || missing != null) && !PurrSettings.NamesOne;
 
-        /// <summary>Whether the package's own purr is being fetched now.</summary>
+        /// <summary>Whether purr is downloading now.</summary>
         public static bool Fetching => phase == (int)Phase.Fetching;
 
-        /// <summary>Whether the package's own purr is on this machine.</summary>
+        /// <summary>Whether the package's own purr is installed.</summary>
         public static bool Installed => archive != null && File.Exists(Command);
 
-        /// <summary>
-        /// Whether the package's own purr builds the game and is on its way: not on this machine yet, with no fetch
-        /// of it failed. The fetch is begun where none is going on, so whoever asks waits for it and has no error
-        /// to say: what is owed is built when it is here (Pump).
-        /// </summary>
+        /// <summary>Whether the package's purr is still on its way. Starts the download if needed.</summary>
         public static bool Coming()
         {
             if (!Wanted || archive == null || Installed || phase == (int)Phase.Failed) return false;
@@ -144,8 +140,8 @@ namespace PurrNet.Simulation.Editor
         static string Command => Path.Combine(folder, "bin", ExecutableName);
 
         /// <summary>
-        /// The package's own purr command, or null with `where` saying why it isn't here and what to do. Null with
-        /// a null `where` means the package names none, and the purr is looked for elsewhere.
+        /// The path of the package's purr command. If null, <paramref name="where"/> says why, or is null if the
+        /// package has none.
         /// </summary>
         public static string Find(out string where)
         {
@@ -163,23 +159,21 @@ namespace PurrNet.Simulation.Editor
             switch ((Phase)phase)
             {
                 case Phase.Fetching:
-                    where = $"purr {version}, which builds the game, is still being fetched ({Progressed()})" +
-                            (stoppedWaiting ? ", and you stopped Play's wait for it: press Play again, which waits for the rest" : ": the game is built once it is here");
+                    where = $"purr {version} is still downloading ({Progressed()})" +
+                            (stoppedWaiting ? ". Press Play again to wait for it." : ". The game builds once it's here.");
                     break;
                 case Phase.Failed:
                     where = failure;
                     break;
                 default:
-                    where = $"purr {version}, which builds the game, isn't on this machine yet ({folder}): the editor fetches it by itself, and Play and Build now (Project Settings > PurrNet Simulation) wait for it";
+                    where = $"purr {version} isn't on this machine yet ({folder}). The editor downloads it. Play and Build now wait for it.";
                     break;
             }
             return null;
         }
 
         /// <summary>
-        /// Waits for the package's own purr to be on this machine, fetching it where it isn't (again, where a fetch
-        /// failed), with a bar that says how far it is. True where the project has a purr to build with afterwards:
-        /// false says why in <see cref="Find"/>'s `where`.
+        /// Waits for the package's purr to download, showing a progress bar. Returns false if it fails.
         /// </summary>
         public static bool Wait()
         {
@@ -201,7 +195,7 @@ namespace PurrNet.Simulation.Editor
             var bar = !Application.isBatchMode;
             while (Fetching)
             {
-                if (bar && EditorUtility.DisplayCancelableProgressBar("PurrNet Simulation", $"Fetching purr {version}, which builds the game: {Progressed()}", Fraction()))
+                if (bar && EditorUtility.DisplayCancelableProgressBar("PurrNet Simulation", $"Downloading purr {version}: {Progressed()}", Fraction()))
                 {
                     stoppedWaiting = true;
                     break;
@@ -264,7 +258,7 @@ namespace PurrNet.Simulation.Editor
             var now = (Phase)phase;
             if (now == Phase.Fetching && !Application.isBatchMode)
             {
-                if (task < 0 || !Progress.Exists(task)) task = Progress.Start(TaskName, $"purr {version}, which builds the game");
+                if (task < 0 || !Progress.Exists(task)) task = Progress.Start(TaskName, $"purr {version}");
                 Progress.Report(task, Fraction(), Progressed());
             }
             if (now == shown) return;
@@ -328,7 +322,7 @@ namespace PurrNet.Simulation.Editor
                 }
                 catch (ArgumentException e)
                 {
-                    missing = $"The package's Release~/purr.json, which names the purr it is built with, can't be read ({e.Message}): install the package again, or name a purr in Project Settings > PurrNet Simulation";
+                    missing = $"The package's Release~/purr.json can't be read ({e.Message}). Reinstall the package, or set a purr in Project Settings > PurrNet Simulation.";
                     return;
                 }
             }
@@ -347,13 +341,13 @@ namespace PurrNet.Simulation.Editor
             }
             if (archive == null)
             {
-                missing = $"purr {version} wasn't released for this system ({host}), so the game isn't built: build purr from its repository and name it in Project Settings > PurrNet Simulation, or in the environment variable {PurrSettings.CommandVariable}";
+                missing = $"purr {version} isn't available for this system ({host}). Build purr from its repository and set it in Project Settings > PurrNet Simulation, or in the environment variable {PurrSettings.CommandVariable}.";
                 return;
             }
             var hash = (archive.sha256 ?? "").Trim().ToLowerInvariant();
             if (hash.Length != 64 || archive.bytes <= 0 || string.IsNullOrEmpty(archive.name) || archive.name.IndexOfAny(new[] { '/', '\\' }) >= 0)
             {
-                missing = $"The package's Release~/purr.json names an archive for {host} with no size, no SHA-256 or no plain file name: install the package again, or name a purr in Project Settings > PurrNet Simulation";
+                missing = $"The package's Release~/purr.json has an incomplete entry for {host}. Reinstall the package, or set a purr in Project Settings > PurrNet Simulation.";
                 archive = null;
                 return;
             }
@@ -399,7 +393,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         // What to do where the fetch can't be made to work: said after every failure
-        static string Otherwise => $"It is tried again when you press Play or Build now (Project Settings > PurrNet Simulation). To do without it: download {url}, unpack it as the folder {folder}, or name another purr in Project Settings > PurrNet Simulation";
+        static string Otherwise => $"Press Play or Build now to try again, unpack {url} into {folder} yourself, or set another purr in Project Settings > PurrNet Simulation.";
 
         // The fetch, on its own thread: nothing of Unity's is touched here
         static void Run()
@@ -411,13 +405,13 @@ namespace PurrNet.Simulation.Editor
             }
             catch (Failure e)
             {
-                failure = $"purr {version}, which builds the game, wasn't fetched: {e.Message}. {Otherwise}";
+                failure = $"purr {version} couldn't be downloaded: {e.Message}. {Otherwise}";
                 phase = (int)(stop ? Phase.Idle : Phase.Failed);
             }
             catch (Exception e)
             {
                 // Its files (a full disk, a folder it may not write) and anything unforeseen
-                failure = $"purr {version}, which builds the game, wasn't fetched into {folder}: {e.GetType().Name}: {e.Message}. {Otherwise}";
+                failure = $"purr {version} couldn't be downloaded into {folder}: {e.GetType().Name}: {e.Message}. {Otherwise}";
                 phase = (int)(stop ? Phase.Idle : Phase.Failed);
             }
         }
@@ -441,7 +435,7 @@ namespace PurrNet.Simulation.Editor
                     File.Delete(part);
                     if (whole == 1)
                     {
-                        throw new Failure($"{url} isn't the archive this version of the package names: its SHA-256 is {hash}, and the package names {archive.sha256}");
+                        throw new Failure($"{url} doesn't match this package version (SHA-256 {hash}, expected {archive.sha256})");
                     }
                     Interlocked.Exchange(ref got, 0);
                 }
@@ -450,7 +444,7 @@ namespace PurrNet.Simulation.Editor
                 if (!File.Exists(Path.Combine(unpacked, "bin", ExecutableName)))
                 {
                     Directory.Delete(unpacked, true);
-                    throw new Failure($"{url} has no bin/{ExecutableName} in it, so it isn't purr for this system");
+                    throw new Failure($"{url} has no bin/{ExecutableName}, so it isn't purr for this system");
                 }
                 Place();
                 File.Delete(part);
@@ -517,15 +511,15 @@ namespace PurrNet.Simulation.Editor
                 if (code == 416)
                 {
                     File.Delete(part); // What is kept isn't a start of the file there
-                    throw new Failure($"{url} has no byte {have}", true);
+                    throw new Failure($"{url} has fewer than {have} bytes", true);
                 }
-                if (code == 404) throw new Failure($"{url} isn't there (404): this version of the package names a purr that wasn't released, or its release was removed");
+                if (code == 404) throw new Failure($"{url} doesn't exist (404). This purr version wasn't released, or its release was removed");
                 if (code == 401 || code == 403) throw new Failure($"{url} was refused ({code})");
                 if (code == 408 || code == 429 || code >= 500) throw new Failure($"{url} answered {code}", true);
                 if (code != 200 && code != 206) throw new Failure($"{url} answered {code}");
                 // A server that sends the whole file again, whatever was asked, is taken from the start
                 var append = code == 206 && have > 0 && Starts(response.Headers["Content-Range"], have);
-                if (code == 206 && !append && have > 0) throw new Failure($"{url} answered with another part of the file than asked", true);
+                if (code == 206 && !append && have > 0) throw new Failure($"{url} returned the wrong part of the file", true);
                 if (!append) Interlocked.Exchange(ref got, 0);
                 try
                 {
@@ -539,7 +533,7 @@ namespace PurrNet.Simulation.Editor
                             if (stop) throw new Stopped();
                             var read = from.Read(buffer, 0, buffer.Length);
                             if (read <= 0) break;
-                            if (written + read > archive.bytes) throw new Failure($"{url} is longer than the {archive.bytes} bytes this version of the package names");
+                            if (written + read > archive.bytes) throw new Failure($"{url} is larger than the expected {archive.bytes} bytes");
                             to.Write(buffer, 0, read);
                             written += read;
                             Interlocked.Exchange(ref got, written);
@@ -550,13 +544,13 @@ namespace PurrNet.Simulation.Editor
                 catch (WebException e)
                 {
                     if (stop) throw new Stopped();
-                    throw new Failure($"{url} stopped answering: {e.Message}", true);
+                    throw new Failure($"{url} stopped responding: {e.Message}", true);
                 }
                 catch (IOException e) when (!(e is FileNotFoundException) && !(e is DirectoryNotFoundException) && e.GetType() != typeof(PathTooLongException))
                 {
                     if (stop) throw new Stopped();
                     // The connection's, or the disk's: the next ask says which, as a disk's stays
-                    throw new Failure($"{url} stopped answering, or {part} couldn't be written: {e.Message}", true);
+                    throw new Failure($"{url} stopped responding, or {part} couldn't be written: {e.Message}", true);
                 }
             }
         }
@@ -580,7 +574,7 @@ namespace PurrNet.Simulation.Editor
             {
                 if (at.Scheme != Uri.UriSchemeHttps && (secure || at.Scheme != Uri.UriSchemeHttp))
                 {
-                    throw new Failure($"{url} sends to {at.GetLeftPart(UriPartial.Authority)}, which isn't https");
+                    throw new Failure($"{url} redirects to {at.GetLeftPart(UriPartial.Authority)}, which isn't https");
                 }
                 var request = (HttpWebRequest)WebRequest.Create(at);
                 request.AllowAutoRedirect = false;
@@ -604,10 +598,10 @@ namespace PurrNet.Simulation.Editor
                 if (code < 300 || code >= 400 || code == 304) return response;
                 var to = response.Headers["Location"];
                 response.Close();
-                if (string.IsNullOrEmpty(to)) throw new Failure($"{url} sends elsewhere ({code}) without saying where");
+                if (string.IsNullOrEmpty(to)) throw new Failure($"{url} redirects ({code}) without an address");
                 at = new Uri(at, to);
             }
-            throw new Failure($"{url} sends from place to place without end");
+            throw new Failure($"{url} redirects too many times");
         }
 
         static string Sha256(string file)
@@ -639,7 +633,7 @@ namespace PurrNet.Simulation.Editor
                     var to = Path.GetFullPath(Path.Combine(unpacked, entry.FullName));
                     if (!to.StartsWith(root, StringComparison.Ordinal))
                     {
-                        throw new Failure($"{url} has a file that goes outside its folder ({entry.FullName})");
+                        throw new Failure($"{url} has a file outside its folder ({entry.FullName})");
                     }
                     if (entry.FullName.EndsWith("/", StringComparison.Ordinal) || entry.FullName.EndsWith("\\", StringComparison.Ordinal))
                     {
@@ -677,7 +671,7 @@ namespace PurrNet.Simulation.Editor
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    if (tries >= 40) throw new Failure($"it was fetched and unpacked, and {unpacked} couldn't be made {folder}: {e.Message}");
+                    if (tries >= 40) throw new Failure($"it was downloaded, but {unpacked} couldn't be renamed to {folder}: {e.Message}");
                     Thread.Sleep(250);
                 }
             }

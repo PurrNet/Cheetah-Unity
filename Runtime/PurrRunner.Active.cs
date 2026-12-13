@@ -142,11 +142,8 @@ namespace PurrNet.Simulation.Unity
             turnedSaid ??= new System.Collections.Generic.HashSet<string>();
             if (!turnedSaid.Add(shown.name)) return;
             global::UnityEngine.Debug.LogWarning(
-                $"Purr: {shown.name} was turned {(on ? "off" : "on")} outside the simulation (by a [View], a View(...) or plain C#), " +
-                $"and the runner turned it back {(on ? "on" : "off")}: it shows an entity, and the match decides whether an entity's " +
-                "object is active, the same on every machine. Turn it in the simulation's code (`gameObject.SetActive(false);` " +
-                "in a [Simulate], [On<T>] or [Command] method); for what only this machine shows, turn a child object that is not " +
-                "an entity", shown);
+                $"Purr: {shown.name} was turned {(on ? "off" : "on")} outside simulated code, so the match turned it back {(on ? "on" : "off")}. " +
+                "Call gameObject.SetActive in a [Simulate], [On<T>] or [Command] method. To hide it on this machine only, turn off a child object that isn't an entity.", shown);
         }
 
         // ---------------------------------------------------------------------------------------------------------------
@@ -199,12 +196,10 @@ namespace PurrNet.Simulation.Unity
         {
             partsSaid ??= new System.Collections.Generic.HashSet<global::UnityEngine.GameObject>();
             partsSaid.Add(turned);
-            var whose = collider.gameObject == turned ? "its " + kind : collider.gameObject.name + "'s " + kind + " under it";
+            var whose = collider.gameObject.name + "'s " + kind;
             global::UnityEngine.Debug.LogWarning(
-                $"Purr: the simulation turned {turned.name} off, and {whose} is in the body of {body.name}'s PurrRigidbody{(kind == "Collider2D" ? "2D" : "")} above it: " +
-                "the simulation keeps that collider in the body while the object is off, where it touches and weighs, and Unity " +
-                $"takes it out. Where it must stop touching, turn the collider off as well, in a class of that object's own " +
-                $"(`GetComponent<{kind}>().enabled = false;`), which leaves its mass in the body", turned);
+                $"Purr: {whose} stays part of {body.name}'s PurrRigidbody{(kind == "Collider2D" ? "2D" : "")} while {turned.name} is off, so it still collides. " +
+                $"To stop that, also turn the collider off in simulated code with `GetComponent<{kind}>().enabled = false;`.", turned);
         }
     }
 }

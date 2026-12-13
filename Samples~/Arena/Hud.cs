@@ -2,13 +2,13 @@ using PurrNet.Simulation.Unity;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-// The simulation's API has names Unity/System have too (Button, Debug, Time, Path, File, Directory): plain C# takes the ones it uses by alias
+// Unity has some of the same names as the simulation's API (like Button and Debug), so this file picks the ones it needs.
 using Session = PurrNet.Simulation.Session;
 
 namespace Arena
 {
-    // Plain C# on the scene's Canvas: the scores, this machine's health, and the menu that hosts or joins a match.
-    // It reads the match and asks the session for things; it never changes the match's state itself.
+    // Plain C# on the scene's Canvas: the scores, your health, and the menu to host or join a match.
+    // It only reads the match and never changes it.
     public class Hud : MonoBehaviour
     {
         public Text scores;
@@ -22,7 +22,7 @@ namespace Arena
         {
             host.onClick.AddListener(Host);
             join.onClick.AddListener(Join);
-            // A click reaches a button through an EventSystem, made here with the input module the project reads with
+            // Buttons need an EventSystem, with the input module this project uses
             if (EventSystem.current == null)
             {
                 var events = new GameObject("EventSystem", typeof(EventSystem));
@@ -41,10 +41,10 @@ namespace Arena
             join.onClick.RemoveListener(Join);
         }
 
-        // Others can join the match this machine plays: a room on PurrNet's relay, whose code the status line shows
+        // Lets others join this match with the code in the status line
         void Host() => Session.Open();
 
-        // Leaves this machine's own match for the one whose code was typed
+        // Leaves this match and joins the one with the typed code
         void Join()
         {
             var room = code.text.Trim();
@@ -76,7 +76,7 @@ namespace Arena
             case PurrSessionState.Connected when session.server != 0 && session.open != 0:
                 return runner.Room.Length > 0 ? "Hosting. Others join with: " + runner.Room : "Opening the match...";
             case PurrSessionState.Connected when session.server != 0:
-                return "Playing alone: Host to let others in.";
+                return "Playing alone. Host to let others in.";
             case PurrSessionState.Connected:
                 return "In the match " + runner.Room + ", " + session.pingMs + " ms.";
             default:

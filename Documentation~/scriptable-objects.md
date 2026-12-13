@@ -30,4 +30,4 @@ public class Forge : SimulatedIdentity
 
 - **Supported field types**: numeric primitives (`int`, `float`, `bool`, etc.), `string`, Unity vectors/quaternions/colors, enums, nested `[Serializable]` structs, arrays (`float[]`, `int[]`, etc.), and references to other `ScriptableObject` assets.
 - **Read-only in simulation**: simulated code reads asset fields; mutations to a `ScriptableObject` at runtime are not allowed inside simulated methods.
-- **Null checks**: you can check whether the asset reference itself is set (`if (spec == null) return;`), while array fields on a baked `ScriptableObject` are never null — read `spec.tierMultipliers.Length` directly instead of checking `spec.tierMultipliers != null`.
+- **Null checks**: you can check whether the asset reference itself is set (`if (spec == null) return;`), while array fields on a baked `ScriptableObject` are never null: read `spec.tierMultipliers.Length` directly instead of checking `spec.tierMultipliers != null`.

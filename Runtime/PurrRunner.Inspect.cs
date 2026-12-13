@@ -7,6 +7,50 @@ namespace PurrNet.Simulation.Unity
     // runs it, this machine's own at once.
     public sealed unsafe partial class PurrRunner
     {
+#if UNITY_EDITOR
+        // Has every field of the simulated classes on the object of a PurrEntity hold what the frame shows of them, read
+        // by plain C# or not: what the editor calls for the objects an Inspector shows (PurrIdentities.Inspect)
+        internal static Action<PurrEntity> Inspected;
+
+        // The simulated classes of a component, its own and those above it, with the schema's type of each and of its
+        // [Local] fields (-1 for none): null for one that isn't simulated
+        internal static Func<UnityEngine.Component, (Type type, int schema, int local)[]> InspectedClasses;
+
+        // A value of a C# type the editor's assembly doesn't name, as one it does: a PlayerID as its place (uint), an
+        // Entity as its PurrEntityId, a ScriptableObject as its row (int), null for one the game wasn't built with.
+        // Any other as it is.
+        internal static Func<Type, object, object> InspectedAs;
+
+        // The project's prefab the game names `name` (UnityEngine.Prefabs.Enemies.Wolf, for Assets/Enemies/Wolf.prefab),
+        // null for none of the build's, or where two would have the name
+        internal UnityEngine.GameObject PrefabNamed(string name)
+        {
+            const string space = "UnityEngine.Prefabs.", assets = "Assets/", prefab = ".prefab";
+            if (Map == null || name == null || !name.StartsWith(space, StringComparison.Ordinal)) return null;
+            var wanted = Letters(name.Substring(space.Length));
+            string found = null;
+            foreach (var asset in Map.assets)
+            {
+                if (asset.scene || !asset.path.StartsWith(assets, StringComparison.Ordinal) || !asset.path.EndsWith(prefab, StringComparison.Ordinal)) continue;
+                if (Letters(asset.path.Substring(assets.Length, asset.path.Length - assets.Length - prefab.Length)) != wanted) continue;
+                if (found != null) return null;
+                found = asset.guid;
+            }
+            return found != null ? PrefabOf(found) : null;
+        }
+
+        // A name's letters and digits alone: what a path and the game's name made of it both have
+        static string Letters(string name)
+        {
+            var kept = new System.Text.StringBuilder(name.Length);
+            foreach (var c in name)
+            {
+                if (char.IsLetterOrDigit(c)) kept.Append(c);
+            }
+            return kept.ToString();
+        }
+#endif
+
         PurrPacket inspected;
         int inspectedFrame = -1;
 

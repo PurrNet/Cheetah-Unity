@@ -77,7 +77,7 @@ namespace PurrNet.Simulation.Editor
                     }
                     catch (Exception e)
                     {
-                        PurrMeshes.Cant($"the meshes kept in {path}", e.Message, "Look at what the message says");
+                        PurrMeshes.Cant($"the meshes kept in {path}", e.Message, "Fix the reported problem and save.");
                         continue;
                     }
                 }

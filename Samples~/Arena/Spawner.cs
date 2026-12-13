@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Arena
 {
-    // In the arena's scene: a body for each player who joins the match, the host first, and none left behind
+    // Spawns a body for each player who joins and removes it when they leave
     public class Spawner : SimulatedIdentity
     {
         public Player playerPrefab;

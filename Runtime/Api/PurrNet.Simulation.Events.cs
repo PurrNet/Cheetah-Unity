@@ -19,34 +19,34 @@ using System.Runtime.CompilerServices;
 namespace PurrNet.Simulation
 {
     /// <summary>
-    /// Plain-C# subscriptions to match events on this machine: predicted (default, once as this machine first runs
-    /// the tick) or server-verified (<c>verified: true</c>, once the server confirmed the tick). Hears events sent
-    /// to the world or to any entity. Subscribe in <c>OnEnable</c> and unsubscribe in <c>OnDisable</c>.
+    /// Subscribes plain C# to match events on this machine. Handlers run as soon as an event is predicted, or with
+    /// <c>verified: true</c>, once the server confirms it. Subscribe in <c>OnEnable</c> and unsubscribe in
+    /// <c>OnDisable</c>.
     /// </summary>
     public static class PurrEvents
     {
-        /// <summary>Subscribes <paramref name="handler"/> to match event <typeparamref name="T"/>.</summary>
+        /// <summary>Calls <paramref name="handler"/> for each <typeparamref name="T"/> sent in the match.</summary>
         public static void Subscribe<T>(Action<T> handler, bool verified = false) where T : struct, IEvent
         {
             if (handler == null) return;
             IdentityEventChannel<T>.Instance.SubscribeGlobal(handler, verified);
         }
 
-        /// <summary>Unsubscribes <paramref name="handler"/> from match event <typeparamref name="T"/>.</summary>
+        /// <summary>Stops calling <paramref name="handler"/> for <typeparamref name="T"/>.</summary>
         public static void Unsubscribe<T>(Action<T> handler, bool verified = false) where T : struct, IEvent
         {
             if (handler == null) return;
             IdentityEventChannel<T>.Instance.UnsubscribeGlobal(handler, verified);
         }
 
-        /// <summary>Subscribes parameterless <paramref name="handler"/> to match event <typeparamref name="T"/>.</summary>
+        /// <summary>Calls <paramref name="handler"/> for each <typeparamref name="T"/> sent in the match.</summary>
         public static void Subscribe<T>(Action handler, bool verified = false) where T : struct, IEvent
         {
             if (handler == null) return;
             IdentityEventChannel<T>.Instance.SubscribeGlobal(handler, verified);
         }
 
-        /// <summary>Unsubscribes parameterless <paramref name="handler"/> from match event <typeparamref name="T"/>.</summary>
+        /// <summary>Stops calling <paramref name="handler"/> for <typeparamref name="T"/>.</summary>
         public static void Unsubscribe<T>(Action handler, bool verified = false) where T : struct, IEvent
         {
             if (handler == null) return;
@@ -61,10 +61,9 @@ namespace PurrNet.Simulation
         [NonSerialized] internal List<IdentityEventChannel> subscribedChannels;
 
         /// <summary>
-        /// Subscribes <paramref name="handler"/> to match event <typeparamref name="T"/> sent to this entity,
-        /// as predicted (default) or once server-verified (<c>verified: true</c>). Subscriptions on this object are
-        /// cleared automatically after <see cref="Events.Destroyed"/> / <see cref="Events.Hidden"/> when the entity
-        /// is unbound or pooled.
+        /// Calls <paramref name="handler"/> for each <typeparamref name="T"/> sent to this entity, as predicted, or
+        /// with <c>verified: true</c>, once the server confirms it. It is unsubscribed when the object stops showing
+        /// the entity.
         /// </summary>
         public void Subscribe<T>(Action<T> handler, bool verified = false) where T : struct, IEvent
         {
@@ -72,21 +71,21 @@ namespace PurrNet.Simulation
             IdentityEventChannel<T>.Instance.SubscribeEntity(this, handler, verified);
         }
 
-        /// <summary>Unsubscribes <paramref name="handler"/> from match event <typeparamref name="T"/> on this entity.</summary>
+        /// <summary>Stops calling <paramref name="handler"/> for <typeparamref name="T"/> on this entity.</summary>
         public void Unsubscribe<T>(Action<T> handler, bool verified = false) where T : struct, IEvent
         {
             if (handler == null) return;
             IdentityEventChannel<T>.Instance.UnsubscribeEntity(this, handler, verified);
         }
 
-        /// <summary>Subscribes parameterless <paramref name="handler"/> to match event <typeparamref name="T"/> sent to this entity.</summary>
+        /// <summary>Calls <paramref name="handler"/> for each <typeparamref name="T"/> sent to this entity.</summary>
         public void Subscribe<T>(Action handler, bool verified = false) where T : struct, IEvent
         {
             if (handler == null) return;
             IdentityEventChannel<T>.Instance.SubscribeEntity(this, handler, verified);
         }
 
-        /// <summary>Unsubscribes parameterless <paramref name="handler"/> from match event <typeparamref name="T"/> on this entity.</summary>
+        /// <summary>Stops calling <paramref name="handler"/> for <typeparamref name="T"/> on this entity.</summary>
         public void Unsubscribe<T>(Action handler, bool verified = false) where T : struct, IEvent
         {
             if (handler == null) return;
@@ -388,11 +387,7 @@ namespace PurrNet.Simulation
 
     public static partial class IdentityWeave
     {
-        /// <summary>
-        /// Registers plain-C# event type <typeparamref name="T"/> as the assembly loads for IL2CPP/AOT safety:
-        /// written by the package's post-processor for each event type subscribed via <see cref="PurrEvents"/> or
-        /// <see cref="SimulatedIdentity"/>. Not for a game's code.
-        /// </summary>
+        /// <summary>Registers event type <typeparamref name="T"/> for IL2CPP. Called by generated code only.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public static void Subscribed<T>() where T : struct, IEvent
         {

@@ -69,15 +69,22 @@ namespace PurrNet.Simulation.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint, void> networkSelfFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint> networkInFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> networkOutFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte, void> authenticatesFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte> proofWantedFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, void> proveFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, void> proveFailedFn;
+        delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedCheck*, byte> checkNextFn;
+        delegate* unmanaged[Cdecl]<IntPtr, ulong, byte*, uint, byte*, byte> checkAnswerFn;
         delegate* unmanaged[Cdecl]<uint> abiFn;
         delegate* unmanaged[Cdecl]<IntPtr> builtByFn;
         delegate* unmanaged[Cdecl]<IntPtr, void> reloadCheckFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, void> reloadFromFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, void> profileFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> profileOfFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, void> desyncCheckFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 53;
+        public const uint Abi = 56;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -120,7 +127,7 @@ namespace PurrNet.Simulation.Unity
             if (!File.Exists(built))
             {
                 Debug.LogError(Application.isEditor
-                    ? $"Purr: {built} isn't there, so the game isn't built: Project Settings > PurrNet Simulation says where the purr command is found and builds it (Build now), and the Console says what's wrong."
+                    ? $"Purr: {built} is missing, so the game isn't built. Press Build now in Project Settings > PurrNet Simulation and fix the errors in the Console."
                     : $"Purr: {built} isn't in this player, so the game can't run. {Rebuild}");
                 return null;
             }
@@ -165,7 +172,7 @@ namespace PurrNet.Simulation.Unity
             var handle = NativeLoader.Load(name, out var error);
             if (handle == IntPtr.Zero)
             {
-                Debug.LogError($"Purr: can't load {name}: {error}. Purr's build processor puts it in the player as it builds: build the player with the Purr package in the project, for a CPU purr builds for (ARM64 or x86-64).");
+                Debug.LogError($"Purr: can't load {name}: {error}. Build the player again with the PurrNet Simulation package, for ARM64 or x86-64.");
                 return null;
             }
             var library = new PurrLibrary { handle = handle };
@@ -179,7 +186,7 @@ namespace PurrNet.Simulation.Unity
             library.Game = entry != null ? entry() : IntPtr.Zero;
             if (library.Game == IntPtr.Zero || packed == null)
             {
-                Debug.LogError($"Purr: {name} isn't a game's library for a player: it has no purr_host_library.");
+                Debug.LogError($"Purr: {name} has no purr_host_library, so it isn't a player's game library. Build the player again.");
                 library.Dispose();
                 return null;
             }
@@ -190,7 +197,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         // What puts a missing file of the game's back in a player: said wherever one is missing
-        const string Rebuild = "The PurrNet Simulation package puts the game's files in the player as Unity builds it (File > Build, or BuildPipeline.BuildPlayer): build the player again with the package in the project, and keep the player's whole data folder with it (its StreamingAssets/Purr holds the game).";
+        const string Rebuild = "Build the player again in Unity with the PurrNet Simulation package, and keep its whole data folder (StreamingAssets/Purr holds the game).";
 
         // The file in a player's folder that says which purr built what is in it (PurrPlayerBuild writes it from the
         // build's own)
@@ -208,14 +215,14 @@ namespace PurrNet.Simulation.Unity
             var game = NativeLoader.Load(path, out var error);
             if (game == IntPtr.Zero)
             {
-                Debug.LogError($"Purr: can't load {path} ({error}), so the game can't run: it is the game's library for this system and CPU, and a library it needs may be missing beside it. {Rebuild}");
+                Debug.LogError($"Purr: can't load {path} ({error}), so the game can't run. A library it needs may be missing next to it. {Rebuild}");
                 return false;
             }
             var entry = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLoader.Find(game, "purr_host_library");
             Game = entry != null ? entry() : IntPtr.Zero;
             if (Game == IntPtr.Zero)
             {
-                Debug.LogError($"Purr: {path} isn't a game's library: it has no purr_host_library. {Rebuild}");
+                Debug.LogError($"Purr: {path} has no purr_host_library, so it isn't a game library. {Rebuild}");
                 return false;
             }
             // One build made the embed and the game, and its purr is said beside them. A game's library that says
@@ -230,7 +237,7 @@ namespace PurrNet.Simulation.Unity
                 if (games != by)
                 {
                     Game = IntPtr.Zero;
-                    Debug.LogError($"Purr: {path} was built by purr {games ?? "of a version that doesn't say which"}, and the rest of this player by purr {by}, so the game isn't started: the files in StreamingAssets/Purr are one build's, and one of them was replaced. Build the player again and replace the whole player with what Unity writes.");
+                    Debug.LogError($"Purr: {path} was built by purr {games ?? "of an unknown version"}, but the rest of this player by purr {by}, so the game can't run. Build the player again and replace all of its files.");
                     return false;
                 }
             }
@@ -241,7 +248,7 @@ namespace PurrNet.Simulation.Unity
             if (hosts != null && games != hosts)
             {
                 Game = IntPtr.Zero;
-                Debug.LogError($"Purr: {Path.Combine(folder, LibraryName)} was built by purr {hosts}, and the game beside it ({path}) by purr {games ?? "of a version that doesn't say which"}, so the game isn't started: the files in StreamingAssets/Purr are one build's, and one of them was replaced. Build the player again and replace the whole player with what Unity writes.");
+                Debug.LogError($"Purr: {Path.Combine(folder, LibraryName)} was built by purr {hosts}, but the game next to it ({path}) by purr {games ?? "of an unknown version"}, so the game can't run. Build the player again and replace all of its files.");
                 return false;
             }
             var pack = Path.Combine(folder, "pack");
@@ -264,7 +271,7 @@ namespace PurrNet.Simulation.Unity
 #if UNITY_EDITOR
                 hint = AbiMismatchHint?.Invoke() ?? "";
 #endif
-                Debug.LogError($"Purr: {LibraryName} was built by a purr this package doesn't match (its ABI is {(abiFn == null ? 0 : abiFn())}, the package's {Abi}): update the package or purr so they agree.{hint}");
+                Debug.LogError($"Purr: {LibraryName} doesn't match this package (its ABI is {(abiFn == null ? 0 : abiFn())}, the package's {Abi}). Update the package and purr to matching versions.{hint}");
                 return false;
             }
             createFn = (delegate* unmanaged[Cdecl]<PurrEmbedDesc*, IntPtr>)Find("purr_embed_create");
@@ -311,8 +318,15 @@ namespace PurrNet.Simulation.Unity
             networkSelfFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, void>)Find("purr_embed_network_self");
             networkInFn =(delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint>)Find("purr_embed_network_in");
             networkOutFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_network_out");
+            authenticatesFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_authenticates");
+            proofWantedFn = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_proof_wanted");
+            proveFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, void>)Find("purr_embed_prove");
+            proveFailedFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, void>)Find("purr_embed_prove_failed");
+            checkNextFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedCheck*, byte>)Find("purr_embed_check_next");
+            checkAnswerFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong, byte*, uint, byte*, byte>)Find("purr_embed_check_answer");
             builtByFn = (delegate* unmanaged[Cdecl]<IntPtr>)Find("purr_embed_built_by");
             reloadCheckFn = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_reload_check");
+            reloadFromFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, void>)Find("purr_embed_reload_from");
             profileFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_profile");
             profileOfFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_profile_of");
             desyncCheckFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_desync_check");
@@ -323,9 +337,11 @@ namespace PurrNet.Simulation.Unity
                 || localObjectFn == null || localValueFn == null || localFieldFn == null || readLocalFieldFn == null || inspectFn == null || matchFieldFn == null || checkpointSaveFn == null || checkpointGoFn == null
                 || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
                 || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null
-                || builtByFn == null || reloadCheckFn == null || profileFn == null || profileOfFn == null)
+                || authenticatesFn == null || proofWantedFn == null || proveFn == null || proveFailedFn == null
+                || checkNextFn == null || checkAnswerFn == null
+                || builtByFn == null || reloadCheckFn == null || reloadFromFn == null || profileFn == null || profileOfFn == null)
             {
-                Debug.LogError($"Purr: {LibraryName} lacks some of purr/embed.h's functions: rebuild it with this purr.");
+                Debug.LogError($"Purr: {LibraryName} is missing functions this package needs. Build the game again with a matching purr.");
                 return false;
             }
             return true;
@@ -428,6 +444,22 @@ namespace PurrNet.Simulation.Unity
         public void NetworkSelf(IntPtr embed, uint number) => PurrWebNetworkSelf(number);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => PurrWebNetworkIn(serial, records, size);
         public byte* NetworkOut(IntPtr embed, uint* size) => PurrWebNetworkOut(size);
+        // False until the page's program runs: said again then
+        public bool Authenticates(IntPtr embed, byte on) => PurrWebAuthenticates(on) != 0;
+        public byte ProofWanted(IntPtr embed) => (byte)PurrWebProofWanted();
+        public void Prove(IntPtr embed, byte* proof, uint size) => PurrWebProve(proof, size);
+        public void ProveFailed(IntPtr embed, byte* message) => PurrWebProveFailed(message);
+        public byte CheckNext(IntPtr embed, PurrEmbedCheck* check)
+        {
+            *check = default;
+            uint size = 0;
+            check->id = PurrWebCheckNext(&size);
+            check->proof = check->id != 0 ? PurrWebCheckProof() : null;
+            check->size = size;
+            return (byte)(check->id != 0 ? 1 : 0);
+        }
+        public byte CheckAnswer(IntPtr embed, ulong id, byte* account, uint size, byte* message) =>
+            (byte)PurrWebCheckAnswer((uint)id, account, size, message);
 
         [DllImport("__Internal")] static extern IntPtr PurrWebCreate(PurrEmbedDesc* desc);
         [DllImport("__Internal")] static extern void PurrWebDestroy();
@@ -468,6 +500,13 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern void PurrWebNetworkSelf(uint number);
         [DllImport("__Internal")] static extern uint PurrWebNetworkIn(uint serial, byte* records, uint size);
         [DllImport("__Internal")] static extern byte* PurrWebNetworkOut(uint* size);
+        [DllImport("__Internal")] static extern int PurrWebAuthenticates(byte on);
+        [DllImport("__Internal")] static extern int PurrWebProofWanted();
+        [DllImport("__Internal")] static extern void PurrWebProve(byte* proof, uint size);
+        [DllImport("__Internal")] static extern void PurrWebProveFailed(byte* message);
+        [DllImport("__Internal")] static extern uint PurrWebCheckNext(uint* size);
+        [DllImport("__Internal")] static extern byte* PurrWebCheckProof();
+        [DllImport("__Internal")] static extern int PurrWebCheckAnswer(uint id, byte* account, uint size, byte* message);
 
         // Purr's program on the page: it loads beside Unity's (PurrWebBuild put it in the page), and starts when
         // PurrRunner does.
@@ -533,6 +572,12 @@ namespace PurrNet.Simulation.Unity
         public void NetworkSelf(IntPtr embed, uint number) => purr_embed_network_self(embed, number);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => purr_embed_network_in(embed, serial, records, size);
         public byte* NetworkOut(IntPtr embed, uint* size) => purr_embed_network_out(embed, size);
+        public bool Authenticates(IntPtr embed, byte on) { purr_embed_authenticates(embed, on); return true; }
+        public byte ProofWanted(IntPtr embed) => purr_embed_proof_wanted(embed);
+        public void Prove(IntPtr embed, byte* proof, uint size) => purr_embed_prove(embed, proof, size);
+        public void ProveFailed(IntPtr embed, byte* message) => purr_embed_prove_failed(embed, message);
+        public byte CheckNext(IntPtr embed, PurrEmbedCheck* check) => purr_embed_check_next(embed, check);
+        public byte CheckAnswer(IntPtr embed, ulong id, byte* account, uint size, byte* message) => purr_embed_check_answer(embed, id, account, size, message);
 
         // purr/embed.h's functions and the game's table (the generated library.c), by their own names: the player's
         // link finds them in the sources Purr's build processor added to it
@@ -581,6 +626,12 @@ namespace PurrNet.Simulation.Unity
         [DllImport("__Internal")] static extern void purr_embed_network_self(IntPtr embed, uint number);
         [DllImport("__Internal")] static extern uint purr_embed_network_in(IntPtr embed, uint serial, byte* records, uint size);
         [DllImport("__Internal")] static extern byte* purr_embed_network_out(IntPtr embed, uint* size);
+        [DllImport("__Internal")] static extern void purr_embed_authenticates(IntPtr embed, byte on);
+        [DllImport("__Internal")] static extern byte purr_embed_proof_wanted(IntPtr embed);
+        [DllImport("__Internal")] static extern void purr_embed_prove(IntPtr embed, byte* proof, uint size);
+        [DllImport("__Internal")] static extern void purr_embed_prove_failed(IntPtr embed, byte* message);
+        [DllImport("__Internal")] static extern byte purr_embed_check_next(IntPtr embed, PurrEmbedCheck* check);
+        [DllImport("__Internal")] static extern byte purr_embed_check_answer(IntPtr embed, ulong id, byte* account, uint size, byte* message);
 
         // The game linked into the player: its table, and its pack from the player's files, where Purr's build
         // processor put it (an iOS app's Data/Raw/Purr)
@@ -588,7 +639,7 @@ namespace PurrNet.Simulation.Unity
         {
             if (purr_embed_abi() != Abi)
             {
-                Debug.LogError($"Purr: the game in this player was written by a purr this package doesn't match (its ABI is {purr_embed_abi()}, the package's {Abi}): update the package or purr so they agree, and build the player again.");
+                Debug.LogError($"Purr: the game in this player doesn't match this package (its ABI is {purr_embed_abi()}, the package's {Abi}). Update the package and purr to matching versions, then build the player again.");
                 return null;
             }
             var library = new PurrLibrary { Game = purr_host_library() };
@@ -606,6 +657,7 @@ namespace PurrNet.Simulation.Unity
         internal IntPtr Create(PurrEmbedDesc* desc) => createFn(desc);
         public void Destroy(IntPtr embed) => destroyFn(embed);
         public void ReloadCheck(IntPtr embed) => reloadCheckFn(embed);
+        public void ReloadFrom(IntPtr embed, byte* dir) => reloadFromFn(embed, dir);
         public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
             frameFn(embed, seconds, input, width, height);
         public void Status(IntPtr embed, PurrEmbedStatus* status) => statusFn(embed, status);
@@ -689,6 +741,12 @@ namespace PurrNet.Simulation.Unity
         public void NetworkSelf(IntPtr embed, uint number) => networkSelfFn(embed, number);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => networkInFn(embed, serial, records, size);
         public byte* NetworkOut(IntPtr embed, uint* size) => networkOutFn(embed, size);
+        public bool Authenticates(IntPtr embed, byte on) { authenticatesFn(embed, on); return true; }
+        public byte ProofWanted(IntPtr embed) => proofWantedFn(embed);
+        public void Prove(IntPtr embed, byte* proof, uint size) => proveFn(embed, proof, size);
+        public void ProveFailed(IntPtr embed, byte* message) => proveFailedFn(embed, message);
+        public byte CheckNext(IntPtr embed, PurrEmbedCheck* check) => checkNextFn(embed, check);
+        public byte CheckAnswer(IntPtr embed, ulong id, byte* account, uint size, byte* message) => checkAnswerFn(embed, id, account, size, message);
 #endif
 
         // The library stays loaded for the editor's life: a game running in it may hold memory and threads of it.
@@ -714,7 +772,7 @@ namespace PurrNet.Simulation.Unity
                 if (handle == IntPtr.Zero)
                 {
                     var code = Marshal.GetLastWin32Error();
-                    error = code == 126 ? "Windows error 126: it, or a library it needs, wasn't found"
+                    error = code == 126 ? "Windows error 126: it or a library it needs is missing"
                         : code == 193 ? "Windows error 193: it isn't a library for this CPU"
                         : "Windows error " + code;
                 }

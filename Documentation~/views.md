@@ -88,7 +88,7 @@ predicted view's remaining error.
 
 ## Reacting when a field changes
 
-To run code automatically whenever a simulated field changes — either in the match or on this machine when it hears the change — bind a field-change handler directly instead of polling the previous value yourself.
+To run code when a simulated field changes, bind a field-change handler instead of polling the previous value. It runs in the match, or on this machine when it hears the change.
 
 ```csharp
 public partial class Forge : SimulatedIdentity
@@ -167,7 +167,7 @@ static void Fade(Query<FighterRow> fighters)
 }
 ```
 
-In `[Simulate]`, `Query<TRow>` rows are read-only — per-entity `[Simulate]` methods (or static methods taking `ref TComponent`) already run in parallel across entities automatically.
+In `[Simulate]`, `Query<TRow>` rows are read-only. Per-entity `[Simulate]` methods (or static methods taking `ref TComponent`) already run in parallel across entities automatically.
 
 ## What a view doesn't do
 

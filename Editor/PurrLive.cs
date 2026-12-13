@@ -73,24 +73,24 @@ namespace PurrNet.Simulation.Editor
         static double startedAt;
         static int task = -1;
 
-        /// <summary>Whether a script's assembly is being compiled for the match that plays.</summary>
+        /// <summary>Whether a script change is being compiled for the running match.</summary>
         public static bool Compiling => process != null;
 
-        /// <summary>How many times an assembly was compiled here for a match that plays, since the scripts loaded.</summary>
+        /// <summary>How many times scripts were compiled for a running match since they loaded.</summary>
         public static int Compiles { get; private set; }
 
-        /// <summary>How long the last such compile took, in seconds.</summary>
+        /// <summary>How long the last of those compiles took, in seconds.</summary>
         public static double LastSeconds { get; private set; }
 
-        /// <summary>Whether the last such compile had C# errors: the match plays on as it was.</summary>
+        /// <summary>Whether the last of those compiles had C# errors. The match keeps running the old code.</summary>
         public static bool HasErrors { get; private set; }
 
         static readonly List<PurrMessage> errors = new List<PurrMessage>();
 
-        /// <summary>The errors of the last such compile, each where a double click on its Console entry goes.</summary>
+        /// <summary>The errors of the last of those compiles.</summary>
         public static IReadOnlyList<PurrMessage> Errors => errors;
 
-        /// <summary>The assemblies whose change waits for Play's end, each with what changed.</summary>
+        /// <summary>Assemblies whose changes wait until Play ends, and what changed in each.</summary>
         public static IReadOnlyDictionary<string, string> Waiting => waits;
 
         static string Project => PurrSettings.ProjectFolder;
@@ -107,8 +107,7 @@ namespace PurrNet.Simulation.Editor
             if (EditorApplication.isPlayingOrWillChangePlaymode || !File.Exists(Mark)) return;
             File.Delete(Mark);
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                "purr: the editor ended while a match played with C# that was lowered for it outside Unity's own compile (Project Settings > PurrNet Simulation > Simulated C# while playing), " +
-                "so Unity compiles every script again now, from nothing: the game is then built from the scripts as they are, whatever became of them since");
+                "purr: the editor closed during Play with changed C# loaded, so Unity is compiling every script again.");
             CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
         }
 
@@ -628,7 +627,7 @@ namespace PurrNet.Simulation.Editor
         // What of an assembly's lowering is other than the loaded scripts were made with, in words, or null
         static string Differs(Lowered now, Lowered then, string assembly)
         {
-            if (now.purr == null) return "it has no simulated code any more";
+            if (now.purr == null) return "its simulated code was removed";
             if (now.told != then.told)
             {
                 // Which simulated classes: each one's part of the facts, by its name
@@ -642,8 +641,8 @@ namespace PurrNet.Simulation.Editor
                 }
                 foreach (var gone in was.Keys) named.Add(gone + " (gone)");
                 return named.Count > 0
-                    ? "the fields, simulated methods or commands of " + string.Join(", ", named)
-                    : "a type its simulated classes hold";
+                    ? "fields, simulated methods or commands changed in " + string.Join(", ", named)
+                    : "a type used by its simulated classes changed";
             }
             // A newly added [Simulate] / [On<T>] method is safe to hot reload unless the loaded assembly already has a
             // plain C# method of that exact name (which Unity could still send MonoBehaviour messages to).
@@ -664,7 +663,7 @@ namespace PurrNet.Simulation.Editor
                     }
                 }
             }
-            if (now.shape == null || now.shape != then.shape) return "a component, singleton, struct, enum, event, input or command it declares";
+            if (now.shape == null || now.shape != then.shape) return "a component, singleton, struct, enum, event, input or command it declares changed";
             return null;
         }
 
@@ -686,18 +685,17 @@ namespace PurrNet.Simulation.Editor
             return Differs(now, then, assembly);
         }
 
-        const string WaitsAs = "The match plays on as it was built. Changes to .purr files, prefabs and scenes still go in as they are saved";
+        const string WaitsAs = "Prefab and scene changes still apply";
 
         static void Waits(string assembly, string what, bool putBack)
         {
             if (waits.TryGetValue(assembly, out var said) && said == what) return;
             waits[assembly] = what;
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                $"purr: {assembly}'s C# changed in more than the code of its simulated methods ({what}), which waits for Play's end: " +
-                "the scripts Unity has loaded were made for the simulated classes as they were, and Unity loads the new ones when Play ends. " +
-                (putBack ? $"{WaitsAs}, and {assembly}'s code does again once that change is undone or Play has ended."
-                         : "The match plays on as it was built, and the game isn't built again until Play ends."));
-            PurrBuild.Notify($"{assembly}'s change waits for Play's end (the Console says why)");
+                $"purr: this change to {assembly} waits until Play ends ({what}). The match keeps the old build. " +
+                (putBack ? $"{WaitsAs}. Undo the change to keep hot reloading {assembly}'s code."
+                         : "The game doesn't build again until then."));
+            PurrBuild.Notify($"{assembly}'s change waits until Play ends. See the Console.");
         }
 
         /// <summary>
@@ -829,7 +827,7 @@ namespace PurrNet.Simulation.Editor
             HasErrors = false;
             if (structural.TryGetValue(assembly, out var moved))
             {
-                Waits(assembly, moved + ": Unity's own compile lists an assembly's scripts", true);
+                Waits(assembly, moved, true);
                 return;
             }
             Node node;
@@ -840,13 +838,13 @@ namespace PurrNet.Simulation.Editor
             catch (Exception e)
             {
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                    $"purr: {assembly}'s C# isn't lowered while the game plays, as Unity's build graph (Library/Bee) couldn't be read ({e.Message}): its change goes in when Play ends");
+                    $"purr: {assembly}'s C# change waits until Play ends, because Library/Bee couldn't be read ({e.Message}).");
                 return;
             }
             if (node == null)
             {
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                    $"purr: {assembly}'s C# isn't lowered while the game plays, as Unity's build graph (Library/Bee) has no compile of it: its change goes in when Play ends");
+                    $"purr: {assembly}'s C# change waits until Play ends, because Library/Bee has no compile step for it.");
                 return;
             }
             var action = node.Action.Trim();
@@ -875,7 +873,7 @@ namespace PurrNet.Simulation.Editor
                 {
                     if (listed.Contains(script)) continue;
                     structural[assembly] = $"{script} is new";
-                    Waits(assembly, structural[assembly] + ": Unity's own compile lists an assembly's scripts", true);
+                    Waits(assembly, structural[assembly], true);
                     return;
                 }
             }
@@ -933,12 +931,12 @@ namespace PurrNet.Simulation.Editor
             catch (Exception e)
             {
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                    $"purr: {assembly}'s C# isn't lowered while the game plays, as Unity's compiler couldn't be started ({program}: {e.Message}): its change goes in when Play ends");
+                    $"purr: {assembly}'s C# change waits until Play ends, because Unity's compiler couldn't start ({program}: {e.Message}).");
                 return;
             }
             compiling = assembly;
             startedAt = EditorApplication.timeSinceStartup;
-            task = Progress.Start(TaskName, $"Lowering {assembly} for the match that plays", Progress.Options.Indefinite);
+            task = Progress.Start(TaskName, $"Compiling {assembly} for the running match", Progress.Options.Indefinite);
         }
 
         static readonly Regex said = new Regex(@"^(?<file>.+?)\((?<line>\d+),(?<column>\d+)\): (?<kind>error|warning) (?<text>.*)$");
@@ -959,7 +957,7 @@ namespace PurrNet.Simulation.Editor
                 {
                     process.Kill();
                     code = 1;
-                    texts.Add($"error: Unity's compiler took longer than {LimitSeconds} seconds for {assembly} and was ended");
+                    texts.Add($"error: Unity's compiler was stopped after {LimitSeconds} seconds for {assembly}");
                 }
             }
             catch (Exception e)
@@ -1008,12 +1006,12 @@ namespace PurrNet.Simulation.Editor
                 if (!any)
                 {
                     Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}",
-                        $"purr: Unity's compiler ended with {code} for {assembly}" + (texts.Count > 0 ? ", having said:\n" + string.Join("\n", texts) : " and said nothing"));
+                        $"purr: Unity's compiler exited with {code} for {assembly}" + (texts.Count > 0 ? ":\n" + string.Join("\n", texts) : " and no output"));
                 }
                 PutBack(assembly, before); // Whatever it wrote before it failed
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                    $"purr: {assembly}'s C# has errors, so the match plays on as it was built: fix what is said above and save, and the change goes in");
-                PurrBuild.Notify($"{assembly} has errors: the match plays on as it was (see the Console)");
+                    $"purr: {assembly}'s C# has errors, so the match keeps the old build. Fix the errors above and save.");
+                PurrBuild.Notify($"{assembly} has errors. The match keeps the old build. See the Console.");
                 return;
             }
             var what = Differs(now, loaded[assembly], assembly);

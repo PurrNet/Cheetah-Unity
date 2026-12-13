@@ -26,8 +26,7 @@ namespace PurrNet.Simulation.Unity
             if (global::System.Threading.Thread.CurrentThread.ManagedThreadId != mainThread)
             {
                 throw new InvalidOperationException(
-                    $"FindAll<{typeof(T).Name}>() was called on a thread that isn't Unity's main thread. A frame's rows are read on the main thread, " +
-                    "where the game's frame runs: call it from a MonoBehaviour's Update or LateUpdate, and hand what it read to your job or thread.");
+                    $"FindAll<{typeof(T).Name}>() must be called on Unity's main thread, like from Update or LateUpdate.");
             }
             var runner = PurrRunner.Current;
             if (runner == null || !runner.Running || runner.Schema == null) return null;
@@ -109,8 +108,7 @@ namespace PurrNet.Simulation.Unity
             if (r == null || r != PurrRunner.Current || !r.Running || r.Frames != frame || type < 0)
             {
                 throw new InvalidOperationException(
-                    $"FindAll<{typeof(T).Name}>()'s rows were found in an earlier frame and read in this one: they are one frame's, as what the " +
-                    $"frame shows moves every frame. Call FindAll<{typeof(T).Name}>() again in the frame that reads them, where you read them.");
+                    $"FindAll<{typeof(T).Name}>()'s rows are only valid in the frame they were found. Call it again each frame.");
             }
             // The packet was written again this frame (something asked for a type it hadn't): the same rows, elsewhere
             if (r.PacketSerial != serial) Point(r);
@@ -120,7 +118,7 @@ namespace PurrNet.Simulation.Unity
         internal override T Row(int i, int frame)
         {
             var r = Now(frame);
-            if ((uint)i >= (uint)count) throw new ArgumentOutOfRangeException(nameof(i), $"FindAll<{typeof(T).Name}>() found {count} this frame, and row {i} was read");
+            if ((uint)i >= (uint)count) throw new ArgumentOutOfRangeException(nameof(i), $"FindAll<{typeof(T).Name}>() found {count} this frame, so there is no row {i}");
             T had = default;
             var holds = PurrValue<T>.Holds;
             if (holds)
@@ -142,7 +140,7 @@ namespace PurrNet.Simulation.Unity
         internal override global::PurrNet.Simulation.Entity EntityAt(int i, int frame)
         {
             var r = Now(frame);
-            if ((uint)i >= (uint)count) throw new ArgumentOutOfRangeException(nameof(i), $"FindAll<{typeof(T).Name}>() found {count} this frame, and row {i} was read");
+            if ((uint)i >= (uint)count) throw new ArgumentOutOfRangeException(nameof(i), $"FindAll<{typeof(T).Name}>() found {count} this frame, so there is no row {i}");
             var e = r.Packet.Entity((int)entities[i]);
             return new global::PurrNet.Simulation.Entity(e.Birth, e.Lineage);
         }

@@ -52,7 +52,7 @@ namespace PurrNet.Simulation.Unity
     // Unity's physics' and left as it is.
     public sealed unsafe partial class PurrRunner
     {
-        [Tooltip("What Unity's own physics sees of the match's objects. Off: the colliders of objects with a PurrRigidbody, a PurrRigidbody2D or a CharacterController are turned off and cost Unity's physics nothing; colliders with no body (scenery) stay on, so Unity's own Rigidbodies land on them. When Asked: every collider stays on, and Unity is told where the moved ones are as a plain Physics.Raycast (or another query) or Unity's own step asks, so a frame that asks nothing pays nothing. Every Frame: told in each frame that moved one, for the Physics Debugger to be right every frame, at a cost in each such frame")]
+        [Tooltip("What Unity's own physics sees of the match's objects. Off: only colliders without a body (scenery). When Asked: all colliders, updated when you run a query or Unity's physics steps. Every Frame: all colliders, updated every frame, which costs the most.")]
         public PhysicsMirror physicsMirror = PhysicsMirror.Off;
 
         // Whether the object is Unity's physics' own: UnityOnlyPhysics, or a Rigidbody or Rigidbody2D of Unity's, on
@@ -368,13 +368,9 @@ namespace PurrNet.Simulation.Unity
                 // A Stay has no Local form (it would run at this machine's frame, many ticks' at once): it is the game's,
                 // and what only shows it is a field a [View] method reads
                 var write = stay
-                    ? $"Write it as `[{mark}] void {message}({given})` in {SimulatedClassOn(view.gameObject)}: it runs every tick of the touch, on every machine, "
-                      + "and what only shows it (a hum, a glow) is a field it keeps, which a [View] method shows"
-                    : $"Write it as `[{mark}, Local] void {message}({given})` in {SimulatedClassOn(view.gameObject)}: it runs as this machine's simulation sees the touch, "
-                      + $"for what only shows it (a sound, a spark); marked `[{mark}]`, it is the game's, on every machine";
-                Debug.LogWarning($"Purr: {type.Name}.{message} on {on.name} never runs for the simulation's touches: the simulation's physics moves {view.name}, "
-                                 + "and Unity's physics sends a touch only of what it moves itself (an object with a Rigidbody of Unity's own). "
-                                 + $"{write}. Said once a class", script);
+                    ? $"Write it as `[{mark}] void {message}({given})` in {SimulatedClassOn(view.gameObject)}"
+                      : $"Write it as `[{mark}, Local] void {message}({given})` in {SimulatedClassOn(view.gameObject)}. Remove Local if it changes the match";
+                Debug.LogWarning($"Purr: {type.Name}.{message} on {on.name} never runs, because simulated physics moves {view.name}. {write}.", script);
             }
             touchScripts.Clear();
         }

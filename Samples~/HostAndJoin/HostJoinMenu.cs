@@ -1,19 +1,17 @@
-// The smallest menu of a match: a Host button, an address field, a Join button and a Leave button, with a line that
-// says how it went. Every handler is plain C#, which Unity calls as a button is pressed: what it asks of the session
-// is done as the runner's next frame begins, as the same call in a [View] method is done at the end of its frame,
-// and nothing is returned. What came of it is read from the runner: its State, its Room, and why a match ended
-// (Status.reason, Message). The game's own [On<Events.Connected>] and [On<Events.Disconnected>] handlers hear it too.
+// A minimal menu with Host, Join and Leave buttons, an address field and a status line.
+// The button methods are plain C#. Session calls run at the start of the next frame and return nothing:
+// read PurrRunner's State, Room and Message to see what happened, or add a handler to Session.Disconnected.
 //
-// The scene beside this file goes on top of a game's own: drag it into the Hierarchy, or load it with
-// SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive) once it is in the build's scenes. A scene loaded by
-// hand is this machine's alone, so the menu is in no match and stays when one is joined or left.
+// Drag this scene into your own scene's Hierarchy, or add it to the Scene List and load it with
+// SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive). A scene you load this way isn't part of
+// the match, so the menu stays when you join or leave one.
 
 using PurrNet.Simulation.Unity;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-// The simulation's API has names Unity/System have too (Button, Debug, Time, Path, File, Directory): a file of plain C# takes the ones it
-// uses by alias, and leaves `using PurrNet.Simulation;` to the files that hold the simulation's code
+// Unity has some of the same names as the simulation's API (like Button and Debug), so this file picks the ones it needs
+// instead of `using PurrNet.Simulation;`.
 using Session = PurrNet.Simulation.Session;
 
 namespace HostAndJoin
@@ -31,17 +29,17 @@ namespace HostAndJoin
             host.onClick.AddListener(Host);
             join.onClick.AddListener(Join);
             leave.onClick.AddListener(Leave);
-            // A click reaches a button through an EventSystem, and the game's own scene may have none
+            // Buttons need an EventSystem, and your own scene may not have one
             if (EventSystem.current == null)
             {
                 var events = new GameObject("EventSystem", typeof(EventSystem));
 #if ENABLE_INPUT_SYSTEM && HOSTANDJOIN_INPUT_SYSTEM
-                // The project reads input through the Input System package (Player Settings, Active Input Handling)
+                // For projects that use the Input System package
                 events.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
 #elif ENABLE_LEGACY_INPUT_MANAGER
                 events.AddComponent<StandaloneInputModule>();
 #else
-                Debug.LogWarning("The Host and Join menu's buttons take no click: the project reads input through the Input System (Player Settings, Active Input Handling) and its package isn't installed. Add com.unity.inputsystem in the Package Manager, or put an EventSystem with an input module in the scene.", this);
+                Debug.LogWarning("The Host and Join buttons can't be clicked: this project uses the Input System, but its package isn't installed. Add com.unity.inputsystem in the Package Manager.", this);
 #endif
                 events.transform.SetParent(transform, false);
             }
@@ -54,9 +52,8 @@ namespace HostAndJoin
             leave.onClick.RemoveListener(Leave);
         }
 
-        // Others can join the match this machine plays, on the network the runner has: a PurrNet transport in the
-        // scene, or Purr's own rooms and port. A machine in no match starts its own first: the two are done in the
-        // order they are asked.
+        // Lets others join this machine's match, through a PurrNet transport in the scene or PurrNet's relay and port.
+        // If there is no match, it starts one first.
         public void Host()
         {
             var runner = PurrRunner.Current;
@@ -64,14 +61,13 @@ namespace HostAndJoin
             Session.Open(); // With no runner in the scene, this says so in the Console
         }
 
-        // Joins the match at the address typed: what the host's line shows. It leaves the match it is in first; one
-        // that can't be joined ends in no match, with the reason on the line.
+        // Leaves the current match and joins the one at the typed address. If that fails, the status line says why.
         public void Join()
         {
             var where = address.text.Trim();
             if (where.Length == 0)
             {
-                status.text = "Type the address the host's menu shows, then Join.";
+                status.text = "Type the address shown in the host's menu, then press Join.";
                 hintUntil = Time.unscaledTime + 3; // The line is the session's again after that
                 return;
             }
@@ -81,7 +77,7 @@ namespace HostAndJoin
 
         float hintUntil;
 
-        // Out of the match it joined, or closing the one it hosts to everyone in it, and back to a match of its own
+        // Leaves the match, or ends it for everyone if this machine hosts it, and starts a new one
         public void Leave()
         {
             Session.Leave();
@@ -94,7 +90,7 @@ namespace HostAndJoin
             var runner = PurrRunner.Current;
             if (runner == null || !runner.Running)
             {
-                status.text = "No game is running: the scene needs a PurrRunner.";
+                status.text = "No game is running. Add a PurrRunner to the scene.";
                 return;
             }
             var session = runner.Status;
@@ -114,7 +110,7 @@ namespace HostAndJoin
                 break;
             default:
                 var why = (PurrDisconnect)session.reason;
-                status.text = runner.Message.Length > 0 ? runner.Message : why == PurrDisconnect.Left ? "In no match." : "The match ended: " + why + ".";
+                status.text = runner.Message.Length > 0 ? runner.Message : why == PurrDisconnect.Left ? "Not in a match." : "The match ended: " + why + ".";
                 break;
             }
         }

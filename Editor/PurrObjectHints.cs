@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace PurrNet.Simulation.Editor
 {
-    /// <summary>What the simulation does with a component: one of the hint's three words.</summary>
+    /// <summary>How the simulation treats a component.</summary>
     public enum PurrHintWord
     {
         Simulated, // The match has it: what it becomes is said
@@ -21,7 +21,7 @@ namespace PurrNet.Simulation.Editor
         NotTaken,  // One would expect it to matter in the match, and it's left out: what is lost and what to do
     }
 
-    /// <summary>Whether an object becomes an entity of the match.</summary>
+    /// <summary>Whether an object becomes an entity in the match.</summary>
     public enum PurrHintEntity
     {
         Unknown, // Nothing says: silence
@@ -29,7 +29,7 @@ namespace PurrNet.Simulation.Editor
         No,
     }
 
-    /// <summary>A line of the hint: a component, its word, and what is said of it.</summary>
+    /// <summary>One line of the hint, about one component.</summary>
     public sealed class PurrHintRow
     {
         internal Component source; // The actual header, even with repeated kinds or scripts with the same short name
@@ -39,13 +39,13 @@ namespace PurrNet.Simulation.Editor
 
         public static string WordOf(PurrHintWord word) => word == PurrHintWord.Simulated ? "Simulated" : word == PurrHintWord.Unity ? "Unity's" : "Not taken";
 
-        /// <summary>The row as the hint shows it: "Rigidbody — Simulated: a body of the match's physics ..."</summary>
-        public string Line => $"{component} — {WordOf(word)}" + (string.IsNullOrEmpty(detail) ? "" : ": " + detail);
+        /// <summary>The row as shown: "Rigidbody (Simulated): ..."</summary>
+        public string Line => $"{component} ({WordOf(word)})" + (string.IsNullOrEmpty(detail) ? "" : ": " + detail);
 
         public override string ToString() => Line;
     }
 
-    /// <summary>What the hint says of one GameObject.</summary>
+    /// <summary>The hint for one GameObject.</summary>
     public sealed class PurrObjectHint
     {
         public PurrHintEntity entity;
@@ -58,20 +58,19 @@ namespace PurrNet.Simulation.Editor
         /// <summary>Summary of the object's components: "Simulated: Transform, Rigidbody · Unity's: MeshRenderer · 1 not taken".</summary>
         public string summary;
 
-        /// <summary>The Hierarchy's mark's tooltip: the entity's line and every "not taken".</summary>
+        /// <summary>The tooltip of the mark in the Hierarchy.</summary>
         public string tooltip;
 
-        /// <summary>Whether something on the object is not taken (the entity's line, or a component's).</summary>
+        /// <summary>Whether something on the object isn't supported.</summary>
         public bool notTaken;
 
-        /// <summary>Whether the Hierarchy marks the object: an entity of the match, or something not taken.</summary>
+        /// <summary>Whether the object has a mark in the Hierarchy.</summary>
         public bool marked;
 
         // Cached for the Hierarchy and Inspector (PurrObjectHintsGUI).
         internal GUIContent markContent;
         internal Dictionary<Component, PurrHintRow> badges;
-        internal bool playing;
-        internal PurrEntity view;
+        internal int madeAt;
 
         public override string ToString() => summary + "\n" + (entityLine != null ? entityLine + "\n" : "") + string.Join("\n", rows.Select(r => r.Line));
     }
@@ -161,10 +160,10 @@ namespace PurrNet.Simulation.Editor
         /// <summary>Serial of what the hints are worked out from: another each time purr's answer or the record changes.</summary>
         internal static int Serial { get; private set; }
 
-        /// <summary>Whether purr's answer of the kinds is held.</summary>
+        /// <summary>Whether the list of supported components has loaded.</summary>
         public static bool KindsKnown => kinds != null;
 
-        /// <summary>Whether the last build's record of the objects is held.</summary>
+        /// <summary>Whether the last build's record of the objects has loaded.</summary>
         public static bool RecordKnown => record != null;
 
         // ---------------------------------------------------------------------------------------------------------
@@ -368,9 +367,8 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// Has what the hints are worked out from read: the last build's record, and purr's answer of the kinds, now
-        /// where it's kept, and otherwise asked of purr in the background, or with `wait` seconds, now. Whether the
-        /// kinds are known.
+        /// Loads the data for the hints, waiting up to <paramref name="wait"/> seconds. Returns whether the supported
+        /// components are known.
         /// </summary>
         public static bool Load(double wait = 0)
         {
@@ -547,9 +545,8 @@ namespace PurrNet.Simulation.Editor
             if (path == null) return null;
             objects.TryGetValue(path, out var found);
             var now = RecordedKinds(go, kinds);
-            // The runner adds a PurrEntity to show an authored object in Play. Keep its bake warnings.
-            if (Application.IsPlaying(go) && found != null && found.kinds?.Contains(nameof(PurrEntity)) != true
-                && go.TryGetComponent<PurrEntity>(out var view) && view.Showing) now.Remove(nameof(PurrEntity));
+            // The runner adds a PurrEntity to show an authored object in Play, and it stays as the match ends
+            if (Application.IsPlaying(go) && found != null && found.kinds?.Contains(nameof(PurrEntity)) != true) now.Remove(nameof(PurrEntity));
             if (!SameKinds(now, found?.kinds)) return null; // Changed since the build: the types say
             known = true;
             return found;
@@ -680,7 +677,7 @@ namespace PurrNet.Simulation.Editor
                         break;
                     case "body": said.Add(BodyReason(r.body, r.bodyAbove, "PurrRigidbody")); break;
                     case "body2d": said.Add(BodyReason(r.body2d, r.body2dAbove, "PurrRigidbody2D")); break;
-                    case "children": said.Add("the game's code asks what is under it"); break;
+                    case "children": said.Add("the game's code looks at its children"); break;
                     case "named": said.Add("the game's code finds it by name"); break;
                 }
             }
@@ -694,12 +691,12 @@ namespace PurrNet.Simulation.Editor
                 case "own": return $"its {kind}";
                 case "controller": return "its CharacterController";
                 case "above": return $"its colliders, on the {kind} of {LastPart(above ?? "")}";
-                case "static": return "its colliders, a static body of their own";
+                case "static": return "its static colliders";
                 default: return "its physics";
             }
         }
 
-        /// <summary>What the hint says of `go`: worked out now, from what is held (Load).</summary>
+        /// <summary>The hint for <paramref name="go"/>.</summary>
         public static PurrObjectHint Of(GameObject go) => Of(go, kinds ?? StartupKinds);
 
         internal static PurrObjectHint Of(GameObject go, Dictionary<string, Kind> kinds)
@@ -723,13 +720,13 @@ namespace PurrNet.Simulation.Editor
                 placed = r != null && r.entity && r.transform;
                 if (off)
                 {
-                    hint.entityLine = "Not taken: the object is saved off, and none of the game's code turns an object on, so the match takes nothing of it. Turn it on, or keep it out of the game";
+                    hint.entityLine = "Not in the match: the object is saved off, and no game code turns objects on. Turn it on, or remove it";
                     hint.entityAmber = true;
                 }
                 else if (hint.entity == PurrHintEntity.Yes)
                 {
                     hint.entityLine = "An entity of the match: " + string.Join(", ", Reasons(r))
-                        + (why.Contains("keptOff") ? ". It is saved off: the match keeps it off until the game's code turns it on" : "");
+                        + (why.Contains("keptOff") ? ". It stays off until the game's code turns it on" : "");
                 }
                 else hint.entityLine = "Not an entity of the match";
             }
@@ -789,8 +786,8 @@ namespace PurrNet.Simulation.Editor
                 {
                     var identity = IdentityOf(type);
                     var script = identity == 0
-                        ? new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "plain C#, which Unity runs and the match doesn't" }
-                        : new PurrHintRow { component = name, word = PurrHintWord.Simulated, detail = identity == 2 ? "a simulated class: its fields are the match's but the [Local] ones" : "a simulated class: its fields are the match's" };
+                        ? new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "plain C#, not part of the match" }
+                        : new PurrHintRow { component = name, word = PurrHintWord.Simulated, detail = identity == 2 ? "a simulated class. All its fields except [Local] ones are in the match" : "a simulated class. Its fields are in the match" };
                     script.source = c;
                     hint.rows.Add(script);
                     continue;
@@ -809,22 +806,22 @@ namespace PurrNet.Simulation.Editor
                         row = placed && !off
                             ? new PurrHintRow { component = name, word = PurrHintWord.Simulated, detail = kind.becomes }
                             : hint.entity == PurrHintEntity.Yes && !off
-                                ? new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "the match doesn't place this object: it is scenery, a static body that stays where Unity has it" }
+                                ? new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "the match doesn't move this object. It is static scenery" }
                                 : new PurrHintRow { component = name, word = PurrHintWord.Unity };
                     }
                 }
                 else if (kind.physics && keptBy != null)
                 {
-                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = $"kept Unity's by the UnityOnlyPhysics on {(keptBy.gameObject == go ? "this object" : keptBy.name)}" };
+                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = $"UnityOnlyPhysics on {(keptBy.gameObject == go ? "this object" : keptBy.name)}" };
                 }
                 else if (kind.physics && unitys != null)
                 {
                     var kept = unitys.GetType().Name;
-                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = $"left to Unity's physics by the {kept} on {(unitys.gameObject == go ? "this object" : unitys.name)}, a body of Unity's own: the match's is a Purr{kept}" };
+                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = $"uses Unity's physics because of the {kept} on {(unitys.gameObject == go ? "this object" : unitys.name)}. Use Purr{kept} for the match" };
                 }
                 else if (off && (kind.word == "simulated" || kind.word == "left"))
                 {
-                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "the object is off, and the match takes nothing of it" };
+                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "the object is off, so it isn't in the match" };
                 }
                 else if (kind.word == "simulated")
                 {

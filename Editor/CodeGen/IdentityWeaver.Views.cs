@@ -122,7 +122,7 @@ namespace PurrNet.Simulation.CodeGen
                 if (why != null)
                 {
                     Say(true, method ?? type?.Methods.FirstOrDefault(m => m.Name == view.Method), null,
-                        $"{(type != null ? type.Name : view.Class)}.{view.Method} was compiled twice and not alike: {why}. The record is what the lowering wrote as Unity compiled {module.Assembly.Name.Name} (Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json): compile the scripts again (right-click a script of {module.Assembly.Name.Name} > Reimport)");
+                        $"{(type != null ? type.Name : view.Class)}.{view.Method} doesn't match Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json: {why}. Reimport a script of {module.Assembly.Name.Name} to compile it again");
                     continue;
                 }
                 n.TryGetValue(type, out var at);
@@ -147,7 +147,7 @@ namespace PurrNet.Simulation.CodeGen
                             ?? (own >= 0 ? Bare(method.Parameters[own].ParameterType) : null);
                     if (over == null)
                     {
-                        Say(true, method, null, $"{type.Name}.{view.Method} runs for each entity, and names no component, simulated class or [With] to go through: compile the scripts again (right-click a script of {module.Assembly.Name.Name} > Reimport)");
+                        Say(true, method, null, $"{type.Name}.{view.Method} runs for each entity but names no component, simulated class or [With]. Reimport a script of {module.Assembly.Name.Name} to compile it again");
                         continue;
                     }
                     made.Over = module.ImportReference(over);
@@ -189,32 +189,32 @@ namespace PurrNet.Simulation.CodeGen
                 var takes = view.Takes[i];
                 var (by, verified, what) = Taken(takes);
                 if (verified && what != "component" && what != "singleton")
-                    return $"the record says it takes `{takes}`, which this package doesn't know";
+                    return $"the file says it takes `{takes}`, which this package doesn't know";
                 var p = method.Parameters[i];
                 var given = p.ParameterType;
                 var reference = given is ByReferenceType || given is RequiredModifierType;
                 var isIn = reference && (p.IsIn || given is RequiredModifierType);
                 if ((by == "") == reference || (by == "in" && !isIn) || (by == "ref" && isIn))
-                    return $"its parameter `{p.Name}` is taken {(reference ? (isIn ? "`in`" : "`ref`") : "by value")}, and the record says {(by == "" ? "by value" : "`" + by + "`")}";
+                    return $"its parameter `{p.Name}` is taken {(reference ? (isIn ? "`in`" : "`ref`") : "by value")}, but the file says {(by == "" ? "by value" : "`" + by + "`")}";
                 var type = Resolve(Bare(given));
                 if (type == null) return $"the type of `{p.Name}` can't be found";
                 switch (what)
                 {
                 case "component":
                 case "singleton":
-                    if (!type.IsValueType) return $"`{p.Name}` is no struct";
+                    if (!type.IsValueType) return $"`{p.Name}` isn't a struct";
                     break;
                 case "identity":
-                    if (!IsIdentity(type)) return $"`{p.Name}` is no simulated class";
+                    if (!IsIdentity(type)) return $"`{p.Name}` isn't a simulated class";
                     break;
                 case "own":
-                    if (!OwnComponent(type)) return $"`{p.Name}` is no PurrRigidbody, PurrRigidbody2D or PurrAnimator";
+                    if (!OwnComponent(type)) return $"`{p.Name}` isn't a PurrRigidbody, PurrRigidbody2D or PurrAnimator";
                     break;
                 case "entity":
-                    if (type.FullName != Space + ".Entity") return $"`{p.Name}` is no Entity";
+                    if (type.FullName != Space + ".Entity") return $"`{p.Name}` isn't an Entity";
                     break;
                 default:
-                    return $"the record says it takes `{takes}`, which this package doesn't know";
+                    return $"the file says it takes `{takes}`, which this package doesn't know";
                 }
             }
             return null;
@@ -389,7 +389,7 @@ namespace PurrNet.Simulation.CodeGen
                     if (why != null)
                     {
                         Say(true, method ?? identity.Type.Methods.FirstOrDefault(m => m.Name == view.Method), null,
-                            $"{identity.Type.Name}.{view.Method} was compiled twice and not alike: {why}. The record is what the lowering wrote as Unity compiled {module.Assembly.Name.Name} (Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json): compile the scripts again (right-click a script of {module.Assembly.Name.Name} > Reimport)");
+                            $"{identity.Type.Name}.{view.Method} doesn't match Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json: {why}. Reimport a script of {module.Assembly.Name.Name} to compile it again");
                         continue;
                     }
                     var heardEvent = view.Heard ? HeardEventType(method) : null;
@@ -426,7 +426,7 @@ namespace PurrNet.Simulation.CodeGen
             {
                 var attrEvent = HeardEventType(method);
                 if (attrEvent == null) return "it has no `[On<T>]` event type";
-                if (attrEvent.FullName.Replace('/', '+') != view.Event) return $"it hears `{attrEvent.FullName}`, and the record says `{view.Event}`";
+                if (attrEvent.FullName.Replace('/', '+') != view.Event) return $"it hears `{attrEvent.FullName}`, but the file says `{view.Event}`";
             }
             for (var i = 0; i < view.Takes.Count; i++)
             {
@@ -434,36 +434,36 @@ namespace PurrNet.Simulation.CodeGen
                 var (said, verified, what) = Taken(takes);
                 var by = said == "in";
                 if (said == "ref" || (verified && what != "component" && what != "singleton"))
-                    return $"the record says it takes `{takes}`, which this package doesn't know";
+                    return $"the file says it takes `{takes}`, which this package doesn't know";
                 var given = method.Parameters[i].ParameterType;
                 if (by != (given is ByReferenceType || given is RequiredModifierType))
-                    return $"its parameter `{method.Parameters[i].Name}` is {(by ? "not taken `in`, and the record says it is" : "taken `in`, and the record says it isn't")}";
+                    return $"its parameter `{method.Parameters[i].Name}` is {(by ? "not taken `in`, but the file says it is" : "taken `in`, but the file says it isn't")}";
                 var type = Resolve(Bare(given));
                 if (type == null) return $"the type of `{method.Parameters[i].Name}` can't be found";
                 switch (what)
                 {
                 case "changed_old":
                 case "changed_new":
-                    if (!view.Changed) return $"the record says it takes `{takes}`, which only applies to `[OnChanged]`";
+                    if (!view.Changed) return $"the file says it takes `{takes}`, which only applies to `[OnChanged]`";
                     break;
                 case "event":
-                    if (i != 0 || type.FullName.Replace('/', '+') != view.Event) return $"it hears `{type.FullName}`, and the record says `{view.Event}`";
+                    if (i != 0 || type.FullName.Replace('/', '+') != view.Event) return $"it hears `{type.FullName}`, but the file says `{view.Event}`";
                     break;
                 case "component":
                 case "singleton":
-                    if (!type.IsValueType) return $"`{method.Parameters[i].Name}` is no struct";
+                    if (!type.IsValueType) return $"`{method.Parameters[i].Name}` isn't a struct";
                     break;
                 case "identity":
-                    if (!IsIdentity(type)) return $"`{method.Parameters[i].Name}` is no simulated class";
+                    if (!IsIdentity(type)) return $"`{method.Parameters[i].Name}` isn't a simulated class";
                     break;
                 case "own":
-                    if (!OwnComponent(type)) return $"`{method.Parameters[i].Name}` is no PurrRigidbody, PurrRigidbody2D or PurrAnimator";
+                    if (!OwnComponent(type)) return $"`{method.Parameters[i].Name}` isn't a PurrRigidbody, PurrRigidbody2D or PurrAnimator";
                     break;
                 case "entity":
-                    if (type.FullName != Space + ".Entity") return $"`{method.Parameters[i].Name}` is no Entity";
+                    if (type.FullName != Space + ".Entity") return $"`{method.Parameters[i].Name}` isn't an Entity";
                     break;
                 default:
-                    return $"the record says it takes `{takes}`, which this package doesn't know";
+                    return $"the file says it takes `{takes}`, which this package doesn't know";
                 }
             }
             return null;

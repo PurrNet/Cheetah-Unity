@@ -13,49 +13,35 @@ using System.ComponentModel;
 
 namespace PurrNet.Simulation
 {
-    /// <summary>
-    /// A [View] of a simulated class, called for one object: written into the class by the package's post-processor.
-    /// Not for a game's code.
-    /// </summary>
+    /// <summary>Calls a simulated class's <c>[View]</c> method. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityView(SimulatedIdentity one);
 
-    /// <summary>
-    /// An [On<T>, Local] of a simulated class, called for one object with the event it heard: written into the class by
-    /// the package's post-processor. Not for a game's code.
-    /// </summary>
+    /// <summary>Calls a simulated class's <c>[On&lt;T&gt;, Local]</c> method. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityHeard<T>(SimulatedIdentity one, T heard);
 
     /// <summary>
-    /// An [OnChanged(nameof(field)), Local] of a simulated class, called for one object with the Changed event's
-    /// old/value bytes: written into the class by the package's post-processor. Not for a game's code.
+    /// Calls a simulated class's <c>[OnChanged(nameof(field)), Local]</c> method. Generated code only.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityChanged(SimulatedIdentity one, ref ShownValues values);
 
-    /// <summary>
-    /// A static [View], called once a frame with the singletons it takes: written into its class by the package's
-    /// post-processor. Not for a game's code.
-    /// </summary>
+    /// <summary>Calls a static <c>[View]</c> once per frame. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityStaticView();
 
-    /// <summary>
-    /// A static [View] that runs for each entity that has what it names, called once a frame with the entities to go
-    /// through: written into its class by the package's post-processor. Not for a game's code.
-    /// </summary>
+    /// <summary>Calls a static <c>[View]</c> for each matching entity. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityStaticEach(IdentityEntities each);
 
-    /// <summary>
-    /// The entities a static [View] goes through this frame: a component's rows, or the objects of a simulated class
-    /// that show one. Not for a game's code.
-    /// </summary>
+    /// <summary>The entities a static <c>[View]</c> runs for this frame. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public abstract class IdentityEntities
     {
-        /// <summary>The next entity, and the object of the class gone through that shows it (null for a component's rows).</summary>
+        /// <summary>
+        /// Moves to the next entity and the object that shows it, which is null for a component struct.
+        /// </summary>
         public abstract bool Next(out SimulatedIdentity one, out Entity entity);
 
         // From the first again, this frame's
@@ -234,7 +220,7 @@ namespace PurrNet.Simulation
         internal static readonly List<IdentityHearing> Hearings = new List<IdentityHearing>();
         internal static readonly List<IdentityStaticViewing> StaticViews = new List<IdentityStaticViewing>();
 
-        /// <summary>A static [View] of the class `type`, which the runtime calls once a frame, after the objects' views.</summary>
+        /// <summary>Registers a static <c>[View]</c> that runs once per frame, after the objects' views.</summary>
         public static void StaticView(Type type, string method, IdentityStaticView view)
         {
             for (var i = 0; i < StaticViews.Count; i++)
@@ -245,15 +231,23 @@ namespace PurrNet.Simulation
             Version++;
         }
 
-        /// <summary>A static [View] of the class `type` that runs for each entity with the component `T` its filters keep.</summary>
+        /// <summary>
+        /// Registers a static <c>[View]</c> that runs for each entity with component <typeparamref name="T"/>.
+        /// </summary>
         public static void StaticViewOver<T>(Type type, string method, IdentityStaticEach each) =>
             StaticEach(type, method, each, typeof(T), new IdentityFound<T>());
 
-        /// <summary>...for each entity the server confirmed with the component `T`, its components all [Verified].</summary>
+        /// <summary>
+        /// Registers a static <c>[View]</c> that runs for each entity the server confirmed with component <typeparamref
+        /// name="T"/>.
+        /// </summary>
         public static void StaticViewOverVerified<T>(Type type, string method, IdentityStaticEach each) where T : struct =>
             StaticEach(type, method, each, typeof(T), new IdentityFoundVerified<T>());
 
-        /// <summary>...for each object of the simulated class `T` that shows an entity its filters keep.</summary>
+        /// <summary>
+        /// Registers a static <c>[View]</c> that runs for each object of class <typeparamref name="T"/> that shows an
+        /// entity.
+        /// </summary>
         public static void StaticViewOn<T>(Type type, string method, IdentityStaticEach each) where T : SimulatedIdentity =>
             StaticEach(type, method, each, typeof(T), new IdentityObjects());
 
@@ -271,9 +265,8 @@ namespace PurrNet.Simulation
         internal static int NativePasses;
 
         /// <summary>
-        /// Where the [View] `method` of `type` (a class's or a static one) runs among the frame's plain views: its plain
-        /// pass (0, after the frame's own native views; n, after the native pass n), and the plain views it comes after,
-        /// "Class.Method" by the class's full name, a space between each (notes/csharp/views.md, Passes).
+        /// Sets the pass a <c>[View]</c> runs in and the views it runs after, as a space-separated list of
+        /// "Class.Method" names.
         /// </summary>
         public static void Ordered(Type type, string method, int pass, string after)
         {
@@ -293,16 +286,16 @@ namespace PurrNet.Simulation
             Version++;
         }
 
-        /// <summary>That the assembly's game has `count` native passes past the frame's own ([View, Native] after a plain [View]).</summary>
+        /// <summary>Sets how many extra <c>[View, Native]</c> passes the assembly's game has.</summary>
         public static void Passes(int count)
         {
             if (count > NativePasses) NativePasses = count;
         }
 
-        /// <summary>What a static [View] threw for one entity, said, and the next one goes on.</summary>
+        /// <summary>Logs an exception from a static <c>[View]</c> and lets the next entity run.</summary>
         public static void Threw(Exception thrown) => global::UnityEngine.Debug.LogException(thrown);
 
-        /// <summary>Whether this machine owns `entity` this frame, for a static [View]'s [WithOwnership].</summary>
+        /// <summary>Whether this machine's player owns <paramref name="entity"/> this frame.</summary>
         public static bool Owns(Entity entity)
         {
             var host = IdentityHost.Current;
@@ -311,10 +304,7 @@ namespace PurrNet.Simulation
             return local != 0 && host.OwnerPlace(entity) == local;
         }
 
-        /// <summary>
-        /// The PurrRigidbody, PurrRigidbody2D or PurrAnimator of the GameObject that shows `entity`, for a static
-        /// [View] handed one: null where no object shows it or it has none.
-        /// </summary>
+        /// <summary>The physics body or animator on the object that shows <paramref name="entity"/>, or null.</summary>
         public static T OwnAt<T>(SimulatedIdentity one, Entity entity) where T : global::UnityEngine.Component
         {
             if (ReferenceEquals(one, null))
@@ -330,10 +320,10 @@ namespace PurrNet.Simulation
             return Own<T>(one);
         }
 
-        /// <summary>A singleton a static [View] took `ref`, written back as plain C#'s runner.Set writes it.</summary>
+        /// <summary>Writes back a singleton that a static <c>[View]</c> took by <c>ref</c>.</summary>
         public static void SetSingle<T>(T value) where T : struct => IdentityHost.Current?.SetSingle(value);
 
-        /// <summary>A [View] of the simulated class `type`, which the runtime calls each frame for its objects.</summary>
+        /// <summary>Registers a <c>[View]</c> that runs every frame for each object of the class.</summary>
         public static void View(Type type, string method, IdentityView view)
         {
             for (var i = 0; i < Views.Count; i++)
@@ -345,8 +335,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// An [On<T>, Local] of the simulated class `type`, which the runtime calls as this machine hears `T`: as it is
-        /// first heard, or, `verified`, once the server confirmed its tick.
+        /// Registers an <c>[On&lt;T&gt;, Local]</c> method. If <paramref name="verified"/>, it runs once the server
+        /// confirms the event.
         /// </summary>
         public static void Heard<T>(Type type, string method, bool verified, IdentityHeard<T> heard)
         {
@@ -359,8 +349,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// An [OnChanged(nameof(field)), Local] of the simulated class `type`, which the runtime calls as this machine
-        /// hears `Changed&lt;Owner.field&gt;`: as it is first heard, or, `verified`, once the server confirmed its tick.
+        /// Registers an <c>[OnChanged(nameof(field)), Local]</c> method. If <paramref name="verified"/>, it runs once
+        /// the server confirms the change.
         /// </summary>
         public static void Changed(Type type, string method, string eventName, bool verified, IdentityChanged heard)
         {
@@ -373,8 +363,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// The match's singleton `T` as this frame has it, for a [View] or an [On<T>, Local] that takes one: zero with no
-        /// game running.
+        /// The match's singleton <typeparamref name="T"/> this frame, or default if no game is running.
         /// </summary>
         public static T Single<T>() where T : struct
         {
@@ -383,8 +372,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// The match's singleton `T` as the server confirmed it, for a plain [View] that takes it [Verified]: zero with
-        /// no game running or before a tick is confirmed.
+        /// The match's singleton <typeparamref name="T"/> as the server confirmed it, or default if nothing is
+        /// confirmed yet.
         /// </summary>
         public static T SingleVerified<T>() where T : struct
         {
@@ -393,8 +382,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// `entity`'s component `T` as the server confirmed it, for a plain [View] that takes it [Verified]: false where
-        /// the confirmed world hasn't the entity or the component (its spawn not confirmed yet), and the view isn't called.
+        /// Reads the component <typeparamref name="T"/> of <paramref name="entity"/> as the server confirmed it. False
+        /// if it isn't confirmed yet.
         /// </summary>
         public static bool TryReadVerified<T>(Entity entity, out T found) where T : struct
         {

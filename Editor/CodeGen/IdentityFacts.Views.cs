@@ -44,7 +44,7 @@ namespace PurrNet.Simulation.CodeGen
                 };
                 foreach (var a in List(view, "after")) if (a is string name) found.After.Add(name);
                 if (found.Method == null || (kind != "heard" && kind != "changed" && kind != "view") || ((found.Heard || found.Changed) && found.Event == null))
-                    throw new System.FormatException($"the identities file says a view of `{identity.Class}` with no method, or of the kind `{kind}`, where this package knows `view`, `heard` and `changed` (an event with it)");
+                    throw new System.FormatException($"the identities file has a view of `{identity.Class}` with no method or event, or of unknown kind `{kind}`");
                 foreach (var takes in List(view, "takes"))
                 {
                     if (takes is string what) found.Takes.Add(what);
@@ -99,11 +99,11 @@ namespace PurrNet.Simulation.CodeGen
                 };
                 foreach (var a in List(view, "after")) if (a is string name) found.After.Add(name);
                 if (found.Class == null || found.Method == null)
-                    throw new System.FormatException("the identities file says a static view with no class or no method");
+                    throw new System.FormatException("the identities file has a static view with no class or method");
                 foreach (var takes in List(view, "takes"))
                 {
                     if (!(takes is string what) || !StaticTakes.Contains(what))
-                        throw new System.FormatException($"the identities file says the static view `{found.Class}.{found.Method}` takes `{takes}`, which this package doesn't know: the analyzer that wrote it is newer than the package");
+                        throw new System.FormatException($"the identities file says the static view `{found.Class}.{found.Method}` takes `{takes}`, which this package doesn't know. Update the package");
                     found.Takes.Add(what);
                 }
                 foreach (var t in List(view, "with")) if (t is string name) found.With.Add(name);

@@ -8,10 +8,7 @@ using UnityEngine.SceneManagement;
 
 namespace PurrNet.Simulation.Unity
 {
-    /// <summary>
-    /// One of a match's datagrams, as a PurrNet broadcast: what a session wrote, untouched, behind its length.
-    /// The game's code never makes one; it is public because PurrNet's serializers are made for public types.
-    /// </summary>
+    /// <summary>Match data sent as a PurrNet broadcast. Sent by the package only.</summary>
     public struct PurrMatchDatagram : IPacked
     {
         internal byte[] bytes;
@@ -31,10 +28,7 @@ namespace PurrNet.Simulation.Unity
         }
     }
 
-    /// <summary>
-    /// What a server tells its players of its match: that there is one to join, or no more. And what a client asks
-    /// its server as its own runner starts, which may be after the server said it (a scene loaded later): `ask`.
-    /// </summary>
+    /// <summary>Tells clients whether the server has a match to join. Sent by the package only.</summary>
     public struct PurrMatchNews : IPackedAuto
     {
         public bool open;
@@ -42,22 +36,13 @@ namespace PurrNet.Simulation.Unity
     }
 
     /// <summary>
-    /// The game's matches go on PurrNet's own connection: the one the project's <c>NetworkManager</c> has. The
-    /// machine that is PurrNet's server runs the match, and takes players as its server starts; a machine that is a
-    /// client joins it once PurrNet has let its player in. Until one or the other, no game runs on the machine: the
-    /// runner waits (PurrRunner.Waiting). A match's datagrams are one broadcast type, sent unreliably where the
-    /// transport has that, to and from the players PurrNet authenticated.
-    /// <para>
-    /// The match's scenes are PurrNet's scenes: one the server loads with PurrNet's scene module enters the match
-    /// where it has simulated objects, one the match loads is loaded with that module, and a client is shown each
-    /// through the instance PurrNet loads for it.
-    /// </para>
-    /// <para>
-    /// Nothing is added to a scene for it: a runner that starts in a project with a <c>NetworkManager</c> has one of
-    /// these. notes/unity/on-purrnet.md.
-    /// </para>
+    /// Runs matches on the connection of the project's <c>NetworkManager</c>. The PurrNet server runs the match, and
+    /// clients join it once PurrNet accepts them. The runner waits until PurrNet is connected. <para> Scenes the match
+    /// loads use PurrNet's scene module, and scenes loaded with that module enter the match if they have simulated
+    /// objects. </para> <para> You don't add this yourself: the runner creates it in a project with a
+    /// <c>NetworkManager</c>. </para>
     /// </summary>
-    public unsafe partial class PurrManagerNetwork : IPurrNetwork, IPurrNetworkStart, IPurrNetworkScenes, IPurrNetworkPlayers
+    public unsafe partial class PurrManagerNetwork : IPurrNetwork, IPurrNetworkStart, IPurrNetworkScenes, IPurrNetworkPlayers, IPurrNetworkAuthentication
 #if UNITY_EDITOR
         , IPlayLink
 #endif
@@ -70,6 +55,8 @@ namespace PurrNet.Simulation.Unity
                 if (!player.isBot && !(manager.isClient && player == manager.localPlayer))
                     peers.Add((uint)player.id.value);
         }
+
+        string IPlayLink.Who(uint peer) => "player " + peer;
 
         void IPlayLink.Send(uint peer, byte[] packet)
         {
@@ -182,8 +169,13 @@ namespace PurrNet.Simulation.Unity
         public PurrManagerNetwork(NetworkManager manager)
         {
             this.manager = manager;
+            PurrMatchAuthentication.Give(manager); // One that came with no scene (a prefab's)
             Listen();
         }
+
+        // PurrNet finds out who a player is, so the match doesn't ask it again: the game's own check, which
+        // PurrMatchAuthentication runs on this connection, or another the project gave its manager
+        public bool Authenticates => manager != null && manager.authenticator != null;
 
         bool listening;
 
@@ -369,7 +361,7 @@ namespace PurrNet.Simulation.Unity
                     if (doing == PurrNetworkAsk.Host)
                     {
                         ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                            message = "PurrNet's server stopped, and the match was on its connection." });
+                                            message = "PurrNet's server stopped, and the match with it." });
                     }
                 }
             }
@@ -389,7 +381,7 @@ namespace PurrNet.Simulation.Unity
                         else if (migrates && hasClientDisconnect && clientDisconnect == DisconnectReason.Timeout)
                             reason = PurrDisconnect.TimedOut;
                         ended.Add(new End { serial = acted, match = true, reason = reason,
-                                            message = "PurrNet's connection to the server ended, and the match was on it." });
+                                            message = "PurrNet's connection to the server ended, and the match with it." });
                     }
                     hasClientDisconnect = false;
                 }
@@ -492,7 +484,7 @@ namespace PurrNet.Simulation.Unity
                 if (threw) return;
                 threw = true;
                 Debug.LogException(e, manager);
-                Debug.LogError("Purr: PurrNet threw as the match's datagrams were sent, and those of that frame are lost as a network loses them.", manager);
+                Debug.LogError("Purr: PurrNet threw an exception while sending. This frame's match messages were lost.", manager);
             }
         }
 
@@ -562,7 +554,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (scenesRefused.Add(path))
                 {
-                    Debug.LogError($"Purr: the match loaded {path}, which isn't in Build Settings, and PurrNet loads a scene by its place there: add it to Build Settings (File > Build Profiles > Scene List).", manager);
+                    Debug.LogError($"Purr: the match loaded {path}, which isn't in this build. Add it to File > Build Profiles > Scene List.", manager);
                 }
                 return true;
             }
@@ -628,7 +620,7 @@ namespace PurrNet.Simulation.Unity
                     doing = PurrNetworkAsk.Idle;
                     moved = false;
                     ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                        message = $"The match's host left it to another machine, at a place this build's PurrManagerNetwork can't read ('{state.Text}'): every player of a match needs the same build of the game." });
+                                        message = $"The match moved to another host, but this build can't read its address ('{state.Text}'). Every player needs the same build of the game." });
                     return;
                 }
                 if (doing == PurrNetworkAsk.Host) CheckRoutes();
@@ -639,15 +631,15 @@ namespace PurrNet.Simulation.Unity
             {
                 doing = PurrNetworkAsk.Idle;
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                    message = "The match is on PurrNet's connection, and this machine isn't PurrNet's server: start the NetworkManager as one (StartHost or StartServer) and the match takes players with it." });
+                                    message = "This machine isn't PurrNet's server. To host the match, start the NetworkManager with StartHost or StartServer." });
             }
             else if (doing == PurrNetworkAsk.Join && !joining)
             {
                 doing = PurrNetworkAsk.Idle;
                 ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
                                     message = manager.isServer
-                                        ? "The match is on PurrNet's connection, and this machine is PurrNet's server: its own match is the one others join."
-                                        : "The match is on PurrNet's connection, and PurrNet has no connection to a server yet: start the NetworkManager as a client (StartClient) and the match is joined with it." });
+                                        ? "This machine is PurrNet's server, so it can't join another match."
+                                        : "PurrNet isn't connected to a server. To join the match, start the NetworkManager with StartClient." });
             }
             if (doing == PurrNetworkAsk.Host) CheckRoutes();
             if (doing != PurrNetworkAsk.Idle) up = true;
@@ -669,8 +661,8 @@ namespace PurrNet.Simulation.Unity
             {
                 warnedNoRoutes = true;
                 var name = t != null ? t.GetType().Name : "none";
-                Debug.LogWarning($"Purr: the game's matches change hands when their host leaves (settings {{ hostMigration = true; }}), and {name} doesn't say " +
-                                 "how its players' machines are reached, so this match ends for everyone when its host goes. Carry it on UDP Transport or Purr Transport.", manager);
+                Debug.LogWarning($"Purr: host migration is on, but players can't reach each other through {name}, " +
+                                 "so the match ends when its host leaves. Use UDP Transport or Purr Transport.", manager);
             }
         }
 
@@ -759,7 +751,7 @@ namespace PurrNet.Simulation.Unity
                             doing = PurrNetworkAsk.Idle;
                             moved = false;
                             ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                                message = $"The relay didn't hand over the match's room ({relay.roomName}): {(why != null ? why.Message : "the request was cancelled")}" });
+                                                message = $"The relay couldn't hand over the match's room ({relay.roomName}): {(why != null ? why.Message : "the request was cancelled")}" });
                             return;
                         }
                         moveClaimed = true;
@@ -778,7 +770,7 @@ namespace PurrNet.Simulation.Unity
                         doing = PurrNetworkAsk.Idle;
                         moved = false;
                         ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                            message = $"PurrNet's NetworkManager threw as it took the match over: {e.Message}" });
+                                            message = $"PurrNet's NetworkManager threw an exception while taking over the match: {e.Message}" });
                     }
                     return;
                 }
@@ -817,7 +809,7 @@ namespace PurrNet.Simulation.Unity
                     doing = PurrNetworkAsk.Idle;
                     moved = false;
                     ended.Add(new End { serial = acted, match = true, reason = PurrDisconnect.Failed,
-                                        message = $"PurrNet's NetworkManager threw as it reached for the match's new host: {e.Message}" });
+                                        message = $"PurrNet's NetworkManager threw an exception while connecting to the match's new host: {e.Message}" });
                 }
                 return;
             }

@@ -28,7 +28,7 @@ public class ArenaNav : SimulatedIdentity
 
 ## API
 
-- **`Navigation.NavMesh`**: struct holding `vertices` (`List<Vector3>`), `indices` (`List<int>`), `areas` (`List<int>`, 0–31), `costs` (`List<float>`, ≥ 1 per area), and `built` (`bool`).
+- **`Navigation.NavMesh`**: struct holding `vertices` (`List<Vector3>`), `indices` (`List<int>`), `areas` (`List<int>`, 0 to 31), `costs` (`List<float>`, ≥ 1 per area), and `built` (`bool`).
   - `Navigation.NavMesh.FromMesh(Geometry.Mesh mesh)`: builds a ready-to-query `NavMesh` from a procedural mesh.
   - `nav.Build()`: builds triangle adjacency and spatial buckets (`true` on success).
   - `nav.TriangleCount()`: number of triangles in the mesh.

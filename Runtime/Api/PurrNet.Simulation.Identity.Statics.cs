@@ -13,11 +13,7 @@ using System.ComponentModel;
 
 namespace PurrNet.Simulation
 {
-    /// <summary>
-    /// A simulated class's statics stored from the frame's packet, the match's from `value` and this machine's
-    /// ([Local]) from `local`, neither where that is zero, each from at[its index] where that isn't negative:
-    /// written into the class by the package's post-processor. Not for a game's code.
-    /// </summary>
+    /// <summary>Copies a frame's values into a simulated class's static fields. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityFillStatics(IntPtr value, IntPtr local, int[] at);
 
@@ -70,7 +66,7 @@ namespace PurrNet.Simulation
             var type = host.TypeNamed(Component, out Size, out var what);
             if (type < 0 || what != "singleton")
             {
-                host.Say($"Purr: the running game has no singleton `{Component}`, which keeps {Type.FullName}'s statics for the match, so plain C# reads them as they were declared in this run: the game was built before the statics were used by the simulation's code, so build it again (the editor does as the scripts compile; see the Console for why it didn't)", null);
+                host.Say($"Purr: the running game has no singleton `{Component}` for {Type.FullName}'s statics, so plain C# reads their declared values. Build the game again (see the Console if it fails).", null);
                 return;
             }
             Schema = type;
@@ -83,7 +79,7 @@ namespace PurrNet.Simulation
                 if (why != null)
                 {
                     for (var k = 0; k < At.Length; k++) At[k] = -1;
-                    host.Say($"Purr: {Type.FullName}.{Fields[i]}, a static, {why}, so {Type.Name}'s statics are not shown in plain C# in this run: build the game again (it is built from the scripts as they compile; see the Console for why it wasn't)", null);
+                    host.Say($"Purr: {Type.FullName}.{Fields[i]}, a static, {why}, so plain C# can't see {Type.Name}'s statics. Build the game again (see the Console if it fails).", null);
                     return;
                 }
                 local |= (Kinds[i] & IdentityWeave.InLocal) != 0;
@@ -104,10 +100,7 @@ namespace PurrNet.Simulation
         }
     }
 
-    /// <summary>
-    /// What the code the package's post-processor writes into a game's assembly says of its simulated classes'
-    /// statics as the assembly loads. Public for that code alone: a game calls none of it.
-    /// </summary>
+    /// <summary>Registers the static fields of simulated classes. Called by generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static class IdentityStatic
     {
@@ -115,10 +108,7 @@ namespace PurrNet.Simulation
         internal static readonly List<IdentityStatics> All = new List<IdentityStatics>();
         internal static readonly HashSet<(Type, string)> ReadElsewhere = new HashSet<(Type, string)>();
 
-        /// <summary>
-        /// A simulated class's statics the simulation keeps: the singleton that has them, the values plain C# can
-        /// be shown (the first `read` are the ones the assembly's own plain code reads), and the fill.
-        /// </summary>
+        /// <summary>Registers a simulated class's static fields and the singleton that holds them.</summary>
         public static void Class(Type owner, string singleton, string[] fields, int[] sizes, int[] kinds, int read, IdentityFillStatics fill)
         {
             if (Of.ContainsKey(owner)) return; // Said again, where Play starts with the last one's statics kept
@@ -129,7 +119,7 @@ namespace PurrNet.Simulation
             IdentityWeave.Version++;
         }
 
-        /// <summary>Plain C# of the assembly reads a static of a simulated class another assembly declares.</summary>
+        /// <summary>Records that plain C# reads a static field of a simulated class from another assembly.</summary>
         public static void Reads(Type owner, string field)
         {
             if (ReadElsewhere.Add((owner, field))) IdentityWeave.Version++;

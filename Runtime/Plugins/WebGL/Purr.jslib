@@ -41,7 +41,7 @@ var PurrWebLibrary = {
     PurrWebCreate: function (desc) {
         var purr = window.Purr;
         if (!purr || !purr.start || !purr.exports) {
-            console.error('purr: the page has no Purr program: PurrNet Simulation\'s build processor puts purr-game.js in the page as the player builds.');
+            console.error('Purr: purr-game.js isn\'t in this page. Build the player again in Unity with the PurrNet Simulation package, and keep all of its files.');
             return 0;
         }
         var argc = HEAP32[(desc >> 2) + 4], argv = HEAP32[(desc >> 2) + 5], relay = HEAP32[(desc >> 2) + 7], projectKey = HEAP32[(desc >> 2) + 9];
@@ -389,6 +389,62 @@ var PurrWebLibrary = {
         var at = x ? x.purr_page_network_out() : 0, n = x ? x.purr_page_network_out_size() : 0;
         HEAPU32[size >> 2] = at ? n : 0;
         return at && n ? PurrWeb.copyOut('network', at, n) : 0;
+    },
+
+    // Who the players are (purr/embed.h): whether the game checks them, the proof a join wants, and those to check
+    PurrWebAuthenticates__deps: ['$PurrWeb'],
+    PurrWebAuthenticates: function (on) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        x.purr_page_authenticates(on);
+        return 1;
+    },
+
+    PurrWebProofWanted__deps: ['$PurrWeb'],
+    PurrWebProofWanted: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_proof_wanted() : 0;
+    },
+
+    PurrWebProve__deps: ['$PurrWeb'],
+    PurrWebProve: function (proof, size) {
+        var x = PurrWeb.program();
+        if (x) x.purr_page_prove(size ? PurrWeb.copyIn(x, proof, size) : 0, size);
+    },
+
+    PurrWebProveFailed__deps: ['$PurrWeb'],
+    PurrWebProveFailed: function (message) {
+        var x = PurrWeb.program();
+        if (!x) return;
+        var n = 0;
+        while (HEAPU8[message + n]) n++;
+        x.purr_page_prove_failed(PurrWeb.copyIn(x, message, n + 1));
+    },
+
+    PurrWebCheckNext__deps: ['$PurrWeb'],
+    PurrWebCheckNext: function (size) {
+        var x = PurrWeb.program();
+        var id = x ? x.purr_page_check_next() >>> 0 : 0;
+        HEAPU32[size >> 2] = id ? x.purr_page_check_size() : 0;
+        return id;
+    },
+
+    PurrWebCheckProof__deps: ['$PurrWeb'],
+    PurrWebCheckProof: function () {
+        var x = PurrWeb.program();
+        var n = x ? x.purr_page_check_size() : 0;
+        return n ? PurrWeb.copyOut('proof', x.purr_page_check_proof(), n) : 0;
+    },
+
+    // An account, or a message and no account: one of the two goes through the scratch buffer
+    PurrWebCheckAnswer__deps: ['$PurrWeb'],
+    PurrWebCheckAnswer: function (id, account, size, message) {
+        var x = PurrWeb.program();
+        if (!x) return 0;
+        if (account) return x.purr_page_check_answer(id, PurrWeb.copyIn(x, account, size), size, 0);
+        var n = 0;
+        while (HEAPU8[message + n]) n++;
+        return x.purr_page_check_answer(id, 0, 0, PurrWeb.copyIn(x, message, n + 1));
     },
 };
 

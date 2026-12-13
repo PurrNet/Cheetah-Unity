@@ -6,7 +6,7 @@ machine runs it on the same tick.
 
 ## Declaring a command
 
-Every command comes from a player, so the compiler requires you to say who is allowed to send it — either with
+Every command comes from a player, so the compiler requires you to say who is allowed to send it: either with
 `[WithOwnership]` (only this object's owner) or by taking `[Sender] PlayerID sender = default` and checking it yourself:
 
 ```csharp
@@ -54,5 +54,5 @@ public class Hud : MonoBehaviour
 }
 ```
 
-You do not need to pass the `[Sender]` argument at the call site — leave it as `= default`, and the simulation fills in
+You do not need to pass the `[Sender]` argument at the call site. Leave it as `= default`, and the simulation fills in
 the player who sent the command.

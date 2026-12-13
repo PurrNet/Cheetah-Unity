@@ -49,5 +49,5 @@ public partial class JumpBoost : Pickup
   `JumpBoost` entities. You can test subclasses with `if (pickup is Coin coin)`.
 - **Overrides**: `virtual` and `abstract` methods dispatch to the entity's concrete subclass body, both when called on
   `this` (inside a base class method like `Pickup.OnTriggerEnter2D`) and when called through a base-type reference.
-- **No hiding (`new`)**: Hiding a base member without `override` is refused (`PCS0501`) — mark the base `virtual` and use
+- **No hiding (`new`)**: Hiding a base member without `override` is refused (`PCS0501`). Mark the base `virtual` and use
   `override`, or give the member its own name.

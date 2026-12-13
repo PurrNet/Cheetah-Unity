@@ -9,11 +9,7 @@ using UnityEngine.SceneManagement;
 namespace PurrNet.Simulation.Unity
 {
     /// <summary>
-    /// What a server tells its match's players of the PurrNet identities on an entity's GameObject: the ids PurrNet's
-    /// own numbering reserved for them there, the first of `count` in a row, in which of PurrNet's scenes; or that
-    /// they are gone. An identity's id stays what PurrNet made it, and which entity it is on is said here, once.
-    /// `owner`, where `owned`: the PurrNet player its entity's owner is as this was sent, so a client's spawn
-    /// callbacks see it; a change after that is PurrNet's own to tell.
+    /// Tells clients the PurrNet ids of the identities on an entity's GameObject. Sent by the package only.
     /// </summary>
     public struct PurrMatchIdentities : IPackedAuto
     {
@@ -27,10 +23,7 @@ namespace PurrNet.Simulation.Unity
         public PlayerID owner;
     }
 
-    /// <summary>
-    /// What a client tells its server once it has an entity's identities under the ids the server said: from here it
-    /// observes them, and is sent what PurrNet sends an observer.
-    /// </summary>
+    /// <summary>Tells the server that a client has an entity's PurrNet identities. Sent by the package only.</summary>
     public struct PurrMatchObserve : IPackedAuto
     {
         public ulong birth;
@@ -151,7 +144,7 @@ namespace PurrNet.Simulation.Unity
             if (!(identity is NetworkTransform)) return false;
             if (refusals.Add(identity.name))
             {
-                Debug.LogError($"Purr: '{identity.name}' has a NetworkTransform and is an object of the match, which places it on every machine each frame: the two would move it against each other, so the NetworkTransform isn't spawned. Remove it; the object is already where the match has it for every player.", identity);
+                Debug.LogError($"Purr: '{identity.name}' has a NetworkTransform, but the match already moves it, so the NetworkTransform isn't spawned. Remove it.", identity);
             }
             return true;
         }
@@ -231,7 +224,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (view.Authored && refusals.Add("scene " + scene.path))
                 {
-                    Debug.LogWarning($"Purr: '{view.name}' has PurrNet components, and its scene ({scene.path}) isn't one of PurrNet's: they aren't spawned. Load the scene with PurrNet's scene module (networkManager.sceneModule.LoadSceneAsync) and it is the match's and PurrNet's both.", view);
+                    Debug.LogWarning($"Purr: '{view.name}' has PurrNet components, but PurrNet didn't load its scene ({scene.path}), so they aren't spawned. Load the scene with networkManager.sceneModule.LoadSceneAsync.", view);
                 }
                 return true;
             }
@@ -355,12 +348,9 @@ namespace PurrNet.Simulation.Unity
         }
 
         /// <summary>
-        /// The PurrNet player that is the match's player <paramref name="player"/> (the number a PlayerID of the
-        /// match holds, 1 and up: Session.player, Owner.player), on the server and on every client alike. The match
-        /// numbers a player by its place and PurrNet by its own id; the server says each player's PurrNet id to the
-        /// match as it joins, and the match keeps it in its world, so a machine has it with the tick it shows. It
-        /// stays after the player left, until the next player of that place joins. False for a place nobody had,
-        /// outside a match, and for a server's own place where it has no client: PurrNet has no player there.
+        /// Finds the PurrNet player with this number in the match (1 and up), like <c>Session.player</c>. A player who
+        /// left is still found until the number is used again. False outside a match, if nobody had that number, or for
+        /// a server without a client.
         /// </summary>
         public bool PlayerOf(uint player, out PlayerID who)
         {
@@ -425,7 +415,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (refusals.Add("count " + group.view.name))
                 {
-                    Debug.LogError($"Purr: '{group.view.name}' has {identities.Length} PurrNet components here and {said.count} on the server, so they aren't spawned: the two machines run different builds of the project. Build both from the same project.", group.view);
+                    Debug.LogError($"Purr: '{group.view.name}' has {identities.Length} PurrNet components here but {said.count} on the server, so they aren't spawned. Build both from the same project version.", group.view);
                 }
                 return true;
             }

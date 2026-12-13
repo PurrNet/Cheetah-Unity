@@ -16,162 +16,151 @@ namespace PurrNet.Simulation
     {
 #if PURR_UNITY_PHYSICS
         /// <summary>
-        /// One of this object's colliders started touching another's, came into a trigger, or had another come into its
-        /// trigger: Unity's <c>OnCollisionEnter</c> and <c>OnTriggerEnter</c> as one event, <c>trigger</c> saying which. Sent
-        /// to each of the two objects, once for each pair of their colliders, in the tick whose physics step found it.
+        /// Two colliders started touching, or one entered a trigger. It combines <c>OnCollisionEnter</c> and
+        /// <c>OnTriggerEnter</c>, and is sent to both objects once per pair of colliders.
         /// </summary>
         public struct Touched : IEvent
         {
-            /// <summary>The object touched: the other body's.</summary>
+            /// <summary>The other object.</summary>
             public GameObject other;
 
-            /// <summary>The other's collider that touched: Unity's <c>collision.collider</c>.</summary>
+            /// <summary>The other object's collider.</summary>
             public Collider collider;
 
-            /// <summary>This object's collider that touched: Unity's <c>collision.thisCollider</c>.</summary>
+            /// <summary>This object's collider.</summary>
             public Collider thisCollider;
 
-            /// <summary>One of the two colliders is a trigger, and the other came into it.</summary>
+            /// <summary>Whether one of the two colliders is a trigger.</summary>
             public bool trigger;
 
-            /// <summary>The other's velocity less this one's, as the tick began. Worked out only where a handler reads it.</summary>
+            /// <summary>The other object's velocity minus this one's, at the start of the tick.</summary>
             public Vector3 relativeVelocity;
 
-            /// <summary>Where the two colliders touch, as the step left them. Worked out only where a handler reads it.</summary>
+            /// <summary>The points where the two colliders touch.</summary>
             public ContactPoint[] contacts;
         }
 
         /// <summary>
-        /// Two colliders that touched stopped touching, or one left a trigger: Unity's <c>OnCollisionExit</c> and
-        /// <c>OnTriggerExit</c> as one event. <c>other</c> is no object where the other was destroyed while they touched.
+        /// Two colliders stopped touching, or one left a trigger. It combines <c>OnCollisionExit</c> and
+        /// <c>OnTriggerExit</c>.
         /// </summary>
         public struct Parted : IEvent
         {
-            /// <summary>The object that was touched: the other body's.</summary>
+            /// <summary>The other object, or none if it was destroyed.</summary>
             public GameObject other;
 
-            /// <summary>The other's collider that touched: Unity's <c>collision.collider</c>.</summary>
+            /// <summary>The other object's collider.</summary>
             public Collider collider;
 
-            /// <summary>This object's collider that touched: Unity's <c>collision.thisCollider</c>.</summary>
+            /// <summary>This object's collider.</summary>
             public Collider thisCollider;
 
-            /// <summary>One of the two colliders is a trigger, and the other left it.</summary>
+            /// <summary>Whether one of the two colliders is a trigger.</summary>
             public bool trigger;
         }
 
         /// <summary>
-        /// Two bodies met faster than the physics' hit speed: sent to each, once a step for each pair of their colliders,
-        /// while they go on meeting that fast.
+        /// Two bodies hit each other faster than the physics hit speed. Sent to both objects every tick they keep
+        /// hitting that fast.
         /// </summary>
         public struct Hit : IEvent
         {
-            /// <summary>The object hit: the other body's.</summary>
+            /// <summary>The other object.</summary>
             public GameObject other;
 
-            /// <summary>Where they met.</summary>
+            /// <summary>Where they hit, in world space.</summary>
             public Vector3 point;
 
-            /// <summary>The way this object was pushed there: from the other towards it.</summary>
+            /// <summary>The direction this object was pushed.</summary>
             public Vector3 normal;
 
-            /// <summary>How fast they closed on each other there, along the normal, in meters a second.</summary>
+            /// <summary>How fast they approached each other, in meters per second.</summary>
             public float speed;
         }
 
         /// <summary>
-        /// A joint holding this object's body broke, its Break Force or Break Torque passed: Unity's <c>OnJointBreak</c>.
-        /// Sent in the tick it broke, while the joint is still there.
+        /// A joint on this object broke, like Unity's <c>OnJointBreak</c>. The joint is still there this tick.
         /// </summary>
         public struct JointBroke : IEvent
         {
             /// <summary>The joint that broke.</summary>
             public Joint joint;
 
-            /// <summary>The object it joined this one to.</summary>
+            /// <summary>The other object on the joint.</summary>
             public GameObject other;
 
-            /// <summary>What it held this body by over the step it broke in, in world space, in newtons.</summary>
+            /// <summary>The force on the joint when it broke, in world space, in newtons.</summary>
             public Vector3 force;
 
-            /// <summary>...and the torque about its anchor, in newton meters.</summary>
+            /// <summary>The torque on the joint when it broke, in newton meters.</summary>
             public Vector3 torque;
         }
 #endif
 
 #if PURR_UNITY_PHYSICS2D
         /// <summary>
-        /// One of this object's 2D colliders started touching another's, came into a trigger, or had another come into its
-        /// trigger: Unity's <c>OnCollisionEnter2D</c> and <c>OnTriggerEnter2D</c> as one event, <c>trigger</c> saying which.
-        /// Sent to each of the two objects, once for each pair of their colliders, in the tick whose physics step found it.
+        /// Two 2D colliders started touching, or one entered a trigger. It combines <c>OnCollisionEnter2D</c> and
+        /// <c>OnTriggerEnter2D</c>, and is sent to both objects once per pair of colliders.
         /// </summary>
         public struct Touched2D : IEvent
         {
-            /// <summary>The object touched: the other body's.</summary>
+            /// <summary>The other object.</summary>
             public GameObject other;
 
-            /// <summary>The other's collider that touched: Unity's <c>collision.collider</c>.</summary>
+            /// <summary>The other object's collider.</summary>
             public Collider2D collider;
 
-            /// <summary>
-            /// This object's collider that touched: what Unity's Collision2D calls <c>collision.otherCollider</c>, under the
-            /// word 3D's Collision has for it.
-            /// </summary>
+            /// <summary>This object's collider. Unity's Collision2D calls it <c>otherCollider</c>.</summary>
             public Collider2D thisCollider;
 
-            /// <summary>One of the two colliders is a trigger, and the other came into it.</summary>
+            /// <summary>Whether one of the two colliders is a trigger.</summary>
             public bool trigger;
 
-            /// <summary>The other's velocity less this one's, as the tick began. Worked out only where a handler reads it.</summary>
+            /// <summary>The other object's velocity minus this one's, at the start of the tick.</summary>
             public Vector2 relativeVelocity;
 
-            /// <summary>Where the two colliders touch, as the step left them. Worked out only where a handler reads it.</summary>
+            /// <summary>The points where the two colliders touch.</summary>
             public ContactPoint2D[] contacts;
         }
 
         /// <summary>
-        /// Two 2D colliders that touched stopped touching, or one left a trigger: Unity's <c>OnCollisionExit2D</c> and
-        /// <c>OnTriggerExit2D</c> as one event. <c>other</c> is no object where the other was destroyed while they touched.
+        /// Two 2D colliders stopped touching, or one left a trigger. It combines <c>OnCollisionExit2D</c> and
+        /// <c>OnTriggerExit2D</c>.
         /// </summary>
         public struct Parted2D : IEvent
         {
-            /// <summary>The object that was touched: the other body's.</summary>
+            /// <summary>The other object, or none if it was destroyed.</summary>
             public GameObject other;
 
-            /// <summary>The other's collider that touched: Unity's <c>collision.collider</c>.</summary>
+            /// <summary>The other object's collider.</summary>
             public Collider2D collider;
 
-            /// <summary>
-            /// This object's collider that touched: what Unity's Collision2D calls <c>collision.otherCollider</c>, under the
-            /// word 3D's Collision has for it.
-            /// </summary>
+            /// <summary>This object's collider. Unity's Collision2D calls it <c>otherCollider</c>.</summary>
             public Collider2D thisCollider;
 
-            /// <summary>One of the two colliders is a trigger, and the other left it.</summary>
+            /// <summary>Whether one of the two colliders is a trigger.</summary>
             public bool trigger;
         }
 
-        /// <summary>
-        /// Two 2D bodies met faster than the physics' hit speed: sent to each, in the tick whose step they met in.
-        /// </summary>
+        /// <summary>Two 2D bodies hit each other faster than the physics hit speed. Sent to both objects.</summary>
         public struct Hit2D : IEvent
         {
-            /// <summary>The object hit: the other body's.</summary>
+            /// <summary>The other object.</summary>
             public GameObject other;
 
-            /// <summary>The other's collider: Unity's <c>collision.collider</c>.</summary>
+            /// <summary>The other object's collider.</summary>
             public Collider2D collider;
 
-            /// <summary>This object's collider that met it: Unity 2D's <c>otherCollider</c>, under 3D's word.</summary>
+            /// <summary>This object's collider. Unity's Collision2D calls it <c>otherCollider</c>.</summary>
             public Collider2D thisCollider;
 
-            /// <summary>Where they met.</summary>
+            /// <summary>Where they hit, in world space.</summary>
             public Vector2 point;
 
-            /// <summary>The way from this body into the other.</summary>
+            /// <summary>The direction from this body to the other.</summary>
             public Vector2 normal;
 
-            /// <summary>How fast they closed, in meters a second.</summary>
+            /// <summary>How fast they approached each other, in meters per second.</summary>
             public float speed;
         }
 #endif

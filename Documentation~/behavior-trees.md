@@ -56,11 +56,11 @@ public class SentinelGuard : SimulatedIdentity
 
 ## Available nodes
 
-- `Selector(children...)` — tries children in order until one succeeds or returns `Running`.
-- `Sequence(children...)` — runs children in order until one fails or returns `Running`.
-- `Inverter(child)` / `Succeeder(child)` — flips or forces `Success`.
-- `Repeat(count, child)` / `Cooldown(ticks, child)` / `Wait(ticks)` — constant integer counts/ticks.
-- Leaves — write `g => g.Method()` (parameterless instance method returning `BehaviorStatus`) or `BehaviorTree<T>.Leaf(StaticMethod)` (`static BehaviorStatus StaticMethod(T agent)`).
+- `Selector(children...)` tries children in order until one succeeds or returns `Running`.
+- `Sequence(children...)` runs children in order until one fails or returns `Running`.
+- `Inverter(child)` / `Succeeder(child)` flips or forces `Success`.
+- `Repeat(count, child)` / `Cooldown(ticks, child)` / `Wait(ticks)` take constant whole numbers.
+- Leaves: write `g => g.Method()` (parameterless instance method returning `BehaviorStatus`) or `BehaviorTree<T>.Leaf(StaticMethod)` (`static BehaviorStatus StaticMethod(T agent)`).
 
 ## Important: `Selector` is stateful (`Running` vs `Success`)
 

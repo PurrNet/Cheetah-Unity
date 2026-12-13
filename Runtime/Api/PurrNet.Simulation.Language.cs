@@ -47,22 +47,20 @@ namespace PurrNet.Simulation
     // their path from the project's folder, then a script's methods from top to bottom (SimulateAttribute says how).
 
     /// <summary>
-    /// Landmarks in the tick for <see cref="BeforeAttribute"/> and <see cref="AfterAttribute"/>:
-    /// <c>[Simulate, Before(Stages.Tick)]</c> runs before every normal <c>[Simulate]</c> method,
-    /// <c>[Simulate, After(Stages.Tick)]</c> runs after every normal <c>[Simulate]</c> method (replaces <c>LateUpdate</c>),
-    /// and <c>[Simulate, After(Stages.Physics)]</c> runs after the physics step.
+    /// Points in the tick for <see cref="BeforeAttribute"/> and <see cref="AfterAttribute"/>, like <c>[Simulate,
+    /// After(Stages.Physics)]</c>.
     /// </summary>
     public enum Stages
     {
-        /// <summary>Every normal <c>[Simulate]</c> method of the tick.</summary>
+        /// <summary>
+        /// Every normal <c>[Simulate]</c> method. <c>After(Stages.Tick)</c> replaces <c>LateUpdate</c>.
+        /// </summary>
         Tick,
-        /// <summary>The tick's physics step (3D and/or 2D).</summary>
+        /// <summary>The tick's 3D and 2D physics steps.</summary>
         Physics,
     }
 
-    /// <summary>
-    /// The part of the tick this method runs in, whatever script it is written in and wherever that script is.
-    /// </summary>
+    /// <summary>The part of the tick this method runs in.</summary>
     [AttributeUsage(AttributeTargets.Method)]
     public sealed class StageAttribute : Attribute
     {
@@ -71,20 +69,14 @@ namespace PurrNet.Simulation
 
     // A declaration by `nameof(...)`, or a phase by its enum member.
 
-    /// <summary>
-    /// This method runs before the one named (<c>[Before(nameof(Move))]</c>), whatever script each is written in:
-    /// without it, two methods that touch the same things run in the order of their scripts' paths, then as written.
-    /// </summary>
+    /// <summary>Runs this method before the named one, like <c>[Before(nameof(Move))]</c>.</summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
     public sealed class BeforeAttribute : Attribute
     {
         public BeforeAttribute(object what) { }
     }
 
-    /// <summary>
-    /// This method runs after the one named (<c>[After(nameof(Move))]</c>), whatever script each is written in:
-    /// without it, two methods that touch the same things run in the order of their scripts' paths, then as written.
-    /// </summary>
+    /// <summary>Runs this method after the named one, like <c>[After(nameof(Move))]</c>.</summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
     public sealed class AfterAttribute : Attribute
     {
@@ -172,8 +164,8 @@ namespace PurrNet.Simulation
         // A row by ref, `foreach (ref var f in fighters)`: in local code, what the loop writes of a row's local
         // fields is written (Purr's `mut` binding)
         public Enumerator GetEnumerator() => default;
-        IEnumerator<TRow> IEnumerable<TRow>.GetEnumerator() => throw new InvalidOperationException("Queries run as Purr");
-        IEnumerator IEnumerable.GetEnumerator() => throw new InvalidOperationException("Queries run as Purr");
+        IEnumerator<TRow> IEnumerable<TRow>.GetEnumerator() => throw new InvalidOperationException("Queries only work in simulated code");
+        IEnumerator IEnumerable.GetEnumerator() => throw new InvalidOperationException("Queries only work in simulated code");
 
         public struct Enumerator
         {
@@ -182,7 +174,7 @@ namespace PurrNet.Simulation
             Enumerator(TRow[] row) => this.row = row;
 
             public ref TRow Current => ref row[0];
-            public bool MoveNext() => throw new InvalidOperationException("Queries run as Purr");
+            public bool MoveNext() => throw new InvalidOperationException("Queries only work in simulated code");
         }
     }
 
@@ -281,7 +273,7 @@ namespace PurrNet.Simulation
         public static void Submit(string command, Entity? entity, object[] values)
         {
             if (Sink == null)
-                throw new InvalidOperationException($"No match to submit `{command}` to");
+                throw new InvalidOperationException($"`{command}` was called with no match running");
             Sink(command, entity, values);
         }
     }
@@ -311,7 +303,7 @@ namespace PurrNet.Simulation
         public static implicit operator Result<T, E>(T value) => default;
         public static implicit operator Result<T, E>(Failure<E> failure) => default;
 
-        public T Try() => throw new InvalidOperationException("Results run as Purr");          // try F()
+        public T Try() => throw new InvalidOperationException("Results only work in simulated code");          // try F()
         public T Or(T fallback) => fallback;                                                   // F() ?? fallback
         public T OrDefault() => default;                                                       // F()!
         public bool TryGet(out T value) { value = default; return false; }                     // F() is T value
@@ -325,7 +317,7 @@ namespace PurrNet.Simulation
 
         public static Result<E> Ok => default;                                                 // return; in a function that fails
 
-        public void Try() => throw new InvalidOperationException("Results run as Purr");       // try F();
+        public void Try() => throw new InvalidOperationException("Results only work in simulated code");       // try F();
         public void OrDefault() { }                                                            // F()!;
         public bool Succeeded() => false;
         public bool Failed(out E error) { error = default; return false; }

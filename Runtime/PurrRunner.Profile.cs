@@ -6,12 +6,12 @@ using UnityEngine;
 
 namespace PurrNet.Simulation.Unity
 {
-    // Where the match's time goes, for the editor's Profiler window (Window > PurrNet Simulation > Profiler;
+    // Where the match's time goes, for the editor's Profiler window (Tools > PurrNet Simulation > Profiler;
     // notes/unity/profiler-window.md): the embed times each system of a tick and each view of a frame while it is
     // asked to (purr_embed_profile), and hands what it measured over as numbers that add up from the start
     // (purr_embed_profile_of), which the window takes twice and subtracts.
 
-    /// <summary>A system or a view, and what was measured of it since the match began.</summary>
+    /// <summary>The measured times of one system or view.</summary>
     internal sealed class PurrProfileRow
     {
         public string name;          // purrc's: the C# lowering's for a class's method
@@ -23,7 +23,7 @@ namespace PurrNet.Simulation.Unity
         public double lastMs;        // The last one
     }
 
-    /// <summary>What the match measured, as it was when it was read.</summary>
+    /// <summary>The times measured since the match began.</summary>
     internal sealed class PurrProfile
     {
         public double readAt;        // Time.realtimeSinceStartupAsDouble
@@ -38,10 +38,7 @@ namespace PurrNet.Simulation.Unity
 
     public sealed unsafe partial class PurrRunner
     {
-        /// <summary>
-        /// Whether the match measures where its time goes, as the Profiler window asks: each system and view is
-        /// timed, which reads the clock around each. Off, nothing is.
-        /// </summary>
+        /// <summary>Whether to time each system and view for the Profiler window. Timing has a small cost.</summary>
         internal static bool Profiling;
 
         bool profilingApplied; // What this runner's embed was told, before its frame
@@ -59,7 +56,7 @@ namespace PurrNet.Simulation.Unity
         // declaration: a revision counts a row's own declarations
         readonly Dictionary<(uint row, ulong revision, int which), string> profileNames = new Dictionary<(uint, ulong, int), string>();
 
-        /// <summary>What the match measured since it began; null where no match runs, or none was measured yet.</summary>
+        /// <summary>The times measured since the match began, or null if there are none yet.</summary>
         internal PurrProfile ReadProfile()
         {
             if (embed == IntPtr.Zero) return null;

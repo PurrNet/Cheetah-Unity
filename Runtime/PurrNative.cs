@@ -80,8 +80,10 @@ namespace PurrNet.Simulation.Unity
         public byte quit;           // The game asked to quit (Application.Quit): PurrRunner.QuitAsked
         public byte startHeld;      // A start waits for its opening (PurrRunner.OpenWithEditorScenes)
         public ushort match;        // The match it's in or last was, counted: another as one ends and another begins
+        public uint disconnects;    // Matches it has left, been sent out of or failed to join, counted as Disconnected is said
+        public fixed byte padEnd[4];
 
-        public const int Size = 384;
+        public const int Size = 392;
     }
 
     // purr_embed_travel_state: what time travel is doing (PurrRunner.Travel)
@@ -184,12 +186,25 @@ namespace PurrNet.Simulation.Unity
     {
         Left = 0,
         TimedOut = 1,   // The host stopped answering, or never did
-        Refused = 2,    // The host turned it away
+        WrongBuild = 2, // The host runs another build of the game
         ServerLeft = 3, // The host's machine left
         Failed = 4,     // It couldn't start: a port in use, an address that is none
         Ended = 5,
         Kicked = 6,
         Banned = 7,
+        Full = 8,       // No room left
+        Closed = 9,     // The match takes no new players
+        Denied = 10,    // Who this player is wasn't accepted
+    }
+
+    // purr_embed_check, byte for byte
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct PurrEmbedCheck
+    {
+        public ulong id;    // Names it to the answer
+        public byte* proof; // What the joining machine sent: until the next call
+        public uint size;
+        public uint peer;   // The player's number on the network Unity supplies; 0 on Purr's own
     }
 
     // purr_embed_network, byte for byte: purr/embed.h asserts its size

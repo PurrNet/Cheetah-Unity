@@ -11,9 +11,9 @@ namespace PurrNet.Simulation
     [CustomEditor(typeof(PurrAnimator)), CanEditMultipleObjects]
     sealed class PurrAnimatorInspector : Editor
     {
-        static readonly GUIContent Controller = new GUIContent("Controller", "The AnimatorController (or an Animator Override Controller) the match plays: its states, transitions, parameters, layers and clips, the same on every machine.");
-        static readonly GUIContent Avatar = new GUIContent("Avatar", "The model's Avatar: the controller's clips are sampled on its model as the game is built, and its bones show the match's pose.");
-        static readonly GUIContent ApplyRootMotion = new GUIContent("Apply Root Motion", "The match moves the object by its clips' root motion.");
+        static readonly GUIContent Controller = new GUIContent("Controller", "The Animator Controller or Animator Override Controller the match plays.");
+        static readonly GUIContent Avatar = new GUIContent("Avatar", "The Avatar of the model this controller animates.");
+        static readonly GUIContent ApplyRootMotion = new GUIContent("Apply Root Motion", "Let the clips' root motion move the object in the match.");
 
         SerializedProperty controller, avatar, applyRootMotion;
 

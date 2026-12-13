@@ -16,12 +16,14 @@ namespace PurrNet.Simulation.Editor
         Vector2 scroll;
         [NonSerialized] GUIStyle code, added, taken, hunk, wrap, heading;
 
-        /// <summary>Ports the scripts and folders named (from the project's folder) and shows it, writing nothing.</summary>
+        /// <summary>
+        /// Opens the window with the changes for these scripts and folders. Paths start from the project folder.
+        /// </summary>
         public static void Open(string[] paths)
         {
             var port = PurrPort.Port(paths);
             var window = GetWindow<PurrPortWindow>();
-            window.titleContent = new GUIContent("Make Simulated", "What making these scripts simulated changes, before anything is written");
+            window.titleContent = new GUIContent("Make Simulated", "Preview the changes before anything is written");
             window.shown = port;
             window.status = null;
             window.Show();
@@ -51,18 +53,18 @@ namespace PurrNet.Simulation.Editor
             {
                 using (new EditorGUI.DisabledScope(shown == null || shown.Failed || !shown.Changed))
                 {
-                    var apply = new GUIContent("Apply", "Write these changes; a script changed since it was shown is left as it is, and said");
+                    var apply = new GUIContent("Apply", "Write these changes. Scripts edited since the preview are skipped");
                     if (GUILayout.Button(apply, EditorStyles.toolbarButton, GUILayout.ExpandWidth(false)))
                     {
                         var written = PurrPort.Apply(shown);
-                        status = written.Count > 0 ? $"Written: {string.Join(", ", written)}. Unity compiles them now." : "Nothing was written: see the Console.";
+                        status = written.Count > 0 ? $"Written: {string.Join(", ", written)}." : "Nothing was written. See the Console.";
                         shown = null;
                         GUIUtility.ExitGUI();
                     }
                 }
                 using (new EditorGUI.DisabledScope(shown?.paths == null || shown.paths.Length == 0))
                 {
-                    if (GUILayout.Button(new GUIContent("Port Again", "Ask again, of the scripts as they are now"), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false)))
+                    if (GUILayout.Button(new GUIContent("Port Again", "Preview again with the scripts as they are now"), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false)))
                     {
                         var paths = shown.paths;
                         shown = PurrPort.Port(paths);
@@ -76,7 +78,7 @@ namespace PurrNet.Simulation.Editor
             if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.Info);
             if (shown == null)
             {
-                if (string.IsNullOrEmpty(status)) GUILayout.Label("Choose scripts in the Project window, then Assets > PurrNet Simulation > Make Simulated.", wrap);
+                if (string.IsNullOrEmpty(status)) GUILayout.Label("Select scripts in the Project window, then Assets > PurrNet Simulation > Make Simulated.", wrap);
             }
             else if (shown.Failed)
             {
@@ -88,16 +90,16 @@ namespace PurrNet.Simulation.Editor
             }
             EditorGUILayout.EndScrollView();
             if (shown != null && !shown.Failed && shown.Changed)
-                EditorGUILayout.HelpBox("Nothing is written until Apply. Each script keeps its file and its .meta, so prefabs and scenes keep their components and the values the Inspector gave them.", MessageType.None);
+                EditorGUILayout.HelpBox("Nothing is written until Apply. Prefabs and scenes keep their components and Inspector values.", MessageType.None);
         }
 
         void Body()
         {
             foreach (var file in shown.files)
             {
-                string state = !string.IsNullOrEmpty(file.leftAlone) ? "left alone: " + file.leftAlone
-                    : !file.changed ? "nothing to change"
-                    : "ported" + (!string.IsNullOrEmpty(file.broughtIn) ? " (not chosen: " + file.broughtIn + ")" : "");
+                string state = !string.IsNullOrEmpty(file.leftAlone) ? "skipped, " + file.leftAlone
+                    : !file.changed ? "no changes"
+                    : "changed" + (!string.IsNullOrEmpty(file.broughtIn) ? " (also needed: " + file.broughtIn + ")" : "");
                 GUILayout.Label($"{file.path}: {state}", heading);
                 if (file.changed && !string.IsNullOrEmpty(file.diff))
                 {
@@ -116,7 +118,7 @@ namespace PurrNet.Simulation.Editor
             var runs = changes.Where(x => x.c.changesWhoRuns).ToList();
             if (runs.Count > 0)
             {
-                Section("Who runs it changes (read these)");
+                Section("Check who runs these now");
                 EditorGUILayout.HelpBox(string.Join("\n", runs.Select(x => $"{x.f.path}:{x.c.line}: {x.c.what}: {x.c.why}")), MessageType.Warning);
             }
             var done = changes.Where(x => !x.c.changesWhoRuns).ToList();
@@ -128,28 +130,28 @@ namespace PurrNet.Simulation.Editor
             }
             if (shown.csharpErrors != null && shown.csharpErrors.Length > 0)
             {
-                Section("Left for you: C# doesn't compile these scripts here, so the simulation's checks weren't run");
+                Section("For you to fix: these scripts don't compile, so the simulation checks didn't run");
                 foreach (var e in shown.csharpErrors) Line(e.path, e.line, $"{e.path}:{e.line}: {e.id}: {e.message}");
             }
             if (!string.IsNullOrEmpty(shown.stopped))
                 EditorGUILayout.HelpBox("Not done: " + shown.stopped, MessageType.Warning);
             if (shown.left != null && shown.left.Length > 0)
             {
-                Section($"Left for you ({shown.left.Length}, each as the simulation's checks say it)");
+                Section($"For you to fix ({shown.left.Length})");
                 foreach (var l in shown.left)
                 {
                     var lines = l.lines ?? Array.Empty<int>();
-                    var many = lines.Length > 1 ? (!string.IsNullOrEmpty(l.cause) ? $"one cause, `{l.cause}`, at {lines.Length} lines: " : $"said of {lines.Length} lines: ") : "";
+                    var many = lines.Length > 1 ? (!string.IsNullOrEmpty(l.cause) ? $"`{l.cause}` on {lines.Length} lines: " : $"{lines.Length} lines: ") : "";
                     Line(l.path, lines.Length > 0 ? lines[0] : 0, $"{l.path}:{string.Join(",", lines)}: {l.id}: {many}{l.message}");
                 }
             }
             if (shown.offered != null && shown.offered.Length > 0)
             {
-                Section("Offered, not applied (your IDE's quick fixes; each may change what the script does)");
+                Section("Suggestions, not applied (IDE quick fixes that may change behavior)");
                 foreach (var o in shown.offered) Line(o.path, o.line, $"{o.path}:{o.line}: {o.id}: {o.title}: {o.why}");
             }
             if (!shown.Changed && (shown.left == null || shown.left.Length == 0) && (shown.csharpErrors == null || shown.csharpErrors.Length == 0))
-                EditorGUILayout.HelpBox(shown.files.Any(f => string.IsNullOrEmpty(f.leftAlone)) ? "Nothing to do: these scripts are simulated already." : "Nothing to make simulated.", MessageType.Info);
+                EditorGUILayout.HelpBox(shown.files.Any(f => string.IsNullOrEmpty(f.leftAlone)) ? "These scripts are already simulated." : "Nothing to make simulated.", MessageType.Info);
         }
 
         static void Section(string title)

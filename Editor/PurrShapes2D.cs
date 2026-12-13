@@ -65,7 +65,7 @@ namespace PurrNet.Simulation.Editor
                     }
                     catch (Exception e)
                     {
-                        Cant(path, "its colliders", e.Message, "Look at what the message says");
+                        Cant(path, "its colliders", e.Message, "Fix the reported problem and save.");
                         continue;
                     }
                 }
@@ -137,7 +137,7 @@ namespace PurrNet.Simulation.Editor
                 }
                 catch (Exception e)
                 {
-                    Cant(path, $"{c.name}'s {c.GetType().Name}", e.Message, "Look at what the message says");
+                    Cant(path, $"{c.name}'s {c.GetType().Name}", e.Message, "Fix the reported problem and save.");
                 }
             }
             return exported;
@@ -176,7 +176,7 @@ namespace PurrNet.Simulation.Editor
         static void Cant(string path, string what, string why, string fix)
         {
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                $"purr: can't export the shapes of {what} in {path} for the simulation ({why}), so it has no shape there. {fix}");
+                $"purr: can't export the shapes of {what} in {path} ({why}). It won't collide in the match. {fix}");
         }
     }
 }

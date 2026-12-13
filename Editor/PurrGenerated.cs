@@ -39,7 +39,7 @@ namespace PurrNet.Simulation.Editor
             EditorApplication.update += Update;
         }
 
-        /// <summary>Whether the C# purr wrote of the game's types failed to compile the last time Unity compiled it.</summary>
+        /// <summary>Whether the generated C# failed to compile the last time.</summary>
         public static bool Fails => failing;
 
         static void Compiled(string path, CompilerMessage[] messages)
@@ -80,23 +80,22 @@ namespace PurrNet.Simulation.Editor
             var file = SessionState.GetString(FileKey, "");
             if (!Purrs(file))
             {
-                Say($"purr: {file} doesn't compile, and it is in {Folder}, which purr writes of the game's types, but purr didn't write it: " +
-                    $"move it into Assets, or delete it. Unity loads no script of the project until it compiles. ({SessionState.GetString(FailsKey, "")})");
+                Say($"purr: {file} doesn't compile, and it isn't one of purr's files. " +
+                    $"Move it out of {Folder} into Assets, or delete it. No script loads until it compiles. ({SessionState.GetString(FailsKey, "")})");
                 return;
             }
             if (!PurrSettings.instance.buildWhileEditing)
             {
-                Say($"purr: {Folder} doesn't compile ({SessionState.GetString(FailsKey, "")}). It is the C# purr writes of the game's types, " +
-                    "here as an earlier purr or package had it: turn on Build while editing in Project Settings > PurrNet Simulation, or run " +
-                    "`purr unity Assets -o Library/Purr --assets Assets --once` in the project's folder, and purr writes it again. " +
-                    "Unity loads no script of the project until it compiles.");
+                Say($"purr: {Folder} doesn't compile ({SessionState.GetString(FailsKey, "")}). Purr generates this folder. " +
+                    "To generate it again, turn on Build while editing in Project Settings > PurrNet Simulation, or run " +
+                    "`purr unity Assets -o Library/Purr --assets Assets --once` in the project folder. No script loads until it compiles.");
                 return;
             }
             var purr = Stamp(out var command, out var where);
             if (command == null)
             {
-                Say($"purr: {Folder} doesn't compile ({SessionState.GetString(FailsKey, "")}). It is the C# purr writes of the game's types, " +
-                    $"which purr writes again as soon as it is found. {where} Unity loads no script of the project until it compiles.");
+                Say($"purr: {Folder} doesn't compile ({SessionState.GetString(FailsKey, "")}). Purr generates it again as soon as purr is found. " +
+                    $"{where} No script loads until then.");
                 return;
             }
             if (SessionState.GetString(AskedKey, "") != purr)
@@ -109,13 +108,11 @@ namespace PurrNet.Simulation.Editor
             }
             if (askedAt < 0 || PurrBuild.Builds == askedAt) return; // Its build hasn't ended yet
             var madeBy = Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "made-by");
-            var by = File.Exists(madeBy) ? File.ReadAllText(madeBy).Trim() : "an unknown purr";
+            var by = File.Exists(madeBy) ? File.ReadAllText(madeBy).Trim() : "an unknown version";
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PurrGenerated).Assembly);
-            Say($"purr: {Folder} doesn't compile with dev.purrnet.simulation {package?.version ?? ""} ({SessionState.GetString(FailsKey, "")}), " +
-                $"and purr ({command}, built by {by}) wrote it again as it was. It is the C# purr writes of the game's types, so " +
-                "this purr and the package don't fit, as after an upgrade of one of them: name a purr built from this package's sources in " +
-                $"{where}, and purr writes the folder again as soon as it is there. " +
-                "Unity loads no script of the project until it compiles.");
+            Say($"purr: {Folder} still doesn't compile with dev.purrnet.simulation {package?.version ?? ""} ({SessionState.GetString(FailsKey, "")}) " +
+                $"after purr ({command}, built by {by}) generated it again, so purr and the package don't match. " +
+                $"Set a purr built for this package version in {where}. No script loads until it compiles.");
         }
 
         // Whether purr wrote the file: each C# file of its own there starts with its words

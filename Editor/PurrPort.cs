@@ -10,8 +10,8 @@ using Debug = UnityEngine.Debug;
 
 namespace PurrNet.Simulation.Editor
 {
-    // "Make Simulated..." (Assets > PurrNet Simulation on scripts and folders, a component's own menu, and Tools >
-    // PurrNet Simulation for what is selected): the porter (notes/csharp-front-end.md, The porter) on the scripts
+    // "Make Simulated..." (Assets > PurrNet Simulation on scripts and folders, and a component's
+    // own menu): the porter (notes/csharp-front-end.md, The porter) on the scripts
     // chosen, shown in a window (PurrPortWindow) with each file's diff, what was done and why, what changes who runs
     // code, and what is left for the developer; nothing is written before Apply, after which Unity compiles the
     // scripts as for any edit. The scripts keep their files and .meta files, so every prefab's and scene's component
@@ -23,7 +23,6 @@ namespace PurrNet.Simulation.Editor
     // runs when asked, never on an import, a compile or a domain reload. `purr port` runs the same program.
     public static class PurrPort
     {
-        internal const string ToolsMenu = "Tools/PurrNet Simulation/Make Selected Scripts Simulated...";
         internal const string AssetsMenu = "Assets/PurrNet Simulation/Make Simulated...";
         internal const string ComponentMenu = "CONTEXT/MonoBehaviour/Make Simulated...";
         const int LimitSeconds = 300;
@@ -33,7 +32,7 @@ namespace PurrNet.Simulation.Editor
         // Unity's own .NET: NetCoreRuntime's, or DotNetSdk's where an editor has that alone (7000.0); 6000.6 has both
         static readonly string[] DotnetFolders = { "NetCoreRuntime", "DotNetSdk" };
 
-        static string Dotnet
+        internal static string Dotnet
         {
             get
             {
@@ -58,9 +57,8 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// What the porter would do to the scripts named and those in the folders named (each from the project's
-        /// folder, as Assets/Scripts/Player.cs): each file's new bytes and diff, what was done and why, and what is
-        /// left. Writes nothing. Says why where the porter couldn't run (<see cref="PortShown.failed"/>).
+        /// Shows what porting these scripts and folders would change, without writing anything. Paths start from the
+        /// project folder, like Assets/Scripts/Player.cs. If it fails, <see cref="PortShown.failed"/> says why.
         /// </summary>
         public static PortShown Port(params string[] paths)
         {
@@ -87,9 +85,8 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// Writes what <paramref name="shown"/> showed, each file only where it is still as it was when the porter
-        /// read it (one changed since is not written, and said), and has Unity import what was written, which
-        /// compiles the scripts. Says in the Console what was written and what wasn't. Returns the files written.
+        /// Writes the changes in <paramref name="shown"/> and imports them. Skips files that changed since they were
+        /// read. Returns the files it wrote.
         /// </summary>
         public static List<string> Apply(PortShown shown)
         {
@@ -123,9 +120,9 @@ namespace PurrNet.Simulation.Editor
                     AssetDatabase.ImportAsset(path);
             }
             if (written.Count > 0)
-                Debug.Log($"Purr: made simulated: {string.Join(", ", written)}. Unity compiles them now; each component on a prefab or in a scene keeps its script and its values");
+                Debug.Log($"Purr: made simulated: {string.Join(", ", written)}. Prefabs and scenes keep their components and values.");
             foreach (var path in applied.notWritten ?? Array.Empty<string>())
-                Debug.LogWarning($"Purr: {path} changed on disk after the port was shown, so nothing of the port was written to it: make it simulated again");
+                Debug.LogWarning($"Purr: {path} changed on disk after the preview, so it wasn't written. Run Make Simulated on it again.");
             if (written.Count > 0) AssetDatabase.Refresh();
             return written;
         }
@@ -142,7 +139,7 @@ namespace PurrNet.Simulation.Editor
         {
             var error = ran.error.Trim();
             if (error.StartsWith("purr: ", StringComparison.Ordinal)) error = error.Substring(6);
-            return error.Length > 0 ? error : $"{what} ended with {ran.code} and said nothing";
+            return error.Length > 0 ? error : $"{what} exited with {ran.code} and no output";
         }
 
         static string Quote(string arg) => "\"" + arg.Replace("\"", "\\\"") + "\"";
@@ -153,19 +150,19 @@ namespace PurrNet.Simulation.Editor
             var ran = new Ran();
             if (args[1] == null)
             {
-                ran.failed = "this package has no porter (Editor/Porter~/purr-port.dll): reinstall dev.purrnet.simulation";
+                ran.failed = "Editor/Porter~/purr-port.dll is missing. Reinstall dev.purrnet.simulation";
                 return ran;
             }
             if (!File.Exists(args[1]))
             {
-                ran.failed = $"this package has no porter ({args[1]}): reinstall dev.purrnet.simulation";
+                ran.failed = $"{args[1]} is missing. Reinstall dev.purrnet.simulation";
                 return ran;
             }
             var dotnet = Dotnet;
             if (dotnet == null)
             {
-                ran.failed = $"this Unity has no .NET of its own in {string.Join(" or ", DotnetFolders.Select(f => Path.Combine(EditorApplication.applicationContentsPath, f)))}, "
-                    + "which the porter runs on: run `purr port` in a terminal instead";
+                ran.failed = $"this Unity has no .NET in {string.Join(" or ", DotnetFolders.Select(f => Path.Combine(EditorApplication.applicationContentsPath, f)))}. "
+                    + "Run `purr port` in a terminal instead";
                 return ran;
             }
             var start = new ProcessStartInfo
@@ -191,7 +188,7 @@ namespace PurrNet.Simulation.Editor
             }
             catch (Exception e)
             {
-                ran.failed = $"the porter couldn't be started with Unity's .NET ({dotnet}): {e.Message}";
+                ran.failed = $"the porter couldn't start with Unity's .NET ({dotnet}): {e.Message}";
                 return ran;
             }
             process.BeginOutputReadLine();
@@ -210,7 +207,7 @@ namespace PurrNet.Simulation.Editor
                     catch (InvalidOperationException)
                     {
                     }
-                    ran.failed = cancelled ? "cancelled: nothing was written" : $"the porter took more than {LimitSeconds} s and was ended: nothing was written";
+                    ran.failed = cancelled ? "cancelled, nothing was written" : $"the porter was stopped after {LimitSeconds} seconds, nothing was written";
                     return ran;
                 }
                 process.WaitForExit(); // The output's last lines
@@ -260,14 +257,6 @@ namespace PurrNet.Simulation.Editor
 
         [MenuItem(AssetsMenu, true)]
         static bool CanFromAssets() => Selected().Length > 0;
-
-        [MenuItem(ToolsMenu)]
-        static void FromTools()
-        {
-            var selected = Selected();
-            if (selected.Length > 0) PurrPortWindow.Open(selected);
-            else EditorUtility.DisplayDialog("Make Simulated", "Select the scripts to make simulated, or folders of them, in the Project window first.", "OK");
-        }
 
         [MenuItem(ComponentMenu)]
         static void FromComponent(MenuCommand command)

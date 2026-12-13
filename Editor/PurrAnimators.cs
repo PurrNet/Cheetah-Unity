@@ -55,21 +55,21 @@ namespace PurrNet.Simulation.Editor
             var avatar = string.IsNullOrEmpty(avatarPath) ? null : Find<Avatar>(avatarPath, avatarId);
             if (controller == null)
             {
-                Cant($"the controller {Id(controllerId)} of {controllerPath}", "the editor finds no AnimatorController of that ID there",
-                    "Give the PurrAnimator its Controller again");
+                Cant($"the controller {Id(controllerId)} of {controllerPath}", "the AnimatorController isn't there anymore",
+                    "Set the PurrAnimator's Controller again.");
                 return false;
             }
             if (avatar == null)
             {
-                Cant($"{controller.name} ({controllerPath})", "its PurrAnimator has no Avatar the editor finds, and the controller's clips are sampled on the avatar's model",
-                    "Give the PurrAnimator its model's Avatar");
+                Cant($"{controller.name} ({controllerPath})", "its PurrAnimator has no Avatar",
+                    "Set the PurrAnimator's Avatar to its model's.");
                 return false;
             }
             var model = AssetDatabase.LoadMainAssetAtPath(avatarPath) as GameObject;
             if (model == null)
             {
-                Cant($"{controller.name} ({controllerPath})", $"its Avatar {avatar.name} is in {avatarPath}, which has no model to sample the clips on",
-                    "Give the PurrAnimator the Avatar of the model it animates (an FBX's, or a prefab's that has the avatar in it)");
+                Cant($"{controller.name} ({controllerPath})", $"its Avatar {avatar.name} is in {avatarPath}, which has no model",
+                    "Use the Avatar of the animated model's FBX or prefab.");
                 return false;
             }
             var from = $"PURRANIM {Version} " + Dependencies(controller, avatarPath, out var depFiles);
@@ -84,7 +84,7 @@ namespace PurrNet.Simulation.Editor
             }
             catch (Exception e)
             {
-                Cant($"{controller.name} ({controllerPath})", e.Message, "Look at what the message says");
+                Cant($"{controller.name} ({controllerPath})", e.Message, "Fix the reported problem and save.");
                 return false;
             }
             return true;
@@ -102,7 +102,7 @@ namespace PurrNet.Simulation.Editor
         static void Cant(string what, string why, string fix)
         {
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                $"purr: can't export {what} for the simulation ({why}), so its PurrAnimators play nothing there. {fix}");
+                $"purr: can't export {what} ({why}). Its PurrAnimators won't play in the match. {fix}");
         }
 
         static string HashFiles(IEnumerable<string> files)
@@ -258,7 +258,7 @@ namespace PurrNet.Simulation.Editor
         {
             var n = new Numbers();
             var controller = Resolve(runtime, n.overrides);
-            if (controller == null) throw new InvalidOperationException($"{runtime.name} is no AnimatorController, nor an override of one");
+            if (controller == null) throw new InvalidOperationException($"{runtime.name} isn't an AnimatorController or an AnimatorOverrideController");
             var t = new Tables();
             var skeleton = Skeleton.Of(model, avatar);
             // Parameters
@@ -398,7 +398,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         static string ClipName(AnimationClip clip, string avatarGuid, long avatarId) =>
-            (ObjectName(clip) ?? throw new InvalidOperationException($"the clip {clip.name} isn't an asset of the project's")) + "_" + avatarGuid + "_" + Id(avatarId);
+            (ObjectName(clip) ?? throw new InvalidOperationException($"the clip {clip.name} isn't an asset in the project")) + "_" + avatarGuid + "_" + Id(avatarId);
 
         // The AnimatorController a controller plays, an override's clips put in `overrides`
         static AnimatorController Resolve(RuntimeAnimatorController runtime, Dictionary<AnimationClip, AnimationClip> overrides)
@@ -912,7 +912,7 @@ namespace PurrNet.Simulation.Editor
             // An event's Object parameter isn't carried (the match has no Unity objects, and the bake can't see it)
             if (objectOn != null)
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, clip, "{0}",
-                    $"purr: the clip {clip.name} ({AssetDatabase.GetAssetPath(clip)}) has an event \"{objectOn}\" with an Object parameter, which the match doesn't carry: its event is sent with its Float, Int and String only. Clear the Object in Unity's Animation window, or pass what it names as a String (a name or a path)");
+                    $"purr: event \"{objectOn}\" of the clip {clip.name} ({AssetDatabase.GetAssetPath(clip)}) has an Object parameter, which isn't supported. Only its Float, Int and String are sent. Clear the Object, or pass its name or path as a String.");
             var trackList = new List<string>();
             foreach (var tr in trackOf) trackList.Add(Int(tr));
             var row = new StringBuilder();

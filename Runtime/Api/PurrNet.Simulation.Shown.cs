@@ -22,64 +22,46 @@ using Unity.Mathematics;
 
 namespace PurrNet.Simulation
 {
-    /// <summary>
-    /// A simulated class with lines shown once: written by Purr's generator, called by Unity's runner. Not for a game's code.
-    /// </summary>
+    /// <summary>A simulated class with <c>View(() => ...)</c> calls. Implemented by generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public interface IShownOnce
     {
-        /// <summary>
-        /// Runs the line a made event names, with the values the event carries. False where the class has no such
-        /// line: the event is another class's of the same object, or the game was built from other scripts.
-        /// </summary>
+        /// <summary>Runs a view call with the event's values. False if this class doesn't have that line.</summary>
         bool PurrPlay(int line, ref ShownValues values);
     }
 
     /// <summary>
-    /// A simulated class with lines kept true: written by Purr's generator, called by Unity's runner. Not for a game's code.
+    /// A simulated class with lines that update when its fields change. Implemented by generated code only.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public interface IShownKept
     {
-        /// <summary>
-        /// Runs the kept lines whose fields changed since the last call, and every one when `first`: the first call
-        /// since the object began to show its entity. Called with the frame's fields already filled.
-        /// </summary>
+        /// <summary>Runs the lines whose fields changed, or all of them if <paramref name="first"/>.</summary>
         void PurrShow(bool first);
 
         /// <summary>
-        /// The first of the class's instances from `from` on, among the `count` in `shown`, that has a row and a
-        /// followed field other than the copy its part keeps: the next one PurrShow(false) has something to run
-        /// for. `count` where there is none. `shown` is the class's own array and `rows` where each instance's
-        /// component is in the frame (zero: its entity has none, and it is passed over). One call goes through a
-        /// class's instances with no call for each: a frame that changed nothing costs the comparisons.
+        /// The index of the next object with a changed field, or <paramref name="count"/> if there is none.
         /// </summary>
         int PurrChanged(SimulatedIdentity[] shown, IntPtr[] rows, int from, int count);
     }
 
     /// <summary>
-    /// A simulated class whose UnityEvents the Inspector wires to methods the simulation calls: written by Purr's
-    /// generator, called by Unity's runner once as an object begins to show its entity. Not for a game's code.
+    /// A simulated class whose UnityEvents call simulated methods. Implemented by generated code only.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public interface IShownWired
     {
-        /// <summary>
-        /// Switches off Unity's own call of each listener the Inspector wires to the object's UnityEvents that the
-        /// build compiled into the simulation: the match calls it, once, as the event is raised.
-        /// </summary>
+        /// <summary>Turns off Unity's own calls to the listeners that the match calls.</summary>
         void PurrQuiet();
     }
 
-    /// <summary>What IShownWired.PurrQuiet calls. Not for a game's code.</summary>
+    /// <summary>Turns off UnityEvent listeners that the match calls. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static class ShownWired
     {
         /// <summary>
-        /// Switches off each of `e`'s persistent calls of `method` on an object of `target`'s class exactly: a
-        /// listener the match calls as the event is raised, which Unity would call again on every machine as the
-        /// raise's shown line plays. Any other call (one of Unity's own objects, of a plain script) stays Unity's.
-        /// Allocates nothing; the calls are switched off for the object's life, as Unity's Off is.
+        /// Turns off <paramref name="e"/>'s Inspector calls to <paramref name="method"/> on objects of class <paramref
+        /// name="target"/>.
         /// </summary>
         public static void Quiet(global::UnityEngine.Events.UnityEventBase e, Type target, string method)
         {
@@ -96,11 +78,7 @@ namespace PurrNet.Simulation
         }
     }
 
-    /// <summary>
-    /// The values a made event carries, read by the generated code: value `n` is the event's field `a<n>`. Made by
-    /// the runner from the event's bytes and where each `a<n>` is in them (its offset; for an enum, with its width in
-    /// bytes in the top byte, as IdentityWeave.AsWhole). Not for a game's code.
-    /// </summary>
+    /// <summary>The values a view call copied from simulated code. Read by generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct ShownValues
     {
@@ -142,10 +120,10 @@ namespace PurrNet.Simulation
         public float Float(int value) => Real(bytes, at[value]);
         public double Double(int value) => BitConverter.Int64BitsToDouble(Marshal.ReadInt64(bytes, at[value]));
 
-        /// <summary>An enum's value, of the width the game stores it in.</summary>
+        /// <summary>Reads an enum value.</summary>
         public long Whole(int value) => IdentityWeave.Integer(bytes, at[value]);
 
-        /// <summary>A simulated object reference carried as an Entity.</summary>
+        /// <summary>Reads a reference to a simulated object.</summary>
         public T Identity<T>(int value) where T : SimulatedIdentity
         {
             var e = Entity(value);
@@ -157,17 +135,14 @@ namespace PurrNet.Simulation
             return null;
         }
 
-        /// <summary>A custom value struct carried in the event's bytes.</summary>
+        /// <summary>Reads a struct value.</summary>
         public T Value<T>(int value) where T : struct
         {
             var host = IdentityHost.Current;
             return host == null ? default : host.ReadValue<T>(bytes, at[value]);
         }
 
-        /// <summary>
-        /// An asset of a ScriptableObject class of the game's, carried as its data row's number (of the width the
-        /// game stores it in): the asset the build baked the row from, null for none.
-        /// </summary>
+        /// <summary>Reads a ScriptableObject asset reference, or null for none.</summary>
         public T Row<T>(int value) where T : global::UnityEngine.ScriptableObject => IdentityWeave.Row<T>(bytes, at[value]);
 
         public global::UnityEngine.Vector2 Vector2(int value)
@@ -277,10 +252,7 @@ namespace PurrNet.Simulation
             return new Entity((ulong)Marshal.ReadInt64(bytes, offset), (ulong)Marshal.ReadInt64(bytes, offset + 8));
         }
 
-        /// <summary>
-        /// A player, carried as its place in the match: the player PurrNet has there as the world this frame shows
-        /// has it, PurrNet's default (its server) for none.
-        /// </summary>
+        /// <summary>Reads a player, or <c>default</c> for none.</summary>
         public PlayerID Player(int value)
         {
             var host = IdentityHost.Current;

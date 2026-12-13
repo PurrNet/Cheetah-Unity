@@ -53,11 +53,11 @@ namespace PurrNet.Simulation.Editor
 
         static Going going;
 
-        /// <summary>What the last player build's game cost, in seconds: purr's run, and the rest of what this adds.</summary>
+        /// <summary>How long purr took in the last player build, in seconds.</summary>
         public static double LastPurrSeconds { get; private set; }
         public static double LastSeconds { get; private set; }
 
-        /// <summary>Whether the project has a game for a player to bring: a simulated class, or a .purr file.</summary>
+        /// <summary>Whether the project has simulated code to build.</summary>
         public static bool HasGame
         {
             get
@@ -69,18 +69,24 @@ namespace PurrNet.Simulation.Editor
             }
         }
 
-        /// <summary>Where purr builds the game of a player for `target`, in the project's Library.</summary>
-        public static string FolderOf(BuildTarget target) => FolderOf(KindOf(target));
-
-        internal static string FolderOf(Kind kind)
+        /// <summary>The folder in Library for the game of a <paramref name="target"/> player.</summary>
+        public static string FolderOf(BuildTarget target)
         {
-            var name = kind == Kind.Web ? "web" : kind == Kind.Android ? "android" : kind == Kind.Ios ? "ios"
-                : Application.platform == RuntimePlatform.WindowsEditor ? "windows"
-                : Application.platform == RuntimePlatform.OSXEditor ? "macos" : "linux";
-            return Path.Combine(PurrSettings.ProjectFolder, "Library", "PurrPlayer", name);
+            return Path.Combine(PurrSettings.ProjectFolder, "Library", "PurrPlayer", SystemOf(target));
         }
 
-        // This machine's own desktop: the one purr builds a game's library for here
+        // A build target's system, as PurrTargets names it, or Unity's own name for one purr builds nothing for
+        static string SystemOf(BuildTarget target) =>
+            target == BuildTarget.StandaloneWindows64 ? "windows" : target == BuildTarget.StandaloneLinux64 ? "linux"
+            : target == BuildTarget.StandaloneOSX ? "macos" : target == BuildTarget.WebGL ? "web"
+            : target == BuildTarget.Android ? "android" : target == BuildTarget.iOS ? "ios" : target.ToString();
+
+        // What purr names the host in a desktop player for `target`, which may be another system's than the editor's
+        // (PurrLibrary.LibraryName is this machine's), and the suffix of the game's library
+        internal static string LibraryOf(BuildTarget target) =>
+            target == BuildTarget.StandaloneOSX ? "libpurr_embed.dylib" : target == BuildTarget.StandaloneLinux64 ? "libpurr_embed.so" : "purr_embed.dll";
+
+        // This machine's own desktop: purr builds a game's library for it, and for Linux from every system
         static BuildTarget Native =>
             Application.platform == RuntimePlatform.WindowsEditor ? BuildTarget.StandaloneWindows64
             : Application.platform == RuntimePlatform.OSXEditor ? BuildTarget.StandaloneOSX
@@ -110,7 +116,7 @@ namespace PurrNet.Simulation.Editor
             PurrToolchain.Wait(); // The package's own purr, where it is still being fetched: the build waits for it
             var purr = PurrSettings.Find(out var where);
             if (purr == null) throw new BuildFailedException("Purr: " + where);
-            var folder = FolderOf(kind);
+            var folder = FolderOf(options.target);
             Directory.CreateDirectory(folder);
             // The C# of the game's types that goes into the player, as the project has it now
             var bound = GameHash(Path.Combine(PurrSettings.ProjectFolder, "Packages", "dev.purrnet.simulation.generated", "PurrGame.cs"), "Hash = \"");
@@ -121,7 +127,7 @@ namespace PurrNet.Simulation.Editor
             // A player has the scenes as they are saved, which Unity builds it from: purr reads no copy of the editor's
             // (PurrUnsaved), and the editor's next build writes them again
             if (PurrUnsaved.Clear()) PurrBuild.Changed();
-            Run(purr, where, folder, kind);
+            Run(purr, where, folder, options.target);
             LastPurrSeconds = purrWatch.Elapsed.TotalSeconds;
             // The game's C# in the project is compiled into the player, and reads the match's values by the layout it
             // was written for. One written for another build of the game (purr in the editor hasn't built the last
@@ -130,29 +136,43 @@ namespace PurrNet.Simulation.Editor
             if (game != null && bound != null && game != bound)
             {
                 throw new BuildFailedException(
-                    "Purr: the game's C# in Packages/dev.purrnet.simulation.generated was written for another build of the game than this player's, " +
-                    "so the player's scripts couldn't read the match. purr writes it as it builds the game in the editor: wait for " +
-                    "the PurrNet Simulation task in the status bar (or press Build now in Project Settings > PurrNet Simulation), let Unity " +
-                    "compile, and build the player again. On a build server, run the editor once with -executeMethod " +
-                    "PurrNet.Simulation.Editor.PurrBuild.Batch before the run that builds the player, or commit the package as the editor last wrote it.");
+                    "Purr: the C# in Packages/dev.purrnet.simulation.generated was made for another build of the game. " +
+                    "Press Build now in Project Settings > PurrNet Simulation, let Unity compile, then build the player again. " +
+                    "On a build server, first run the editor once with -executeMethod PurrNet.Simulation.Editor.PurrBuild.Batch.");
             }
             var scenes = (options.scenes ?? Array.Empty<string>()).Where(s => !string.IsNullOrEmpty(s)).ToArray();
             WarnOfScenesLeftOut(folder, scenes);
-            if (kind == Kind.Desktop) context.AddAdditionalPathToStreamingAssets(Stage(folder), "Purr");
+            if (kind == Kind.Desktop) context.AddAdditionalPathToStreamingAssets(Stage(folder, options.target), "Purr");
             going = new Going { kind = kind, folder = folder, firstScene = scenes.Length > 0 ? scenes[0].Replace('\\', '/') : null };
             LastSeconds = watch.Elapsed.TotalSeconds;
         }
 
-        // What can't be built here, said before anything is: purr builds a game's library on this machine, for it
+        // What can't be built here, said before anything is (notes/supported-systems.md): a player without the game's
+        // library for its system and CPU starts, and has no match
         static void Refuse(BuildTarget target, Kind kind)
         {
-            if (kind == Kind.Desktop && target != Native)
+            var here = SystemOf(Native);
+            if (kind == Kind.Desktop && !PurrTargets.Builds(SystemOf(target), here))
             {
-                throw new BuildFailedException($"Purr: on this machine a player is built for {Native}, WebGL, Android and iOS: the game's library is built by this machine's purr, which builds none for {target}. Build the {target} player on a machine of that system.");
+                var elsewhere = target == BuildTarget.StandaloneOSX
+                    ? "Build the macOS player on a Mac with Apple silicon and Xcode's command line tools."
+                    : target == BuildTarget.StandaloneWindows64 ? "Build the Windows player on Windows."
+                    : "Choose one of those in Build Profiles (or Build Settings).";
+                var can = new[] { BuildTarget.StandaloneWindows64, BuildTarget.StandaloneLinux64, BuildTarget.StandaloneOSX, BuildTarget.WebGL, BuildTarget.Android, BuildTarget.iOS }
+                    .Where(t => PurrTargets.Builds(SystemOf(t), here));
+                throw new BuildFailedException($"Purr: this machine can't build {target} players, only {string.Join(", ", can)}. {elsewhere}");
             }
-            if (kind == Kind.Desktop && target == BuildTarget.StandaloneWindows64 && WindowsArm())
+            if (kind == Kind.Desktop)
             {
-                throw new BuildFailedException("Purr: the Windows player is for ARM64, and purr builds the game's library for x64: in Build Settings (or the build profile), set Architecture to Intel 64-bit.");
+                // The CPU the player is for, where this Unity asks for one: purr's desktop games are for one each
+                var cpu = Architecture(target);
+                var asks = cpu == null ? null : cpu.Equals("x64", StringComparison.OrdinalIgnoreCase) ? "x86_64" : cpu.ToLowerInvariant();
+                if (asks != null && !PurrTargets.Cpus(SystemOf(target)).Contains(asks))
+                {
+                    throw new BuildFailedException(target == BuildTarget.StandaloneOSX
+                        ? $"Purr: macOS players for Intel aren't supported, only Apple silicon. In Build Profiles > macOS (or Build Settings), set Architecture to Apple silicon. From a script, set UnityEditor.OSXStandalone.UserBuildSettings.architecture = OSArchitecture.ARM64."
+                        : $"Purr: the {(target == BuildTarget.StandaloneLinux64 ? "Linux" : "Windows")} player is set to {cpu}, which isn't supported. In Build Profiles (or Build Settings), set Architecture to Intel 64-bit.");
+                }
             }
             if (kind == Kind.Android)
             {
@@ -162,26 +182,31 @@ namespace PurrNet.Simulation.Editor
                 foreach (var (architecture, _) in AndroidCpus) ours |= architecture;
                 if ((asked & ~ours) != 0)
                 {
-                    throw new BuildFailedException($"Purr: the player is for {asked & ~ours}, which purr doesn't build games for: in Player Settings > Other Settings > Target Architectures, keep ARM64 alone (and x86-64, where this Unity still has it), with the IL2CPP scripting backend.");
+                    throw new BuildFailedException($"Purr: {asked & ~ours} isn't supported. In Player Settings > Other Settings > Target Architectures, select only ARM64 (and x86-64 if listed), with the IL2CPP scripting backend.");
                 }
             }
         }
 
-        // Whether the Windows player asked for is ARM64's (UnityEditor.WindowsStandalone.UserBuildSettings.architecture,
-        // which not every Unity has: asked by name)
-        static bool WindowsArm()
+        // The CPU a desktop player is asked for, as Unity names it (x64, ARM64, x64ARM64 for a Mac's of both):
+        // UserBuildSettings.architecture of the platform's module, which not every Unity has and an editor without
+        // the module neither, so it is asked by name. Null where it doesn't say.
+        static string Architecture(BuildTarget target)
         {
-            try
+            var name = target == BuildTarget.StandaloneOSX ? "OSXStandalone" : target == BuildTarget.StandaloneLinux64 ? "LinuxStandalone" : "WindowsStandalone";
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                var settings = Type.GetType("UnityEditor.WindowsStandalone.UserBuildSettings, UnityEditor.WindowsStandalone.Extensions")
-                               ?? Type.GetType("UnityEditor.WindowsStandalone.UserBuildSettings, UnityEditor");
-                var architecture = settings?.GetProperty("architecture", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public)?.GetValue(null);
-                return architecture != null && architecture.ToString().IndexOf("ARM", StringComparison.OrdinalIgnoreCase) >= 0;
+                try
+                {
+                    var property = assembly.GetType($"UnityEditor.{name}.UserBuildSettings")
+                        ?.GetProperty("architecture", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public);
+                    if (property != null) return property.GetValue(null)?.ToString();
+                }
+                catch (Exception)
+                {
+                    // An assembly that can't be read isn't Unity's module
+                }
             }
-            catch (Exception)
-            {
-                return false;
-            }
+            return null;
         }
 
         // purr's progress, which is the bar's; the rest of what it says (errors, warnings, notes) is kept
@@ -189,11 +214,12 @@ namespace PurrNet.Simulation.Editor
 
         // Builds the player's game with purr, from the project's folder, into `folder`. Throws what purr said where
         // it doesn't build.
-        static void Run(string purr, string where, string folder, Kind kind)
+        static void Run(string purr, string where, string folder, BuildTarget target)
         {
             var project = PurrSettings.ProjectFolder;
             var into = Relative(project, folder);
-            var flag = kind == Kind.Web ? " --web" : kind == Kind.Android ? " --android" : kind == Kind.Ios ? " --ios" : "";
+            var flag = PurrTargets.Flag(SystemOf(target));
+            if (flag.Length > 0) flag = " " + flag;
             // A batch build holds the project to the files of the Inspector's listeners it has (--batch): one out of
             // date is an error, where the editor's build writes it again (notes/unity.md, The Inspector's listeners)
             var batch = Application.isBatchMode ? " --batch" : "";
@@ -242,7 +268,7 @@ namespace PurrNet.Simulation.Editor
             }
             catch (Exception e)
             {
-                throw new BuildFailedException($"Purr: can't start {purr} ({where}), so the game isn't built for the player: {e.Message}");
+                throw new BuildFailedException($"Purr: can't start {purr} ({where}) to build the game for the player: {e.Message}");
             }
             using (process)
             {
@@ -289,11 +315,11 @@ namespace PurrNet.Simulation.Editor
                 lock (said) all = said.ToString().Trim();
                 if (!ended)
                 {
-                    throw new BuildFailedException($"Purr: purr took longer than {LimitSeconds} seconds to build the game for the player and was ended. Run `purr {arguments}` in the project's folder to see what it waits for." + (all.Length > 0 ? "\n" + all : ""));
+                    throw new BuildFailedException($"Purr: building the game for the player was stopped after {LimitSeconds} seconds. Run `purr {arguments}` in the project folder to see where it hangs." + (all.Length > 0 ? "\n" + all : ""));
                 }
                 if (process.ExitCode != 0)
                 {
-                    throw new BuildFailedException("Purr: the game didn't build for the player, so no player was built. What purr said:\n" + (all.Length > 0 ? all : $"(nothing: it ended with {process.ExitCode})"));
+                    throw new BuildFailedException("Purr: the game didn't build, so the player wasn't built:\n" + (all.Length > 0 ? all : $"(no output, exit code {process.ExitCode})"));
                 }
                 if (all.Contains(": warning")) Debug.LogWarning("purr: " + all);
             }
@@ -323,39 +349,40 @@ namespace PurrNet.Simulation.Editor
             foreach (var path in game)
             {
                 if (inBuild.Contains(path)) continue;
-                Debug.LogWarning($"Purr: {path} holds entities of the game, and isn't among the scenes of this build: a player whose match loads it can't. Add it to the build's scene list (File > Build Profiles > Scene List).", AssetDatabase.LoadMainAssetAtPath(path));
+                Debug.LogWarning($"Purr: {path} has simulated objects but isn't in this build, so the player can't load it. Add it to File > Build Profiles > Scene List.", AssetDatabase.LoadMainAssetAtPath(path));
             }
             if (game.Length == 0) return;
             var start = listed.Length > 0 ? listed[0] : null;
             var first = built.Length > 0 ? built[0] : null;
             if (start == null || Array.IndexOf(game, start) < 0)
             {
-                var has = start == null ? "the Scene List has no scene on" : $"the Scene List's first scene, {start}, holds no simulated object";
-                Debug.LogWarning($"Purr: this player's match starts with no scene: {has}. A match starts with the first scene of File > Build Profiles > Scene List where that scene is the game's: put one of the game's first there ({string.Join(", ", game)}), or load one from the game's own code.",
+                var has = start == null ? "the Scene List has no enabled scene" : $"{start}, first in the Scene List, has no simulated objects";
+                Debug.LogWarning($"Purr: the player's match starts without a scene, because {has}. Put a simulated scene first in File > Build Profiles > Scene List ({string.Join(", ", game)}), or load one from code.",
                     AssetDatabase.LoadMainAssetAtPath(start ?? game[0]));
             }
             else if (first != start)
             {
-                Debug.LogWarning($"Purr: this build's first scene is {first}, and its match starts with {start}, the first of the project's own Scene List (File > Build Profiles > Scene List), which is what purr reads: the player opens {first} and the match loads {start} beside it. Build with the project's list, or put {first} first in it.",
+                Debug.LogWarning($"Purr: this build opens {first}, but its match starts with {start}, the first scene in File > Build Profiles > Scene List. Build with that list, or put {first} first in it.",
                     AssetDatabase.LoadMainAssetAtPath(start));
             }
         }
 
         // What a desktop player loads the game from, gathered in a folder of the build's that Unity copies into the
-        // player's StreamingAssets as "Purr": the embed, the newest library as "game", its pack, the map, the schema,
+        // player's StreamingAssets as "Purr": the embed, the newest library as "game", its pack, the map, the schema (which one for another system has not),
         // which purr made them, and the libraries the game's own C links. A file is written only where it differs
         // from what the last build left there, and one the build no longer has goes.
-        internal static string Stage(string folder)
+        internal static string Stage(string folder, BuildTarget target)
         {
             var staged = Path.Combine(folder, "staged");
             Directory.CreateDirectory(staged);
-            var suffix = PurrLibrary.LibrarySuffix;
+            var library = LibraryOf(target);
+            var suffix = Path.GetExtension(library);
             var wanted = new Dictionary<string, string>(); // The player's name for each file, and where it comes from
-            var embed = Path.Combine(folder, PurrLibrary.LibraryName);
-            if (!File.Exists(embed)) throw new BuildFailedException($"Purr: purr built no {PurrLibrary.LibraryName} in {folder}: the purr command in use builds none for a Unity player (Project Settings > PurrNet Simulation says which it is).");
-            wanted[PurrLibrary.LibraryName] = embed;
+            var embed = Path.Combine(folder, library);
+            if (!File.Exists(embed)) throw new BuildFailedException($"Purr: {library} is missing from {folder}. The purr set in Project Settings > PurrNet Simulation can't build Unity players. Update it.");
+            wanted[library] = embed;
             var game = Newest(folder, "game-", suffix);
-            if (game < 0) throw new BuildFailedException($"Purr: purr built no game library in {folder}.");
+            if (game < 0) throw new BuildFailedException($"Purr: the game library is missing from {folder}. Build the player again.");
             wanted["game" + suffix] = Path.Combine(folder, $"game-{game}{suffix}");
             var pack = Newest(folder, "pack-", "");
             if (pack >= 0) wanted["pack"] = Path.Combine(folder, $"pack-{pack}");
@@ -368,7 +395,7 @@ namespace PurrNet.Simulation.Editor
             foreach (var file in Directory.GetFiles(folder, "*" + suffix))
             {
                 var name = Path.GetFileName(file);
-                if (name.StartsWith("game-", StringComparison.Ordinal) || name == PurrLibrary.LibraryName) continue;
+                if (name.StartsWith("game-", StringComparison.Ordinal) || name == library) continue;
                 wanted[name] = file;
             }
             foreach (var had in Directory.GetFiles(staged))
@@ -398,8 +425,8 @@ namespace PurrNet.Simulation.Editor
                 // The scripts were loaded again since the build began (Unity switched the platform for it): what the
                 // build is of is on disk
                 if (!HasGame) return;
-                var kind = KindOf(report.summary.platform);
-                build = going = new Going { kind = kind, folder = FolderOf(kind) };
+                var target = report.summary.platform;
+                build = going = new Going { kind = KindOf(target), folder = FolderOf(target) };
             }
             var id = report.summary.guid.ToString();
             if (build.placedFor == id) return;
@@ -454,15 +481,15 @@ namespace PurrNet.Simulation.Editor
         static void PlaceWeb(string folder, string output)
         {
             var script = Path.Combine(folder, WebScript);
-            if (!File.Exists(script)) throw new BuildFailedException($"Purr: purr built no {WebScript} in {folder}.");
+            if (!File.Exists(script)) throw new BuildFailedException($"Purr: {WebScript} is missing from {folder}. Build the player again.");
             File.Copy(script, Path.Combine(output, WebScript), true);
             var page = Path.Combine(output, "index.html");
-            if (!File.Exists(page)) throw new BuildFailedException($"Purr: the WebGL build has no index.html in {output} to put Purr's program in: a WebGL template without one loads {WebScript} itself, before Unity's loader.");
+            if (!File.Exists(page)) throw new BuildFailedException($"Purr: the WebGL build in {output} has no index.html. Use a WebGL template with one, or load {WebScript} before Unity's loader.");
             var html = File.ReadAllText(page);
             var tag = $"<script src=\"{WebScript}\"></script>";
             if (html.Contains(tag)) return;
             var head = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
-            if (head < 0) throw new BuildFailedException($"Purr: the WebGL build's index.html has no </head> to put Purr's program before: add {tag} to the template's head.");
+            if (head < 0) throw new BuildFailedException($"Purr: the WebGL build's index.html has no </head>. Add {tag} to the template's head.");
             File.WriteAllText(page, html.Insert(head, tag + "\n"));
         }
 

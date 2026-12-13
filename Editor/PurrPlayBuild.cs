@@ -5,27 +5,61 @@ using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using PurrNet.Simulation.Unity;
+using UnityEditor;
 using UnityEngine;
 
 namespace PurrNet.Simulation.Editor
 {
-    // One isolated watch directory per Play. Only a committed library ever gets a numbered name in it.
-    // The host builds normally. The follower's compiler sees a private overlay, never imported by Unity.
+    // The builds of one match with others in it. The match takes builds from Watch and no longer from the project's own
+    // build folder (PurrRunner.ReloadFrom), and only a build every machine has is put there. The host builds as ever.
+    // A follower builds the host's edit from a private overlay, which Unity never imports.
     internal sealed class PurrPlayBuild : IDisposable
     {
         internal const int Limit = 8 * 1024 * 1024;
+        const string Began = "PurrNet.Simulation.PlayBegan", Lowered = "Library/Purr/csharp";
         static string Local => PurrLibrary.BuildFolder;
         readonly string root = Path.Combine(Local, "play-" + Guid.NewGuid().ToString("N"));
         internal string Watch => Path.Combine(root, "watch");
         string Staging => Path.Combine(root, "build");
         string Inputs => Path.Combine(Staging, "inputs");
         string Pending => Path.Combine(Watch, "pending");
-        readonly Dictionary<string, string> originals = new Dictionary<string, string>();
+
+        // Each of the game's sources written since Play began. Everyone in the match joined with the host's simulation,
+        // so a file that isn't one of these is what a follower has too. One put back keeps being sent.
+        static readonly HashSet<string> touched = new HashSet<string>();
+        readonly List<string> names = new List<string>();
+        readonly Task<Dictionary<string, Source>> joined; // A follower's sources as it joined, whatever it saves later
+        readonly Task<string> packHash;
         readonly string layout, pack;
         string active, expected;
-        int number = 1;
+        int number;
         Process process;
+
+        sealed class Source
+        {
+            public byte[] bytes;
+            public DateTime written;
+        }
+
+        internal static void PlayBegins()
+        {
+            touched.Clear();
+            SessionState.SetString(Began, DateTime.UtcNow.Ticks.ToString());
+        }
+
+        // What matches before this one left: their libraries were open until the match let go of them
+        internal static void Sweep()
+        {
+            if (!Directory.Exists(Local)) return;
+            foreach (var folder in Directory.GetDirectories(Local, "play-*"))
+            {
+                try { Directory.Delete(folder, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { } // How Windows says a library is still open
+            }
+        }
 
         static string Newest(string folder, string prefix, string suffix)
         {
@@ -62,58 +96,70 @@ namespace PurrNet.Simulation.Editor
             foreach (var line in File.ReadLines(Path.Combine(folder, "gen", "game_identity.c")))
                 if (line.StartsWith(prefix, StringComparison.Ordinal) && line.Length == prefix.Length + 65)
                     return line.Substring(prefix.Length, 64);
-            throw new InvalidDataException("Rebuild the simulation with the same purr in both editors.");
+            throw new InvalidDataException("the build has no simulation identity. Rebuild it with the same purr in both editors");
         }
 
-        internal PurrPlayBuild()
+        internal PurrPlayBuild(bool host, PurrSchema running = null)
         {
-            layout = Layout(Local);
-            active = Identity(Local);
+            layout = running?.hash ?? Layout(Local);
+            // Unknown while a build is on its way or the last one failed: what is there then isn't what the match runs
+            active = PurrBuild.Building || PurrBuild.HasErrors ? "" : Identity(Local);
             Directory.CreateDirectory(Watch);
-            File.Copy(Game(Local), Numbered(1));
-            var assets = Pack(Local);
-            pack = Hash(assets);
-            if (assets != null) File.Copy(assets, Path.Combine(Watch, "pack-1"));
-            // Only project files Unity imported and analyzer outputs that already existed when Play began.
-            foreach (var path in UnityEditor.AssetDatabase.GetAllAssetPaths())
+            var opening = pack = Pack(Local);
+            packHash = Task.Run(() => Hash(opening));
+            // Only project files Unity imported and analyzer outputs: what another editor may name
+            foreach (var path in AssetDatabase.GetAllAssetPaths())
                 if (path.StartsWith("Assets/", StringComparison.Ordinal) && path.EndsWith(".purr", StringComparison.Ordinal)
-                    && File.Exists(path)) originals[path] = Hash(path);
-            const string lowered = "Library/Purr/csharp";
-            if (Directory.Exists(lowered))
-                foreach (var path in Directory.EnumerateFiles(lowered, "*.purr")) originals[path.Replace('\\', '/')] = Hash(path);
+                    && File.Exists(path)) names.Add(path);
+            if (Directory.Exists(Lowered))
+                foreach (var path in Directory.EnumerateFiles(Lowered, "*.purr")) names.Add(path.Replace('\\', '/'));
+            if (!host)
+            {
+                joined = Task.Run(() =>
+                {
+                    var sources = new Dictionary<string, Source>();
+                    foreach (var name in names)
+                        sources[name] = new Source { written = File.GetLastWriteTimeUtc(name), bytes = File.ReadAllBytes(name) };
+                    return sources;
+                });
+            }
         }
 
         void Stage(string folder)
         {
-            if (Layout(folder) != layout || Hash(Pack(folder)) != pack)
-                throw new InvalidDataException("The layout or asset pack changed. Sync the project and start Play again.");
+            if (Layout(folder) != layout)
+                throw new InvalidDataException("a field, type, scene or prefab changed. Only code inside methods can change while others are in the match");
+            var now = Pack(folder);
+            if (now != pack && Hash(now) != packHash.Result)
+                throw new InvalidDataException("a simulation asset changed. Only code inside methods can change while others are in the match");
             File.Copy(Game(folder), Pending, true);
         }
 
-        // Every revision is relative to the initial checkout, so reverting a method and superseding an edit work
-        // without applying a chain of patches. The receiver resolves each name against its own original set.
+        // The build that just ended, as the edit to send: null where the match runs it already. Read now and not when
+        // it is sent, which can wait for a person: what is saved meanwhile is another build's.
         internal byte[] Prepare()
         {
-            // An external save and Unity's later import can both finish a build for the same edit. A second
-            // publication would replay that edit even while the developer is already undoing it.
+            // An external save and Unity's later import can both finish a build for the same edit
             expected = Identity(Local);
             if (expected == active) return null;
             Stage(Local);
+            long.TryParse(SessionState.GetString(Began, ""), out var began);
             using var stream = new MemoryStream();
             using (var zip = new DeflateStream(stream, System.IO.Compression.CompressionLevel.Fastest, true))
             using (var writer = new BinaryWriter(zip))
             {
                 writer.Write(Encoding.ASCII.GetBytes(expected));
-                int total = 0;
-                foreach (var item in originals)
+                var total = 0L;
+                foreach (var path in names)
                 {
-                    if (Hash(item.Key) == item.Value) continue;
-                    var size = new FileInfo(item.Key).Length;
-                    if (size > Limit - total) throw new InvalidDataException("Changes exceed 8 MiB. Sync the project and restart Play.");
-                    var bytes = File.ReadAllBytes(item.Key);
+                    if (File.GetLastWriteTimeUtc(path).Ticks >= began) touched.Add(path);
+                    if (!touched.Contains(path)) continue;
+                    if (!File.Exists(path)) throw new InvalidDataException($"{path} was removed. Files can't be removed while others are in the match");
+                    var bytes = File.ReadAllBytes(path);
                     total += bytes.Length;
-                    var name = Encoding.UTF8.GetBytes(item.Key);
-                    if (name.Length > ushort.MaxValue) throw new InvalidDataException("Shorten the source path and restart Play.");
+                    if (total > Limit) throw new InvalidDataException("the files changed since Play began are over 8 MB. Start Play again");
+                    var name = Encoding.UTF8.GetBytes(path);
+                    if (name.Length > ushort.MaxValue) throw new InvalidDataException($"the path {path} is too long. Shorten it and start Play again");
                     writer.Write((ushort)name.Length);
                     writer.Write(name);
                     writer.Write(bytes.Length);
@@ -121,14 +167,16 @@ namespace PurrNet.Simulation.Editor
                 }
                 writer.Write((ushort)0);
             }
-            if (stream.Length > Limit) throw new InvalidDataException("Changes exceed 8 MiB. Sync the project and restart Play.");
+            if (stream.Length > Limit) throw new InvalidDataException("the files changed since Play began are over 8 MB. Start Play again");
             return stream.ToArray();
         }
 
-        internal void Start(MemoryStream stream)
+        // A follower builds what the host sent: the host's files over its own as they were when it joined
+        internal void Start(Stream stream)
         {
             if (Directory.Exists(Inputs)) Directory.Delete(Inputs, true);
             Directory.CreateDirectory(Inputs);
+            var sources = joined.GetAwaiter().GetResult();
             stream.Position = 0;
             using var zip = new DeflateStream(stream, CompressionMode.Decompress, true);
             using var reader = new BinaryReader(zip, Encoding.UTF8);
@@ -138,17 +186,18 @@ namespace PurrNet.Simulation.Editor
             for (var length = reader.ReadUInt16(); length != 0; length = reader.ReadUInt16())
             {
                 var name = Encoding.UTF8.GetString(reader.ReadBytes(length));
-                if (!originals.ContainsKey(name) || !seen.Add(name))
-                    throw new InvalidDataException("The projects have different sources. Sync and restart Play.");
+                if (!sources.ContainsKey(name) || !seen.Add(name))
+                    throw new InvalidDataException("the host changed a file this project doesn't have. Sync both projects and start Play again");
                 var count = reader.ReadInt32();
-                if (count < 0 || count > left) throw new InvalidDataException("Invalid simulation edit size.");
+                if (count < 0 || count > left) throw new InvalidDataException("the host's edit is malformed");
                 left -= count;
                 var text = reader.ReadBytes(count);
-                if (text.Length != count) throw new EndOfStreamException();
-                var path = Path.Combine(Inputs, name);
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllBytes(path, text);
+                if (text.Length != count) throw new EndOfStreamException("the host's edit is malformed");
+                Overlay(name, text);
             }
+            foreach (var source in sources)
+                if (!seen.Contains(source.Key) && File.GetLastWriteTimeUtc(source.Key) != source.Value.written)
+                    Overlay(source.Key, source.Value.bytes);
             var purr = PurrSettings.Find(out var why);
             if (purr == null) throw new InvalidOperationException(why);
             var info = new ProcessStartInfo
@@ -165,14 +214,21 @@ namespace PurrNet.Simulation.Editor
             process = Process.Start(info);
         }
 
+        void Overlay(string name, byte[] text)
+        {
+            var path = Path.Combine(Inputs, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path, text);
+        }
+
         internal bool Built()
         {
             if (process == null || !process.HasExited) return false;
             var code = process.ExitCode;
             Stop();
-            if (code != 0) throw new InvalidOperationException($"The host's edit failed to build. Check {Path.Combine(root, "compile.log")}.");
+            if (code != 0) throw new InvalidOperationException($"the edit didn't build. See {Path.Combine(root, "compile.log")}");
             if (Identity(Staging) != expected)
-                throw new InvalidDataException("The simulation differs from the host's. Sync sources and toolchains and restart Play.");
+                throw new InvalidDataException("the edit builds a different simulation here. Sync both projects, use the same purr and start Play again");
             Stage(Staging);
             return true;
         }
@@ -185,7 +241,7 @@ namespace PurrNet.Simulation.Editor
             active = expected;
             number++;
             PurrRunner.CheckBuild();
-            // Housekeeping cannot cancel a commit the embed can already see.
+            // Housekeeping cannot cancel a commit the match can already see
             try { if (number > 2) File.Delete(Numbered(number - 2)); }
             catch (IOException) { }
         }
@@ -198,11 +254,6 @@ namespace PurrNet.Simulation.Editor
             finally { process.Dispose(); process = null; }
         }
 
-        public void Dispose()
-        {
-            Stop();
-            try { Directory.Delete(root, true); }
-            catch (IOException) { } // A process ending with Play can still hold its scratch files.
-        }
+        public void Dispose() => Stop(); // Its folder goes when the match has let go of it (Sweep)
     }
 }

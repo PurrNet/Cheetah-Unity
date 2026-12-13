@@ -47,8 +47,8 @@ namespace PurrNet.Simulation.Editor
             {
                 if (undo) Undo.RecordObject(animator, "Make Simulated (PurrAnimator)");
                 animator.enabled = false;
-                Debug.LogWarning($"Purr: {animator.name}'s Animator stays beside its PurrAnimator, turned off: {blocking.GetType().Name} on the object requires it. " +
-                                 $"Where {blocking.GetType().Name} is a simulated class, name the PurrAnimator in its code (`GetComponent<PurrAnimator>()`), and remove the Animator", animator.gameObject);
+                Debug.LogWarning($"Purr: {animator.name}'s Animator wasn't removed, because {blocking.GetType().Name} requires it. " +
+                                 $"If {blocking.GetType().Name} is a simulated class, use `GetComponent<PurrAnimator>()` in it and remove the Animator.", animator.gameObject);
                 return made;
             }
             if (undo) Undo.DestroyObjectImmediate(animator);

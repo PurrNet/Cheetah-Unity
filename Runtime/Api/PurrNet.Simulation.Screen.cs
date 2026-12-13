@@ -14,29 +14,28 @@ using UnityEngine;
 
 namespace PurrNet.Simulation
 {
-    /// <summary>
-    /// The samplers of what simulated code asks of the player's camera and screen: written by Purr's generator, called
-    /// by Unity's runner. Not for a game's code.
-    /// </summary>
+    /// <summary>Samples the camera and screen for simulated code. Called by generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static class ScreenSampling
     {
-        /// <summary>Works out what the code asks, as numbers in the order of the singleton's fields.</summary>
+        /// <summary>Writes the requested values in the order of the singleton's fields.</summary>
         public delegate void Sampler(float[] into);
 
-        /// <summary>Where the mouse is this frame, as `Input.mousePosition` says it: pixels from the bottom left.</summary>
+        /// <summary>The mouse position this frame, in pixels from the bottom left.</summary>
         public static Vector3 mousePosition;
 
-        /// <summary>...and the pointer, as `Pointer.current.position` says it: the first touch's place where a finger is down, the mouse's elsewhere.</summary>
+        /// <summary>
+        /// The pointer position this frame: the first finger's if one is down, otherwise the mouse's.
+        /// </summary>
         public static Vector2 pointerPosition;
 
         /// <summary>
-        /// The nth finger on the screen this frame, the first to touch first, as `Input.GetTouch(n).position` names it
-        /// in simulated code: pixels from the bottom left, and zero past the last finger. The runner's, from its touch events.
+        /// The position of finger <paramref name="n"/> this frame, in pixels from the bottom left. Zero if there is no
+        /// such finger.
         /// </summary>
         public static Vector2 TouchPosition(int n) => n >= 0 && n < touchCount ? touchPositions[n] : default;
 
-        /// <summary>...and the primary touch's place, as `Touchscreen.current.primaryTouch.position` says it.</summary>
+        /// <summary>The position of the primary touch this frame.</summary>
         public static Vector2 primaryTouchPosition;
 
         // The runner's (Runtime/CSharp/PurrScreen.cs): the fingers' places, as many as the simulation's touch screen has
@@ -53,10 +52,7 @@ namespace PurrNet.Simulation
         static readonly List<Entry> samplers = new List<Entry>();
         static bool saidNoCamera;
 
-        /// <summary>
-        /// Hooks up an assembly's sampler, which fills the local singleton named with `numbers` numbers: one hooked up
-        /// before for the same singleton is replaced (a Play started again without a domain reload).
-        /// </summary>
+        /// <summary>Registers the sampler of a local singleton, replacing any earlier one.</summary>
         public static void Add(string singleton, int numbers, Sampler sample)
         {
             for (var i = 0; i < samplers.Count; i++)
@@ -68,15 +64,12 @@ namespace PurrNet.Simulation
             samplers.Add(new Entry { Singleton = singleton, Numbers = numbers, Sample = sample });
         }
 
-        /// <summary>
-        /// Said by a sampler that finds no camera tagged MainCamera, once a Play session: what it asks of the camera is
-        /// zero until there is one.
-        /// </summary>
+        /// <summary>Warns once per Play session that no camera is tagged MainCamera.</summary>
         public static void NoCamera()
         {
             if (saidNoCamera) return;
             saidNoCamera = true;
-            Debug.LogWarning("Purr: the simulation's code asks Camera.main about the screen (a ray or a place through the pointer), and this scene has no camera tagged MainCamera: what it asks is zero, sent as the player's input, until there is one. Tag the camera that shows the player's view MainCamera");
+            Debug.LogWarning("Purr: simulated code reads Camera.main, but no camera in this scene is tagged MainCamera, so it gets zero. Tag the player's camera MainCamera.");
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

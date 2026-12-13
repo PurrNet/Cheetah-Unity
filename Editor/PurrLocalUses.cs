@@ -174,18 +174,18 @@ namespace PurrNet.Simulation.Editor
             // (a file of the project's by its path from the project, as the Console names files)
             var project = PurrSettings.ProjectFolder.Replace('\\', '/').TrimEnd('/') + "/";
             var files = stale.files.Select(file => file.Replace('\\', '/')).Select(file => file.StartsWith(project, StringComparison.OrdinalIgnoreCase) ? file.Substring(project.Length) : file);
-            var does = stale.now == "none" ? "is used by no code of the simulation's now"
-                : $"is {(stale.now == "both" ? "read and written" : stale.now == "read" ? "read" : "written")} by the simulation's code now" +
+            var does = stale.now == "none" ? "is no longer used by simulated code"
+                : $"is now {(stale.now == "both" ? "read and written" : stale.now == "read" ? "read" : "written")} by simulated code" +
                   (stale.files.Length > 0 ? $" ({string.Join(", ", files)})" : "");
             bool read = stale.now == "read" || stale.now == "both", write = stale.now == "write" || stale.now == "both";
             bool wasRead = stale.woven == "read" || stale.woven == "both", wasWritten = stale.woven == "write" || stale.woven == "both";
             var so = new List<string>();
-            if (read != wasRead) so.Add(read ? "what Unity's own C# writes there is sent to the simulation" : "what Unity's own C# writes there is no longer sent");
-            if (write != wasWritten) so.Add(write ? "Unity's own C# reads the simulation's value there" : "the field is Unity's own C#'s value again, which no frame stores over");
-            return $"[Local] {stale.component}.{stale.field} {does}, and {stale.assembly} {(several ? "were" : "was")} compiled when it was {Was(stale.woven)}: {string.Join(", and ", so)}";
+            if (read != wasRead) so.Add(read ? "plain C# writes to it now reach the simulation" : "plain C# writes to it no longer reach the simulation");
+            if (write != wasWritten) so.Add(write ? "plain C# now reads the simulation's value" : "plain C# now reads its own value");
+            return $"[Local] {stale.component}.{stale.field} {does}, but {stale.assembly} {(several ? "were" : "was")} compiled when it was {Was(stale.woven)}. Once compiled again, {string.Join(", and ", so)}";
         }
 
-        static string Was(string use) => use == "none" ? "not used by it" : use == "both" ? "read and written by it" : use == "read" ? "only read by it" : "only written by it";
+        static string Was(string use) => use == "none" ? "unused" : use == "both" ? "read and written" : use == "read" ? "only read" : "only written";
 
         /// <summary>Holds the records to the build's file, and where a field is used otherwise now says so and,
         /// with <paramref name="compile"/>, has the scripts compiled again. Whether it asked for that.</summary>
@@ -222,12 +222,12 @@ namespace PurrNet.Simulation.Editor
             if (then == Then.WhenPlayEnds)
             {
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                    "purr: " + said + ".\nThe match plays on with the scripts as they were compiled: they are compiled again for it, once, when Play ends.");
+                    "purr: " + said + ".\nThe scripts compile again when Play ends.");
                 return false;
             }
             if (then == Then.NextEditor)
             {
-                Debug.LogWarning("purr: " + said + ".\nThis batch run goes on with the scripts as they were compiled; the next editor that opens the project compiles them again.");
+                Debug.LogWarning("purr: " + said + ".\nThe next editor that opens the project compiles the scripts again.");
                 return false;
             }
             // The scripts are compiled again for it, once: nothing of the user's to fix, so nothing is said

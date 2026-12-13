@@ -158,7 +158,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (PurrRunner.FirstRefusal(typeof(T), PurrRunner.NoEntity))
                 {
-                    Debug.LogError($"Purr: {name} shows no entity this frame, so Set<{typeof(T).Name}> wrote nothing", this);
+                    Debug.LogError($"Purr: {name} has no entity this frame, so Set<{typeof(T).Name}> wrote nothing.", this);
                 }
                 return false;
             }

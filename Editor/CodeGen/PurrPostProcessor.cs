@@ -71,7 +71,7 @@ namespace PurrNet.Simulation.CodeGen
                 diagnostics.Add(new DiagnosticMessage
                 {
                     DiagnosticType = DiagnosticType.Error,
-                    MessageData = $"Purr: the package's post-processor failed on {compiledAssembly.Name}, which is a fault of the package's to report with this text: {e}",
+                    MessageData = $"Purr: post-processing {compiledAssembly.Name} failed. This is a bug in the package: report it with this text: {e}",
                 });
                 return new ILPostProcessResult(null, diagnostics);
             }
@@ -99,7 +99,7 @@ namespace PurrNet.Simulation.CodeGen
                 }
                 catch (Exception e) when (e is IOException || e is FormatException || e is UnauthorizedAccessException)
                 {
-                    said.Add(new WeaveMessage { Text = $"{Facts}/{compiled.Name}.identities.json couldn't be read ({e.Message}), so {compiled.Name}'s classes get no [RequireComponent] until the scripts compile again" });
+                    said.Add(new WeaveMessage { Text = $"{Facts}/{compiled.Name}.identities.json couldn't be read ({e.Message}), so {compiled.Name}'s simulated classes get no [RequireComponent]. Reimport one of its scripts to compile it again" });
                 }
                 // An assembly of plain scripts has no file of its own: what the others' say of their [Local] fields
                 // is what its writes of them are woven by
@@ -152,7 +152,7 @@ namespace PurrNet.Simulation.CodeGen
         }
 
         // The folder the lowering writes in: under the folder Unity runs this in, which is the project's, or under
-        // the project a reference's path names (…/Library/…) where it runs this somewhere else
+        // the project a reference's path names (.../Library/...) where it runs this somewhere else
         static string FactsFolder(string[] references)
         {
             if (Directory.Exists(Facts)) return Facts;

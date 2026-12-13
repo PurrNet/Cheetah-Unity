@@ -28,8 +28,7 @@ namespace PurrNet.Simulation.Unity
     public static unsafe class PurrShown
     {
         /// <summary>
-        /// Whether this machine runs shown lines. A dedicated server's build (UNITY_SERVER) starts with it off: it
-        /// shows nothing, hears none of the events the lines are, and goes through no class for them. Set it before
+        /// Whether <c>View(() => ...)</c> calls run on this machine. Off by default on dedicated servers. Set it before
         /// the game starts.
         /// </summary>
         public static bool Plays = PlaysAtFirst;
@@ -401,7 +400,7 @@ namespace PurrNet.Simulation.Unity
                     if (sent.Verified && !sent.Gone)
                     {
                         sent.Gone = true;
-                        global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({sent.Name}, line {*(int*)(bytes + 16)}) was confirmed by the server after its entity's GameObject was let go, so it played nowhere. Where the entity is destroyed on the tick the View is passed, use `View(() => ...)`, which plays as the tick first runs here, while the GameObject still shows it; or send an event that an `[On<T>, Local]` handler of an object that stays hears");
+                        global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({sent.Name}, line {*(int*)(bytes + 16)}) didn't play, because its entity's GameObject was already gone when the server confirmed it. Use `View(() => ...)`, which plays right away.");
                     }
                     continue;
                 }
@@ -434,7 +433,7 @@ namespace PurrNet.Simulation.Unity
                         {
                             d.Sent.Gone = true;
                             var line = d.Data.Length >= 20 ? BitConverter.ToInt32(d.Data, 16) : 0;
-                            global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({d.Sent.Name}, line {line}) was confirmed by the server after its entity's GameObject was let go, so it played nowhere. Where the entity is destroyed on the tick the View is passed, use `View(() => ...)`, which plays as the tick first runs here, while the GameObject still shows it; or send an event that an `[On<T>, Local]` handler of an object that stays hears");
+                            global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({d.Sent.Name}, line {line}) didn't play, because its entity's GameObject was already gone when the server confirmed it. Use `View(() => ...)`, which plays right away.");
                         }
                     }
                     continue;
@@ -493,7 +492,7 @@ namespace PurrNet.Simulation.Unity
             else if (!sent.Said)
             {
                 sent.Said = true;
-                global::UnityEngine.Debug.LogError($"Purr: the game sent line {line} of {sent.Name} for {view.name}, and no class on it has that View: the game was built from other scripts than the ones compiled here, so build it again (the editor does as the scripts compile; see the Console for why it didn't)", view);
+                global::UnityEngine.Debug.LogError($"Purr: the game sent line {line} of {sent.Name} for {view.name}, which has no such View. The scripts changed since the game was built. Build it again (see the Console if it fails).", view);
             }
         }
     }

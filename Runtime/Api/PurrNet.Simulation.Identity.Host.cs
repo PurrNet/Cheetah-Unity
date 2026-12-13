@@ -519,7 +519,7 @@ namespace PurrNet.Simulation
             if (type < 0 || what != "component")
             {
                 if (Read > 0 || Plain || Asked || writes)
-                    host.Say($"Purr: the running game has no component `{Component}`, which {Type.FullName} is: the game was built before the class was written, so build it again (the editor does as the scripts compile; see the Console for why it didn't)", null);
+                    host.Say($"Purr: the running game has no component `{Component}` for {Type.FullName}. Build the game again (see the Console if it fails).", null);
                 return;
             }
             Schema = type;
@@ -531,7 +531,7 @@ namespace PurrNet.Simulation
                 var why = Place(host, Sent[i], SentSizes[i], SentKinds[i] | IdentityWeave.InLocal, out SentAt[i]);
                 if (why == null) continue;
                 for (var k = 0; k < SentAt.Length; k++) SentAt[k] = -1;
-                host.Say($"Purr: {Type.FullName}.{Sent[i]} {why}, so what plain C# writes in {Type.Name}'s [Local] fields doesn't reach the simulation in this run: build the game again (it is built from the scripts as they compile; see the Console for why it wasn't)", null);
+                host.Say($"Purr: {Type.FullName}.{Sent[i]} {why}, so what plain C# writes in {Type.Name}'s [Local] fields doesn't reach the simulation. Build the game again (see the Console if it fails).", null);
                 return;
             }
             Written = true;
@@ -551,7 +551,7 @@ namespace PurrNet.Simulation
                 if (why != null)
                 {
                     for (var k = 0; k < At.Length; k++) At[k] = -1;
-                    host.Say($"Purr: {Type.FullName}.{Fields[i]} {why}, so {Type.Name}'s fields are not shown in plain C# in this run: build the game again (it is built from the scripts as they compile; see the Console for why it wasn't)", null);
+                    host.Say($"Purr: {Type.FullName}.{Fields[i]} {why}, so plain C# can't see {Type.Name}'s fields. Build the game again (see the Console if it fails).", null);
                     return;
                 }
                 more |= elsewhere;
@@ -591,7 +591,7 @@ namespace PurrNet.Simulation
             var local = (kinds & IdentityWeave.InLocal) != 0;
             var type = local ? Local : Schema;
             var whole = local ? LocalSize : Size;
-            if (type < 0) return $"is [Local] in C#, and the running game's `{Component}` has no local fields";
+            if (type < 0) return $"is [Local] in C#, but the running game's `{Component}` has no local fields";
             int from = 0, start = 0, offset, size, element;
             string kind, purr;
             while (true)
@@ -599,11 +599,11 @@ namespace PurrNet.Simulation
                 var dot = name.IndexOf('.', start);
                 var part = dot < 0 ? (start == 0 ? name : name.Substring(start)) : name.Substring(start, dot - start);
                 if (!host.Field(type, part, out offset, out size, out kind, out var of, out element, out purr))
-                    return start == 0 ? $"is no field of the running game's `{Component}`" : $"has no `{part}` in the running game";
-                if (offset < 0 || size <= 0 || from + offset + size > whole || from + offset >= 1 << 24) return $"is at {from + offset} for {size} bytes in the running game's `{Component}`, which has {whole}";
+                    return start == 0 ? $"isn't a field of the running game's `{Component}`" : $"has no `{part}` in the running game";
+                if (offset < 0 || size <= 0 || from + offset + size > whole || from + offset >= 1 << 24) return $"is outside the running game's `{Component}` ({size} bytes at {from + offset}, of {whole})";
                 from += offset;
                 if (dot < 0) break;
-                if (kind != "struct" || of < 0) return $"is a struct in C#, and the running game has its `{part}` as {Told(kind, size)}";
+                if (kind != "struct" || of < 0) return $"is a struct in C#, but the running game has its `{part}` as {Told(kind, size)}";
                 type = of;
                 start = dot + 1;
             }
@@ -612,12 +612,12 @@ namespace PurrNet.Simulation
             {
                 // A list is eight bytes of the game's, the packet's handle of it in the first four; what each
                 // element is, the schema says by its bytes alone
-                if (kind != "list" || size != 8) return $"is a list in C#, and the running game has it as {Told(kind, size)}";
+                if (kind != "list" || size != 8) return $"is a list in C#, but the running game has it as {Told(kind, size)}";
                 var fits = value == IdentityWeave.AsWhole || value == IdentityWeave.AsRow ? element == 1 || element == 2 || element == 4 || element == 8
                     : value == IdentityWeave.AsPlayer ? element == 4
                     : value == IdentityWeave.AsReference ? element == 16
                     : element == bytes && element > 0 && element < 128;
-                if (!fits) return $"is a list of {(value == IdentityWeave.AsWhole ? "an enum" : value == IdentityWeave.AsRow ? "assets" : value == IdentityWeave.AsPlayer ? "players" : value == IdentityWeave.AsReference ? "references" : bytes + " bytes each")} in C#, and the running game has it as {purr ?? "a list"} of {element} bytes each";
+                if (!fits) return $"is a list of {(value == IdentityWeave.AsWhole ? "an enum" : value == IdentityWeave.AsRow ? "assets" : value == IdentityWeave.AsPlayer ? "players" : value == IdentityWeave.AsReference ? "references" : bytes + " bytes each")} in C#, but the running game has it as {purr ?? "a list"} of {element} bytes each";
                 at = from | element << 24;
                 return null;
             }
@@ -625,35 +625,75 @@ namespace PurrNet.Simulation
             {
             case IdentityWeave.AsText:
                 // A text is eight bytes of the game's (a purr_text), the packet's handle of it in the first four (PurrText)
-                if (kind != "text" || size != 8) return $"is text in C#, and the running game has it as {Told(kind, size)}";
+                if (kind != "text" || size != 8) return $"is text in C#, but the running game has it as {Told(kind, size)}";
                 at = from;
                 return null;
             case IdentityWeave.AsWhole:
-                if ((kind != "enum" && kind != "int") || (size != 1 && size != 2 && size != 4 && size != 8)) return $"is an enum in C#, and the running game has it as {Told(kind, size)}";
+                if ((kind != "enum" && kind != "int") || (size != 1 && size != 2 && size != 4 && size != 8)) return $"is an enum in C#, but the running game has it as {Told(kind, size)}";
                 at = from | size << 24;
                 return null;
             case IdentityWeave.AsRow:
                 // A data type's value is its row's number, as wide as the type's rows need (an enum's, in the schema)
-                if (kind != "enum" || (size != 1 && size != 2 && size != 4)) return $"is an asset of a ScriptableObject of the game's in C#, and the running game has it as {Told(kind, size)}";
+                if (kind != "enum" || (size != 1 && size != 2 && size != 4)) return $"is a ScriptableObject asset in C#, but the running game has it as {Told(kind, size)}";
                 at = from | size << 24;
                 return null;
             case IdentityWeave.AsPlayer:
                 // A player is its place in the match, four bytes, which plain C# reads as a whole number
-                if (purr != "PlayerID" || size != 4) return $"is a PlayerID in C#, and the running game has it as {Told(kind, size)}";
+                if (purr != "PlayerID" || size != 4) return $"is a PlayerID in C#, but the running game has it as {Told(kind, size)}";
                 at = from | size << 24;
                 return null;
             case IdentityWeave.AsReference:
-                if (kind != "entity" || size != 16) return $"is a reference to another entity in C#, and the running game has it as {Told(kind, size)}";
+                if (kind != "entity" || size != 16) return $"is a reference to another entity in C#, but the running game has it as {Told(kind, size)}";
                 at = from;
                 return null;
             default:
-                if (kind == "text" || kind == "list" || kind == "map" || kind == "grid" || kind == "struct" || size != bytes) return $"is {bytes} bytes in C#, and the running game has it as {Told(kind, size)}";
+                if (kind == "text" || kind == "list" || kind == "map" || kind == "grid" || kind == "struct" || size != bytes) return $"is {bytes} bytes in C#, but the running game has it as {Told(kind, size)}";
                 at = from;
                 return null;
             }
         }
 
         static string Told(string kind, int size) => $"{kind} of {size} bytes";
+
+#if UNITY_EDITOR
+        // Where the running game has every value plain C# can be shown, read by plain code or not: what the Inspector
+        // shows of an object (PurrIdentities.Inspect). Apart from `At`, so an inspected object changes nothing of what
+        // a frame stores. A field the game has otherwise than C# is -1 whole, with every value of a struct.
+        int[] every;
+        IdentityHost everyHost;
+        int everyGeneration = -1;
+
+        protected int[] Every(IdentityHost host)
+        {
+            if (every != null && everyHost == host && everyGeneration == host.Generation) return every;
+            everyHost = host;
+            everyGeneration = host.Generation;
+            every = new int[Fields.Length];
+            for (var i = 0; i < every.Length; i++) Place(host, Fields[i], Sizes[i], Kinds[i], out every[i]);
+            for (var i = 0; i < every.Length; i++)
+            {
+                if (every[i] >= 0) continue;
+                for (var k = 0; k < every.Length; k++)
+                {
+                    if (Top(Fields[k]) == Top(Fields[i])) every[k] = -1;
+                }
+            }
+            return every;
+        }
+
+        // Whether the fill stores the class's own field `field`
+        internal bool Shows(string field)
+        {
+            foreach (var value in Fields)
+            {
+                if (Top(value) == field) return true;
+            }
+            return false;
+        }
+
+        // Every value of `one` stored from its row and its local fields' (zero for none). Nothing of a class's statics
+        internal virtual void Inspect(IdentityHost host, SimulatedIdentity one, IntPtr row, IntPtr local) { }
+#endif
     }
 
     internal sealed class IdentityClass<C> : IdentityClass where C : SimulatedIdentity
@@ -704,37 +744,44 @@ namespace PurrNet.Simulation
             Array.Clear(some, 0, count);
         }
 
+#if UNITY_EDITOR
+        readonly C[] looked = new C[1];
+        readonly IntPtr[] lookedRow = new IntPtr[1], lookedLocal = new IntPtr[1];
+
+        internal override void Inspect(IdentityHost host, SimulatedIdentity one, IntPtr row, IntPtr local)
+        {
+            if (Any == null) return;
+            looked[0] = (C)one;
+            lookedRow[0] = row;
+            lookedLocal[0] = local;
+            Any(looked, lookedRow, lookedLocal, 1, Every(host));
+            looked[0] = null;
+        }
+#endif
+
         internal override void Put(SimulatedIdentity one, IntPtr bytes, ulong wrote)
         {
             if (Sends != null && SentAt != null) Sends((C)one, bytes, SentAt, wrote);
         }
     }
 
-    /// <summary>
-    /// A simulated class's fields stored from the frame's packet, for each of its instances that shows an entity:
-    /// written into the class by the package's post-processor. Not for a game's code.
-    /// </summary>
+    /// <summary>Copies a frame's values into a simulated class's fields. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityFill<C>(C[] shown, IntPtr[] rows, IntPtr[] local, int count, int[] at) where C : SimulatedIdentity;
 
-    /// <summary>
-    /// A simulated class's [Local] fields that plain C# wrote, written into the entity's local fields: written into
-    /// the class by the package's post-processor. Not for a game's code.
-    /// </summary>
+    /// <summary>Sends the <c>[Local]</c> fields plain C# wrote to the simulation. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityPut<C>(C one, IntPtr bytes, int[] at, ulong wrote) where C : SimulatedIdentity;
 
     /// <summary>
-    /// On the field the post-processor gives a simulated class for one typed by an interface (<c>IHittable mark</c>),
-    /// which Unity doesn't save: the field Unity saves the object in, which the bake reads the entity from, shown in
-    /// the Inspector under the interface field's name, taking only an object whose simulated class implements the
-    /// interface. Not for a game's code.
+    /// Marks the generated field that saves a reference typed by an interface, so the Inspector can show it. Generated
+    /// code only.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     [AttributeUsage(AttributeTargets.Field)]
     public sealed class IdentityThroughAttribute : UnityEngine.PropertyAttribute
     {
-        /// <summary>The interface the field is typed by.</summary>
+        /// <summary>The interface the field uses as its type.</summary>
         public readonly Type Interface;
 
         public IdentityThroughAttribute(Type face)
@@ -743,16 +790,13 @@ namespace PurrNet.Simulation
         }
     }
 
-    /// <summary>
-    /// A [Command] method's command, as the post-processor's code keeps it: one for each method, made the first time
-    /// it is called. Not for a game's code.
-    /// </summary>
+    /// <summary>A <c>[Command]</c> method's command. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public sealed class IdentityCommand
     {
-        /// <summary>Where the call being made writes its value.</summary>
+        /// <summary>Where the current call writes its values.</summary>
         public IntPtr Bytes;
-        /// <summary>Each payload value's place in it.</summary>
+        /// <summary>The offset of each value.</summary>
         public readonly int[] At;
 
         internal readonly string Name;   // The command's name in the schema
@@ -777,12 +821,7 @@ namespace PurrNet.Simulation
         }
     }
 
-    /// <summary>
-    /// What the code the package's post-processor writes into a game's assembly calls: each simulated class said as
-    /// the assembly loads, a class's fields read from the frame's packet, a [Local] field's write marked for the
-    /// simulation, a [Command] method's call sent to the match, and GetComponent of a simulated class answered for
-    /// the entity. Public for that code alone: a game calls none of it.
-    /// </summary>
+    /// <summary>The functions that generated code calls for simulated classes. Not for game code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static partial class IdentityWeave
     {
@@ -808,7 +847,7 @@ namespace PurrNet.Simulation
         // The objects whose [Local] fields plain C# wrote since the runtime last sent them (PurrIdentities.Send)
         internal static readonly List<SimulatedIdentity> Pending = new List<SimulatedIdentity>();
 
-        /// <summary>A simulated class of the assembly: its component, and the values plain C# can be shown.</summary>
+        /// <summary>Registers a simulated class and the fields plain C# can read.</summary>
         public static void Class<C>(string component, string[] fields, int[] sizes, int[] kinds, int read, IdentityFill<C> exact, IdentityFill<C> any, bool plain) where C : SimulatedIdentity
         {
             if (Classes.ContainsKey(typeof(C))) return; // Said again, where Play starts with the last one's statics kept
@@ -822,7 +861,7 @@ namespace PurrNet.Simulation
             Version++;
         }
 
-        /// <summary>...and the values of its [Local] fields plain C# can send to the simulation, after its Class.</summary>
+        /// <summary>Registers the <c>[Local]</c> fields plain C# can write.</summary>
         public static void Locals<C>(string[] fields, int[] sizes, int[] kinds, IdentityPut<C> put) where C : SimulatedIdentity
         {
             if (!Classes.TryGetValue(typeof(C), out var found) || found.Sent != null) return;
@@ -834,25 +873,25 @@ namespace PurrNet.Simulation
             Version++;
         }
 
-        /// <summary>Plain C# of the assembly reads a field of a simulated class another assembly declares.</summary>
+        /// <summary>Records that plain C# reads a field of a simulated class from another assembly.</summary>
         public static void Reads(Type identity, string field)
         {
             if (ReadElsewhere.Add((identity, field))) Version++;
         }
 
-        /// <summary>Plain C# of the assembly asks for a simulated class (GetComponent, TryGetComponent).</summary>
+        /// <summary>Records that plain C# calls <c>GetComponent</c> for a simulated class.</summary>
         public static void Asks(Type identity)
         {
             if (Asked.Add(identity)) Version++;
         }
 
-        /// <summary>Plain C# of the assembly writes a [Local] field of a simulated class.</summary>
+        /// <summary>Records that plain C# writes a <c>[Local]</c> field of a simulated class.</summary>
         public static void Writes(Type identity)
         {
             if (WrittenTypes.Add(identity)) Version++;
         }
 
-        /// <summary>A whole number of the packet's own width, at `at` (its offset, its width above) in a row.</summary>
+        /// <summary>Reads an integer of the width stored in <paramref name="at"/>.</summary>
         public static long Integer(IntPtr row, int at)
         {
             var offset = at & 0xFFFFFF;
@@ -865,7 +904,7 @@ namespace PurrNet.Simulation
             }
         }
 
-        /// <summary>A text field's value this frame: `had` itself where it says the same.</summary>
+        /// <summary>Reads a text field. Returns <paramref name="had"/> if the text didn't change.</summary>
         public static string Text(IntPtr row, int at, string had)
         {
             var host = IdentityHost.Current;
@@ -873,9 +912,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// A reference to another entity by its class: the `T` on the GameObject that shows the entity at `at` this
-        /// frame, and null where it names none, where no GameObject shows it, and where it hasn't the component.
-        /// `had` itself where it is that one still, which looks nothing up.
+        /// Finds the object of class <typeparamref name="T"/> that a reference points to, or null if no object shows
+        /// it.
         /// </summary>
         public static T Refer<T>(IntPtr row, int at, T had) where T : SimulatedIdentity
         {
@@ -888,8 +926,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// ...by an interface of the game's simulated classes (an IDamageable): the class on that GameObject that
-        /// implements it, as Refer finds one of a class.
+        /// Finds the object that implements interface <typeparamref name="T"/> that a reference points to, or null if
+        /// no object shows it.
         /// </summary>
         public static T ReferThrough<T>(IntPtr row, int at, T had) where T : class
         {
@@ -901,11 +939,7 @@ namespace PurrNet.Simulation
             return beside == null ? null : Implementer<T>(beside);
         }
 
-        /// <summary>
-        /// An asset of a ScriptableObject class of the game's, by the number of its data type's row at `at` (its
-        /// offset, its width above) in a row: the asset the build baked that row from. Null for none, for an asset the
-        /// running program can't load, and with no game running. An array's element: nothing is looked up by name.
-        /// </summary>
+        /// <summary>Finds the ScriptableObject asset a field refers to, or null for none.</summary>
         public static T Row<T>(IntPtr row, int at) where T : global::UnityEngine.ScriptableObject
         {
             var host = IdentityHost.Current;
@@ -915,10 +949,7 @@ namespace PurrNet.Simulation
             return number < (ulong)assets.Length ? assets[number] : null;
         }
 
-        /// <summary>
-        /// A player, by its place in the match at `at` (its offset, its width above) in a row: the player PurrNet has
-        /// there, as the match's world has it this frame. PurrNet's default, its server, for none.
-        /// </summary>
+        /// <summary>Reads a player field, or <c>default</c> for none.</summary>
         public static PlayerID Player(IntPtr row, int at)
         {
             var host = IdentityHost.Current;
@@ -926,8 +957,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// The place in the match of a player PurrNet has, for a command or the [Local] fields being written: 0,
-        /// none, for PurrNet's server and for a player the match hasn't.
+        /// The player's number in the match, or 0 for the server and for a player who isn't in the match.
         /// </summary>
         public static long PlaceOf(PlayerID player)
         {
@@ -936,9 +966,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// The number of the data type's row the build baked `asset` as, for a command or the [Local] fields being
-        /// written: 0, none, for null, and for an asset the build has no row of (one made while the game runs, or one
-        /// outside the project's Assets folder), which is said once.
+        /// The number the build gave an asset, or 0 for null. Logs an error once if the asset isn't in the build.
         /// </summary>
         public static long RowOf<T>(T asset) where T : global::UnityEngine.ScriptableObject
         {
@@ -947,15 +975,12 @@ namespace PurrNet.Simulation
             if (host == null) return 0;
             if (IdentityRows<T>.Number(host, asset, out var number)) return number;
             if (!IdentityRows<T>.SaidUnknown)
-                host.Say($"Purr: {asset.name} is no {typeof(T).Name} asset the game was built with (one made while the game runs, or one outside the project's Assets folder), so the simulation was handed none in its place: hand it one of the project's {typeof(T).Name} assets, each of which the build bakes as a row", asset);
+                host.Say($"Purr: {asset.name} isn't a {typeof(T).Name} asset the game was built with, so the simulation got null. Use a {typeof(T).Name} asset from the project's Assets folder.", asset);
             IdentityRows<T>.SaidUnknown = true;
             return 0;
         }
 
-        /// <summary>
-        /// A list field's elements this frame, at `at` (its offset, each element's bytes above) in a row: where they
-        /// are, how many, and how far apart.
-        /// </summary>
+        /// <summary>The elements of a list field this frame, with their count and size.</summary>
         public static IntPtr Elements(IntPtr row, int at, out int count, out int stride)
         {
             stride = at >> 24;
@@ -965,11 +990,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// A list field of plain values (numbers, bools, vectors, an Entity, an enum as wide as the game has it)
-        /// taken from the frame's packet whole, `size` being an element's bytes in C#: left as it is where it holds
-        /// the frame's elements already, and written over in one move where it doesn't. False, with the list
-        /// untouched, where it can't be: the game has the elements in another width, the list has no room for
-        /// them, or no game runs. The fill then stores each element, as it does a list of references.
+        /// Copies a list of plain values from the frame. False if it can't, and then the list is unchanged.
         /// </summary>
         public static bool Stored(object list, IntPtr row, int at, int size)
         {
@@ -978,8 +999,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// GetComponent of a simulated class: the object's own, where its entity has the component this frame, and
-        /// null where it has not (one it lost stays on the object, disabled).
+        /// <c>GetComponent</c> for a simulated class. Null if the entity no longer has the component.
         /// </summary>
         public static T Get<T>(global::UnityEngine.Component from) where T : SimulatedIdentity
         {
@@ -989,10 +1009,7 @@ namespace PurrNet.Simulation
 
         public static T Get<T>(global::UnityEngine.GameObject from) where T : SimulatedIdentity => Present(from.GetComponent<T>());
 
-        /// <summary>
-        /// The object's own PurrRigidbody, PurrRigidbody2D or PurrAnimator, handed to a [View] or an [On<T>, Local] of a
-        /// class on it: found once and kept on the class, null where the object has none (the call is then skipped).
-        /// </summary>
+        /// <summary>The physics body or animator on this object, or null.</summary>
         public static T Own<T>(SimulatedIdentity one) where T : global::UnityEngine.Component
         {
             var owns = one.owns;
@@ -1022,8 +1039,7 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// GetComponent of an interface of the game's simulated classes: the class on the object that implements it,
-        /// where its entity has the class this frame, and null where it has not.
+        /// <c>GetComponent</c> for an interface of simulated classes. Null if the entity no longer has the class.
         /// </summary>
         public static T GetThrough<T>(global::UnityEngine.Component from) where T : class
         {
@@ -1046,9 +1062,8 @@ namespace PurrNet.Simulation
         }
 
         /// <summary>
-        /// An Entity's GetComponent of a simulated class, in plain C#: the `T` on the GameObject that shows the
-        /// entity this frame. Null with no game running, for no entity, for one no GameObject shows, and for one
-        /// that hasn't the component.
+        /// <c>GetComponent</c> from an <c>Entity</c> in plain C#. Null if no object shows the entity or it doesn't have
+        /// the component.
         /// </summary>
         public static T Get<T>(Entity from) where T : SimulatedIdentity
         {
@@ -1064,9 +1079,7 @@ namespace PurrNet.Simulation
             return !ReferenceEquals(found, null);
         }
 
-        /// <summary>
-        /// ...of a component that is a struct: its value this frame, and the default where the entity has none.
-        /// </summary>
+        /// <summary>The value of an entity's component struct this frame, or default if it doesn't have one.</summary>
         public static T Read<T>(Entity from) where T : struct
         {
             var value = default(T);
@@ -1081,7 +1094,7 @@ namespace PurrNet.Simulation
             return host != null && host.Find(from, ref found);
         }
 
-        /// <summary>An Entity's HasComponent, in plain C#: whether it has the component this frame.</summary>
+        /// <summary><c>HasComponent</c> for an <c>Entity</c> in plain C#.</summary>
         public static bool Has<T>(Entity from)
         {
             var host = IdentityHost.Current;
@@ -1115,8 +1128,8 @@ namespace PurrNet.Simulation
         static T Implementing<T>(T found) where T : class => found is SimulatedIdentity one && ReferenceEquals(Present(one), null) ? null : found;
 
         /// <summary>
-        /// Plain C# wrote the [Local] field numbered `field` of `one`: the runtime writes it into the simulation's
-        /// local fields before the next frame's views run, or once the object shows an entity.
+        /// Marks a <c>[Local]</c> field that plain C# wrote, so it is sent to the simulation before the next frame's
+        /// views.
         /// </summary>
         public static void Wrote(SimulatedIdentity one, int field)
         {
@@ -1137,7 +1150,7 @@ namespace PurrNet.Simulation
             Pending.Clear();
         }
 
-        /// <summary>An enum's value into the local fields being written, in the schema's own width.</summary>
+        /// <summary>Writes an enum into the <c>[Local]</c> fields being sent.</summary>
         public static void Whole(IntPtr bytes, int at, long number)
         {
             var offset = at & 0xFFFFFF;
@@ -1150,14 +1163,14 @@ namespace PurrNet.Simulation
             }
         }
 
-        /// <summary>A text into the local fields being written.</summary>
+        /// <summary>Writes text into the <c>[Local]</c> fields being sent.</summary>
         public static void Hold(IntPtr bytes, int at, string text)
         {
             var host = IdentityHost.Current;
             if (host != null) Marshal.WriteInt32(bytes, at, host.LocalHold(text));
         }
 
-        /// <summary>A reference into the local fields being written: the entity its object shows, none for null.</summary>
+        /// <summary>Writes an object reference into the <c>[Local]</c> fields being sent.</summary>
         public static void Name(IntPtr bytes, int at, SimulatedIdentity named)
         {
             var entity = ReferenceEquals(named, null) ? default : named.shown;
@@ -1165,27 +1178,23 @@ namespace PurrNet.Simulation
             Marshal.WriteInt64(bytes, at + 8, (long)entity.lineage);
         }
 
-        /// <summary>
-        /// Begins a [Command] method's call on an identity: true where it can be sent, with `Bytes` where its value
-        /// goes. False, saying why once, with no game running, for a command the running game hasn't, or on an object
-        /// that shows no entity.
-        /// </summary>
+        /// <summary>Starts sending a <c>[Command]</c>. If it can't be sent, logs why once and returns false.</summary>
         public static bool Begin(IdentityCommand command, SimulatedIdentity to)
         {
             if (!Begin(command)) return false;
             if (to.shown != default) return true;
-            if (!command.SaidNoEntity) command.Host.Say($"Purr: {command.Method} was called on {to.name}, which shows no entity of the match now (before the match has it, after its entity is gone, or on a prefab's asset), so nothing was sent", to);
+            if (!command.SaidNoEntity) command.Host.Say($"Purr: {command.Method} was called on {to.name}, which has no entity in the match now, so nothing was sent.", to);
             command.SaidNoEntity = true;
             return false;
         }
 
-        /// <summary>...and a static one's, sent to the match or to the entity its Send names.</summary>
+        /// <summary>Starts sending a static <c>[Command]</c>.</summary>
         public static bool Begin(IdentityCommand command)
         {
             var host = IdentityHost.Current;
             if (host == null)
             {
-                if (!command.SaidNoGame) global::UnityEngine.Debug.LogError($"Purr: {command.Method} was called with no game running, so nothing was sent: a command is the match's, in Play");
+                if (!command.SaidNoGame) global::UnityEngine.Debug.LogError($"Purr: {command.Method} was called with no game running, so nothing was sent. Commands only work in Play.");
                 command.SaidNoGame = true;
                 return false;
             }
@@ -1209,15 +1218,15 @@ namespace PurrNet.Simulation
             if (type < 0 || what != "command") why = $"the running game has no command `{command.Name}`";
             for (var i = 0; why == null && i < command.Fields.Length; i++)
             {
-                if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out var purr)) why = $"the running game's `{command.Name}` takes no `{command.Fields[i]}`";
-                else if (offset < 0 || size <= 0 || offset + size > command.Size) why = $"`{command.Fields[i]}` is past the command's value in the running game";
-                else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a value a call from plain C# can't pass yet (numbers, bools, enums, text, vectors, Entity and the game's ScriptableObject assets are passed)";
+                if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out var purr)) why = $"the running game's `{command.Name}` has no `{command.Fields[i]}`";
+                else if (offset < 0 || size <= 0 || offset + size > command.Size) why = $"`{command.Fields[i]}` doesn't fit in the running game's command";
+                else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a type plain C# can't pass yet (use numbers, bools, enums, text, vectors, Entity or ScriptableObject assets)";
                 else if (command.Kinds[i] == AsText ? kind != "text" || size != 8
                          : command.Kinds[i] == AsWhole ? (kind != "enum" && kind != "int") || (size != 1 && size != 2 && size != 4 && size != 8)
                          : command.Kinds[i] == AsRow ? kind != "enum" || (size != 1 && size != 2 && size != 4)
                          : command.Kinds[i] == AsPlayer ? purr != "PlayerID" || size != 4
                          : kind == "text" || kind == "list" || kind == "struct" || size != command.Sizes[i])
-                    why = $"`{command.Fields[i]}` is {kind} of {size} bytes in the running game, which isn't what C# passes";
+                    why = $"`{command.Fields[i]}` is {kind} of {size} bytes in the running game, but C# passes another type";
                 else command.At[i] = command.Kinds[i] == AsWhole || command.Kinds[i] == AsRow || command.Kinds[i] == AsPlayer ? offset | size << 24 : offset;
             }
             if (why == null)
@@ -1225,27 +1234,27 @@ namespace PurrNet.Simulation
                 command.Type = type;
                 return;
             }
-            host.Say($"Purr: {command.Method} can't be sent: {why}. Build the game again (it is built from the scripts as they compile; see the Console for why it wasn't)", null);
+            host.Say($"Purr: {command.Method} can't be sent: {why}. Build the game again (see the Console if it fails).", null);
         }
 
-        /// <summary>An enum's value into the command begun, in the schema's own width.</summary>
+        /// <summary>Writes an enum into the command.</summary>
         public static void Put(IdentityCommand command, int value, long number) => Whole(command.Bytes, command.At[value], number);
 
-        /// <summary>A text into the command begun.</summary>
+        /// <summary>Writes text into the command.</summary>
         public static void Put(IdentityCommand command, int value, string text)
         {
             Marshal.WriteInt32(command.Bytes, command.At[value], command.Host.Hold(text));
         }
 
-        /// <summary>Sends the command begun to the entity `to` shows.</summary>
+        /// <summary>Sends the command to the entity that <paramref name="to"/> shows.</summary>
         public static void Send(IdentityCommand command, SimulatedIdentity to) => Send(command, to.shown);
 
-        /// <summary>...or to an entity, none being the match.</summary>
+        /// <summary>Sends the command to an entity, or to the whole match if none.</summary>
         public static void Send(IdentityCommand command, Entity to)
         {
             if (command.Host.Send(command.Type, to, command.Size) || command.SaidNotTaken) return;
             command.SaidNotTaken = true;
-            command.Host.Say($"Purr: the game didn't take {command.Method}: a command is sent in a match, once this machine is in it, and only so many wait to be sent at a time (32 of a channel, of which a tick takes 16)", null);
+            command.Host.Say($"Purr: the game didn't take {command.Method}. This machine must be in a match, and at most 32 commands can wait to be sent.", null);
         }
     }
 }

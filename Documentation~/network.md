@@ -39,7 +39,8 @@ game opens or joins a match nothing listens, and the game plays alone as it does
 - **On one machine**, a built player joins the editor (or another player) at `127.0.0.1` and the host's port.
 - **With a `NetworkManager`** in the scene, the matches go on its connection, as the rest of your PurrNet game's.
 - **What went wrong** (a port another program has, nothing answering at the address, a host that is full) is
-  `PurrRunner.Current.Message`, in words that say what to do, and the game hears `Events.Disconnected`.
+  `PurrRunner.Current.Message`, in words that say what to do, and a menu hears it: `Session.Disconnected`
+  ([Who May Join a Match](who-joins.md)).
 
 ## The same build on both sides
 
@@ -53,17 +54,19 @@ Build a standalone headless server executable via **Tools > PurrNet Simulation >
 ```powershell
 Unity.exe -batchmode -nographics -quit -projectPath <path> `
   -executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch `
-  -purr-server-out <path/to/server.exe>
+  -purr-server-out <path/to/server> [-purr-server-linux]
 ```
 
-Run the server with `--port <n>`, `--anonymous` (allow unauthenticated match create/join for local testing), `--udp-only` (direct UDP without a PurrLay room), and `--frames <n>` (required when `PURR_HIDDEN=1` is set). Pass `--help` to list all server options.
+"Runs on" in the window, or `-purr-server-linux`, builds a Linux server from an editor on any system. It runs on Ubuntu 20.04, Debian 11 and newer with nothing to install. After copying it there from Windows, run `chmod +x server` once.
+
+Run the server with `--port <n>`, `--anonymous` (anyone may make and join matches; a server whose game has an [authenticator](who-joins.md) asks that instead, and needs no `--anonymous`), `--udp-only` (direct UDP without a PurrLay room), and `--frames <n>` (required when `PURR_HIDDEN=1` is set). Pass `--help` to list all server options.
 
 Connect clients to a dedicated server with `--connect 127.0.0.1:<port>/0` (appending `/0` allocates a new match and publishes `<address>/<matchId>` in `runner.Status.room`) or `--connect 127.0.0.1:<port>/<matchId>` to join an existing match. Omitting `/<matchId>` will not complete admission.
 
 ## Host migration and state hiding (`Visibility`)
 
 - **Host migration**: enable `[assembly: Settings(hostMigration = true)]` so matches on a room/signaling transport (PurrLay) hand over cleanly if the host leaves. Direct UDP connections (`Session.Connect` / `PurrUdpNetwork`) have no room coordinator and do not migrate.
-- **State hiding (`Visibility` / `Audience`)**: attach the built-in `Visibility` component (`vis.Set<MySecret>(Audience.Only(owner))`, `Visibility.CreateGroup()`, `Events.Shown`, `Events.Hidden`) to keep per-player secrets or chunked entities off non-seeing clients' wire streams — see [State hiding (`Visibility`)](visibility.md). Note that a listen-server host (single-player / editor Play) runs the authoritative server world and sees all entities locally; test wire-level hiding with remote clients or a dedicated server. Because no client holds the whole world in a match that hides state, `Visibility` is mutually exclusive with `hostMigration = true`.
+- **State hiding (`Visibility` / `Audience`)**: attach the built-in `Visibility` component (`vis.Set<MySecret>(Audience.Only(owner))`, `Visibility.CreateGroup()`, `Events.Shown`, `Events.Hidden`) to keep per-player secrets or chunked entities off non-seeing clients' wire streams. See [State hiding (`Visibility`)](visibility.md). Note that a listen-server host (single-player / editor Play) runs the authoritative server world and sees all entities locally; test wire-level hiding with remote clients or a dedicated server. Because no client holds the whole world in a match that hides state, `Visibility` is mutually exclusive with `hostMigration = true`.
 - **Commands in a visibility match**: `[Command]` runs on the server alone when state hiding is enabled; any local/`[Verified]` events or `View(...)` lambdas emitted on visible or global targets are server-journaled to permitted clients automatically.
 
 ## Breakable 3D joints, `[OnChanged]`, checkpoints & live hot reload

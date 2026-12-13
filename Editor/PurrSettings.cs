@@ -37,55 +37,40 @@ namespace PurrNet.Simulation.Editor
             return null;
         }
 
-        [Tooltip("The purr command that builds the game: its path, or empty for the package's own.")]
+        [Tooltip("Path of the purr command that builds the game. Leave empty to use the package's own.")]
         public string command = "";
 
-        [Tooltip("Build the game after its scripts compile and its prefabs, scenes and .purr files change.")]
+        [Tooltip("Build the game when its scripts, prefabs and scenes change.")]
         public bool buildWhileEditing = true;
 
-        [Tooltip("Build the game as it changes while it plays too: the match that plays takes the build in and goes on.")]
+        [Tooltip("Also build the game while it plays. The running match takes the new build.")]
         public bool buildWhilePlaying = true;
 
-        [Tooltip("While a match plays, Unity loads changed scripts when Play ends and not before: loading them while playing ends the match.")]
+        [Tooltip("Load changed scripts only after Play ends. Loading them during Play ends the match.")]
         public bool holdScriptsWhilePlaying = true;
 
-        [Tooltip("While a match plays, the code of a simulated method that changes goes in without Unity loading scripts: Unity's compiler is run for its assembly outside Unity's own compile. Anything more than code waits for Play's end.")]
+        [Tooltip("Apply code changes in simulated methods during Play. Other changes wait until Play ends.")]
         public bool lowerWhilePlaying = true;
 
-        [Tooltip("Play stopped and entered again goes on with the match where it was stopped, where the game allows it.")]
+        [Tooltip("Build and run the host's edits without asking, when another editor hosts the match.")]
+        public bool takeHostEdits;
+
+        [Tooltip("The next Play resumes the match where the last one stopped, when possible.")]
         public bool resumePlay;
 
         [Tooltip("Mark simulated components in their Inspector headers.")]
         public bool hintInInspector = true;
 
-        [Tooltip("A mark in the Hierarchy at each object that becomes an entity of the match, amber where something on it is not taken.")]
+        [Tooltip("Mark objects that become entities in the Hierarchy. Amber means something on the object isn't supported.")]
         public bool hintInHierarchy = true;
 
-        [Tooltip("Re-run every tick twice in Play and report exact differing entity fields on nondeterminism (purr_embed_desync_check).")]
+        [Tooltip("Run every tick twice in Play and report fields that differ, to find code that would desync players.")]
         public bool desyncCheck;
 
         [InitializeOnLoadMethod]
         static void HookDesync()
         {
             PurrNet.Simulation.Unity.PurrRunner.FindDesyncCheck = () => instance.desyncCheck;
-        }
-
-        const string DesyncMenu = "Tools/PurrNet Simulation/Desync Check";
-
-        [MenuItem(DesyncMenu, false, 60)]
-        static void ToggleDesyncMenu()
-        {
-            instance.desyncCheck = !instance.desyncCheck;
-            instance.Save();
-            Menu.SetChecked(DesyncMenu, instance.desyncCheck);
-            PurrNet.Simulation.Unity.PurrRunner.Current?.SetDesyncCheck(instance.desyncCheck);
-        }
-
-        [MenuItem(DesyncMenu, true)]
-        static bool ValidateDesyncMenu()
-        {
-            Menu.SetChecked(DesyncMenu, instance.desyncCheck);
-            return true;
         }
 
         public void Save()
@@ -97,7 +82,7 @@ namespace PurrNet.Simulation.Editor
 
         static string ExecutableName => Application.platform == RuntimePlatform.WindowsEditor ? "purr.exe" : "purr";
 
-        /// <summary>Whether the environment or the project's settings name a purr: the package's own isn't used then.</summary>
+        /// <summary>Whether the project settings or an environment variable choose a purr command.</summary>
         public static bool NamesOne => !string.IsNullOrEmpty(EnvCommand(out _)) || !string.IsNullOrEmpty(instance.command);
 
         // The purr command to run, or null with `where` saying what to do about it. `where` says which of the four
@@ -109,7 +94,7 @@ namespace PurrNet.Simulation.Editor
             {
                 where = $"the environment variable {envVar}";
                 if (File.Exists(named)) return Fits(Path.GetFullPath(named), ref where, $"unset {envVar}");
-                where = $"The environment variable {envVar} names {named}, which isn't a file: set it to the purr command's path, or unset it to use Project Settings > PurrNet Simulation";
+                where = $"The environment variable {envVar} points to {named}, which isn't a file. Set it to the purr command's path, or unset it to use Project Settings > PurrNet Simulation.";
                 return null;
             }
             named = instance.command;
@@ -118,8 +103,8 @@ namespace PurrNet.Simulation.Editor
                 where = "Project Settings > PurrNet Simulation";
                 // A path from the project's folder is the project's own purr (a tools folder beside Assets)
                 var path = Path.IsPathRooted(named) ? named : Path.Combine(ProjectFolder, named);
-                if (File.Exists(path)) return Fits(Path.GetFullPath(path), ref where, "empty the setting");
-                where = $"Project Settings > PurrNet Simulation names {named} as the purr command, which isn't a file: set it to the command's path, or empty it to use the package's own";
+                if (File.Exists(path)) return Fits(Path.GetFullPath(path), ref where, "clear the setting");
+                where = $"The purr command in Project Settings > PurrNet Simulation, {named}, isn't a file. Set the right path, or clear it to use the package's own.";
                 return null;
             }
             // The purr this package was released with, fetched by the package: before any purr that happens to be on
@@ -146,7 +131,7 @@ namespace PurrNet.Simulation.Editor
                 where = "PATH";
                 return path;
             }
-            where = $"The purr command isn't found, so the game isn't built: set its path in Project Settings > PurrNet Simulation, or in the environment variable {CommandVariable}, or put purr on PATH";
+            where = $"The purr command wasn't found. Set its path in Project Settings > PurrNet Simulation or in the environment variable {CommandVariable}, or add purr to PATH.";
             return null;
         }
 
@@ -162,7 +147,7 @@ namespace PurrNet.Simulation.Editor
             if (has == null || has == wanted) return purr; // One that doesn't say is the build's to fail on
             var dash = wanted.IndexOf('-');
             if (has == (dash < 0 ? wanted : wanted.Substring(0, dash)) + "-dev") return purr;
-            where = $"{char.ToUpperInvariant(where[0])}{where.Substring(1)} names {purr}, which is purr {has}, and this project's PurrNet Simulation package is {wanted}, which is built with purr {wanted}: name a purr {wanted}, or {toUseItsOwn} to use the package's own, which it fetches itself";
+            where = $"{char.ToUpperInvariant(where[0])}{where.Substring(1)} points to {purr} (purr {has}), but this package needs purr {wanted}. Set a purr {wanted}, or {toUseItsOwn} to use the package's own.";
             return null;
         }
 
@@ -225,7 +210,7 @@ namespace PurrNet.Simulation.Editor
     [FilePath("ProjectSettings/PurrSimulationProject.asset", FilePathAttribute.Location.ProjectFolder)]
     public sealed class PurrProjectSettings : ScriptableSingleton<PurrProjectSettings>
     {
-        [Tooltip("The PurrNet project public key for standalone PurrRunner rooms on PurrLay (when no PurrNet transport carries the match); empty to use PurrServices' linked project key or PurrLay's shared test relay.")]
+        [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use PurrServices' linked key, or the shared test relay.")]
         public string projectKey = "";
 
         public void Save()
@@ -256,27 +241,36 @@ namespace PurrNet.Simulation.Editor
         {
             var settings = PurrSettings.instance;
             EditorGUI.BeginChangeCheck();
-            settings.command = EditorGUILayout.DelayedTextField(new GUIContent("purr command", "The purr command that builds the game: its path, or empty for the purr the package was released with, which it fetches itself. This machine's: kept in UserSettings."), settings.command);
-            settings.buildWhileEditing = EditorGUILayout.Toggle(new GUIContent("Build while editing", "Build the game after its scripts compile and its prefabs, scenes and .purr files change. Off, it is built before Play and by Build now."), settings.buildWhileEditing);
-            settings.buildWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Build while playing", "Build the game as its .purr files, prefabs and simulated C# change while it plays: the match that plays takes the build in and goes on with its state. A build that fails leaves the match as it was, with its errors in the Console. Off, a change made while playing is built when Play ends."), settings.buildWhilePlaying);
-            settings.holdScriptsWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Hold script reloads while playing", "While a match plays, Unity loads changed scripts when Play ends and not before, whatever Preferences > General > Script Changes While Playing says: loading them while playing ends the match. The simulation's side of a change is taken in as it plays. Off, Unity does as its preference says."), settings.holdScriptsWhilePlaying);
-            settings.lowerWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Simulated C# while playing", "While a match plays, the code of a simulated method that changes goes into the match without Unity loading scripts: Unity's compiler is run for the script's assembly outside Unity's own compile, and the game built from what it lowers. A change to more than code (a field, a simulated method or command added or removed, a declared type) waits for Play's end, and the Console says so. Off, simulated C# changes when Unity compiles it."), settings.lowerWhilePlaying);
-            settings.resumePlay = EditorGUILayout.Toggle(new GUIContent("Resume the match in the next Play", "Play stopped and entered again goes on with the match where it was stopped: the match is saved as Play ends (Library/Purr/resume) and the next Play's game starts from it, carried over to the game's data as it is then. For a match this machine plays alone, with the same scenes open and the project's prefabs and scenes as they were; anything else starts the game from its start, and the Console says why. Tools > PurrNet Simulation > Start the Next Play Afresh forgets the saved match."), settings.resumePlay);
+            settings.command = EditorGUILayout.DelayedTextField(new GUIContent("purr command", "Path of the purr command that builds the game. Leave empty to use the package's own. Saved for this machine only, in UserSettings."), settings.command);
+            settings.buildWhileEditing = EditorGUILayout.Toggle(new GUIContent("Build while editing", "Build the game when its scripts, prefabs and scenes change. When off, it builds before Play or with Build now."), settings.buildWhileEditing);
+            settings.buildWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Build while playing", "Also build the game while it plays. The running match takes the new build and keeps its state. When off, changes build when Play ends."), settings.buildWhilePlaying);
+            settings.holdScriptsWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Hold script reloads while playing", "Load changed scripts only after Play ends, because loading them during Play ends the match. When off, Unity follows Preferences > General > Script Changes While Playing."), settings.holdScriptsWhilePlaying);
+            settings.lowerWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Simulated C# while playing", "Apply code changes in simulated methods to the running match. Changes to fields, types or commands wait until Play ends. When off, all C# changes wait for Unity's compile."), settings.lowerWhilePlaying);
+            settings.takeHostEdits = EditorGUILayout.Toggle(new GUIContent("Take the host's edits", "Compile and run the host's code changes in your editor without asking. Turn it on only if you trust everyone you join. When off, you are asked once per match. Saved for this machine only, in UserSettings."), settings.takeHostEdits);
+            settings.resumePlay = EditorGUILayout.Toggle(new GUIContent("Resume the match in the next Play", "The next Play resumes the match where the last one stopped. Works for matches only this machine plays, with the same scenes, prefabs and scene contents."), settings.resumePlay);
             if (EditorGUI.EndChangeCheck())
             {
                 settings.Save();
                 PurrBuild.Changed();
             }
+            if (settings.resumePlay && PurrResume.HasSaved && !EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.PrefixLabel(" ");
+                    if (GUILayout.Button(new GUIContent("Discard saved match", "The next Play starts from the beginning"), GUILayout.ExpandWidth(false))) PurrResume.Forget();
+                }
+            }
             EditorGUI.BeginChangeCheck(); // What the simulation takes of an object, which builds nothing (PurrObjectHintsGUI)
-            settings.hintInInspector = EditorGUILayout.Toggle(new GUIContent("Hint in the Inspector", "A blue S marks simulated components. A gray S marks omissions."), settings.hintInInspector);
-            settings.hintInHierarchy = EditorGUILayout.Toggle(new GUIContent("Mark in the Hierarchy", "A small mark at the right of an object's row in the Hierarchy where it becomes an entity of the match, amber where something on it is not taken; its tooltip says what."), settings.hintInHierarchy);
+            settings.hintInInspector = EditorGUILayout.Toggle(new GUIContent("Hint in the Inspector", "A blue S marks simulated components. A gray S marks components left out."), settings.hintInInspector);
+            settings.hintInHierarchy = EditorGUILayout.Toggle(new GUIContent("Mark in the Hierarchy", "Mark objects that become entities in the Hierarchy. Amber means something on the object isn't supported. The tooltip says what."), settings.hintInHierarchy);
             if (EditorGUI.EndChangeCheck())
             {
                 settings.Save();
                 PurrObjectHintsGUI.Changed();
             }
             EditorGUI.BeginChangeCheck();
-            settings.desyncCheck = EditorGUILayout.Toggle(new GUIContent("Desync check", "Re-run every tick twice in Play and report exact differing entity fields on nondeterminism (Tools > PurrNet Simulation > Desync Check)."), settings.desyncCheck);
+            settings.desyncCheck = EditorGUILayout.Toggle(new GUIContent("Desync check", "Finds code that would desync players. Runs every tick twice in Play and reports fields that differ in the Console. The usual cause is code that reads a static or the clock. This slows Play, so turn it off when you're done."), settings.desyncCheck);
             if (EditorGUI.EndChangeCheck())
             {
                 settings.Save();
@@ -284,7 +278,7 @@ namespace PurrNet.Simulation.Editor
             }
             var project = PurrProjectSettings.instance;
             EditorGUI.BeginChangeCheck();
-            project.projectKey = EditorGUILayout.DelayedTextField(new GUIContent("PurrLay project key", "The PurrNet project public key for standalone PurrRunner rooms on PurrLay (when no PurrNet transport carries the match); kept in ProjectSettings and carried into player builds. Empty: uses PurrServices' linked project key when present, else PurrLay's shared test relay."), project.projectKey);
+            project.projectKey = EditorGUILayout.DelayedTextField(new GUIContent("PurrLay project key", "PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Saved in ProjectSettings and included in player builds. Leave empty to use PurrServices' linked key, or the shared test relay."), project.projectKey);
             if (EditorGUI.EndChangeCheck())
             {
                 project.Save();
@@ -294,7 +288,7 @@ namespace PurrNet.Simulation.Editor
                 var linked = PurrNet.Simulation.Unity.PurrProjectKey.FromPurrServices(false);
                 if (!string.IsNullOrEmpty(linked))
                 {
-                    EditorGUILayout.HelpBox("PurrLay rooms will use the project key linked in PurrServices.", MessageType.Info);
+                    EditorGUILayout.HelpBox("PurrLay matches use the project key linked in PurrServices.", MessageType.Info);
                 }
             }
             var purr = PurrSettings.Find(out var where);
