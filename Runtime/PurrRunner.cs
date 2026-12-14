@@ -1376,6 +1376,13 @@ namespace PurrNet.Simulation.Unity
         internal void Frame(float seconds)
         {
             if (embed == IntPtr.Zero) return;
+            if (network is IPurrNetworkReceive hears)
+            {
+                networkMarker.Begin();
+                hears.Receive();
+                networkMarker.End();
+                if (!enabled || embed == IntPtr.Zero) return; // A handler may have ended the runner
+            }
             if (sessionAsked.Count > 0) TakeAsked(); // What plain C# asked of the session since the last frame began
             PurrInputReader.Read(ref input, 1f);
             EditInput?.Invoke(ref input);

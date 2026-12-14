@@ -43,6 +43,9 @@ namespace PurrNet.Simulation.Unity
     /// <c>NetworkManager</c>. </para>
     /// </summary>
     public unsafe partial class PurrManagerNetwork : IPurrNetwork, IPurrNetworkStart, IPurrNetworkScenes, IPurrNetworkPlayers, IPurrNetworkAuthentication
+#if PURR_PURRNET_RECEIVE
+        , IPurrNetworkReceive
+#endif
 #if UNITY_EDITOR
         , IPlayLink
 #endif
@@ -266,6 +269,24 @@ namespace PurrNet.Simulation.Unity
         bool OwnReady => manager.clientState == ConnectionState.Disconnected || manager.isLocalPlayerReady;
 
         // ---- Each frame ----
+
+#if PURR_PURRNET_RECEIVE
+        // The manager's Update reads its transport after the runner's has run the frame: without this, each datagram
+        // waits a whole frame on either machine. Only what PurrNet dispatches as it arrives (the match's datagrams are)
+        // is heard here, and the rest waits for its tick as ever.
+        public void Receive()
+        {
+            if (manager == null) return;
+            try
+            {
+                manager.ReceiveNow();
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e, manager);
+            }
+        }
+#endif
 
         public void BeforeFrame(PurrRunner from)
         {

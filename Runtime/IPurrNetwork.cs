@@ -93,6 +93,14 @@ namespace PurrNet.Simulation.Unity
         bool Unloaded(PurrRunner runner, UnityEngine.SceneManagement.Scene scene);
     }
 
+    // A network whose messages another script reads, later in the frame than the runner's: PurrNet's NetworkManager.
+    // Called as the runner's frame begins, with nothing of it done yet, so what arrived is in this frame's BeforeFrame
+    // and not the next one's. The game's own handlers run from here as from any script, and may end the runner.
+    public interface IPurrNetworkReceive
+    {
+        void Receive();
+    }
+
     // A network with players of its own: PurrNet's connection, whose PlayerID each player of the match is in plain C#
     // (PurrRunner.PlayerOf), by the number the network gave as the player was let in. On a network that is none
     // (a match played alone, a transport by itself) a player's PurrNet id is its place in the match.
