@@ -95,7 +95,7 @@ namespace PurrNet.Simulation.Unity
             {
                 if (PurrRunner.FirstRefusal(typeof(Entity), "no entity " + command))
                 {
-                    global::UnityEngine.Debug.LogError($"Purr: `{command}` was called on a GameObject with no match entity, so it wasn't sent. Call it on a match entity, or use PurrCommands.{command}(...) for the whole match.");
+                    global::UnityEngine.Debug.LogError($"Purr: `{command}` was called on a GameObject with no match entity, so it wasn't sent. Call it on a match entity, or call it from PurrCommands with no entity for the whole match.");
                 }
                 return;
             }

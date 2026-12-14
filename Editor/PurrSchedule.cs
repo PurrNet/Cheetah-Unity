@@ -346,7 +346,7 @@ namespace PurrNet.Simulation.Editor
         [Serializable]
         sealed class Facts
         {
-            public Identity[] identities;
+            public Identity[] identities, classes; // ...and the classes that are none, with code the simulation runs
         }
 
         // A simulated class: its component's name in Purr, its own in C#, and where it is written
@@ -382,6 +382,7 @@ namespace PurrNet.Simulation.Editor
         sealed class Method
         {
             public string purr, method;
+            public string file; // Where it isn't the class's
             public int line; // Where the lowering says so; where it doesn't, a command's is found by the line map, then by its name
         }
 #pragma warning restore 0649
@@ -440,9 +441,11 @@ namespace PurrNet.Simulation.Editor
                 {
                     if (file.EndsWith(".purr", StringComparison.Ordinal)) Has(file);
                     if (!file.EndsWith(".identities.json", StringComparison.Ordinal)) continue;
-                    foreach (var identity in Read<Facts>(file)?.identities ?? Array.Empty<Identity>())
+                    var facts = Read<Facts>(file);
+                    foreach (var identity in (facts?.identities ?? Array.Empty<Identity>()).Concat(facts?.classes ?? Array.Empty<Identity>()))
                     {
                         if (string.IsNullOrEmpty(identity.name) || string.IsNullOrEmpty(identity.@class)) continue;
+                        identity.@class = identity.@class.Replace('+', '.'); // A class in another, as C# writes it
                         classes.Add(identity);
                         if (identity.name != identity.@class) names[identity.name] = identity.@class;
                         var located = !string.IsNullOrEmpty(identity.file);
@@ -460,7 +463,7 @@ namespace PurrNet.Simulation.Editor
                             // one), at its name's column where that line has the name. Where it says none the
                             // place is the outline's, which the map takes to the method's first attribute
                             // ([Command], a line or more above it): the method is looked for from there
-                            if (located && method.line > 0) places[method.purr] = Written(Place(identity.file, method.line, 0), method.method, 1);
+                            if (located && method.line > 0) places[method.purr] = Written(Place(string.IsNullOrEmpty(method.file) ? identity.file : method.file, method.line, 0), method.method, 1);
                             else if (places.TryGetValue(method.purr, out var mapped)) places[method.purr] = Written(mapped, method.method);
                         }
                     }

@@ -1489,6 +1489,11 @@ namespace PurrNet.Simulation.CodeGen
             public MetadataType Whole;
         }
 
+        // A class as the lowering has it in its members' names: with the classes it is written in, `Right_Math`, but a
+        // simulated class by its own name alone (Lowerer.Identity.cs, ClassInNames)
+        string ClassInNames(TypeDefinition type) =>
+            type.DeclaringType == null || identities.ContainsKey(type) ? type.Name : ClassInNames(type.DeclaringType) + "_" + type.Name;
+
         // A [Command] method's body, replaced: the command is found in the running game the first time it is called
         // (IdentityCommand, kept in a static field of the class), each value the call passes is written where the
         // game has it, and it is sent: an identity's to the entity the object shows, a static one's to the entity its
@@ -1501,19 +1506,19 @@ namespace PurrNet.Simulation.CodeGen
             if (!method.IsStatic && identity == null) return;
             if (method.HasGenericParameters || type.HasGenericParameters) return;
             string purr;
-            if (method.IsStatic)
+            if (identity != null)
             {
-                // As the lowering names a static command: its namespace's and its own (the generated game's
-                // namespace is no part of a name)
+                purr = identity.Facts?.Commands.FirstOrDefault(c => c.Method == method.Name)?.Purr ?? identity.Component + "_" + method.Name;
+            }
+            else
+            {
+                // As the lowering names a static command: its namespace's, its class's and its own, `Game.Mortars_Shoot`
+                // (the generated game's namespace is no part of a name)
                 var space = Outermost(type).Namespace ?? "";
                 const string game = Space + ".Game";
                 if (space == game) space = "";
                 else if (space.StartsWith(game + ".", StringComparison.Ordinal)) space = space.Substring(game.Length + 1);
-                purr = space.Length == 0 ? method.Name : space + "." + method.Name;
-            }
-            else
-            {
-                purr = identity.Facts?.Commands.FirstOrDefault(c => c.Method == method.Name)?.Purr ?? identity.Component + "_" + method.Name;
+                purr = (space.Length == 0 ? "" : space + ".") + ClassInNames(type) + "_" + method.Name;
             }
 
             var values = new List<Value>();

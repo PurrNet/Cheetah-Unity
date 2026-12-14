@@ -81,7 +81,7 @@ namespace PurrNet.Simulation.Unity
         public byte startHeld;      // A start waits for its opening (PurrRunner.OpenWithEditorScenes)
         public ushort match;        // The match it's in or last was, counted: another as one ends and another begins
         public uint disconnects;    // Matches it has left, been sent out of or failed to join, counted as Disconnected is said
-        public fixed byte padEnd[4];
+        public uint againTicks;     // Predicted ticks it ran again in this match, after one went otherwise than it guessed
 
         public const int Size = 392;
     }

@@ -4383,7 +4383,8 @@ namespace PurrNet.Simulation.Unity
             return Send(command, target != null ? target.gameObject : null);
         }
 
-        // A command by its Purr name (Balls.Toss) or its own (Toss, where one command has it), with its payload's values
+        // A command by its method's name in C#, with as much before it as says which (Toss, Balls.Toss, Game.Balls.Toss),
+        // or by its Purr name (Game.Balls_Toss), with its payload's values
         // in its order: what a call of the game's C# (PurrCommands.Toss(...), through PurrNet.Simulation.Commands.Submit) and any
         // script send, to the entity `target` or with none to the match. Numbers, bools, enums, text, entities
         // (PurrNet.Simulation.Entity) and structs laid out as Purr has them (vectors, colors, PlayerID) are packed as the schema lays
@@ -4430,15 +4431,20 @@ namespace PurrNet.Simulation.Unity
             return false;
         }
 
-        // A command's value type, by its whole name or, where one command alone has it, its last part
+        // A command's value type, by its whole name or, where one command alone has it, its last part. Its Purr name has
+        // its class in it (`Game.Balls_Toss`), so the C#'s `Game.Balls.Toss` is the same name, and `Toss` its last part.
         int CommandType(string name)
         {
             if (string.IsNullOrEmpty(name)) return -1;
-            var found = -1;
             foreach (var c in Schema.commands)
             {
                 if (c.name == name) return c.type;
-                if (c.name.EndsWith("." + name, StringComparison.Ordinal)) found = found < 0 ? c.type : -2;
+            }
+            var found = -1;
+            var part = "." + name.Replace('_', '.');
+            foreach (var c in Schema.commands)
+            {
+                if (("." + c.name.Replace('_', '.')).EndsWith(part, StringComparison.Ordinal)) found = found == -1 ? c.type : -2;
             }
             return found >= 0 && Schema.Type(found)?.kind == "command" ? found : -1;
         }
