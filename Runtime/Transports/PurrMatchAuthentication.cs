@@ -8,7 +8,7 @@ using PurrNet.Transports;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     /// <summary>Tells a refused player why. Public because PurrNet only serializes public types.</summary>
     public struct PurrMatchDenial : IPackedAuto

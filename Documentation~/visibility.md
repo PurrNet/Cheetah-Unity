@@ -3,7 +3,7 @@
 Keep per-player secrets (cards, spy intel, private inventories) and team-only entities off unauthorized clients' network streams. Hidden data is stripped on the server before snapshots and deltas are serialized.
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 
 public struct SecretIntel : IComponent
 {

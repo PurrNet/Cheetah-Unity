@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // What a player's build knows of the project, which a player can't ask anything for: the Unity prefab each of the
     // game's prefabs is shown through (a player loads no asset by its GUID), the ScriptableObject asset each of the

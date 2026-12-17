@@ -8,9 +8,9 @@ using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
-    // "Make Simulated..." (Assets > PurrNet Simulation on scripts and folders, and a component's
+    // "Make Simulated..." (Assets > PurrNet Cheetah on scripts and folders, and a component's
     // own menu): the porter (notes/csharp-front-end.md, The porter) on the scripts
     // chosen, shown in a window (PurrPortWindow) with each file's diff, what was done and why, what changes who runs
     // code, and what is left for the developer; nothing is written before Apply, after which Unity compiles the
@@ -23,7 +23,7 @@ namespace PurrNet.Simulation.Editor
     // runs when asked, never on an import, a compile or a domain reload. `purr port` runs the same program.
     public static class PurrPort
     {
-        internal const string AssetsMenu = "Assets/PurrNet Simulation/Make Simulated...";
+        internal const string AssetsMenu = "Assets/PurrNet Cheetah/Make Simulated...";
         internal const string ComponentMenu = "CONTEXT/MonoBehaviour/Make Simulated...";
         const int LimitSeconds = 300;
 
@@ -150,12 +150,12 @@ namespace PurrNet.Simulation.Editor
             var ran = new Ran();
             if (args[1] == null)
             {
-                ran.failed = "Editor/Porter~/purr-port.dll is missing. Reinstall dev.purrnet.simulation";
+                ran.failed = "Editor/Porter~/purr-port.dll is missing. Reinstall dev.purrnet.cheetah";
                 return ran;
             }
             if (!File.Exists(args[1]))
             {
-                ran.failed = $"{args[1]} is missing. Reinstall dev.purrnet.simulation";
+                ran.failed = $"{args[1]} is missing. Reinstall dev.purrnet.cheetah";
                 return ran;
             }
             var dotnet = Dotnet;
@@ -198,7 +198,7 @@ namespace PurrNet.Simulation.Editor
             {
                 while (!process.WaitForExit(100))
                 {
-                    var cancelled = !Application.isBatchMode && EditorUtility.DisplayCancelableProgressBar("PurrNet Simulation", title + "...", 0.5f);
+                    var cancelled = !Application.isBatchMode && EditorUtility.DisplayCancelableProgressBar("PurrNet Cheetah", title + "...", 0.5f);
                     if (!cancelled && (DateTime.UtcNow - began).TotalSeconds < LimitSeconds) continue;
                     try
                     {
@@ -245,7 +245,7 @@ namespace PurrNet.Simulation.Editor
             if (!(context is MonoBehaviour behaviour)) return null;
             for (var type = behaviour.GetType(); type != null; type = type.BaseType)
             {
-                if (type.FullName == "PurrNet.Simulation.SimulatedIdentity") return null;
+                if (type.FullName == "PurrNet.Cheetah.SimulatedIdentity") return null;
             }
             var script = MonoScript.FromMonoBehaviour(behaviour);
             var path = script != null ? AssetDatabase.GetAssetPath(script) : null;

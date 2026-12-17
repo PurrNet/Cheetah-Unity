@@ -5,10 +5,10 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
-using PurrNet.Simulation.Hints;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Hints;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // A hint of the game's C# that the game's schedule holds: what a line costs (it keeps a method on one thread)
     // and what to write instead, at the C# line, in C#'s words.
@@ -46,9 +46,9 @@ namespace PurrNet.Simulation.Editor
     // compile, held or not: those are said again after it (CompileBegan). notes/unity/thread-hints.md.
     public static class PurrHints
     {
-        const string SaidKey = "PurrNet.Simulation.Hints";            // The hints the Console has entries of, each by its key
-        const string MistakesKey = "PurrNet.Simulation.HintMistakes"; // The lowering's mistakes said since the editor opened
-        const string ClearedKey = "PurrNet.Simulation.HintsCleared";  // Unity cleared the Console as a compile began, since they were said
+        const string SaidKey = "PurrNet.Cheetah.Hints";            // The hints the Console has entries of, each by its key
+        const string MistakesKey = "PurrNet.Cheetah.HintMistakes"; // The lowering's mistakes said since the editor opened
+        const string ClearedKey = "PurrNet.Cheetah.HintsCleared";  // Unity cleared the Console as a compile began, since they were said
         const char Separator = '\u001e';
 
         static List<PurrHint> held;
@@ -284,7 +284,7 @@ namespace PurrNet.Simulation.Editor
         static string Text(PurrHint hint)
         {
             var named = hint.methods.Length == 0 ? "" : string.Concat(PurrSchedule.Made(new[] { hint.methods[0] })[0].Select(span => span.text));
-            return hint + (named.Length == 0 ? "" : $"\n(See `{named}` in Tools > PurrNet Simulation > Schedule)");
+            return hint + (named.Length == 0 ? "" : $"\n(See `{named}` in Tools > PurrNet Cheetah > Schedule)");
         }
 
         // The lowering's mistakes are said once each since the editor opened, as warnings that ask for a report:
@@ -298,7 +298,7 @@ namespace PurrNet.Simulation.Editor
                 if (!told.Add(mistake)) continue;
                 var file = mistake.Substring(0, Math.Max(0, mistake.IndexOf('(')));
                 Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, AssetDatabase.LoadMainAssetAtPath(file), "{0}",
-                    "purr: " + mistake + ".\nThis is a bug in PurrNet Simulation, not in your code. Report it with this message.");
+                    "purr: " + mistake + ".\nThis is a bug in PurrNet Cheetah, not in your code. Report it with this message.");
             }
             SessionState.SetString(MistakesKey, string.Join(Separator.ToString(), told));
         }

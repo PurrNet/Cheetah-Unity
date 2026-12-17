@@ -7,7 +7,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The scenes the editor shows with changes it hasn't saved, as purr builds them: a copy of each loaded scene that's
     // dirty, in Library/Purr/unsaved/<its path from the project's folder>, and of the untitled scene, which has no file
@@ -30,7 +30,7 @@ namespace PurrNet.Simulation.Editor
 
         // The untitled scene whose copy is there, by its Shape, in this editor's session: unchanged since, it isn't
         // saved again (a copy left by an earlier session is of another scene, and is written over)
-        const string UntitledKey = "PurrNet.Simulation.UntitledCopy";
+        const string UntitledKey = "PurrNet.Cheetah.UntitledCopy";
         static readonly List<GameObject> roots = new List<GameObject>();
         static readonly List<Transform> under = new List<Transform>();
         static readonly List<Component> parts = new List<Component>();

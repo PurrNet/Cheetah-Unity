@@ -5,7 +5,7 @@
 
 using System.Collections.Generic;
 
-namespace PurrNet.Simulation.CodeGen
+namespace PurrNet.Cheetah.CodeGen
 {
     public sealed partial class IdentityFacts
     {

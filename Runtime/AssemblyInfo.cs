@@ -2,12 +2,12 @@ using System.Runtime.CompilerServices;
 
 // The runtime for game C# reaches what the runner keeps of an entity's GameObject, and is told as one starts and stops
 // showing an entity (PurrIdentities): this assembly doesn't reference the API the game's classes derive from
-[assembly: InternalsVisibleTo("PurrNet.Simulation.Runtime.CSharp")]
+[assembly: InternalsVisibleTo("PurrNet.Cheetah.Runtime.CSharp")]
 // The editor's half says when the build's prefabs and scenes may have been written again (PurrRunner.MapSerial)
-[assembly: InternalsVisibleTo("PurrNet.Simulation.Editor")]
+[assembly: InternalsVisibleTo("PurrNet.Cheetah.Editor")]
 // The adapter to PurrNet's transports (Runtime/Transports, compiled where the project has PurrNet's package) says
 // what carries the matches of a runner that was given no network (PurrRunner.FindNetwork)
-[assembly: InternalsVisibleTo("PurrNet.Simulation.Transports")]
+[assembly: InternalsVisibleTo("PurrNet.Cheetah.Transports")]
 // The identities project's tests (unity/Identities) count what a frame makes and read what the runner keeps
 [assembly: InternalsVisibleTo("Identities.Tests")]
 [assembly: InternalsVisibleTo("Identities.Record")]

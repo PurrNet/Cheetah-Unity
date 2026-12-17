@@ -11,7 +11,7 @@ Every command comes from a player, so the compiler requires you to say who is al
 
 ```csharp
 using PurrNet;
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 
 public partial class PlatformPlayer : SimulatedIdentity
 {

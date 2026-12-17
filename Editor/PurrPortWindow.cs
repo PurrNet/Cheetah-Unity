@@ -3,7 +3,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The window "Make Simulated..." opens (PurrPort): what the porter would do, as `purr port` says it, in the same
     // three parts: each file's diff, what was done and why (what changes who runs code apart, to be read), and what
@@ -78,7 +78,7 @@ namespace PurrNet.Simulation.Editor
             if (!string.IsNullOrEmpty(status)) EditorGUILayout.HelpBox(status, MessageType.Info);
             if (shown == null)
             {
-                if (string.IsNullOrEmpty(status)) GUILayout.Label("Select scripts in the Project window, then Assets > PurrNet Simulation > Make Simulated.", wrap);
+                if (string.IsNullOrEmpty(status)) GUILayout.Label("Select scripts in the Project window, then Assets > PurrNet Cheetah > Make Simulated.", wrap);
             }
             else if (shown.Failed)
             {

@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // Keeps this GameObject's colliders, and those of every object under it, Unity's own physics: purr unity leaves
     // them out of the simulation, and the runner leaves them as they are (notes/unity/physics-runner.md). Without it
@@ -10,7 +10,7 @@ namespace PurrNet.Simulation.Unity
     //
     // purr finds it by its script's GUID (this file's .meta: PURR_UNITY_ONLY_PHYSICS_GUID in compiler/cli/unity_assets.h).
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Unity Only Physics")]
+    [AddComponentMenu("PurrNet Cheetah/Unity Only Physics")]
     public sealed class UnityOnlyPhysics : MonoBehaviour
     {
     }

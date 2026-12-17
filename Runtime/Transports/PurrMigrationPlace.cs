@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // Encodes and decodes the migration place token (1 to 28 alphanumeric characters, purr/embed.h's
     // purr_embed_network_place) handed to every player of a match with hostMigration = true:

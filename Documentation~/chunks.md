@@ -3,7 +3,7 @@
 `Chunks` streams an endless world cut into grid cells (`Chunks.Size` metres wide), with separate `Dimension` layers (such as an overworld and an underworld). Each player only receives the chunks and entities near their viewer.
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public class WorldStreamer : SimulatedIdentity

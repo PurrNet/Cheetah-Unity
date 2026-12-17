@@ -1,5 +1,5 @@
 using PurrNet;
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 namespace Arena

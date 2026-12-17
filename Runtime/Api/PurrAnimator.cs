@@ -17,10 +17,10 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Purr Animator")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Animator")]
     public sealed class PurrAnimator : MonoBehaviour
     {
         [SerializeField] RuntimeAnimatorController m_Controller;

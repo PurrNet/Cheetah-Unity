@@ -18,9 +18,9 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using UnsafeUtility = Unity.Collections.LowLevel.Unsafe.UnsafeUtility;
 
-// This namespace is inside PurrNet.Simulation, so Unity's Object and GameObject are named in full
+// This namespace is inside PurrNet.Cheetah, so Unity's Object and GameObject are named in full
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static unsafe partial class PurrIdentities
     {

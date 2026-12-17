@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // What `purr unity` writes beside each build as unity.json: the prefabs and
     // scenes it read from the project, in the numbers of each entity's

@@ -2,23 +2,23 @@ using System;
 using System.Text.RegularExpressions;
 using UnityEditor;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The quick fixes in the IDE: Rider, Visual Studio and VS Code offer the lowering's fixes (a mark on a message,
     // `partial`, a method made a command, and the rest of compiler/csharp/CodeFixes) at each of its errors, each with
     // fix-all in the document, the project and the solution. They are a DLL of their own beside the analyzer,
-    // Runtime/Api/Analyzer/IDE~/PurrNet.Simulation.CSharp.CodeFixes.dll, built against Roslyn's workspace API, which
+    // Runtime/Api/Analyzer/IDE~/PurrNet.Cheetah.CSharp.CodeFixes.dll, built against Roslyn's workspace API, which
     // only IDEs have: in a '~' folder Unity never imports it, so Unity's compile never sees it. The projects Unity's IDE
     // packages write for an IDE name it, next to the analyzer, in each project that runs the analyzer:
-    //   <Analyzer Include=".../Runtime/Api/Analyzer/PurrNet.Simulation.CSharp.Analyzer.dll" />
-    //   <Analyzer Include=".../Runtime/Api/Analyzer/IDE~/PurrNet.Simulation.CSharp.CodeFixes.dll" />
+    //   <Analyzer Include=".../Runtime/Api/Analyzer/PurrNet.Cheetah.CSharp.Analyzer.dll" />
+    //   <Analyzer Include=".../Runtime/Api/Analyzer/IDE~/PurrNet.Cheetah.CSharp.CodeFixes.dll" />
     // An IDE loads the fixes of every analyzer DLL a project names, and a compiler finds no analyzer in it and says
     // nothing (a build of the project in Rider or Visual Studio compiles as before). notes/unity.md, The quick fixes in
     // the IDE.
     sealed class PurrIdeFixes : AssetPostprocessor
     {
-        internal const string Analyzer = "PurrNet.Simulation.CSharp.Analyzer.dll";
-        internal const string Fixes = "PurrNet.Simulation.CSharp.CodeFixes.dll";
+        internal const string Analyzer = "PurrNet.Cheetah.CSharp.Analyzer.dll";
+        internal const string Fixes = "PurrNet.Cheetah.CSharp.CodeFixes.dll";
         internal const string Folder = "IDE~";
 
         // The analyzer's item, its indentation, the folder its path names and the separator that path uses

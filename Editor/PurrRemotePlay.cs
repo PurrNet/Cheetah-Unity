@@ -4,10 +4,10 @@ using System.IO;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
-using PurrNet.Simulation.Unity;
-using Kind = PurrNet.Simulation.Editor.PurrPlayPacket.Kind;
+using PurrNet.Cheetah.Unity;
+using Kind = PurrNet.Cheetah.Editor.PurrPlayPacket.Kind;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The host's edits in every editor of its match (notes/unity/shared-play.md). While others are in the match it
     // takes no build by itself: what the host saves is sent, built by each follower who said yes, and swapped in once

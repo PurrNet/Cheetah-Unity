@@ -1,12 +1,12 @@
-// Between the game's C# (PurrNet.Simulation.Api, which game code compiles against) and the runtime, which doesn't reference it (its
-// own code is in namespace PurrNet.Simulation, where the API's Time, Debug and the rest would be the names it means by Unity's).
+// Between the game's C# (PurrNet.Cheetah.Api, which game code compiles against) and the runtime, which doesn't reference it (its
+// own code is in namespace PurrNet.Cheetah, where the API's Time, Debug and the rest would be the names it means by Unity's).
 // notes/csharp-front-end.md, In Unity.
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static class PurrCSharpRuntime
     {
-        // A command called from plain C# (the generated PurrCommands.X(...), through PurrNet.Simulation.Commands.Submit) goes to the
+        // A command called from plain C# (the generated PurrCommands.X(...), through PurrNet.Cheetah.Commands.Submit) goes to the
         // running match, as a script's PurrRunner.SendCommand: to the entity given, or the match with none
         [global::UnityEngine.RuntimeInitializeOnLoadMethod(global::UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Hook()
@@ -42,7 +42,7 @@ namespace PurrNet.Simulation.Unity
 
         static int mainThread;
 
-        // Session.Open() and the rest, called from plain C# (PurrNet.Simulation.PlainCSharp.Ask): to the running game,
+        // Session.Open() and the rest, called from plain C# (PurrNet.Cheetah.PlainCSharp.Ask): to the running game,
         // which does it at its frame's turn (PurrRunner.Ask says when that is). Refused in words, as an exception at
         // the call, where nothing could take it: on a thread that isn't Unity's main one, where the runner's list
         // and the game's frame are, and with no game running.

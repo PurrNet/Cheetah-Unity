@@ -27,7 +27,7 @@ a `CalculateDamage` function. A simulated method can create a fighter's stats an
 
 ```csharp
 // At the top of the file
-using PurrNet.Simulation.Game.Combat;
+using PurrNet.Cheetah.Game.Combat;
 
 // In a simulated method
 Stats stats = Combat.CreateStats(100);
@@ -43,7 +43,7 @@ its declarations can be generated before the game compiles.
 
 Let Unity generate the declarations before adding callers. Keep **Build while editing** enabled for
 external saves. If a clean checkout already has callers and lacks the generated package, run
-`purr unity Assets -o Library/Purr --assets Assets --once` from the project folder before opening Unity.
+`purr unity Assets -o Library/Purr --assets Assets --once --dev` from the project folder before opening Unity.
 
 Save the library to refresh the names your editor offers. Renaming a function leaves the old call in
 place so you can see which lines need updating. Allow time for compilation and indexing. If a completion

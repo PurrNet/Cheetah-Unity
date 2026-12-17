@@ -5,9 +5,9 @@
 #if PURR_UNITY_PHYSICS
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
-    [AddComponentMenu("PurrNet Simulation/Purr Configurable Joint")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Configurable Joint")]
     public sealed class PurrConfigurableJoint : PurrJoint
     {
         // Its kind is its settings' (a weld, a hinge, a ball, a slider, a distance or a filter: unity_joints.inc), so

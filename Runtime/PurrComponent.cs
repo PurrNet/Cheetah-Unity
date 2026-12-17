@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // A Purr component on a GameObject. The package generates one for each of the game's components, into
-    // Packages/dev.purrnet.simulation.generated, its fields the component's. Outside Play they're what's authored, which purr bakes into
+    // Packages/dev.purrnet.cheetah.generated, its fields the component's. Outside Play they're what's authored, which purr bakes into
     // the game's prefabs and scenes. In Play they're the entity's own values this frame, as Purr's views see them,
     // written before scripts' Update: a script reads them as fields, its local fields too. Writing one changes nothing
     // in the match, which is the server's: send a command.
@@ -180,10 +180,10 @@ namespace PurrNet.Simulation.Unity
         }
     }
 
-    // The Inspector's icons of Purr's scripts (dev.purrnet.simulation's Editor/Icons): the generated components name Component
+    // The Inspector's icons of Purr's scripts (dev.purrnet.cheetah's Editor/Icons): the generated components name Component
     public static class PurrIcon
     {
-        const string Folder = "Packages/dev.purrnet.simulation/Editor/Icons/";
+        const string Folder = "Packages/dev.purrnet.cheetah/Editor/Icons/";
         public const string Component = Folder + "PurrComponent.png";
         public const string Entity = Folder + "PurrEntity.png";
         public const string Purr = Folder + "PurrFile.png";
@@ -351,7 +351,7 @@ namespace PurrNet.Simulation.Unity
 
     // What a handler of an event is told beside the event (On<T>((value, heard) => ...)): its tick, whether it was
     // verified, and what it was sent to. A PurrEvent of purr's C# has the same as its own properties; a struct (a data
-    // struct of dev.purrnet.simulation.generated's, or the game's own C#'s) has them here alone.
+    // struct of dev.purrnet.cheetah.generated's, or the game's own C#'s) has them here alone.
     public readonly struct PurrEventInfo
     {
         // The tick that sent it
@@ -552,7 +552,7 @@ namespace PurrNet.Simulation.Unity
             return name != null && makers.TryGetValue(name, out var make) ? make : null;
         }
 
-        // A data struct of dev.purrnet.simulation.generated's (PurrNet.Simulation.Game.Ball: the type game C# and scripts share) by its Purr name, with
+        // A data struct of dev.purrnet.cheetah.generated's (PurrNet.Cheetah.Game.Ball: the type game C# and scripts share) by its Purr name, with
         // what reads one from the schema's bytes: text, lists, maps, sets and entities as game C# has them. `had`, the
         // value read before, keeps its containers, filled again. `readLocal` reads its local fields ([Local]) from the
         // type's local part, for a component or singleton that has one.
@@ -574,7 +574,7 @@ namespace PurrNet.Simulation.Unity
             Version++;
         }
 
-        // An event the game's C# declares, or a data struct of dev.purrnet.simulation.generated's, as a handler of it is added: by its Purr
+        // An event the game's C# declares, or a data struct of dev.purrnet.cheetah.generated's, as a handler of it is added: by its Purr
         // name (and a C#-declared one's namespace's and name, as the lowering names it). The runner reads it from then on.
         internal unsafe delegate object ValueReader(PurrSchema schema, byte* bytes, uint size, PurrPacket packet, PurrRunner runner);
 

@@ -4,9 +4,9 @@ using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
-    // What writes a data struct of dev.purrnet.simulation.generated's into the layout of the game's C (its PutN and PutLocalN): `into` the
+    // What writes a data struct of dev.purrnet.cheetah.generated's into the layout of the game's C (its PutN and PutLocalN): `into` the
     // value's bytes, which hold what the local state has now, its text and containers left as they are
     // (PurrLocalWriter.Keep), and `writer` where the text and containers written go.
     public unsafe delegate void PurrDataWriter<T>(in T value, byte* into, PurrLocalWriter writer);

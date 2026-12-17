@@ -5,9 +5,9 @@
 #if PURR_UNITY_PHYSICS
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
-    [AddComponentMenu("PurrNet Simulation/Purr Fixed Joint")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Fixed Joint")]
     public sealed class PurrFixedJoint : PurrJoint
     {
         private protected override string Settings => "Box3D.WeldJoint";

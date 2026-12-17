@@ -64,7 +64,7 @@ Input Manager doesn't have is a build error that lists the names it has.
 - **A button or an axis the simulation's devices don't have** (a key named `"hyper"`, a joystick's 8th axis): the
   error lists the ones there are.
 
-With `using UnityEngine.InputSystem;` beside `using PurrNet.Simulation;`, `Keyboard`, `Mouse`, `Gamepad`, `Pointer`
+With `using UnityEngine.InputSystem;` beside `using PurrNet.Cheetah;`, `Keyboard`, `Mouse`, `Gamepad`, `Pointer`
 and `Touchscreen` are the Input System's, as in any Unity script: no alias needed.
 
 ## A pad without the Input System package

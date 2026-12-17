@@ -3,7 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // A view packet's lists, maps, sets, grids and arrays (purr/embed_game.h's STRINGS) as C#'s, each element made
     // Unity code's by `conv`: what the generated classes and structs read their fields with. Read into `into`, the
@@ -92,7 +92,7 @@ namespace PurrNet.Simulation.Unity
             return set;
         }
 
-        // A set as game C# has it (dev.purrnet.simulation.generated's data structs): C#'s own HashSet
+        // A set as game C# has it (dev.purrnet.cheetah.generated's data structs): C#'s own HashSet
         public static HashSet<C> HashSet<L, C>(PurrPacket packet, PurrRunner runner, uint handle, Func<L, PurrPacket, PurrRunner, C> conv,
             HashSet<C> into = null) where L : unmanaged
         {
@@ -217,8 +217,8 @@ namespace PurrNet.Simulation.Unity
             grid.End(count);
         }
 
-        // A grid's entry of the packet, its header checked, for a reader of its own (PurrNet.Simulation.Runtime.CSharp's, into game
-        // C#'s PurrNet.Simulation.Grid2): false for none or one that isn't what it says; else its chunks from `at` + 48, `count` of
+        // A grid's entry of the packet, its header checked, for a reader of its own (PurrNet.Cheetah.Runtime.CSharp's, into game
+        // C#'s PurrNet.Cheetah.Grid2): false for none or one that isn't what it says; else its chunks from `at` + 48, `count` of
         // them of `cells` cells, `each` bytes apart, each 1 << `shift` cells along each axis, and the grid's size
         // (0 on an open axis). A chunk is its place (3 ints) and its cells after 16 bytes.
         public static bool GridEntry(PurrPacket packet, uint handle, uint cellSize, out byte* at, out int count, out int cells, out int each,

@@ -23,7 +23,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static unsafe class PurrShown
     {
@@ -229,8 +229,8 @@ namespace PurrNet.Simulation.Unity
             TimedOnce += took;
         }
 
-        static readonly global::Unity.Profiling.ProfilerMarker timeLines = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Lines");
-        static readonly global::Unity.Profiling.ProfilerMarker timeViews = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Views");
+        static readonly global::Unity.Profiling.ProfilerMarker timeLines = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown.Lines");
+        static readonly global::Unity.Profiling.ProfilerMarker timeViews = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown.Views");
 
         // At the frame's end. First the lines kept true: every one of an object whose fields were stored for its
         // entity the first time, then the ones whose fields changed. Then the lines shown once the frame heard, in

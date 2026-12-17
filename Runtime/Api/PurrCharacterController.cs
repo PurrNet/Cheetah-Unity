@@ -10,10 +10,10 @@
 using System.ComponentModel;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Purr Character Controller")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Character Controller")]
     public sealed class PurrCharacterController : MonoBehaviour
     {
         [SerializeField] float m_SlopeLimit = 45f;

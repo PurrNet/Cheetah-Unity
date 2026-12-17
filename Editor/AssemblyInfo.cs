@@ -9,4 +9,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Physics2D.EditorTests")]
 // The Android build step (Editor/Android), which is compiled only while Android is the build target, asks the
 // player's build processor which CPUs purr builds for
-[assembly: InternalsVisibleTo("PurrNet.Simulation.Editor.Android")]
+[assembly: InternalsVisibleTo("PurrNet.Cheetah.Editor.Android")]

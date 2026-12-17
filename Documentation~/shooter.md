@@ -8,7 +8,7 @@ code it shows. [Testing it](testing.md) plays it in a test.
 
 ```csharp
 using PurrNet;
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public class Player : SimulatedIdentity
@@ -80,7 +80,7 @@ public class Player : SimulatedIdentity
 ## The shot
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public partial class Projectile : SimulatedIdentity
@@ -123,7 +123,7 @@ public partial class Projectile : SimulatedIdentity
 ## Making a player for each person
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public class Spawner : SimulatedIdentity

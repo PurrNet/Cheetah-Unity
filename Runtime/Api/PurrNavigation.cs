@@ -5,7 +5,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     public static class Navigation
     {

@@ -48,7 +48,7 @@ answered by its components alone.
 
 ## Turning it off
 
-Project Settings > PurrNet Simulation: **Hint in the Inspector** and **Mark in the Hierarchy**, each on by default.
+Project Settings > PurrNet Cheetah: **Hint in the Inspector** and **Mark in the Hierarchy**, each on by default.
 They are this machine's own settings (kept in `UserSettings`), so turning one off changes nothing for anyone else.
 
 ## From the command line

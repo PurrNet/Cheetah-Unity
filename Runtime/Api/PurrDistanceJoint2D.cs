@@ -4,9 +4,9 @@
 #if PURR_UNITY_PHYSICS2D
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
-    [AddComponentMenu("PurrNet Simulation/Purr Distance Joint 2D")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Distance Joint 2D")]
     public sealed class PurrDistanceJoint2D : PurrAnchoredJoint2D
     {
         private protected override string Settings => "Box2D.DistanceJoint";

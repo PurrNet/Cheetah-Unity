@@ -4,10 +4,10 @@ using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
-    // The C# purr writes of the game's types (Packages/dev.purrnet.simulation.generated) that stops compiling while the
-    // editor is open: after dev.purrnet.simulation or purr changed under it (an upgrade), or a file there was edited.
+    // The C# purr writes of the game's types (Packages/dev.purrnet.cheetah.generated) that stops compiling while the
+    // editor is open: after dev.purrnet.cheetah or purr changed under it (an upgrade), or a file there was edited.
     // Unity loads no script while one fails, so what runs here is the package's editor as it was before. It has purr
     // write the folder again, once for each purr: a purr changed since writes it as that purr does. Where that leaves it
     // failing, it says what to do, and has purr write it again as soon as another purr is there. While the folder
@@ -15,14 +15,14 @@ namespace PurrNet.Simulation.Editor
     [InitializeOnLoad]
     static class PurrGenerated
     {
-        const string AssemblyName = "PurrNet.Simulation.Game";
-        const string Folder = "Packages/dev.purrnet.simulation.generated";
+        const string AssemblyName = "PurrNet.Cheetah.Game";
+        const string Folder = "Packages/dev.purrnet.cheetah.generated";
         // The first line of each C# file purr writes there (compiler/cli/unity_code.h, UNITY_CODE_WORDS)
-        const string Words = "// Packages/dev.purrnet.simulation.generated is purr's";
-        const string FailsKey = "PurrNet.Simulation.GeneratedFails"; // The first error, while the folder doesn't compile
-        const string FileKey = "PurrNet.Simulation.GeneratedFile";   // ...its file, from the project's folder
-        const string AskedKey = "PurrNet.Simulation.GeneratedAsked"; // The purr asked to write the folder again
-        const string SaidKey = "PurrNet.Simulation.GeneratedSaid";   // What was said of it, once
+        const string Words = "// Packages/dev.purrnet.cheetah.generated is purr's";
+        const string FailsKey = "PurrNet.Cheetah.GeneratedFails"; // The first error, while the folder doesn't compile
+        const string FileKey = "PurrNet.Cheetah.GeneratedFile";   // ...its file, from the project's folder
+        const string AskedKey = "PurrNet.Cheetah.GeneratedAsked"; // The purr asked to write the folder again
+        const string SaidKey = "PurrNet.Cheetah.GeneratedSaid";   // What was said of it, once
 
         static bool failing;
         static int askedAt = -1; // PurrBuild.Builds when purr was asked: a build ended since is its answer
@@ -87,8 +87,8 @@ namespace PurrNet.Simulation.Editor
             if (!PurrSettings.instance.buildWhileEditing)
             {
                 Say($"purr: {Folder} doesn't compile ({SessionState.GetString(FailsKey, "")}). Purr generates this folder. " +
-                    "To generate it again, turn on Build while editing in Project Settings > PurrNet Simulation, or run " +
-                    "`purr unity Assets -o Library/Purr --assets Assets --once` in the project folder. No script loads until it compiles.");
+                    "To generate it again, turn on Build while editing in Project Settings > PurrNet Cheetah, or run " +
+                    "`purr unity Assets -o Library/Purr --assets Assets --once --dev` in the project folder. No script loads until it compiles.");
                 return;
             }
             var purr = Stamp(out var command, out var where);
@@ -110,7 +110,7 @@ namespace PurrNet.Simulation.Editor
             var madeBy = Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "made-by");
             var by = File.Exists(madeBy) ? File.ReadAllText(madeBy).Trim() : "an unknown version";
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PurrGenerated).Assembly);
-            Say($"purr: {Folder} still doesn't compile with dev.purrnet.simulation {package?.version ?? ""} ({SessionState.GetString(FailsKey, "")}) " +
+            Say($"purr: {Folder} still doesn't compile with dev.purrnet.cheetah {package?.version ?? ""} ({SessionState.GetString(FailsKey, "")}) " +
                 $"after purr ({command}, built by {by}) generated it again, so purr and the package don't match. " +
                 $"Set a purr built for this package version in {where}. No script loads until it compiles.");
         }

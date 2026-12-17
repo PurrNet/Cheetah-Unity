@@ -1,13 +1,14 @@
 # A simulated game in Unity
 
-With the package `dev.purrnet.simulation` in your project, your game's C# runs as a deterministic match: the same on
-every machine, with the server's authority, prediction and rollback, and checked every tick. You write Unity's C# as you
+With the package `dev.purrnet.cheetah` in your project, your game's C# runs as a deterministic match: the same on
+every machine, with prediction and rollback, and checked every tick. You write Unity's C# as you
 know it; a script is part of the match when its class derives from `SimulatedIdentity` instead of `MonoBehaviour`.
 
 New to it? [Getting started](../README.md): install, a first simulated script, Play, and a
 second machine joining.
 
-- The **Arena** sample (Package Manager > PurrNet Simulation > Samples): a shooter for up to four players to open and
+- [Consensus Sprint](consensus.md) is a two-player race through the relay with no player server.
+- The **Arena** sample (Package Manager > PurrNet Cheetah > Samples): a shooter for up to four players to open and
   play, with walls, a host and join menu, and each script commented.
 - [A whole small game](shooter.md): an arena shooter in four scripts, with players who move and shoot, hits,
   a score, a HUD and particles, each part saying which rule of simulated code it shows.
@@ -42,6 +43,9 @@ What your simulated code can use, page by page:
 - [Physics](physics.md) and [2D physics](physics2d.md): your rigidbodies and colliders as you made them.
 - [Deterministic random](random.md): `UnityEngine.Random` in simulated code, and per-entity streams.
 - [Coroutines](coroutines.md): `StartCoroutine` / `yield return` and `async PurrTask` / `Wait.Seconds` in the match's time.
+- [Long work on another thread](workers.md): a `[Worker]` method builds a chunk's mesh away from Unity's thread, and
+  `await PurrTask.Run(BuildMesh, source)` brings it back.
+- [Cheats and developer tools](dev.md): `[Dev]` code is in the editor and Development Builds, and not in a normal build.
 - [Behavior trees](behavior-trees.md): deterministic `BehaviorTree<T>` AI (`Selector`, `Sequence`, `Wait`, `Cooldown`, and `Running` vs `Success` semantics).
 - [Deterministic animation](animator.md): `PurrAnimator` state machines, clip events (`AnimationEvent` to `IEvent`), and live bone pose sync.
 - [Pausing and slow motion](time-scale.md): `Match.timeScale = 0;` pauses the match on every machine, and Unity's

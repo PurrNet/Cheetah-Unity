@@ -3,7 +3,7 @@
 Build deterministic 3D meshes inside simulated code with `Geometry.Mesh` and assign them directly to static physics colliders with `PurrMeshCollider`.
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public class ProceduralIsland : SimulatedIdentity

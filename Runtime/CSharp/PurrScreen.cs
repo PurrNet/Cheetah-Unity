@@ -9,7 +9,7 @@
 using System;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     static unsafe class PurrScreen
     {
@@ -53,7 +53,7 @@ namespace PurrNet.Simulation.Unity
 
         // A field's numbers, from `at` on: a number, a vector's parts, a struct's fields in order (a ray's origin, then
         // its direction). What the sampler gave too few of is zero. (No `Math` here: in this namespace it is the
-        // simulation's, PurrNet.Simulation.Math, whose members are lowered code's and throw outside it.)
+        // simulation's, PurrNet.Cheetah.Math, whose members are lowered code's and throw outside it.)
         static int Write(PurrSchema schema, PurrSchemaField field, byte* into, uint offset, int at, int n)
         {
             var place = into + offset + field.offset;

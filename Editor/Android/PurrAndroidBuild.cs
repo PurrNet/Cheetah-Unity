@@ -2,9 +2,9 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Android;
 using UnityEditor.Build;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // An Android player's game, into the Gradle project Unity makes for it: the library purr built for each of the
     // player's CPUs (purr unity --android: the game with purr's host in it, and its pack), with the libraries the

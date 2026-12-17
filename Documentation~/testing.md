@@ -13,7 +13,7 @@ a folder with the scripts and an `.asmdef`.
 ```json
 {
   "name": "Game",
-  "references": ["PurrNet.Runtime", "PurrNet.Simulation.Api", "UnityEngine.UI"]
+  "references": ["PurrNet.Runtime", "PurrNet.Cheetah.Api", "UnityEngine.UI"]
 }
 ```
 
@@ -22,7 +22,7 @@ a folder with the scripts and an `.asmdef`.
 ```json
 {
   "name": "Tests",
-  "references": ["Game", "PurrNet.Runtime", "PurrNet.Simulation.Api", "PurrNet.Simulation.Runtime", "UnityEngine.UI"],
+  "references": ["Game", "PurrNet.Runtime", "PurrNet.Cheetah.Api", "PurrNet.Cheetah.Runtime", "UnityEngine.UI"],
   "optionalUnityReferences": ["TestAssemblies"]
 }
 ```
@@ -32,7 +32,7 @@ says `-langversion:preview`. The package writes it the first time Unity compiles
 says `CS8652: The feature 'generic attributes' is currently in Preview`, and Unity compiles again at once with the
 file, in the same run. A `csc.rsp` of yours that names another `-langversion:` is left as you wrote it.
 
-`PurrNet.Simulation.Api` is what simulated scripts use; `PurrNet.Simulation.Runtime` has the `PurrRunner`, which a
+`PurrNet.Cheetah.Api` is what simulated scripts use; `PurrNet.Cheetah.Runtime` has the `PurrRunner`, which a
 test starts the match with. `PurrNet.Runtime` is PurrNet's, for `PlayerID`. The scenes a test loads are in the
 build's scene list (File > Build Profiles).
 
@@ -41,7 +41,7 @@ build's scene list (File > Build Profiles).
 ```csharp
 using System.Collections;
 using NUnit.Framework;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
@@ -145,12 +145,12 @@ bool restored = runner.LoadCheckpoint(checkpoint, out string loadSaid);
 
 - `SetDesyncCheck(true)` verifies that every simulated tick produces bit-identical state on re-execution (0 desyncs expected).
 - `SaveCheckpoint(out string said)` returns a complete deterministic binary snapshot (`byte[]`, non-null on success) and populates `said` with a status/error sentence; `LoadCheckpoint(bytes, out string said)` returns `true` when restored.
-- Note: if your test or editor script imports both `System.IO` and `PurrNet.Simulation`, qualify `System.IO.Path` and `System.IO.Directory` explicitly (or add `using Path = System.IO.Path; using Directory = System.IO.Directory;`).
+- Note: if your test or editor script imports both `System.IO` and `PurrNet.Cheetah`, qualify `System.IO.Path` and `System.IO.Directory` explicitly (or add `using Path = System.IO.Path; using Directory = System.IO.Directory;`).
 
 ## Recording, replaying and going back in time
 
 On the machine that runs the match, the runner can record every tick, show an earlier one again, and replay a
-recording while it checks that each tick comes out the same. The editor's window for it is **Tools > PurrNet Simulation >
+recording while it checks that each tick comes out the same. The editor's window for it is **Tools > PurrNet Cheetah >
 Time Travel**; a test does the same through `PurrRunner`:
 
 ```csharp
@@ -219,7 +219,7 @@ With players of other machines in the match, pausing stops only what this machin
 ## Running them
 
 In the editor: Window > General > Test Runner, PlayMode. From a command line, after the editor has built the game
-(saving a script does; `-executeMethod PurrNet.Simulation.Editor.PurrBuild.Batch` builds it in batch mode):
+(saving a script does; `-executeMethod PurrNet.Cheetah.Editor.PurrBuild.Batch` builds it in batch mode):
 
 ```
 Unity -batchmode -nographics -projectPath . -runTests -testPlatform PlayMode -testResults results.xml

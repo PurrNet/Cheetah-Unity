@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // The game's schema (purr_embed_schema): its types as the game's C lays
     // them out, which the view packet's sections and commands go by.

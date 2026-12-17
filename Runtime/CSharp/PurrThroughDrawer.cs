@@ -13,9 +13,9 @@
 using System;
 using UnityEditor;
 
-// This namespace is inside PurrNet.Simulation, so Unity's Object and GameObject are named in full
+// This namespace is inside PurrNet.Cheetah, so Unity's Object and GameObject are named in full
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     [CustomPropertyDrawer(typeof(IdentityThroughAttribute))]
     internal sealed class PurrThroughDrawer : PropertyDrawer

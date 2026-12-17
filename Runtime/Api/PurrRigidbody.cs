@@ -15,10 +15,10 @@ using System;
 using System.ComponentModel;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Purr Rigidbody")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Rigidbody")]
     public sealed class PurrRigidbody : MonoBehaviour
     {
         [SerializeField] float m_Mass = 1f;

@@ -17,13 +17,13 @@ using System;
 using System.Collections.Generic;
 using Mono.Cecil;
 
-namespace PurrNet.Simulation.CodeGen
+namespace PurrNet.Cheetah.CodeGen
 {
     public static class IdentityMessages
     {
         public const string Prefix = "<Purr>";
 
-        const string Space = "PurrNet.Simulation";
+        const string Space = "PurrNet.Cheetah";
 
         // Renames each method of `module` that the simulation runs, on a class Unity sends messages to, but those of
         // `kept`. True where one was renamed. A method renamed already is left as it is.

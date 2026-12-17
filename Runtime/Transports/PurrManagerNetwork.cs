@@ -6,7 +6,7 @@ using PurrNet.Transports;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     /// <summary>Match data sent as a PurrNet broadcast. Sent by the package only.</summary>
     public struct PurrMatchDatagram : IPacked
@@ -122,6 +122,7 @@ namespace PurrNet.Simulation.Unity
         ushort movePort;     // Moved: target host port (0 for none)
         bool moveStarted;    // Moved: StartHost / StartClient was called for this attempt
         float moveAt;        // Moved: earliest time to start or retry StartHost / StartClient
+        int moveFrame;       // Moved: the frame StartClient was called in
         bool moveClaimed;    // Moved Host on PurrTransport: relay claim completed
         System.Threading.Tasks.Task<MigrationJoinInfo> claim; // Moved Host on PurrTransport: relay claim in flight
         float claimAt;       // ...when to ask again after host_connected, 0 for never
@@ -129,6 +130,9 @@ namespace PurrNet.Simulation.Unity
         ITransport rawHeard;      // Transport subscribed to for client disconnect reason during Join
         bool hasClientDisconnect;
         DisconnectReason clientDisconnect;
+        // The client went through Disconnecting on its way out, as one this machine stops does. UDP Transport says no
+        // reason then, and a server it lost ends it with no Disconnecting
+        bool stopsItself;
         PurrNetworkAsk wanted;     // What was asked of the session, until it is what the match asks
         float wantedAt;
         Channel channel = Channel.Unreliable;
@@ -397,7 +401,7 @@ namespace PurrNet.Simulation.Unity
                     if (doing == PurrNetworkAsk.Join && (!moved || up))
                     {
                         var reason = PurrDisconnect.ServerLeft;
-                        if (migrates && hasClientDisconnect && clientDisconnect != DisconnectReason.Timeout && clientDisconnect != DisconnectReason.ServerRequest)
+                        if (migrates && (hasClientDisconnect ? clientDisconnect == DisconnectReason.ClientRequest : stopsItself))
                             reason = PurrDisconnect.Left;
                         else if (migrates && hasClientDisconnect && clientDisconnect == DisconnectReason.Timeout)
                             reason = PurrDisconnect.TimedOut;
@@ -822,6 +826,7 @@ namespace PurrNet.Simulation.Unity
                     ConfigureMigrationTarget(manager.transport, moveAddress, movePort, false);
                     moveStarted = true;
                     moveAt = now + 0.5f;
+                    moveFrame = Time.frameCount;
                     manager.StartClient();
                 }
                 catch (Exception e)
@@ -834,6 +839,9 @@ namespace PurrNet.Simulation.Unity
                 }
                 return;
             }
+            // StartClient is a coroutine that begins a frame later: until then the client says Disconnected still, which is
+            // no failed attempt, and taken for one it was stopped as it connected, every time
+            if (now < moveAt || Time.frameCount <= moveFrame + 2) return;
             if (manager.clientState == ConnectionState.Disconnected && !manager.isClient)
             {
                 moveStarted = false;

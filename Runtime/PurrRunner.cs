@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // Which GameObject shows an entity: the first rule whose `match` is the
     // entity's prefab (its Purr name) or a component it has. A rule naming a
@@ -73,7 +73,7 @@ namespace PurrNet.Simulation.Unity
         [Tooltip("Read every component, singleton and event from the match each frame. When off, only the ones your scripts use are read.")]
         public bool readEverything;
 
-        [Tooltip("Record matches this machine runs, so you can pause, rewind and replay them in Tools > PurrNet Simulation > Time Travel.")]
+        [Tooltip("Record matches this machine runs, so you can pause, rewind and replay them in Tools > PurrNet Cheetah > Time Travel.")]
         public PurrTimeTravel timeTravel = PurrTimeTravel.Editor;
 
         [Tooltip("Seconds of recent ticks to keep ready. Older ticks are replayed from the recording.")]
@@ -120,7 +120,7 @@ namespace PurrNet.Simulation.Unity
             if (library != null && embed != IntPtr.Zero) library.DesyncCheck(embed, on ? (byte)1 : (byte)0);
         }
 
-        // What the game's own classes on an entity's GameObject are told, through PurrNet.Simulation.Runtime.CSharp
+        // What the game's own classes on an entity's GameObject are told, through PurrNet.Cheetah.Runtime.CSharp
         // (PurrIdentities): this assembly doesn't reference the API a simulated class derives from. Each but the
         // last is called only as something changes, never each frame.
         internal static Action<PurrEntity> ViewBound;   // A GameObject shows an entity from now on (its Entity is set)
@@ -140,7 +140,7 @@ namespace PurrNet.Simulation.Unity
         // PurrAnimators' IK goals of a [View] (PurrAnimatorsShown.Late); with none set it returns at once.
         internal static Action<PurrRunner> AfterViews;
         // What carries the matches of a runner that was given no network and has none beside it:
-        // PurrNet.Simulation.Transports says, where the project has PurrNet's package (a transport in the scene)
+        // PurrNet.Cheetah.Transports says, where the project has PurrNet's package (a transport in the scene)
         internal static Func<PurrRunner, IPurrNetwork> FindNetwork;
         // Project-wide PurrLay project key from Project Settings (Editor/PurrSettings.cs), when no explicit key is set
         internal static Func<string> FindProjectKey;
@@ -647,6 +647,7 @@ namespace PurrNet.Simulation.Unity
             {
                 words.Add("--network");
                 words.Add(Carries(network).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (network is IConsensusNetwork) words.Add("--consensus");
             }
             // ...and how the game starts, where the network says: hosting its match, or in another machine's
             if (Application.isPlaying && network is IPurrNetworkStart how)
@@ -767,6 +768,10 @@ namespace PurrNet.Simulation.Unity
             public uint size;
             public Type kind;
             public bool assets; // Its class hands Purr assets of Unity's (WriteAssets)
+            // The object's component each of its rows was last written to, which the row's entity most often still has:
+            // it is its view's while its Beside is that view (LiveOf). `rows` of them, the rest null.
+            public PurrComponent[] byRow;
+            public int rows;
         }
 
         struct LiveSingleton
@@ -790,7 +795,7 @@ namespace PurrNet.Simulation.Unity
         UnityEngine.Object ObjectOf(uint id) => id >= 1 && id <= (uint)objects.Count ? objects[(int)id - 1] : null;
 
         // One of Unity's objects a local field of the match's holds (its number, as the field has it), for a data struct
-        // of dev.purrnet.simulation.generated's: null for none, another kind, or one Unity destroyed
+        // of dev.purrnet.cheetah.generated's: null for none, another kind, or one Unity destroyed
         public static T UnityObject<T>(PurrRunner runner, ulong id) where T : UnityEngine.Object
         {
             return runner != null && id <= uint.MaxValue ? runner.ObjectOf((uint)id) as T : null;
@@ -827,7 +832,7 @@ namespace PurrNet.Simulation.Unity
             public Type kind; // null for a type that's no event of the C#'s
             public uint size;
             public Func<object> make;
-            // ...and a struct the event is heard as too (a data struct of dev.purrnet.simulation.generated's, or one the game's C# declares),
+            // ...and a struct the event is heard as too (a data struct of dev.purrnet.cheetah.generated's, or one the game's C# declares),
             // read from the bytes: null for none
             public Type valueKind;
             public PurrTypes.ValueReader read;
@@ -1073,6 +1078,7 @@ namespace PurrNet.Simulation.Unity
                 library.Request(embed, (uint)PurrRequest.Leave, null, 0);
                 if (!(network is UnityEngine.Object gone) || gone != null) network.Stop(this);
             }
+            else if (network is IConsensusNetwork pending) pending.Stop(this);
             if (embed != IntPtr.Zero) library.Destroy(embed);
             embed = IntPtr.Zero;
             inHearing = heardKept = false;
@@ -1133,7 +1139,14 @@ namespace PurrNet.Simulation.Unity
                 Begin();
                 if (!enabled) return;
             }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // The page instantiates the simulation asynchronously. Its empty
+            // status before startup is not a consensus disconnect.
+            if (network is IConsensusNetwork && Schema == null && PurrLibrary.PurrWebLoaded() == 0) return;
+#endif
             Frame(Time.unscaledDeltaTime);
+            // Manager callbacks may inspect this frame's views, leave or start another room.
+            if (embed != IntPtr.Zero && network is IConsensusNetwork consensus) consensus.Applied(in status);
             HearDisconnects();
             if (!enabled || embed == IntPtr.Zero) return; // A handler may have ended the runner
             if (dedicatedConnect && State != PurrSessionState.Offline) dedicatedSeenActive = true;
@@ -1145,7 +1158,7 @@ namespace PurrNet.Simulation.Unity
             var dedicatedDone = !dedicatedConnect || dedicatedSeenActive || status.reason != 0;
             if (embed != IntPtr.Zero && Application.isPlaying && State == PurrSessionState.Offline
                 && dedicatedDone && !HasConnectArgument(arguments)
-                && startNetwork is IPurrNetworkStart how && how.Start == null)
+                && startNetwork is IPurrNetworkStart how && (startNetwork is IConsensusNetwork || how.Start == null))
             {
                 if (++endedFrames <= 2) return;
                 endedFrames = 0;
@@ -1349,28 +1362,28 @@ namespace PurrNet.Simulation.Unity
 
         // The runner's part of a frame in Unity's Profiler: the game's own frame (its session, ticks and views), and
         // the frame's entities shown through their GameObjects
-        static readonly global::Unity.Profiling.ProfilerMarker frameMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Frame");
-        static readonly global::Unity.Profiling.ProfilerMarker showMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show");
+        static readonly global::Unity.Profiling.ProfilerMarker frameMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Frame");
+        static readonly global::Unity.Profiling.ProfilerMarker showMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show");
         // The showing's passes, each over every shown entity, for the Profiler and for CrowdTests, which prints them
         // (ShowPasses names them for a reader)
         public static readonly string[] ShowPasses = { "Find", "Leaving", "Forget", "Place", "Unitys", "Placed", "Active", "Live", "Hear", "Shown" };
-        static readonly global::Unity.Profiling.ProfilerMarker showFind = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Find");
-        static readonly global::Unity.Profiling.ProfilerMarker showLeaving = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Leaving");
-        static readonly global::Unity.Profiling.ProfilerMarker showForget = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Forget");
-        static readonly global::Unity.Profiling.ProfilerMarker showPlace = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place");
-        static readonly global::Unity.Profiling.ProfilerMarker showUnitys = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Unitys");
-        static readonly global::Unity.Profiling.ProfilerMarker showPlaced = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Placed");
-        static readonly global::Unity.Profiling.ProfilerMarker showActive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Active");
-        static readonly global::Unity.Profiling.ProfilerMarker showLive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Live");
-        static readonly global::Unity.Profiling.ProfilerMarker showHear = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Hear");
-        static readonly global::Unity.Profiling.ProfilerMarker timeLate = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Late");
-        static readonly global::Unity.Profiling.ProfilerMarker timeWrite = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Write");
-        static readonly global::Unity.Profiling.ProfilerMarker timeNative = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Native");
-        static readonly global::Unity.Profiling.ProfilerMarker timeRead = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Read");
-        static readonly global::Unity.Profiling.ProfilerMarker timeFill = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown.Fill");
-        static readonly global::Unity.Profiling.ProfilerMarker showShown = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Shown");
+        static readonly global::Unity.Profiling.ProfilerMarker showFind = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Find");
+        static readonly global::Unity.Profiling.ProfilerMarker showLeaving = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Leaving");
+        static readonly global::Unity.Profiling.ProfilerMarker showForget = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Forget");
+        static readonly global::Unity.Profiling.ProfilerMarker showPlace = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Place");
+        static readonly global::Unity.Profiling.ProfilerMarker showUnitys = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Unitys");
+        static readonly global::Unity.Profiling.ProfilerMarker showPlaced = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Placed");
+        static readonly global::Unity.Profiling.ProfilerMarker showActive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Active");
+        static readonly global::Unity.Profiling.ProfilerMarker showLive = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Live");
+        static readonly global::Unity.Profiling.ProfilerMarker showHear = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Hear");
+        static readonly global::Unity.Profiling.ProfilerMarker timeLate = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown.Late");
+        static readonly global::Unity.Profiling.ProfilerMarker timeWrite = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown.Write");
+        static readonly global::Unity.Profiling.ProfilerMarker timeNative = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown.Native");
+        static readonly global::Unity.Profiling.ProfilerMarker timeRead = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown.Read");
+        static readonly global::Unity.Profiling.ProfilerMarker timeFill = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown.Fill");
+        static readonly global::Unity.Profiling.ProfilerMarker showShown = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Shown");
         // ...and, where Unity carries the match's network, its two halves around the game's frame
-        static readonly global::Unity.Profiling.ProfilerMarker networkMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Network");
+        static readonly global::Unity.Profiling.ProfilerMarker networkMarker = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Network");
 
         // One frame of the game, `seconds` after the last: Unity's Update calls it.
         internal void Frame(float seconds)
@@ -1425,6 +1438,7 @@ namespace PurrNet.Simulation.Unity
             }
             Said();
             fixed (PurrEmbedStatus* p = &status) library.Status(embed, p);
+            if (embed == IntPtr.Zero) return;
             fixed (PurrTravel* p = &travel) library.Travel(embed, p);
             FollowQuit();
             uint size = 0;
@@ -1626,7 +1640,7 @@ namespace PurrNet.Simulation.Unity
 
         int liveFrame;
 
-        // Each shown entity's components into its GameObject's PurrComponents (Packages/dev.purrnet.simulation.generated's), one made
+        // Each shown entity's components into its GameObject's PurrComponents (Packages/dev.purrnet.cheetah.generated's), one made
         // where it has none, before scripts' Update reads them; one whose component the entity no longer has goes. Only
         // with components generated from the schema of the build running, whose values they lay out.
         void Live(int count)
@@ -1634,6 +1648,27 @@ namespace PurrNet.Simulation.Unity
             if (count == 0 || !live) return;
             liveFrame++;
             for (var b = 0; b < liveComponents.Length; b++) LiveOf(b, count);
+            // With each row's component the last frame's and none come, no entity lost one
+            if (!liveMoved && liveStaleAt == sentSerial) return;
+            liveStaleAt = sentSerial;
+            liveMoved = false;
+            for (var b = 0; b < liveComponents.Length; b++)
+            {
+                var kept = liveComponents[b].byRow;
+                for (var r = 0; r < liveComponents[b].rows; r++)
+                {
+                    var component = kept[r];
+                    if (ReferenceEquals(component, null) || ReferenceEquals(component.Beside, null)) continue;
+                    var view = component.Beside;
+                    if (view.LiveSeenAt != liveFrame)
+                    {
+                        view.LiveSeenAt = liveFrame;
+                        view.LiveSeen = 0;
+                    }
+                    if (component.LiveFrame != liveFrame) view.LiveSeen++;
+                    component.LiveFrame = liveFrame;
+                }
+            }
             // A component the entity lost: only the GameObjects that hold a Purr component are gone through
             // (liveViews), and only those holding more than the entity has are looked through. One of a type the
             // packet doesn't carry is neither written nor taken away.
@@ -1660,8 +1695,12 @@ namespace PurrNet.Simulation.Unity
         // Live goes through for a component its entity lost, where it went through every shown object
         readonly List<PurrEntity> liveViews = new List<PurrEntity>();
 
+        bool liveMoved = true; // A row has another component than when Live last looked for one lost, or an object got one
+        int liveStaleAt = -1;  // The sentSerial it last looked at
+
         internal void LiveHeld(PurrEntity view)
         {
+            liveMoved = true;
             if (ReferenceEquals(view.LiveListed, this)) return;
             view.LiveListed = this;
             liveViews.Add(view);
@@ -1672,6 +1711,12 @@ namespace PurrNet.Simulation.Unity
         {
             var binding = liveComponents[b];
             var n = Packet.Rows((uint)binding.type, out var stride, out var entities, out var values);
+            var kept = binding.byRow;
+            if (kept == null || kept.Length < n) Array.Resize(ref kept, Math.Max(n, kept == null ? 4 : kept.Length * 2));
+            for (var r = n; r < binding.rows; r++) kept[r] = null;
+            if (n != binding.rows) liveMoved = true;
+            liveComponents[b].byRow = kept;
+            liveComponents[b].rows = n;
             if (n == 0 || stride != binding.size) return;
             // Its local fields: each entity's row of its component's local section
             int[] localRows = null;
@@ -1686,24 +1731,25 @@ namespace PurrNet.Simulation.Unity
             for (var r = 0; r < n; r++, values += stride)
             {
                 var e = entities[r];
-                if (e >= (uint)count) continue;
-                var view = byRow[e];
-                if (view == null) continue;
-                var component = view.Live(binding.kind);
-                if (component == null) continue;
+                var view = e < (uint)count ? byRow[e] : null;
+                // The row's last, while it's this view's: a live one's view is alive, as it needs one ([RequireComponent])
+                var component = kept[r];
+                if (ReferenceEquals(view, null) || ReferenceEquals(component, null) || !ReferenceEquals(component.Beside, view) || component == null)
+                {
+                    if (!ReferenceEquals(component, null)) liveMoved = true;
+                    kept[r] = null;
+                    if (view == null) continue;
+                    component = view.Live(binding.kind);
+                    if (component == null) continue;
+                    kept[r] = component;
+                    liveMoved = true;
+                }
                 byte* locals = null;
                 if (localRows != null)
                 {
                     var row = localRows[e];
                     if ((uint)row < (uint)localCount) locals = localValues + (long)row * localStride;
                 }
-                if (view.LiveSeenAt != liveFrame)
-                {
-                    view.LiveSeenAt = liveFrame;
-                    view.LiveSeen = 0;
-                }
-                if (component.LiveFrame != liveFrame) view.LiveSeen++;
-                component.LiveFrame = liveFrame;
                 Reading++; // A reader: the packet isn't written again under it
                 try { component.ReadLive(values, locals, Packet, this); }
                 finally { Reading--; }
@@ -2213,7 +2259,7 @@ namespace PurrNet.Simulation.Unity
                                          new PurrEntityId { birth = record.TargetBirth, lineage = record.TargetLineage });
                 if (binding.valueKind != null)
                 {
-                    // As its struct (dev.purrnet.simulation.generated's data struct, or the game's C#'s): its value, boxed once for its
+                    // As its struct (dev.purrnet.cheetah.generated's data struct, or the game's C#'s): its value, boxed once for its
                     // handlers, of any build, as no class of purr's is in between
                     var valueRunners = PurrHearing.Hears(table, binding.valueKind);
                     var valueViews = view != null && view.Hears(binding.valueKind, verified);
@@ -2269,7 +2315,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         // ...and the GameObject one of this machine's local entities shows through (a view rule's, or a local scene's), by
-        // its local world's handle: a LocalEntity field (a data struct's, through PurrNet.Simulation.Runtime.CSharp's
+        // its local world's handle: a LocalEntity field (a data struct's, through PurrNet.Cheetah.Runtime.CSharp's
         // GameObjectOf(LocalEntity)). Null for none, or one nothing shows.
         public GameObject GameObjectOf(PurrLocalEntityId entity)
         {
@@ -2291,6 +2337,12 @@ namespace PurrNet.Simulation.Unity
                 byId.Remove(entity.Key);
                 Release(view);
                 view = null;
+            }
+            else if (!ReferenceEquals(view, null) && view == null)
+            {
+                // Destroyed by a script or with its scene, and its entity is still there: another is made for it
+                byId.Remove(entity.Key);
+                Release(view);
             }
             if (view == null)
             {
@@ -2332,7 +2384,12 @@ namespace PurrNet.Simulation.Unity
         // one made from a prefab, to the spawner, the pool or destroyed.
         void Release(PurrEntity view)
         {
-            if (view == null) return; // Its instance went with its root's entity
+            if (view == null)
+            {
+                // Destroyed already: with its root's entity, its scene, or by a script. Its classes show nothing now
+                if (!ReferenceEquals(view, null)) ViewDestroyed?.Invoke(view);
+                return;
+            }
             if (view.JobAt >= 0 && jobValid) JobDropAt(view.JobAt); // No job writes it from here (PurrRunner.Jobs.cs)
             if (!view.Local && network is IPurrNetworkViews shows) shows.Unbound(this, view);
             view.Waking = false;
@@ -3426,7 +3483,7 @@ namespace PurrNet.Simulation.Unity
             return table;
         }
 
-        // `T`'s component of the packet's entity `entity`: dev.purrnet.simulation.generated's data struct (PurrNet.Simulation.Game.Ball), a struct the
+        // `T`'s component of the packet's entity `entity`: dev.purrnet.cheetah.generated's data struct (PurrNet.Cheetah.Game.Ball), a struct the
         // game's C# declares, or a Value (PurrTypeAttribute names its type).
         // `value` is what was read before (or zero), whose lists, maps, sets, grids and text are filled where they are,
         // and is left as it was without one. A data struct's local fields ([Local]) are read from its local part's row.
@@ -3546,7 +3603,7 @@ namespace PurrNet.Simulation.Unity
             if (PurrValue<T>.Writes(whole)) return true;
             if (FirstRefusal(typeof(T), NotWritable))
             {
-                Debug.LogError($"Purr: {typeof(T).Name} can't be set from a script. Use a struct from dev.purrnet.simulation.generated (PurrNet.Simulation.Game.X), or one your simulated code declares.", this);
+                Debug.LogError($"Purr: {typeof(T).Name} can't be set from a script. Use a struct from dev.purrnet.cheetah.generated (PurrNet.Cheetah.Game.X), or one your simulated code declares.", this);
             }
             return false;
         }
@@ -3788,7 +3845,7 @@ namespace PurrNet.Simulation.Unity
         int placesAt = -1;
 
         // ---------------------------------------------------------------------------------------------------------------
-        // Local singletons' components (PurrSingletonComponent, PurrNet.Simulation.Authoring.<Singleton>): set in a scene with no code,
+        // Local singletons' components (PurrSingletonComponent, PurrNet.Cheetah.Authoring.<Singleton>): set in a scene with no code,
         // written into the singleton as they come, read back in Play.
 
         readonly List<PurrSingletonComponent> sameSingleton = new List<PurrSingletonComponent>();
@@ -4092,7 +4149,7 @@ namespace PurrNet.Simulation.Unity
         // ---- The match's network from Unity (purr/embed.h, "The match's network from the other program") ----
 
         // What plain C# asked of the session since the last frame began: Session.Open() and the rest in a method
-        // Unity runs as it is (a button's handler), which PurrNet.Simulation.PlainCSharp hands to the package's
+        // Unity runs as it is (a button's handler), which PurrNet.Cheetah.PlainCSharp hands to the package's
         // runtime and that to here. Asked now, done at the frame's turn, in the order asked: as this runner's next
         // frame begins, which is where the same call made in a [View] method of the frame before was done (the end
         // of that frame), so the frame after the call is the first that runs with it either way. Nothing is
@@ -4144,7 +4201,7 @@ namespace PurrNet.Simulation.Unity
 
         // What carries the game's matches in the place of Purr's own rooms and ports, or null for those. As the
         // game starts, a runner that was given none takes the IPurrNetwork component beside it, else what
-        // PurrNet.Simulation.Transports finds (a PurrNet transport in the open scenes). Set while the game runs,
+        // PurrNet.Cheetah.Transports finds (a PurrNet transport in the open scenes). Set while the game runs,
         // it carries the matches opened or joined from then on, and a match that was on the last one ends there,
         // saying why: nothing would carry it.
         public IPurrNetwork Network
@@ -4194,6 +4251,10 @@ namespace PurrNet.Simulation.Unity
             var bytes = of?.Datagram ?? 0;
             return bytes <= 0 || bytes > ushort.MaxValue ? 0u : (uint)bytes;
         }
+
+        internal uint ConsensusSnapshotBytes => library?.ConsensusSnapshotBytes() ?? 0;
+        internal bool ConsensusReady => library?.ConsensusReady() == true;
+        internal bool ConsensusMargin => library?.ConsensusMargin() == true;
 
         // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.
         public void NetworkState(out PurrEmbedNetwork state)
@@ -4324,7 +4385,7 @@ namespace PurrNet.Simulation.Unity
         int numbersType = -1, numbersAt = -1, numbersSerial = -1, numbersCount;
         uint[] numbers = new uint[32];
 
-        // A command, as local code's Send (PurrNet.Simulation.Game's class of it): to the entity `target` shows, as local code's
+        // A command, as local code's Send (PurrNet.Cheetah.Game's class of it): to the entity `target` shows, as local code's
         // entity.Send, or with none to the match. False for one that isn't the running build's, outside a match, text
         // that can't be sent, or one too big for a command.
         public bool Send(PurrCommand command, GameObject target = null)
@@ -4385,9 +4446,9 @@ namespace PurrNet.Simulation.Unity
 
         // A command by its method's name in C#, with as much before it as says which (Toss, Balls.Toss, Game.Balls.Toss),
         // or by its Purr name (Game.Balls_Toss), with its payload's values
-        // in its order: what a call of the game's C# (PurrCommands.Toss(...), through PurrNet.Simulation.Commands.Submit) and any
+        // in its order: what a call of the game's C# (PurrCommands.Toss(...), through PurrNet.Cheetah.Commands.Submit) and any
         // script send, to the entity `target` or with none to the match. Numbers, bools, enums, text, entities
-        // (PurrNet.Simulation.Entity) and structs laid out as Purr has them (vectors, colors, PlayerID) are packed as the schema lays
+        // (PurrNet.Cheetah.Entity) and structs laid out as Purr has them (vectors, colors, PlayerID) are packed as the schema lays
         // them out; lists aren't yet. False, saying why, for what can't be sent.
         public bool SendCommand(string command, PurrEntityId target, object[] values)
         {

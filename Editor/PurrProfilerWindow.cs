@@ -1,22 +1,22 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using Unity.Profiling;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
-    // Where the match's time goes, in a window (Tools > PurrNet Simulation > Profiler; notes/unity/profiler-window.md):
+    // Where the match's time goes, in a window (Tools > PurrNet Cheetah > Profiler; notes/unity/profiler-window.md):
     // each system of a tick and each view of a frame, by its name in C# and a link to its line, slowest first, over
     // the last second, the last five or since it was cleared; a tick's time over the last seconds as bars; and the
     // runner's own part of Unity's frame. The match times them only while Record is on (PurrRunner.Profiling), which
     // reads the clock around each system and view; off, nothing is timed. Read four times a second while playing.
     public sealed class PurrProfilerWindow : EditorWindow
     {
-        const string MenuPath = "Tools/PurrNet Simulation/Profiler";
-        const string RecordKey = "PurrNet.Simulation.ProfilerRecord";
+        const string MenuPath = "Tools/PurrNet Cheetah/Profiler";
+        const string RecordKey = "PurrNet.Cheetah.ProfilerRecord";
         const double ReadEvery = 0.25, KeptSeconds = 16;
         const float Pad = 6, Number = 76, Graph = 64;
 
@@ -69,8 +69,8 @@ namespace PurrNet.Simulation.Editor
             record = EditorPrefs.GetBool(RecordKey, true);
             Apply();
             EditorApplication.update += Follow;
-            frameRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "PurrNet.Simulation.Frame", 256);
-            showRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "PurrNet.Simulation.Show", 256);
+            frameRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "PurrNet.Cheetah.Frame", 256);
+            showRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "PurrNet.Cheetah.Show", 256);
         }
 
         void OnDisable()

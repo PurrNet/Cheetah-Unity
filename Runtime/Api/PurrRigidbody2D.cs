@@ -16,10 +16,10 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Purr Rigidbody 2D")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Rigidbody 2D")]
     public sealed class PurrRigidbody2D : MonoBehaviour
     {
         [SerializeField] RigidbodyType2D m_BodyType;

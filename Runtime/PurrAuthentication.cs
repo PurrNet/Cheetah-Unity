@@ -1,7 +1,7 @@
 using System;
 using System.Threading.Tasks;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // The game's check of who joins (its MatchAuthenticator, which `[assembly: Settings(authenticator = ...)]` names),
     // as this assembly calls it: it doesn't reference the API the class derives from (Runtime/CSharp/PurrAuthenticators.cs

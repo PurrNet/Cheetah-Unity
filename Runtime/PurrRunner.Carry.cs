@@ -9,7 +9,7 @@ using System;
 using System.Collections.Generic;
 using Unity.Collections.LowLevel.Unsafe;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public sealed unsafe partial class PurrRunner
     {
@@ -265,9 +265,9 @@ namespace PurrNet.Simulation.Unity
             leaving.Clear();
         }
 
-        static readonly global::Unity.Profiling.ProfilerMarker carryMap = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Map");
-        static readonly global::Unity.Profiling.ProfilerMarker carryJob = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.RemapJob");
-        static readonly global::Unity.Profiling.ProfilerMarker carryKeep = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Keep");
+        static readonly global::Unity.Profiling.ProfilerMarker carryMap = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Place.Map");
+        static readonly global::Unity.Profiling.ProfilerMarker carryJob = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Place.RemapJob");
+        static readonly global::Unity.Profiling.ProfilerMarker carryKeep = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Place.Keep");
 
         // Places a carried frame's objects: those that came, those under another object than they were, and those
         // whose Transform is not the one their entity had, each row held against the row kept of the same entity.

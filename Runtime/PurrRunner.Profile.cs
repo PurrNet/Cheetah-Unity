@@ -4,9 +4,9 @@ using System.Text;
 using Unity.Profiling;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
-    // Where the match's time goes, for the editor's Profiler window (Tools > PurrNet Simulation > Profiler;
+    // Where the match's time goes, for the editor's Profiler window (Tools > PurrNet Cheetah > Profiler;
     // notes/unity/profiler-window.md): the embed times each system of a tick and each view of a frame while it is
     // asked to (purr_embed_profile), and hands what it measured over as numbers that add up from the start
     // (purr_embed_profile_of), which the window takes twice and subtracts.
@@ -43,7 +43,7 @@ namespace PurrNet.Simulation.Unity
 
         bool profilingApplied; // What this runner's embed was told, before its frame
 
-        // The window asks, or Unity's own Profiler records (its PurrNet Simulation module's counters, Count)
+        // The window asks, or Unity's own Profiler records (its PurrNet Cheetah module's counters, Count)
         void ApplyProfiling()
         {
             var want = Profiling || UnityEngine.Profiling.Profiler.enabled;
@@ -96,7 +96,7 @@ namespace PurrNet.Simulation.Unity
             return profile;
         }
 
-        // Unity's Profiler: the match's counters, which the editor's PurrNet Simulation module charts
+        // Unity's Profiler: the match's counters, which the editor's PurrNet Cheetah module charts
         // (Editor/PurrProfilerModule.cs). Set each frame the match is timed, from what it measured since the last one.
         // Tick and Systems are a tick's, the frame's ticks on the whole, and stay until another tick; Run again is
         // the time this frame's corrections took to run ticks again (a client's rollbacks)

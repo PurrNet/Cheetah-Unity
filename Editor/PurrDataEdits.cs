@@ -7,9 +7,9 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     [InitializeOnLoad]
     static class PurrDataEdits
@@ -47,7 +47,7 @@ namespace PurrNet.Simulation.Editor
                     Said++;
                     var when = PurrSettings.instance.buildWhilePlaying
                         ? "now"
-                        : "when Play ends (turn on Build while playing in Project Settings > PurrNet Simulation to build it now)";
+                        : "when Play ends (turn on Build while playing in Project Settings > PurrNet Cheetah to build it now)";
                     Debug.LogWarning($"purr: {asset.name} ({asset.GetType().Name}) changed, but the match keeps the values the game was built with. Save the project (File > Save Project) to build the change in {when}.", asset);
                     break;
                 }

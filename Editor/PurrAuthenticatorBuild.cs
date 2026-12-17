@@ -12,7 +12,7 @@ using UnityEditor.Build.Reporting;
 using UnityEditor.UnityLinker;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The game's check of who joins (`[assembly: Settings(authenticator = typeof(SteamAuth))]`) where no editor runs it:
     // beside a dedicated server, as a program of its own (compiler/csharp/Authenticator, shipped in
@@ -28,9 +28,13 @@ namespace PurrNet.Simulation.Editor
             // reference the API the game's classes derive from
             foreach (var type in TypeCache.GetTypesDerivedFrom<Attribute>())
             {
-                if (type.FullName != "PurrNet.Simulation.SettingsAttribute") continue;
+                if (type.FullName != "PurrNet.Cheetah.SettingsAttribute") continue;
                 var field = type.GetField("authenticator");
+#if UNITY_6000_6_OR_NEWER
+                foreach (var assembly in UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies())
+#else
                 foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+#endif
                 {
                     if (assembly.IsDynamic || !assembly.IsDefined(type, false)) continue;
                     foreach (var settings in assembly.GetCustomAttributes(type, false))
@@ -63,7 +67,7 @@ namespace PurrNet.Simulation.Editor
             var tool = package != null ? Path.Combine(package.resolvedPath, "Editor", "Authenticator~", "purr-auth.dll") : null;
             if (tool == null || !File.Exists(tool))
             {
-                said.Add($"purr: error: {tool ?? "Editor/Authenticator~/purr-auth.dll"} is missing. {kind.Name} needs it to run beside the server. Reinstall dev.purrnet.simulation");
+                said.Add($"purr: error: {tool ?? "Editor/Authenticator~/purr-auth.dll"} is missing. {kind.Name} needs it to run beside the server. Reinstall dev.purrnet.cheetah");
                 return false;
             }
             var dotnet = PurrPort.Dotnet;
@@ -152,7 +156,7 @@ namespace PurrNet.Simulation.Editor
             var kind = PurrAuthenticatorBuild.Named();
             if (kind == null) return null;
             var kept = new HashSet<Type>();
-            for (var at = kind; at != null && at.FullName?.StartsWith("PurrNet.Simulation.MatchAuthenticator", StringComparison.Ordinal) == false; at = at.BaseType)
+            for (var at = kind; at != null && at.FullName?.StartsWith("PurrNet.Cheetah.MatchAuthenticator", StringComparison.Ordinal) == false; at = at.BaseType)
             {
                 Keep(at, kept, false);
                 if (at.BaseType != null && at.BaseType.IsGenericType)

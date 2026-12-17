@@ -9,14 +9,14 @@ using UnityEngine;
 using Debug = UnityEngine.Debug;
 #endif
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // Builds a standalone headless native dedicated server for this Unity project with `purr build --server
     // --embedded-clients`: no Unity runtime is needed on the server, and `--embedded-clients` gives the server the
     // exact same simulation identity as Unity's embedded client builds (notes/unity/dedicated-server.md).
     public static class PurrServerBuild
     {
-        public const string MenuPath = "Tools/PurrNet Simulation/Build Dedicated Server...";
+        public const string MenuPath = "Tools/PurrNet Cheetah/Build Dedicated Server...";
         const int LimitSeconds = 1800;
 
         // Matches purr's progress output so the Editor progress bar tracks compiles and links while keeping errors,
@@ -77,7 +77,7 @@ namespace PurrNet.Simulation.Editor
             if (trimmed.IndexOf('"') >= 0 || trimmed.IndexOf('\r') >= 0 || trimmed.IndexOf('\n') >= 0)
                 throw new ArgumentException("Output path must not contain quotes or line breaks.", nameof(outputPath));
             return "build Assets --assets Assets --server --embedded-clients"
-                + (release ? " --release" : "")
+                + (release ? " --release" : " --dev") // Editor Play's game has what is [Dev], and so has its server's
                 + (linux ? " --linux" : "")
                 + $" -o \"{trimmed}\"";
         }
@@ -117,7 +117,7 @@ namespace PurrNet.Simulation.Editor
             }
             if (string.IsNullOrWhiteSpace(outputPath))
             {
-                error = "Purr: add `-purr-server-out <path>` to `-executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch`. Add `-purr-server-linux` for a Linux server, and `-purr-server-debug` for a server that editor Play can join.";
+                error = "Purr: add `-purr-server-out <path>` to `-executeMethod PurrNet.Cheetah.Editor.PurrServerBuild.Batch`. Add `-purr-server-linux` for a Linux server, and `-purr-server-debug` for a server that editor Play can join.";
                 return false;
             }
             return true;
@@ -291,7 +291,7 @@ namespace PurrNet.Simulation.Editor
                             at = step;
                             fraction = done;
                         }
-                        EditorUtility.DisplayProgressBar("PurrNet Simulation: building dedicated server", at, fraction);
+                        EditorUtility.DisplayProgressBar("PurrNet Cheetah: building dedicated server", at, fraction);
                     }
                     if (ended) process.WaitForExit();
                 }
@@ -328,7 +328,7 @@ namespace PurrNet.Simulation.Editor
             }
 
             var said = new List<string>();
-            if (!Application.isBatchMode) EditorUtility.DisplayProgressBar("PurrNet Simulation: building dedicated server", "Adding the game's authenticator", 1f);
+            if (!Application.isBatchMode) EditorUtility.DisplayProgressBar("PurrNet Cheetah: building dedicated server", "Adding the game's authenticator", 1f);
             try
             {
                 if (!PurrAuthenticatorBuild.Publish(fullOutput, release, linux ? purr : null, said))
@@ -356,7 +356,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// Builds a dedicated server in batch mode: <c>-executeMethod PurrNet.Simulation.Editor.PurrServerBuild.Batch
+        /// Builds a dedicated server in batch mode: <c>-executeMethod PurrNet.Cheetah.Editor.PurrServerBuild.Batch
         /// -purr-server-out &lt;path&gt; [-purr-server-linux] [-purr-server-debug]</c>. Exits with code 1 if it fails.
         /// </summary>
         public static void Batch()
@@ -427,10 +427,10 @@ namespace PurrNet.Simulation.Editor
 
         sealed class PurrServerBuildWindow : EditorWindow
         {
-            const string OutputKey = "PurrNet.Simulation.ServerBuild.Output";
-            const string ReleaseKey = "PurrNet.Simulation.ServerBuild.Release";
-            const string LinuxKey = "PurrNet.Simulation.ServerBuild.Linux";
-            static readonly string[] targetLabels = { "Built players (release)", "Editor Play (debug)" };
+            const string OutputKey = "PurrNet.Cheetah.ServerBuild.Output";
+            const string ReleaseKey = "PurrNet.Cheetah.ServerBuild.Release";
+            const string LinuxKey = "PurrNet.Cheetah.ServerBuild.Linux";
+            static readonly string[] targetLabels = { "Built players (release)", "Editor Play and Development Builds (debug)" };
 
             static readonly string[] systemLabels = { "This machine's system", "Linux (x64)" };
 

@@ -1,0 +1,92 @@
+<!-- Written by the framework's docs tool from its shared page consensus.md: edit that page and write it again, not this file. -->
+
+# Playing together with Consensus
+
+In a Consensus room, **every player is a client**. The relay runs the clock and closes each tick with the
+same set of inputs for everyone. Each machine predicts its own actions, then corrects its simulation if
+the agreed inputs differ. The person who created the room can leave and everyone else can keep playing.
+
+## Race a second player
+
+Use a **fresh Unity 6 project** with Unity UI installed. The sample sets the whole game's tick rate
+to 60 Hz and player limit to two.
+
+1. In **Window → Package Manager → + → Install package from git URL**, install
+   `https://github.com/PurrNet/Cheetah-Unity.git`. If PurrNet is missing, Cheetah adds
+   **PurrNet 1.27.0-beta.12**. Existing projects keep their version. If you have an older
+   PurrNet, use the same menu to install
+   `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.12`.
+   Use a Cheetah release that includes **Consensus Sprint**.
+2. In Package Manager, select **PurrNet Cheetah → Samples → Consensus Sprint → Import**.
+   Open `ConsensusSprint.unity`. On **NetworkManager**, check **Purr Transport → Hosting Mode →
+   Consensus**. **Region** starts at `france`. You can enter another available region before creating a room.
+   Leave **Advanced → Master Server** at `https://purrtransport.purrservers.com/`.
+3. In the transport Inspector, choose **Install PurrServices & link** and follow the sign-in prompt
+   to create a project. With PurrServices installed, you can choose an existing project in
+   **Tools → PurrNet → PurrServices**. Check **Player Builds**. If the Editor override is enabled,
+   link the same project there.
+4. In **File → Build Profiles**, make this the only enabled scene. Build a player and run two copies
+   of that same build. In the first window click **Create**. In the second, replace the room code
+   with the first window's code and click **Join**. You can also play from two copies of the project
+   in the Editor with the same project link.
+5. Tap **Sprint** in each window. Both scores should move on both screens. Try **Leave** before
+   finishing, then **Join** from that same window without changing the code. Your lane and steps return.
+   First to ten wins. Pick a fresh code for the next race.
+
+## Use it in your game
+
+Consensus runs at **60 Hz**. Unity's usual 0.02 second Fixed Timestep gives you 50 Hz.
+Set the tick rate in your game's existing settings or declare them once, above your classes.
+For a two-player game use the same settings as the sample.
+
+```csharp
+using PurrNet.Cheetah;
+
+[assembly: Settings(tickRate = 60, maxPlayers = 2)]
+```
+
+Put a **NetworkManager** with **PurrTransport** in your simulated scene. Assign its network rules
+and transport. Set both automatic start flags to **None** if a menu starts play. New transports
+with Cheetah installed choose Consensus. On existing components, select it explicitly.
+
+Give both players the same room name in the same project. Set a region on the creator.
+These are ordinary menu callbacks, one start call per machine.
+
+```csharp
+transport.roomName = "race";
+networkManager.StartHost();    // Create the room and enter as a client.
+
+// In the other instance
+transport.roomName = "race";
+networkManager.StartClient();  // Join or reclaim this player's seat.
+```
+
+In `SprintRace.cs`, the clock is already running when the first player joins. The race waits for both
+players before accepting a step. Each `[Command]` uses the caller's `[Sender]` to select the lane, so a
+button can't choose another player's score. Store the winner in simulated state and call
+`Match.Finish()` to end a game. `View(verified: true, ...)` presents the result once the local simulation
+has applied the relay's closed tick. Competitive rewards still need independent validation.
+
+- Late arrivals appear when the relay has their first input, even when it is neutral. Give objects
+  an owner to read that player's keys. Unowned objects read neutral input.
+- `networkManager.StopClient()` or `Session.Leave()` leaves just this machine. A disconnected player
+  must call `StartClient()` to return. Keep the same manager and process. If everyone leaves, the
+  hosted clock continues for up to two minutes, or until the match ends. `Session.End()` has no effect.
+- Native players try UDP and browsers try WebRTC. Both can fall back to secure WebSockets.
+- Keep **Player Hosted** for games that rely on a player server, server RPCs, server authenticators
+  or NetworkIdentity replication. Consensus shares simulated state through the agreed inputs.
+
+## When a room won't open
+
+- **Missing Hosting Mode** — PurrNet 1.26 still runs Player Hosted games. To use
+  Consensus, update PurrNet as described above. If an earlier beta shows a separate
+  **PurrLay URL**, check that it points to `https://purrtransport.purrservers.com/`.
+
+- **Missing project** — check the active Editor and Player Builds links. A public
+  `transport.projectKey` override takes precedence. Keep private credentials out of the game.
+- **Unregistered build** — sign in under **Tools → PurrNet → PurrBackend** as a project member.
+  Creating a room in Play Mode registers a missing simulation ID. Building a player registers the
+  simulation when a scene includes a hosted transport. Both send
+  metadata only. Joining and running an exported player cannot register a build.
+- **Join refused** — check the room code and project, rebuild after a simulation or scene change,
+  and run the same build on both machines. A restarted app loses its private seat token.

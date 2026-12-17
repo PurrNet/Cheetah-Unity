@@ -1,7 +1,7 @@
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The title of a window of the package's, with the picture its tab shows: Editor/Icons/<the window's class>.png,
     // drawn from tools/unity_icons (notes/unity/component-icons.md). A menu entry of Unity's has no picture. Each
@@ -10,7 +10,7 @@ namespace PurrNet.Simulation.Editor
     {
         internal static GUIContent Title<T>(string text, string tooltip) where T : EditorWindow
         {
-            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Packages/dev.purrnet.simulation/Editor/Icons/" + typeof(T).Name + ".png");
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Packages/dev.purrnet.cheetah/Editor/Icons/" + typeof(T).Name + ".png");
             return new GUIContent(text, icon, tooltip);
         }
     }

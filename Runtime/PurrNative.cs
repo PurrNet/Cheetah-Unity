@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // purr/embed.h, laid out byte for byte: both structs have no padding the C
     // compiler adds, and purr/embed.h asserts their sizes.
@@ -213,7 +213,7 @@ namespace PurrNet.Simulation.Unity
     {
         public uint ask;       // PurrNetworkAsk
         public uint serial;    // Another number each time what's asked is said anew: what's handed in names it
-        public uint port;      // Host: the port Session.Open said, 0 where the game said none
+        public uint port;      // Host: port from Session.Open, 0 if unsaid. Consensus join: this build's player capacity.
         public uint datagram;  // The largest datagram the supplied network said it carries, 0 for 1,200 or more
         public byte supplied;  // Unity supplies the match's network
         public byte connected; // Join: the connection to the host is made

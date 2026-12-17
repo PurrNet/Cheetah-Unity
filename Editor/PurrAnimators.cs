@@ -4,14 +4,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The AnimatorControllers of the game's PurrAnimators, exported for the match's animator (packages/animator,
     // notes/unity/purr-animator.md, "The export"). A build lists each controller on an avatar a PurrAnimator of its

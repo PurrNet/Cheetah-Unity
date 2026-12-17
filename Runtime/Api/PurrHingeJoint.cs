@@ -5,9 +5,9 @@
 using System.ComponentModel;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
-    [AddComponentMenu("PurrNet Simulation/Purr Hinge Joint")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Hinge Joint")]
     public sealed class PurrHingeJoint : PurrJoint
     {
         private protected override string Settings => "Box3D.RevoluteJoint";

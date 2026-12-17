@@ -4,14 +4,14 @@ using System.Security;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The IDE's half of the thread hints (PurrHints has the editor's). The analyzer that lowers the game's C# runs
     // in Rider, Visual Studio and VS Code too, where it says a hint only the whole game decides when it is handed
     // the schedule of the game's last build (PurrAnalyzer.Schedule). It is handed it as an additional file of the
     // projects Unity writes for IDEs: Unity's IDE packages call OnGeneratedCSProject for each project they write,
     // and a project that runs the analyzer gets one more item,
-    //   <AdditionalFiles Include="<project>/Library/Purr/ide/PurrNet.Simulation.schedule.txt" />
+    //   <AdditionalFiles Include="<project>/Library/Purr/ide/PurrNet.Cheetah.schedule.txt" />
     // a file that is always there (empty until the game is first built here) and that follows the schedule of each
     // build that built. An IDE reads an additional file again when it is written, so a hint comes and goes there
     // with the editor's builds, with nothing to reopen.
@@ -24,9 +24,9 @@ namespace PurrNet.Simulation.Editor
     sealed class PurrIde : AssetPostprocessor
     {
         // The file's name, which the analyzer finds it by (PurrAnalyzer.ScheduleFile)
-        internal const string FileName = "PurrNet.Simulation.schedule.txt";
-        const string Analyzer = "PurrNet.Simulation.CSharp.Analyzer.dll";
-        const string LookedKey = "PurrNet.Simulation.IdeProjectsLookedAt";
+        internal const string FileName = "PurrNet.Cheetah.schedule.txt";
+        const string Analyzer = "PurrNet.Cheetah.CSharp.Analyzer.dll";
+        const string LookedKey = "PurrNet.Cheetah.IdeProjectsLookedAt";
 
         internal static string SchedulePath => Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "ide", FileName);
 

@@ -1,0 +1,600 @@
+#if UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_IOS
+#define PURR_NATIVE_CONSENSUS
+#endif
+using System;
+using System.Globalization;
+using System.Text;
+using System.Threading.Tasks;
+using System.Net;
+#if PURR_NATIVE_CONSENSUS
+using System.Net.Http;
+using System.Net.WebSockets;
+using System.Threading;
+#endif
+
+namespace PurrNet.Cheetah.Unity
+{
+    // Native I/O runs on the thread pool. Browser players pump PurrWebClient
+    // when the runner checks for incoming records.
+    internal sealed partial class PurrConsensusSocket : IDisposable
+    {
+        // Published with the first welcome through the incoming queue lock.
+        // A rejoin always negotiates afresh, even when it reuses a seat proof.
+        internal bool Batches { get; private set; }
+        internal bool OffersReady { get; }
+        internal bool OffersMargin { get; }
+
+        // Each native record has an address and length, then a padded payload.
+        // Only combine complete consecutive inputs and reports from this flush.
+        // A lone packet goes straight out in its original format.
+        internal const int BatchWindow = 8 * (8 + 72);
+        internal static int PackBatch(ReadOnlySpan<byte> records, Span<byte> packet, out int size)
+        {
+            int read = 0, count = 0;
+            size = 2;
+            while (count < 8 && records.Length - read >= 8)
+            {
+                var next = records.Slice(read);
+                uint length = BitConverter.ToUInt32(next.Slice(4));
+                if (length < 6 || length > 69) break;
+                int stride = 8 + (((int)length + 3) & ~3);
+                if (next.Length < stride || packet.Length - size < length - 1 || next[12] != 0 ||
+                    !next.Slice(0, 4).SequenceEqual(records.Slice(0, 4))) break;
+                if (next[8] != 0x10 && !(next[8] == 0x13 && length == 13)) break;
+                // All supported match ticks fit in 24 bits. Zero marks a hash,
+                // otherwise the tag is the input length. Never truncate a tick.
+                packet[size] = next[8] == 0x13 ? (byte)0 : (byte)(length - 5);
+                next.Slice(9, 3).CopyTo(packet.Slice(size + 1));
+                next.Slice(13, (int)length - 5).CopyTo(packet.Slice(size + 4));
+                size += (int)length - 1;
+                read += stride;
+                count++;
+            }
+            if (count < 2) { size = 0; return 0; }
+            packet[0] = 0x17;
+            packet[1] = (byte)count;
+            return read;
+        }
+
+        // The manager can stop and start again before the first admission
+        // reply arrives. Workers hand off this one credential in close order.
+        // Neither the Unity thread nor the native packet stream reads it.
+        internal sealed class Reservation
+        {
+            internal Uri balancer;
+            internal string project;
+#if PURR_NATIVE_CONSENSUS || UNITY_WEBGL
+            internal Uri relay;
+            internal string lastTicket;
+            internal Task closed = Task.CompletedTask;
+            internal byte[] token;
+            internal int issued;
+            internal uint validForMs;
+            internal bool Expired => closed.IsCompleted &&
+                (token == null || unchecked((uint)(Environment.TickCount - issued)) >= validForMs);
+#else
+            internal bool Expired => true;
+#endif
+        }
+
+#if PURR_NATIVE_CONSENSUS || UNITY_WEBGL
+        const int Mtu = 1200;
+
+        // A little over two seconds of closed ticks. Losing a tick would invalidate the whole match.
+        sealed class Packets
+        {
+            const int Capacity = 128;
+            readonly byte[] bytes = new byte[Capacity * Mtu];
+            readonly int[] sizes = new int[Capacity];
+            int head, count;
+
+            internal bool Push(byte[] source, int offset, int size)
+            {
+                if (count == Capacity) return false;
+                var index = (head + count) % Capacity;
+                Buffer.BlockCopy(source, offset, bytes, index * Mtu, size);
+                sizes[index] = size;
+                count++;
+                return true;
+            }
+
+            internal ArraySegment<byte> First => count == 0 ? default : new ArraySegment<byte>(bytes, head * Mtu, sizes[head]);
+
+            internal void Remove()
+            {
+                head = (head + 1) % Capacity;
+                count--;
+            }
+        }
+
+        readonly Packets incoming;
+        readonly Reservation reservation;
+        bool admitted, closing;
+        string error;
+#if PURR_NATIVE_CONSENSUS
+        readonly object gate = new object();
+        readonly Packets outgoing;
+        readonly SemaphoreSlim ready, space;
+        readonly CancellationTokenSource lifetime;
+        bool finished, waitingForSpace;
+#if UNITY_EDITOR
+        PurrConsensusRegistration editor;
+#endif
+        internal string Error { get { lock (gate) return error; } }
+        internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
+            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
+            bool offerReady = false, bool offerMargin = false)
+        {
+            if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
+            {
+                error = "Consensus needs a valid port, a simulation build and a room of 1–64 letters, digits, '-' or '_'.";
+                return;
+            }
+            this.reservation = reservation;
+            OffersReady = capacity != 0 && offerReady;
+            OffersMargin = capacity != 0 && offerMargin;
+#if UNITY_EDITOR
+            if (create && reservation.balancer != null)
+                editor = PurrConsensusRegistration.Capture(reservation.project, reservation.balancer.Scheme == "http");
+#endif
+            var previous = reservation.closed;
+            var build = Hex(simulation);
+            incoming = new Packets();
+            outgoing = new Packets();
+            ready = new SemaphoreSlim(0);
+            space = new SemaphoreSlim(0, 1);
+            lifetime = new CancellationTokenSource(reservation.balancer?.Scheme == "https" ? 30000 : 5000);
+            reservation.closed = Task.Run(() => Run(port, room, create, build, capacity, snapshotBytes, previous, region));
+        }
+
+#endif
+
+        static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+
+        byte[] Hello(string room, string build, bool create, uint capacity, uint snapshotBytes,
+            bool offerBatch, string ticket, byte[] claim)
+        {
+            return Encoding.UTF8.GetBytes("{\"protocol\":2,\"room\":\"" + room + "\",\"build\":\"" + build
+                + "\",\"create\":" + (create ? "true" : "false")
+                + (capacity == 0 ? "" : ",\"recovery\":3,\"capacity\":" + capacity.ToString(CultureInfo.InvariantCulture))
+                + (capacity == 0 || snapshotBytes == 0 ? "" : ",\"snapshotBytes\":" + snapshotBytes.ToString(CultureInfo.InvariantCulture))
+                + (OffersReady ? ",\"ready\":1" : "")
+                + (OffersMargin ? ",\"margin\":1" : "")
+                + (offerBatch ? ",\"batch\":1" : "")
+                + ticket + (claim == null ? "" : ",\"resume\":\"" + Hex(claim) + "\"") + "}");
+        }
+
+        static bool ValidRoom(string room)
+        {
+            if (string.IsNullOrEmpty(room) || room.Length > 64) return false;
+            foreach (var c in room)
+                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'))
+                    return false;
+            return true;
+        }
+
+#if PURR_NATIVE_CONSENSUS
+        internal bool Send(byte[] data, int offset, int size)
+        {
+            lock (gate)
+            {
+                if (closing || error != null) return false;
+                if (data == null || size < 1 || size > Mtu || offset < 0 || offset > data.Length - size)
+                    error = "The consensus relay needs a binary packet of 1–1200 bytes.";
+                else if (!outgoing.Push(data, offset, size))
+                    error = "The consensus send queue filled. Check the relay and rejoin.";
+                if (error != null) return false;
+                ready.Release();
+                return true;
+            }
+        }
+
+        internal bool TryRead(byte[] destination, int offset, out int size)
+        {
+            lock (gate)
+            {
+                size = 0;
+                if (closing || incoming == null) return false;
+                var packet = incoming.First;
+                if (packet.Count == 0) return false;
+                if (destination == null || offset < 0 || offset > destination.Length - packet.Count)
+                {
+                    error ??= "Allow 1200 bytes for a consensus packet.";
+                    return false;
+                }
+                Buffer.BlockCopy(packet.Array, packet.Offset, destination, offset, packet.Count);
+                size = packet.Count;
+                incoming.Remove();
+                SignalSpace();
+                return true;
+            }
+        }
+
+        // Called with gate held. Only a full queue wakes a waiting reader.
+        void SignalSpace()
+        {
+            if (!waitingForSpace) return;
+            waitingForSpace = false;
+            space.Release();
+        }
+
+        // Queue the close behind the last hash reports. Bound shutdown even if the relay stopped reading.
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                if (closing || lifetime == null) return;
+                closing = true;
+                if (finished) return;
+                lifetime.CancelAfter(2000);
+                ready.Release();
+                SignalSpace();
+            }
+        }
+
+        void Fail(string reason)
+        {
+            lock (gate)
+                if (!closing) error ??= "Consensus failed. " + reason;
+        }
+
+#endif
+
+        [Serializable]
+        sealed class Grant
+        {
+            public string webRtcUrl = null;
+            public int protocol = 0, webSocketsPort = 0;
+            public int udpPortV2 = 0;
+            public string udpTlsSha256 = null;
+            public string build = null, host = null, roomName = null, ticket = null;
+        }
+
+        static bool ValidTicket(string ticket)
+        {
+            if (ticket == null || ticket.Length != 64) return false;
+            foreach (char c in ticket)
+                if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) return false;
+            return true;
+        }
+
+        static string Declined(HttpStatusCode code, bool create) => (int)code switch
+        {
+            401 => "Check the linked project in Tools/PurrNet/PurrServices or update PurrTransport.projectKey with its public key.",
+            403 => "Check that the project has relay access and has not exceeded its usage limits.",
+            404 => create ? "Check that the balancer supports hosted consensus." : "Check the project, room name and that the room is running.",
+            409 => create ? "Check the simulation build and choose an unused room name." : "Check that the room is open and the simulation build matches.",
+            410 => "The room has closed. Start a new room.",
+            428 => "This simulation build is not registered. Use a matching build or register it from a signed-in Unity Editor.",
+            429 => "Admission is rate limited. Wait before trying again.",
+            _ => "Check the balancer address and whether consensus is available in this region."
+        };
+
+        // The balancer is the only recipient of a public project key. Grant
+        // hosts must be bare names or addresses, never URLs or authorities.
+        static Uri Destination(Uri balancer, string host, int port)
+        {
+            if (port < 1 || port > 65535 || string.IsNullOrEmpty(host)) return null;
+#if UNITY_EDITOR || PURR_CONSENSUS_PLAYER_TRIAL
+            if (balancer.Scheme == "http" && balancer.Host == "127.0.0.1" && host == "127.0.0.1")
+                return new UriBuilder("ws", host, port).Uri;
+#endif
+            if (balancer.Scheme != "https" || host.Length > 253 ||
+                Uri.CheckHostName(host) is not (UriHostNameType.Dns or UriHostNameType.IPv4)) return null;
+            var address = new UriBuilder("wss", host, port).Uri;
+            return address.IsLoopback || !string.Equals(address.Host, host, StringComparison.OrdinalIgnoreCase) ? null : address;
+        }
+
+#if PURR_NATIVE_CONSENSUS
+        // Request a fresh grant even when reclaiming an existing seat.
+        async Task<(Uri address, string ticket)> Route(string room, bool create, string build, string region, uint capacity, CancellationToken token)
+        {
+#if UNITY_EDITOR
+            var registration = editor;
+            editor = null;
+            var first = await GrantRequest(room, create, build, region, token, allowRegistration: create);
+            if (!first.missing) return (first.address, first.ticket);
+            // Only a missing registration can trigger a retry. The balancer
+            // has not requested a ticket or charged for this attempt.
+            string reason = await PurrConsensusRegistration.Register(registration, build, (int)capacity, token);
+            if (reason != null)
+            {
+                Fail(reason);
+                return default;
+            }
+            token.ThrowIfCancellationRequested();
+#endif
+            var final = await GrantRequest(room, create, build, region, token, allowRegistration: false);
+            return (final.address, final.ticket);
+        }
+
+        async Task<(Uri address, string ticket, bool missing)> GrantRequest(string room, bool create, string build,
+            string region, CancellationToken token, bool allowRegistration)
+        {
+            var balancer = reservation.balancer;
+            if (balancer.Scheme != "https"
+#if UNITY_EDITOR || PURR_CONSENSUS_PLAYER_TRIAL
+                && !(balancer.Scheme == "http" && balancer.Host == "127.0.0.1" && balancer.AbsolutePath == "/consensus/")
+#endif
+            ) return default;
+            using var client = new HttpClient(new HttpClientHandler
+            {
+                AllowAutoRedirect = false, UseProxy = false, UseCookies = false, MaxResponseHeadersLength = 8
+            }) { MaxResponseContentBufferSize = 4096 };
+            var url = new Uri(balancer, create ? "/consensus/allocate" : "/consensus/join");
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("project_key", reservation.project);
+            request.Headers.Add("protocol", "3");
+            request.Headers.Add("build", build);
+            request.Headers.Add("name", room);
+            if (create) request.Headers.Add("region", region);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, token);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                if (allowRegistration && (int)response.StatusCode == 428) return (null, null, true);
+                Fail(Declined(response.StatusCode, create));
+                return default;
+            }
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var grant = UnityEngine.JsonUtility.FromJson<Grant>(new UTF8Encoding(false, true).GetString(bytes));
+            if (grant == null || grant.protocol != 3 || grant.build != build || grant.roomName != room ||
+                !ValidTicket(grant.ticket) || grant.ticket == reservation.lastTicket) return default;
+            var address = Destination(balancer, grant.host, grant.webSocketsPort);
+            if (address == null || (!create && reservation.token != null && address != reservation.relay)) return default;
+#if PURR_PURRNET || PURR_TEST_UDP
+            // Only a paired port and certificate pin in this authenticated
+            // answer enable UDP. Older websites always use WebSockets.
+            if (grant.udpPortV2 != 0 || !string.IsNullOrEmpty(grant.udpTlsSha256))
+            {
+                if (grant.udpPortV2 < 1 || grant.udpPortV2 > 65535 ||
+                    !ValidTicket(grant.udpTlsSha256) || grant.udpTlsSha256 == new string('0', 64)) return default;
+                udpPort = grant.udpPortV2;
+                udpPin = grant.udpTlsSha256;
+            }
+#endif
+            return (address, grant.ticket, false);
+        }
+
+        int protocol;
+        internal int Protocol => Volatile.Read(ref protocol);
+#if PURR_PURRNET || PURR_TEST_UDP
+        int udpPort;
+        string udpPin;
+#endif
+
+        async Task<WebSocket> Connect(Uri address, CancellationToken token)
+        {
+#if PURR_PURRNET || PURR_TEST_UDP
+            if (udpPort != 0)
+            {
+                // Try the advertised, pinned TLS link before sending the
+                // single-use grant. Once sent, never replay it on another path.
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+                attempt.CancelAfter(3000);
+                try
+                {
+                    var udp = await PurrConsensusUdp.ConnectAsync(address.Host, udpPort, udpPin, attempt.Token);
+                    Volatile.Write(ref protocol, 1);
+                    return udp;
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested &&
+                    (ex is OperationCanceledException || ex is System.IO.IOException || ex is System.Net.Sockets.SocketException ||
+                     ex is System.Security.Authentication.AuthenticationException || ex is TimeoutException ||
+                     ex is PlatformNotSupportedException)) { }
+            }
+#endif
+            token.ThrowIfCancellationRequested();
+            var socket = new ClientWebSocket();
+            try
+            {
+                socket.Options.Proxy = null;
+                socket.Options.KeepAliveInterval = TimeSpan.Zero;
+                await socket.ConnectAsync(address, token);
+                Volatile.Write(ref protocol, 2);
+                return socket;
+            }
+            catch { socket.Dispose(); throw; }
+        }
+
+        async Task Run(int port, string room, bool create, string build, uint capacity, uint snapshotBytes, Task previous, string region)
+        {
+            try
+            {
+                // Even a cancelled retry must not let a third attempt overtake
+                // the previous socket's bounded shutdown or its final reply.
+                await previous;
+                lock (gate)
+                    if (closing) return;
+                lifetime.Token.ThrowIfCancellationRequested();
+                var claim = create ? null : reservation.token;
+                string ticket = "";
+                Uri address;
+                if (reservation.balancer != null)
+                {
+                    string grant;
+                    try { (address, grant) = await Route(room, create, build, region, capacity, lifetime.Token); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception) { address = null; grant = null; }
+                    if (address == null)
+                    {
+                        Fail("No valid protocol 3 grant. Check Master Server under Advanced, the region, room and simulation build.");
+                        return;
+                    }
+                    lock (gate)
+                        if (closing) return;
+                    lifetime.Token.ThrowIfCancellationRequested();
+                    reservation.lastTicket = grant;
+                    ticket = ",\"ticket\":\"" + grant + "\"";
+                }
+                else address = new UriBuilder("ws", "127.0.0.1", port).Uri;
+                bool offerBatch = reservation.project != null && address.Scheme == "wss" && capacity != 0;
+                var hello = Hello(room, build, create, capacity, snapshotBytes, offerBatch, ticket, claim);
+                using var socket = await Connect(address, lifetime.Token);
+                // Mono's SslStream may keep reading its underlying stream
+                // after cancellation. Abort wakes it even on a silent link.
+                using var interrupt = lifetime.Token.Register(socket.Abort);
+                await socket.SendAsync(new ArraySegment<byte>(hello), WebSocketMessageType.Binary, true, lifetime.Token);
+                await Task.WhenAll(Read(socket, claim, address, offerBatch), Write(socket));
+            }
+            catch (OperationCanceledException) { Fail("Timed out connecting to PurrLay. Check the service and network connection."); }
+            catch (Exception) { Fail("Could not connect to PurrLay. Check the relay address and network connection."); }
+            finally
+            {
+                lock (gate)
+                {
+                    finished = true;
+                    waitingForSpace = false;
+                    space.Dispose();
+                    ready.Dispose();
+                    lifetime.Dispose();
+                }
+            }
+        }
+
+        async Task Write(WebSocket socket)
+        {
+            try
+            {
+                while (true)
+                {
+                    await ready.WaitAsync(lifetime.Token);
+                    ArraySegment<byte> packet;
+                    lock (gate) packet = outgoing.First;
+                    if (packet.Count == 0) break; // Dispose signalled after every queued packet.
+                    await socket.SendAsync(packet, WebSocketMessageType.Binary, true, lifetime.Token);
+                    lock (gate) outgoing.Remove();
+                }
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", lifetime.Token);
+            }
+            catch (Exception)
+            {
+                Fail("Could not send to PurrLay.");
+                lifetime.Cancel();
+            }
+        }
+
+#endif
+
+        bool Admit(byte[] packet, int size, byte[] claim, Uri address, bool offerBatch)
+        {
+            bool batch = offerBatch && size == 34 && packet[33] == 1;
+            if ((size != 33 && !batch) || packet[0] != 0x84)
+            {
+                Fail("Expected a private seat token. Use a PurrLay build with named rejoin support.");
+                return false;
+            }
+            if (claim != null)
+            {
+                int difference = 0;
+                for (int i = 0; i < claim.Length; ++i) difference |= claim[i] ^ packet[i + 1];
+                if (difference != 0)
+                {
+                    Fail("The service returned a different seat token. Check the original room and build.");
+                    return false;
+                }
+            }
+            else
+            {
+                reservation.relay = address;
+                reservation.token = new byte[32];
+                Buffer.BlockCopy(packet, 1, reservation.token, 0, 32);
+                reservation.issued = Environment.TickCount;
+                // The socket might close between the token and the welcome.
+                // Keep the proof through the longest possible service lifetime.
+                reservation.validForMs = 3720000u;
+            }
+            Batches = batch;
+            admitted = true;
+            if (reservation.project == null) Connected();
+            return true;
+        }
+
+#if PURR_NATIVE_CONSENSUS
+        void Connected()
+        {
+            lock (gate)
+                if (!closing) lifetime.CancelAfter(Timeout.Infinite);
+        }
+
+        async Task Read(WebSocket socket, byte[] claim, Uri address, bool offerBatch)
+        {
+            var packet = new byte[Mtu + 1];
+            bool requireV3 = reservation.project != null;
+            const string rejected = "The saved seat was not accepted. Check that the original room is running and this player is disconnected.";
+            try
+            {
+                while (true)
+                {
+                    int size = 0;
+                    WebSocketReceiveResult part;
+                    do
+                    {
+                        part = await socket.ReceiveAsync(new ArraySegment<byte>(packet, size, packet.Length - size), lifetime.Token);
+                        if (part.MessageType == WebSocketMessageType.Close)
+                        {
+                            Fail(!admitted && claim != null ? rejected : "The relay closed the connection.");
+                            return;
+                        }
+                        size += part.Count;
+                        if (part.MessageType != WebSocketMessageType.Binary || size > Mtu)
+                        {
+                            Fail("Expected a binary packet of at most 1200 bytes.");
+                            return;
+                        }
+                    } while (!part.EndOfMessage);
+                    if (size == 0) { Fail("Received an empty packet."); return; }
+                    if (!admitted)
+                    {
+                        if (!Admit(packet, size, claim, address, offerBatch)) return;
+                        continue;
+                    }
+                    if (requireV3)
+                    {
+                        if (size < 56 || packet[0] != 0x80 || packet[1] != 3)
+                        {
+                            Fail("Hosted consensus requires a protocol 3 relay.");
+                            return;
+                        }
+                        requireV3 = false;
+                        Connected();
+                    }
+                    if (packet[0] == 0x84) { Fail("Received a duplicate seat token."); return; }
+                    if (packet[0] == 0x80 && size >= 20)
+                    {
+                        // Legacy services stop after two minutes. Extended ones
+                        // add the negotiated play time. Never renew on a retry.
+                        uint ticks = (uint)(packet[8] | packet[9] << 8 | packet[10] << 16 | packet[11] << 24);
+                        if (packet[1] == 2) reservation.validForMs = 120000u;
+                        if (packet[1] == 3 && ticks > 0 && ticks <= 216000)
+                            reservation.validForMs = 120000u + (ticks + 59u) / 60u * 1000u;
+                    }
+                    // History can be several times larger than the queue. Pause
+                    // WebSocket reads, leaving the Unity thread free to drain it.
+                    while (true)
+                    {
+                        lock (gate)
+                        {
+                            if (closing || incoming.Push(packet, 0, size)) break;
+                            waitingForSpace = true;
+                        }
+                        await space.WaitAsync(lifetime.Token);
+                    }
+                }
+            }
+            catch (OperationCanceledException) { Fail("Timed out waiting for PurrLay."); }
+            catch (Exception) { Fail(!admitted && claim != null ? rejected : "Lost the relay connection."); }
+            finally { lifetime.Cancel(); }
+        }
+#endif
+#else
+        internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
+            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
+            bool offerReady = false, bool offerMargin = false) { }
+        internal int Protocol => 0;
+        internal string Error => "Use the Unity Editor, a desktop, Android, iOS or WebGL player for Consensus.";
+        internal bool Send(byte[] data, int offset, int size) => false;
+        internal bool TryRead(byte[] destination, int offset, out int size) { size = 0; return false; }
+        public void Dispose() { }
+#endif
+    }
+}

@@ -4,7 +4,7 @@ using System.Globalization;
 using PurrNet.Transports;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     /// <summary>
     /// Runs matches on a PurrNet transport, without a <c>NetworkManager</c>. <c>Session.Open()</c> listens on it and
@@ -12,7 +12,7 @@ namespace PurrNet.Simulation.Unity
     /// Transport) when you press Play. Add it yourself to choose a transport on another object, or if the scene has
     /// several. </para>
     /// </summary>
-    [AddComponentMenu("PurrNet Simulation/Match Transport")]
+    [AddComponentMenu("PurrNet Cheetah/Match Transport")]
     [DisallowMultipleComponent]
     public unsafe class PurrMatchTransport : MonoBehaviour, IPurrNetwork
 #if UNITY_EDITOR
@@ -758,11 +758,11 @@ namespace PurrNet.Simulation.Unity
             PurrRunner.FindNetwork = Find;
         }
 
-        // Every loaded and active one of a kind, in no order. Unity 6000.6 has the search with no sort mode and says
-        // the one with it is obsolete; the editors before have that one alone
+        // Every loaded and active one of a kind, in no order. Unity 6000.5
+        // deprecates the overload that takes a sort mode.
         static T[] Loaded<T>() where T : UnityEngine.Object
         {
-#if UNITY_6000_6_OR_NEWER
+#if UNITY_6000_5_OR_NEWER
             return UnityEngine.Object.FindObjectsByType<T>();
 #else
             return UnityEngine.Object.FindObjectsByType<T>(FindObjectsSortMode.None);
@@ -771,6 +771,11 @@ namespace PurrNet.Simulation.Unity
 
         static IPurrNetwork Find(PurrRunner runner)
         {
+            // A manager can share the runner's GameObject. Its consensus
+            // transport must never become a standalone host transport.
+            var manager = NetworkManager.main != null ? NetworkManager.main : UnityEngine.Object.FindAnyObjectByType<NetworkManager>();
+            if (manager != null && manager.transport is PurrTransport && PurrConsensusNetwork.TryBind(manager, out var consensus))
+                return consensus;
             // One the project placed, wherever it is
             // (A component of a scene that is loading is enabled before its OnEnable ran, and isActiveAndEnabled says
             // no until then: the runner starts before every other component)
@@ -795,7 +800,6 @@ namespace PurrNet.Simulation.Unity
             // A transport beside the runner is the match's, whatever else the scene has
             if (runner.TryGetComponent(out GenericTransport beside) && beside.enabled) return Add(runner, beside);
             // PurrNet's own manager runs its transport itself, and the match goes on its connection
-            var manager = NetworkManager.main != null ? NetworkManager.main : UnityEngine.Object.FindAnyObjectByType<NetworkManager>();
             if (manager != null) return new PurrManagerNetwork(manager);
             GenericTransport only = null;
             var count = 0;
@@ -809,7 +813,7 @@ namespace PurrNet.Simulation.Unity
             if (count > 1)
             {
                 Debug.LogWarning($"Purr: the open scenes have {count} PurrNet transports and none is chosen for matches, so they use " +
-                                 "Purr's own network. Add a Match Transport (PurrNet Simulation > Match Transport) and set its Transport field.", only);
+                                 "Purr's own network. Add a Match Transport (PurrNet Cheetah > Match Transport) and set its Transport field.", only);
             }
             return null;
         }

@@ -1,14 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
-    // "Make bodies simulated": a right-click on an object in the Hierarchy (PurrNet Simulation > Make Bodies Simulated,
+    // "Make bodies simulated": a right-click on an object in the Hierarchy (PurrNet Cheetah > Make Bodies Simulated,
     // which Unity lists in its GameObject menu too), and a right-click on a Rigidbody, a Rigidbody2D or a joint of
     // Unity's in the Inspector (Make Simulated (PurrRigidbody)), which makes that object's alone. The match's body
     // is the package's PurrRigidbody (PurrRigidbody2D), and what holds one the package's joint of Unity's name
@@ -21,7 +21,7 @@ namespace PurrNet.Simulation.Editor
     // notes/unity/purr-joints.md.
     public static class PurrBodies
     {
-        const string ObjectMenu = "GameObject/PurrNet Simulation/Make Bodies Simulated";
+        const string ObjectMenu = "GameObject/PurrNet Cheetah/Make Bodies Simulated";
 
         // Unity's kinds that have one of the package's of the name, the bodies first: a joint requires its body
         static readonly string[] Bodies = { "Rigidbody", "Rigidbody2D" };
@@ -36,7 +36,7 @@ namespace PurrNet.Simulation.Editor
         static Type TwinOf(Type unitys)
         {
             if (unitys.Namespace != "UnityEngine") return null;
-            return Type.GetType("PurrNet.Simulation.Purr" + unitys.Name + ", PurrNet.Simulation.Api");
+            return Type.GetType("PurrNet.Cheetah.Purr" + unitys.Name + ", PurrNet.Cheetah.Api");
         }
 
         // The objects selected, and all under them. Under GameObject, so that a right-click in the Hierarchy has it

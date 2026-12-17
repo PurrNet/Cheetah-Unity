@@ -10,7 +10,7 @@ and lists what it left for you with the simulation's own words.
 
 In the Unity editor, choose the scripts and ask for it in either of two places:
 
-- **Project window**: select scripts or folders, then right-click > **PurrNet Simulation > Make Simulated...**
+- **Project window**: select scripts or folders, then right-click > **PurrNet Cheetah > Make Simulated...**
   (also in the **Assets** menu).
 - **Inspector**: a component's ⋮ menu > **Make Simulated...**, for that component's script.
 
@@ -37,7 +37,7 @@ Each step, in the order it runs:
 
 1. **Which classes.** Each `MonoBehaviour` of the scripts you chose, with the classes it derives from and the ones that
    derive from it in your project (a class line is simulated as a whole): `MonoBehaviour` becomes `SimulatedIdentity`
-   and `using PurrNet.Simulation;` is added. A script brought in because of the line is listed with why.
+   and `using PurrNet.Cheetah;` is added. A script brought in because of the line is listed with why.
 2. **Marks and names.** Each of Unity's six lifecycle messages gets the simulation's mark and a non-Unity name so Unity
    doesn't call it on its own (`Update` becomes `[Simulate] void OnTick()`, `Awake` becomes `[On<Events.EarlySpawned>] void OnEarlySpawned()`,
    `OnEnable` becomes `[On<Events.Enabled>] void OnEnabled()`, `Start` becomes `[On<Events.Spawned>] void OnSpawned()`,

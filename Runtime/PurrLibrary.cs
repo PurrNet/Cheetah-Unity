@@ -9,7 +9,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // The embed's functions (purr/embed.h), from the library purr built for
     // this project. In the editor that's Library/Purr/purr_embed, loaded by
@@ -127,7 +127,7 @@ namespace PurrNet.Simulation.Unity
             if (!File.Exists(built))
             {
                 Debug.LogError(Application.isEditor
-                    ? $"Purr: {built} is missing, so the game isn't built. Press Build now in Project Settings > PurrNet Simulation and fix the errors in the Console."
+                    ? $"Purr: {built} is missing, so the game isn't built. Press Build now in Project Settings > PurrNet Cheetah and fix the errors in the Console."
                     : $"Purr: {built} isn't in this player, so the game can't run. {Rebuild}");
                 return null;
             }
@@ -172,7 +172,7 @@ namespace PurrNet.Simulation.Unity
             var handle = NativeLoader.Load(name, out var error);
             if (handle == IntPtr.Zero)
             {
-                Debug.LogError($"Purr: can't load {name}: {error}. Build the player again with the PurrNet Simulation package, for ARM64 or x86-64.");
+                Debug.LogError($"Purr: can't load {name}: {error}. Build the player again with the PurrNet Cheetah package, for ARM64 or x86-64.");
                 return null;
             }
             var library = new PurrLibrary { handle = handle };
@@ -197,7 +197,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         // What puts a missing file of the game's back in a player: said wherever one is missing
-        const string Rebuild = "Build the player again in Unity with the PurrNet Simulation package, and keep its whole data folder (StreamingAssets/Purr holds the game).";
+        const string Rebuild = "Build the player again in Unity with the PurrNet Cheetah package, and keep its whole data folder (StreamingAssets/Purr holds the game).";
 
         // The file in a player's folder that says which purr built what is in it (PurrPlayerBuild writes it from the
         // build's own)
@@ -352,6 +352,38 @@ namespace PurrNet.Simulation.Unity
             return NativeLoader.Find(handle, name);
         }
 
+        // Optional and independent. Query only at socket open so older games
+        // never advertise a wire format they cannot handle.
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern uint PurrWebConsensusSnapshotBytes();
+        [DllImport("__Internal")] static extern int PurrWebConsensusReady();
+        [DllImport("__Internal")] static extern int PurrWebConsensusMargin();
+        internal uint ConsensusSnapshotBytes() => PurrWebConsensusSnapshotBytes();
+        internal bool ConsensusReady() => PurrWebConsensusReady() == 1;
+        internal bool ConsensusMargin() => PurrWebConsensusMargin() == 1;
+#else
+        internal uint ConsensusSnapshotBytes()
+        {
+            if (handle == IntPtr.Zero) return 0;
+            var limit = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_snapshot_bytes");
+            return limit == null ? 0u : limit();
+        }
+
+        internal bool ConsensusReady()
+        {
+            if (handle == IntPtr.Zero) return false;
+            var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_ready");
+            return version != null && version() == 1;
+        }
+
+        internal bool ConsensusMargin()
+        {
+            if (handle == IntPtr.Zero) return false;
+            var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_margin");
+            return version != null && version() == 1;
+        }
+#endif
+
         // purr/embed.h's calls. On the web they go to Purr's own program beside Unity's (Purr.jslib), which copies
         // input in and the packet, schema and status out.
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -462,6 +494,7 @@ namespace PurrNet.Simulation.Unity
             (byte)PurrWebCheckAnswer((uint)id, account, size, message);
 
         [DllImport("__Internal")] static extern IntPtr PurrWebCreate(PurrEmbedDesc* desc);
+        [DllImport("__Internal")] internal static extern int PurrWebLoaded();
         [DllImport("__Internal")] static extern void PurrWebDestroy();
         [DllImport("__Internal")] static extern double PurrWebFrame(float seconds, PurrEmbedInput* input, int size, float width, float height);
         [DllImport("__Internal")] static extern void PurrWebStatus(PurrEmbedStatus* status, int size);

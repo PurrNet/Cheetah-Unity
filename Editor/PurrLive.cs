@@ -12,7 +12,7 @@ using UnityEditor.Compilation;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // Simulated C# changed while a match plays (notes/unity.md, Simulated C# changed while it plays). Unity, set as
     // most have it, compiles a changed script when Play ends; until then the simulation would run the code it was
@@ -56,7 +56,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         const int ConsoleIdentifier = 0x7075726c; // Its C# errors in the Console, apart from the build's
-        const string TaskName = "PurrNet Simulation: C#";
+        const string TaskName = "PurrNet Cheetah: C#";
         const int LimitSeconds = 120;
 
         static readonly Dictionary<string, Lowered> loaded = new Dictionary<string, Lowered>(); // By assembly, as Play found them

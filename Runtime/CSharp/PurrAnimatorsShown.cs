@@ -9,7 +9,7 @@
 using System;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static unsafe partial class PurrIdentities
     {

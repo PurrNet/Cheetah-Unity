@@ -6,12 +6,12 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     /// <summary>How the simulation treats a component.</summary>
     public enum PurrHintWord
@@ -76,7 +76,7 @@ namespace PurrNet.Simulation.Editor
     }
 
     // What the simulation takes of an object, for the editor's hint (PurrObjectHintsGUI draws it; notes/unity.md, "What
-    // the simulation takes of an object"; unity/dev.purrnet.simulation/Documentation~/index.md, the same). Every word of it is the bake's, from two answers
+    // the simulation takes of an object"; unity/dev.purrnet.cheetah/Documentation~/index.md, the same). Every word of it is the bake's, from two answers
     // purr gives:
     //
     // - of a kind of component, by its name: `purr unity --kinds`, asked once for every kind of Unity's components this
@@ -95,8 +95,8 @@ namespace PurrNet.Simulation.Editor
     {
         internal const string KindsFile = "hint-kinds.txt";
         internal const string RecordFile = "objects.json"; // UNITY_OBJECTS_FILE in compiler/cli/unity_assets.h
-        const string Identity = "PurrNet.Simulation.SimulatedIdentity"; // By name: the editor's assembly is built without the game's API
-        const string Local = "PurrNet.Simulation.LocalAttribute";
+        const string Identity = "PurrNet.Cheetah.SimulatedIdentity"; // By name: the editor's assembly is built without the game's API
+        const string Local = "PurrNet.Cheetah.LocalAttribute";
 
         static string Folder => Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr");
 
@@ -438,7 +438,7 @@ namespace PurrNet.Simulation.Editor
         {
             if (c == null) return null;
             var type = c.GetType();
-            return type.Namespace == "PurrNet.Simulation" && Array.IndexOf(PurrTwins, type.Name) >= 0 ? type.Name.Substring(4) : null;
+            return type.Namespace == "PurrNet.Cheetah" && Array.IndexOf(PurrTwins, type.Name) >= 0 ? type.Name.Substring(4) : null;
         }
 
         static bool IsPurrBody(Component c) => TwinKind(c) is string kind && (kind == nameof(Rigidbody) || kind == nameof(Rigidbody2D));

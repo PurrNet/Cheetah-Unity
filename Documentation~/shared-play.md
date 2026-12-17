@@ -18,7 +18,7 @@ other machine asks whether to run the host's edits:
 match's connection.
 
 The question is in the Unity editor. Change your answer in
-**Project Settings → PurrNet Simulation → Take the host's edits**.
+**Project Settings → PurrNet Cheetah → Take the host's edits**.
 
 The edit goes in once every machine has built it. A built game can't take edits, so one in the match holds them back
 too. Only the host's changes are shared: your own go in after you leave. Your project's files are never changed.

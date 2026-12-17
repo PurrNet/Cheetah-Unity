@@ -4,9 +4,9 @@
 #if PURR_UNITY_PHYSICS2D
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
-    [AddComponentMenu("PurrNet Simulation/Purr Hinge Joint 2D")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Hinge Joint 2D")]
     public sealed class PurrHingeJoint2D : PurrAnchoredJoint2D
     {
         private protected override string Settings => "Box2D.RevoluteJoint";

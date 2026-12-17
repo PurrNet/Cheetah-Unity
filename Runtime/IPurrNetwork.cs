@@ -1,4 +1,4 @@
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
 #if UNITY_EDITOR
     // The editors of a match, one to another: the editor sends the host's edits (PurrRemotePlay). Only the transport
@@ -68,6 +68,12 @@ namespace PurrNet.Simulation.Unity
         // for this machine's own match that takes players, "--join <text>" for another's, "" to play alone.
         // Asked on the main thread, each frame while the runner waits and once as the game is made.
         string Start { get; }
+    }
+
+    // Explicit opt-in before the embed starts. A server packet or a room name cannot select it.
+    internal interface IConsensusNetwork : IPurrNetwork, IPurrNetworkStart
+    {
+        void Applied(in PurrEmbedStatus status);
     }
 
     // A network that loads Unity's scenes too: PurrNet's scene module, which numbers each scene for the networked

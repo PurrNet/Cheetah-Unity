@@ -1,9 +1,9 @@
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 // Unity has some of the same names as the simulation's API (like Button and Debug), so this file picks the ones it needs.
-using Session = PurrNet.Simulation.Session;
+using Session = PurrNet.Cheetah.Session;
 
 namespace Arena
 {

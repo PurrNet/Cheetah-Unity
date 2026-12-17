@@ -26,7 +26,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
-namespace PurrNet.Simulation.Hints
+namespace PurrNet.Cheetah.Hints
 {
     // What a schedule's text says of each system's threads, by the system's name
     internal sealed class ScheduleThreads

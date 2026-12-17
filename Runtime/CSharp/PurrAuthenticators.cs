@@ -1,4 +1,4 @@
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // The game's MatchAuthenticator, which `[assembly: Settings(authenticator = typeof(SteamAuth))]` names in one of the
     // game's assemblies: found as it is first asked for, made once for a run of the program, and asked on Unity's main

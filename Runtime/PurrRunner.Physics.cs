@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // The match's body of an entity, as plain C# reads it through the object's PurrRigidbody (PurrRunner.BodyOf)
     internal struct PurrBody
@@ -251,8 +251,8 @@ namespace PurrNet.Simulation.Unity
         bool physicsSyncSet, physicsSyncBefore;
 
         // The package's body and character controller, found by name: they are the API's (Runtime/Api), which this assembly doesn't reference
-        static readonly Type PurrBodyClass = Type.GetType("PurrNet.Simulation.PurrRigidbody, PurrNet.Simulation.Api");
-        static readonly Type PurrControllerClass = Type.GetType("PurrNet.Simulation.PurrCharacterController, PurrNet.Simulation.Api");
+        static readonly Type PurrBodyClass = Type.GetType("PurrNet.Cheetah.PurrRigidbody, PurrNet.Cheetah.Api");
+        static readonly Type PurrControllerClass = Type.GetType("PurrNet.Cheetah.PurrCharacterController, PurrNet.Cheetah.Api");
 
         void PhysicsStart()
         {
@@ -381,7 +381,7 @@ namespace PurrNet.Simulation.Unity
         {
             for (var t = type; t != null && t != typeof(MonoBehaviour); t = t.BaseType)
             {
-                if (t.FullName == "PurrNet.Simulation.SimulatedIdentity") return null;
+                if (t.FullName == "PurrNet.Cheetah.SimulatedIdentity") return null;
             }
             for (var t = type; t != null && t != typeof(MonoBehaviour); t = t.BaseType)
             {
@@ -402,7 +402,7 @@ namespace PurrNet.Simulation.Unity
             {
                 for (var t = script != null ? script.GetType().BaseType : null; found == null && t != null; t = t.BaseType)
                 {
-                    if (t.FullName == "PurrNet.Simulation.SimulatedIdentity") found = script.GetType().Name;
+                    if (t.FullName == "PurrNet.Cheetah.SimulatedIdentity") found = script.GetType().Name;
                 }
             }
             touchBeside.Clear();

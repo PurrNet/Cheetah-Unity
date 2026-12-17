@@ -1,14 +1,14 @@
 using System;
 using System.IO;
 using System.Text;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // Play stopped and entered again goes on with the match where it was stopped, where a developer asked for that
-    // (Project Settings > PurrNet Simulation > Resume the match in the next Play; off unless turned on) and the game
+    // (Project Settings > PurrNet Cheetah > Resume the match in the next Play; off unless turned on) and the game
     // allows it.
     //
     // As Play ends, the match is saved as Library/Purr/resume/play.checkpoint (the world of the server this machine
@@ -31,11 +31,11 @@ namespace PurrNet.Simulation.Editor
     public static class PurrResume
     {
         const string Name = "play";
-        const string ScenesKey = "PurrNet.Simulation.Resume.Scenes"; // The scenes open as this Play started
-        const string AskedKey = "PurrNet.Simulation.Resume.Asked";   // This Play's first game was asked to go on
-        const string ResumedKey = "PurrNet.Simulation.Resume.Resumed";
-        const string SaidKey = "PurrNet.Simulation.Resume.Said";
-        const string SavedKey = "PurrNet.Simulation.Resume.Saved";
+        const string ScenesKey = "PurrNet.Cheetah.Resume.Scenes"; // The scenes open as this Play started
+        const string AskedKey = "PurrNet.Cheetah.Resume.Asked";   // This Play's first game was asked to go on
+        const string ResumedKey = "PurrNet.Cheetah.Resume.Resumed";
+        const string SaidKey = "PurrNet.Cheetah.Resume.Said";
+        const string SavedKey = "PurrNet.Cheetah.Resume.Saved";
 
         /// <summary>The folder of the saved match: Library/Purr/resume.</summary>
         public static string Folder => Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "resume");
@@ -117,7 +117,7 @@ namespace PurrNet.Simulation.Editor
             }
             Forget();
             said = "purr: the next Play starts from the beginning, because the match wasn't saved: " + why +
-                   " (Project Settings > PurrNet Simulation > Resume the match in the next Play)";
+                   " (Project Settings > PurrNet Cheetah > Resume the match in the next Play)";
             SessionState.SetString(SavedKey, said); // Kept (LastSavedSaid), and not said in the Console: nothing to fix
         }
 
@@ -145,7 +145,7 @@ namespace PurrNet.Simulation.Editor
                     var from = loaded.StartsWith("Loaded " + Name + ", ", StringComparison.Ordinal) ? loaded.Substring(Name.Length + 9) : loaded;
                     var said = "purr: resumed the last match " + from +
                                ". To start from the beginning, press Discard saved match before Play, or turn off Resume the match in the next Play, " +
-                               "both in Project Settings > PurrNet Simulation";
+                               "both in Project Settings > PurrNet Cheetah";
                     SessionState.SetBool(ResumedKey, true);
                     SessionState.SetString(SaidKey, said);
                     PurrBuild.Notify("Resumed the last match");

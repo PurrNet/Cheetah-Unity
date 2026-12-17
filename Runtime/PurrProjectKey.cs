@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // Resolves the PurrNet project public key for rooms on PurrLay (purr/embed.h's project_key, notes/purrlay.md)
     // when standalone PurrRunner runs without an IPurrNetwork.
@@ -81,7 +81,7 @@ namespace PurrNet.Simulation.Unity
                     var name = assemblies[i].GetName().Name;
                     if (string.IsNullOrEmpty(name)) continue;
                     // Only inspect PurrNet / PurrServices assemblies, never our own simulation assemblies
-                    if (name.StartsWith("PurrNet.Simulation", StringComparison.Ordinal)) continue;
+                    if (name.StartsWith("PurrNet.Cheetah", StringComparison.Ordinal)) continue;
                     if (!name.StartsWith("PurrNet", StringComparison.OrdinalIgnoreCase)
                         && !name.StartsWith("PurrServices", StringComparison.OrdinalIgnoreCase)) continue;
                     Type[] types;

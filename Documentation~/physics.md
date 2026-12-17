@@ -17,7 +17,7 @@ game](physics2d.md).
 
 ## The match's body: `PurrRigidbody`
 
-Add Component > PurrNet Simulation > Purr Rigidbody, beside Unity's colliders. It has the fields of Unity's
+Add Component > PurrNet Cheetah > Purr Rigidbody, beside Unity's colliders. It has the fields of Unity's
 `Rigidbody` in the Inspector (Mass, Linear and Angular Damping, Automatic Center Of Mass, Use Gravity, Is Kinematic,
 Collision Detection, Constraints) and its members in code. The object has no body in Unity's own physics: nothing of
 Unity's moves it, and the simulation's physics does, as on this whole page. To teleport or move an object that has a
@@ -27,7 +27,7 @@ under [Your object's `PurrRigidbody` in simulated code](#your-objects-purrrigidb
 
 **Objects made with Unity's own** are made the package's by a right-click:
 
-- **On the object in the Hierarchy, PurrNet Simulation > Make Bodies Simulated** (Unity's GameObject menu has it
+- **On the object in the Hierarchy, PurrNet Cheetah > Make Bodies Simulated** (Unity's GameObject menu has it
   too): the objects selected and everything under them.
 - **On the `Rigidbody` or the joint itself in the Inspector, Make Simulated (PurrRigidbody)**: that object alone.
 
@@ -52,7 +52,7 @@ aren't read. The build says nothing of one, but where it surely isn't meant:
 | A `Rigidbody` that isn't **Is Kinematic** on an object the match places (one with a `PurrEntity` or a simulated class) | A warning: Unity's physics and the match both move it. Make it a `PurrRigidbody` (the right-click above), or to keep the `Rigidbody` for what only shows, make it Is Kinematic |
 | A simulated class whose code reaches its body, on an object whose body, or one above it, is Unity's own | An error, naming the object and the right-click above |
 
-`UnityOnlyPhysics` (Add Component > PurrNet Simulation > Unity Only Physics) keeps an object's colliders, and those
+`UnityOnlyPhysics` (Add Component > PurrNet Cheetah > Unity Only Physics) keeps an object's colliders, and those
 under it, Unity's own where it has no such body: a collider that only Unity should have (a plane a mouse's ray
 clicks).
 
@@ -96,7 +96,7 @@ that had one.
 ## Joints
 
 The package's `PurrFixedJoint`, `PurrHingeJoint`, `PurrSpringJoint`, `PurrCharacterJoint` and `PurrConfigurableJoint`
-(Add Component > PurrNet Simulation > Purr Hinge Joint and the others; adding one adds a `PurrRigidbody`) have the
+(Add Component > PurrNet Cheetah > Purr Hinge Joint and the others; adding one adds a `PurrRigidbody`) have the
 fields of Unity's joints of their names in the Inspector. One on an object with a `PurrRigidbody` joins that body to
 its **Connected Body** (another object's `PurrRigidbody`), or to the world where it has none, by the simulation's
 joint that does what Unity's does. Its anchors are where Unity has them as the game starts (with **Auto Configure

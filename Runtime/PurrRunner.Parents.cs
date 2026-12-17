@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // A scene's own object, or a part of a prefab, that the match puts under another parent (simulated code's
     // `transform.SetParent`): its GameObject goes under that parent's in Unity too, so Unity's hierarchy, what is asked

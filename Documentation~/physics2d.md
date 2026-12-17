@@ -14,7 +14,7 @@ differently from Unity's own 2D physics. It grows as more of Unity's 2D physics 
 
 ## The match's body: `PurrRigidbody2D`
 
-Add Component > PurrNet Simulation > Purr Rigidbody 2D, beside Unity's 2D colliders. It has the fields of Unity's
+Add Component > PurrNet Cheetah > Purr Rigidbody 2D, beside Unity's 2D colliders. It has the fields of Unity's
 `Rigidbody2D` in the Inspector and its members in code, and the object has no body in Unity's own 2D physics:
 nothing of Unity's moves it, and the simulation's physics does, as on this whole page. The package's joints are named
 the same way, Purr before Unity's name, each with the fields of Unity's: `PurrHingeJoint2D`, `PurrFixedJoint2D`,
@@ -22,7 +22,7 @@ the same way, Purr before Unity's name, each with the fields of Unity's: `PurrHi
 below).
 
 **Objects made with Unity's own** are made the package's by a right-click: on the object in the Hierarchy, PurrNet
-Simulation > Make Bodies Simulated (the objects selected and everything under them), or on the `Rigidbody2D` or the
+Cheetah > Make Bodies Simulated (the objects selected and everything under them), or on the `Rigidbody2D` or the
 joint itself in the Inspector, Make Simulated (PurrRigidbody2D), (PurrHingeJoint2D) and so on (that object alone). Each `Rigidbody2D` and 2D joint
 of Unity's becomes the package's of its name with its values, and so does what a joint holds them to; Undo brings
 them back. What it leaves, and the editor script's form, are [the 3D
@@ -369,7 +369,7 @@ Its other settings stay the Inspector's.
 
 ## Joints
 
-Each of the package's 2D joints (Add Component > PurrNet Simulation > Purr Hinge Joint 2D and the others; adding one
+Each of the package's 2D joints (Add Component > PurrNet Cheetah > Purr Hinge Joint 2D and the others; adding one
 adds a `PurrRigidbody2D`) joins its object's body to its **Connected Rigid Body**, another object's `PurrRigidbody2D`,
 or, with none, to
 the world at its **Connected Anchor**, as Unity's 2D physics does: the same Box2D joints, between the same two bodies,

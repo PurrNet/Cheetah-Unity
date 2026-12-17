@@ -4,15 +4,16 @@ using System.Diagnostics;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
-    // Where the `purr` command is on this machine (Project Settings > PurrNet Simulation), kept in
-    // UserSettings/PurrSimulation.asset: a machine's own, which doesn't go in source control. The command is the one
+    // Where the `purr` command is on this machine (Project Settings > PurrNet Cheetah), kept in
+    // UserSettings/PurrCheetah.asset: a machine's own, which doesn't go in source control. The command is the one
     // named by the environment (PURR_COMMAND, which a test run or a build server sets), or the one named here, or
     // the one the package was released with and fetches itself (PurrToolchain), or, where the package names none
     // (a checkout of the repository), the `purr` on PATH.
-    [FilePath("UserSettings/PurrSimulation.asset", FilePathAttribute.Location.ProjectFolder)]
+    [FilePath("UserSettings/PurrCheetah.asset", FilePathAttribute.Location.ProjectFolder)]
     public sealed class PurrSettings : ScriptableSingleton<PurrSettings>
     {
         // The environment variable that names the command, before the setting: a run that sets it means that purr
@@ -70,7 +71,7 @@ namespace PurrNet.Simulation.Editor
         [InitializeOnLoadMethod]
         static void HookDesync()
         {
-            PurrNet.Simulation.Unity.PurrRunner.FindDesyncCheck = () => instance.desyncCheck;
+            PurrNet.Cheetah.Unity.PurrRunner.FindDesyncCheck = () => instance.desyncCheck;
         }
 
         public void Save()
@@ -94,17 +95,17 @@ namespace PurrNet.Simulation.Editor
             {
                 where = $"the environment variable {envVar}";
                 if (File.Exists(named)) return Fits(Path.GetFullPath(named), ref where, $"unset {envVar}");
-                where = $"The environment variable {envVar} points to {named}, which isn't a file. Set it to the purr command's path, or unset it to use Project Settings > PurrNet Simulation.";
+                where = $"The environment variable {envVar} points to {named}, which isn't a file. Set it to the purr command's path, or unset it to use Project Settings > PurrNet Cheetah.";
                 return null;
             }
             named = instance.command;
             if (!string.IsNullOrEmpty(named))
             {
-                where = "Project Settings > PurrNet Simulation";
+                where = "Project Settings > PurrNet Cheetah";
                 // A path from the project's folder is the project's own purr (a tools folder beside Assets)
                 var path = Path.IsPathRooted(named) ? named : Path.Combine(ProjectFolder, named);
                 if (File.Exists(path)) return Fits(Path.GetFullPath(path), ref where, "clear the setting");
-                where = $"The purr command in Project Settings > PurrNet Simulation, {named}, isn't a file. Set the right path, or clear it to use the package's own.";
+                where = $"The purr command in Project Settings > PurrNet Cheetah, {named}, isn't a file. Set the right path, or clear it to use the package's own.";
                 return null;
             }
             // The purr this package was released with, fetched by the package: before any purr that happens to be on
@@ -131,7 +132,7 @@ namespace PurrNet.Simulation.Editor
                 where = "PATH";
                 return path;
             }
-            where = $"The purr command wasn't found. Set its path in Project Settings > PurrNet Simulation or in the environment variable {CommandVariable}, or add purr to PATH.";
+            where = $"The purr command wasn't found. Set its path in Project Settings > PurrNet Cheetah or in the environment variable {CommandVariable}, or add purr to PATH.";
             return null;
         }
 
@@ -168,7 +169,7 @@ namespace PurrNet.Simulation.Editor
                 return null;
             }
             if (versions.TryGetValue(stamp, out var known)) return known;
-            const string key = "PurrNet.Simulation.PurrVersion.";
+            const string key = "PurrNet.Cheetah.PurrVersion.";
             // Through a script reload. "none" is a purr that was asked and didn't say; nothing kept reads as ""
             var kept = SessionState.GetString(key + stamp, "");
             if (kept.Length > 0) return versions[stamp] = kept == "none" ? null : kept;
@@ -185,6 +186,7 @@ namespace PurrNet.Simulation.Editor
                     RedirectStandardError = true,
                 };
                 start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1";
+                start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
                 using (var process = Process.Start(start))
                 {
                     process.ErrorDataReceived += (_, e) => { };
@@ -205,9 +207,9 @@ namespace PurrNet.Simulation.Editor
         }
     }
 
-    // Project-wide simulation settings kept in ProjectSettings/PurrSimulationProject.asset (checked into source
-    // control). Not written to disk unless changed and saved in Project Settings > PurrNet Simulation.
-    [FilePath("ProjectSettings/PurrSimulationProject.asset", FilePathAttribute.Location.ProjectFolder)]
+    // Project-wide simulation settings kept in ProjectSettings/PurrCheetahProject.asset (checked into source
+    // control). Not written to disk unless changed and saved in Project Settings > PurrNet Cheetah.
+    [FilePath("ProjectSettings/PurrCheetahProject.asset", FilePathAttribute.Location.ProjectFolder)]
     public sealed class PurrProjectSettings : ScriptableSingleton<PurrProjectSettings>
     {
         [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use PurrServices' linked key, or the shared test relay.")]
@@ -221,13 +223,13 @@ namespace PurrNet.Simulation.Editor
         [InitializeOnLoadMethod]
         static void Hook()
         {
-            PurrNet.Simulation.Unity.PurrRunner.FindProjectKey = () => instance.projectKey;
+            PurrNet.Cheetah.Unity.PurrRunner.FindProjectKey = () => instance.projectKey;
         }
     }
 
     sealed class PurrSettingsProvider : SettingsProvider
     {
-        PurrSettingsProvider() : base("Project/PurrNet Simulation", SettingsScope.Project)
+        PurrSettingsProvider() : base("Project/PurrNet Cheetah", SettingsScope.Project)
         {
         }
 
@@ -274,7 +276,7 @@ namespace PurrNet.Simulation.Editor
             if (EditorGUI.EndChangeCheck())
             {
                 settings.Save();
-                PurrNet.Simulation.Unity.PurrRunner.Current?.SetDesyncCheck(settings.desyncCheck);
+                PurrNet.Cheetah.Unity.PurrRunner.Current?.SetDesyncCheck(settings.desyncCheck);
             }
             var project = PurrProjectSettings.instance;
             EditorGUI.BeginChangeCheck();
@@ -285,7 +287,7 @@ namespace PurrNet.Simulation.Editor
             }
             if (string.IsNullOrWhiteSpace(project.projectKey))
             {
-                var linked = PurrNet.Simulation.Unity.PurrProjectKey.FromPurrServices(false);
+                var linked = PurrNet.Cheetah.Unity.PurrProjectKey.FromPurrServices(false);
                 if (!string.IsNullOrEmpty(linked))
                 {
                     EditorGUILayout.HelpBox("PurrLay matches use the project key linked in PurrServices.", MessageType.Info);

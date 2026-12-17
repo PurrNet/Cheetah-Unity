@@ -5,12 +5,13 @@ using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The builds of one match with others in it. The match takes builds from Watch and no longer from the project's own
     // build folder (PurrRunner.ReloadFrom), and only a build every machine has is put there. The host builds as ever.
@@ -18,7 +19,7 @@ namespace PurrNet.Simulation.Editor
     internal sealed class PurrPlayBuild : IDisposable
     {
         internal const int Limit = 8 * 1024 * 1024;
-        const string Began = "PurrNet.Simulation.PlayBegan", Lowered = "Library/Purr/csharp";
+        const string Began = "PurrNet.Cheetah.PlayBegan", Lowered = "Library/Purr/csharp";
         static string Local => PurrLibrary.BuildFolder;
         readonly string root = Path.Combine(Local, "play-" + Guid.NewGuid().ToString("N"));
         internal string Watch => Path.Combine(root, "watch");
@@ -99,6 +100,19 @@ namespace PurrNet.Simulation.Editor
             throw new InvalidDataException("the build has no simulation identity. Rebuild it with the same purr in both editors");
         }
 
+        // A source file's bytes. An IDE saving it, or a virus scanner, has it to itself for a moment: waited for
+        static byte[] Read(string path)
+        {
+            for (var wait = Stopwatch.StartNew(); ;)
+            {
+                try { return File.ReadAllBytes(path); }
+                catch (IOException e) when (!(e is FileNotFoundException) && !(e is DirectoryNotFoundException) && wait.ElapsedMilliseconds < 2000)
+                {
+                    Thread.Sleep(20);
+                }
+            }
+        }
+
         internal PurrPlayBuild(bool host, PurrSchema running = null)
         {
             layout = running?.hash ?? Layout(Local);
@@ -119,7 +133,7 @@ namespace PurrNet.Simulation.Editor
                 {
                     var sources = new Dictionary<string, Source>();
                     foreach (var name in names)
-                        sources[name] = new Source { written = File.GetLastWriteTimeUtc(name), bytes = File.ReadAllBytes(name) };
+                        sources[name] = new Source { written = File.GetLastWriteTimeUtc(name), bytes = Read(name) };
                     return sources;
                 });
             }
@@ -155,7 +169,7 @@ namespace PurrNet.Simulation.Editor
                     if (File.GetLastWriteTimeUtc(path).Ticks >= began) touched.Add(path);
                     if (!touched.Contains(path)) continue;
                     if (!File.Exists(path)) throw new InvalidDataException($"{path} was removed. Files can't be removed while others are in the match");
-                    var bytes = File.ReadAllBytes(path);
+                    var bytes = Read(path);
                     total += bytes.Length;
                     if (total > Limit) throw new InvalidDataException("the files changed since Play began are over 8 MB. Start Play again");
                     var name = Encoding.UTF8.GetBytes(path);
@@ -203,7 +217,7 @@ namespace PurrNet.Simulation.Editor
             var info = new ProcessStartInfo
             {
                 FileName = purr,
-                Arguments = "unity Assets -o \"" + Staging + "\" --assets Assets --once",
+                Arguments = "unity Assets -o \"" + Staging + "\" --assets Assets --once --dev",
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,

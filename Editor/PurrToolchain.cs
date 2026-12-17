@@ -9,7 +9,7 @@ using System.Threading;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The package's own purr. A released package names, for each system an editor runs on, the archive of the purr
     // that was released with it (Release~/purr.json: its name, size and SHA-256), and fetches it the first time it
@@ -62,7 +62,7 @@ namespace PurrNet.Simulation.Editor
 
         enum Phase { Idle, Fetching, Ready, Failed }
 
-        const string TaskName = "PurrNet Simulation: fetching purr";
+        const string TaskName = "PurrNet Cheetah: fetching purr";
         const int Megabyte = 1024 * 1024;
 
         // What is fetched, read on the main thread and only read by the fetch's
@@ -195,7 +195,7 @@ namespace PurrNet.Simulation.Editor
             var bar = !Application.isBatchMode;
             while (Fetching)
             {
-                if (bar && EditorUtility.DisplayCancelableProgressBar("PurrNet Simulation", $"Downloading purr {version}: {Progressed()}", Fraction()))
+                if (bar && EditorUtility.DisplayCancelableProgressBar("PurrNet Cheetah", $"Downloading purr {version}: {Progressed()}", Fraction()))
                 {
                     stoppedWaiting = true;
                     break;
@@ -224,7 +224,7 @@ namespace PurrNet.Simulation.Editor
                 Interlocked.Exchange(ref got, 0);
                 Interlocked.Exchange(ref total, archive.bytes);
                 phase = (int)Phase.Fetching;
-                thread = new Thread(Run) { IsBackground = true, Name = "PurrNet Simulation: fetching purr" };
+                thread = new Thread(Run) { IsBackground = true, Name = "PurrNet Cheetah: fetching purr" };
                 thread.Start();
             }
             // Nothing is said in the Console: Background Tasks has its line (Pump), and Play's wait its bar
@@ -322,7 +322,7 @@ namespace PurrNet.Simulation.Editor
                 }
                 catch (ArgumentException e)
                 {
-                    missing = $"The package's Release~/purr.json can't be read ({e.Message}). Reinstall the package, or set a purr in Project Settings > PurrNet Simulation.";
+                    missing = $"The package's Release~/purr.json can't be read ({e.Message}). Reinstall the package, or set a purr in Project Settings > PurrNet Cheetah.";
                     return;
                 }
             }
@@ -341,13 +341,13 @@ namespace PurrNet.Simulation.Editor
             }
             if (archive == null)
             {
-                missing = $"purr {version} isn't available for this system ({host}). Build purr from its repository and set it in Project Settings > PurrNet Simulation, or in the environment variable {PurrSettings.CommandVariable}.";
+                missing = $"purr {version} isn't available for this system ({host}). Build purr from its repository and set it in Project Settings > PurrNet Cheetah, or in the environment variable {PurrSettings.CommandVariable}.";
                 return;
             }
             var hash = (archive.sha256 ?? "").Trim().ToLowerInvariant();
             if (hash.Length != 64 || archive.bytes <= 0 || string.IsNullOrEmpty(archive.name) || archive.name.IndexOfAny(new[] { '/', '\\' }) >= 0)
             {
-                missing = $"The package's Release~/purr.json has an incomplete entry for {host}. Reinstall the package, or set a purr in Project Settings > PurrNet Simulation.";
+                missing = $"The package's Release~/purr.json has an incomplete entry for {host}. Reinstall the package, or set a purr in Project Settings > PurrNet Cheetah.";
                 archive = null;
                 return;
             }
@@ -362,7 +362,7 @@ namespace PurrNet.Simulation.Editor
             {
                 var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 if (string.IsNullOrEmpty(local)) local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
-                root = Path.Combine(local, "PurrNet", "Simulation", "purr");
+                root = Path.Combine(local, "PurrNet", "Cheetah", "purr");
             }
             root = Path.GetFullPath(root);
             folder = Path.Combine(root, $"{version}-{hash.Substring(0, 12)}");
@@ -393,7 +393,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         // What to do where the fetch can't be made to work: said after every failure
-        static string Otherwise => $"Press Play or Build now to try again, unpack {url} into {folder} yourself, or set another purr in Project Settings > PurrNet Simulation.";
+        static string Otherwise => $"Press Play or Build now to try again, unpack {url} into {folder} yourself, or set another purr in Project Settings > PurrNet Cheetah.";
 
         // The fetch, on its own thread: nothing of Unity's is touched here
         static void Run()
@@ -578,7 +578,7 @@ namespace PurrNet.Simulation.Editor
                 }
                 var request = (HttpWebRequest)WebRequest.Create(at);
                 request.AllowAutoRedirect = false;
-                request.UserAgent = "PurrNet-Simulation";
+                request.UserAgent = "PurrNet-Cheetah";
                 request.Timeout = TimeoutMs;
                 request.ReadWriteTimeout = TimeoutMs;
                 request.AutomaticDecompression = DecompressionMethods.None;

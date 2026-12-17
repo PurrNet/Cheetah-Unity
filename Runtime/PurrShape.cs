@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // What the Scene view draws of a Purr component, and edits with handles, from its package's unity.json ("shape"):
     // a box, sphere or capsule, or in the XY plane a rect or circle. Its fields by name: the size (a box's or rect's

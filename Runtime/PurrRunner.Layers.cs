@@ -1,4 +1,4 @@
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // An object's layer as the match has it (notes/csharp/layers.md). Where the game's simulated C# reads or sets
     // `gameObject.layer`, the schema has UnityEngine.Layer, which an entity has where its object isn't on Default or

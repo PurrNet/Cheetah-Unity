@@ -6,7 +6,7 @@ using PurrNet.Transports;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     /// <summary>
     /// Tells clients the PurrNet ids of the identities on an entity's GameObject. Sent by the package only.
@@ -453,6 +453,7 @@ namespace PurrNet.Simulation.Unity
 
         void ClientState(ConnectionState state)
         {
+            stopsItself = state == ConnectionState.Disconnecting || (stopsItself && state == ConnectionState.Disconnected);
             if (state == ConnectionState.Connected) return;
             Forget(false);
             mapped.Clear();

@@ -3,7 +3,7 @@
 Standard `UnityEngine.Random` calls inside `[Simulate]`, `[On<T>]`, and `[Command]` methods are lowered automatically to the match's deterministic PRNG: every machine rolls the exact same sequence, and rollback replays the exact same values.
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public class CoinSpawner : SimulatedIdentity
@@ -27,16 +27,16 @@ public class CoinSpawner : SimulatedIdentity
 
 - `Random.Range(float min, float max)` and `Random.Range(int min, int max)`
 - `Random.value` (`[0, 1]`), `Random.insideUnitCircle`, `Random.insideUnitSphere`, `Random.onUnitSphere`, `Random.rotation`, `Random.rotationUniform`
-- There is no name collision with `PurrNet.Simulation`. Use `UnityEngine.Random` directly.
+- There is no name collision with `PurrNet.Cheetah`. Use `UnityEngine.Random` directly.
 
-## Independent per-entity stream (`PurrNet.Simulation.Builtins.Random`)
+## Independent per-entity stream (`PurrNet.Cheetah.Builtins.Random`)
 
-When you want an independent deterministic generator stored as a field (for example, procedural loot or AI that shouldn't shift when other entities roll), use `PurrNet.Simulation.Builtins.Random`:
+When you want an independent deterministic generator stored as a field (for example, procedural loot or AI that shouldn't shift when other entities roll), use `PurrNet.Cheetah.Builtins.Random`:
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
-using SimRandom = PurrNet.Simulation.Builtins.Random;
+using SimRandom = PurrNet.Cheetah.Builtins.Random;
 
 public class LootChest : SimulatedIdentity
 {

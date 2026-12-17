@@ -7,9 +7,9 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // One thing purr said of a build that needs fixing: where a double click on its Console entry goes (the project's
     // path of a file, or null for none, and its line and column there, 0 for the whole file), and what it's about.
@@ -37,24 +37,24 @@ namespace PurrNet.Simulation.Editor
     public static class PurrBuild
     {
         // Kept through a script reload, in SessionState: what the last build was of, how it went, and what's owed
-        const string BuiltKey = "PurrNet.Simulation.Built";       // The stamp of what the last build was of
-        const string ChangedKey = "PurrNet.Simulation.Changed";   // A file of the game changed since a build started
-        const string ErrorsKey = "PurrNet.Simulation.Errors";     // The last build's errors, each as purr said it
-        const string RefreshKey = "PurrNet.Simulation.Refresh";   // purr wrote C# of the game Unity hasn't imported
-        const string PlayKey = "PurrNet.Simulation.Play";         // Play waits for that C# to compile
-        const string StateKey = "PurrNet.Simulation.BuildState";  // How the last build went, in a line
-        const string HeldKey = "PurrNet.Simulation.ScriptsHeld";  // Unity's script reload is held, by this, until Play ends
-        const string SaidKey = "PurrNet.Simulation.Said";         // What a clear of the Console takes of the last build's: its warnings, as purr said them
-        const string ClearedKey = "PurrNet.Simulation.SaidCleared"; // Unity cleared the Console of them as a compile began
-        const string RunningPidKey = "PurrNet.Simulation.RunningPid";
-        const string RunningLogKey = "PurrNet.Simulation.RunningLog";
-        const string RunningStampKey = "PurrNet.Simulation.RunningStamp";
-        const string RunningGeneratedKey = "PurrNet.Simulation.RunningGenerated";
-        const string RunningWantedKey = "PurrNet.Simulation.RunningWanted";
-        const string RunningStartedKey = "PurrNet.Simulation.RunningStarted";
-        const string AssetsDirtyKey = "PurrNet.Simulation.AssetsDirty";
+        const string BuiltKey = "PurrNet.Cheetah.Built";       // The stamp of what the last build was of
+        const string ChangedKey = "PurrNet.Cheetah.Changed";   // A file of the game changed since a build started
+        const string ErrorsKey = "PurrNet.Cheetah.Errors";     // The last build's errors, each as purr said it
+        const string RefreshKey = "PurrNet.Cheetah.Refresh";   // purr wrote C# of the game Unity hasn't imported
+        const string PlayKey = "PurrNet.Cheetah.Play";         // Play waits for that C# to compile
+        const string StateKey = "PurrNet.Cheetah.BuildState";  // How the last build went, in a line
+        const string HeldKey = "PurrNet.Cheetah.ScriptsHeld";  // Unity's script reload is held, by this, until Play ends
+        const string SaidKey = "PurrNet.Cheetah.Said";         // What a clear of the Console takes of the last build's: its warnings, as purr said them
+        const string ClearedKey = "PurrNet.Cheetah.SaidCleared"; // Unity cleared the Console of them as a compile began
+        const string RunningPidKey = "PurrNet.Cheetah.RunningPid";
+        const string RunningLogKey = "PurrNet.Cheetah.RunningLog";
+        const string RunningStampKey = "PurrNet.Cheetah.RunningStamp";
+        const string RunningGeneratedKey = "PurrNet.Cheetah.RunningGenerated";
+        const string RunningWantedKey = "PurrNet.Cheetah.RunningWanted";
+        const string RunningStartedKey = "PurrNet.Cheetah.RunningStarted";
+        const string AssetsDirtyKey = "PurrNet.Cheetah.AssetsDirty";
         const char Separator = '\u001e';
-        const string TaskName = "PurrNet Simulation";
+        const string TaskName = "PurrNet Cheetah";
 
         // A build that takes longer is ended and said to have failed: purr's first build of a project compiles the
         // engine's C, which is the long one
@@ -234,7 +234,7 @@ namespace PurrNet.Simulation.Editor
         }
 
         /// <summary>
-        /// Builds the game in batch mode (-executeMethod PurrNet.Simulation.Editor.PurrBuild.Batch). Exits with code 1
+        /// Builds the game in batch mode (-executeMethod PurrNet.Cheetah.Editor.PurrBuild.Batch). Exits with code 1
         /// if it has errors.
         /// </summary>
         public static void Batch()
@@ -450,7 +450,7 @@ namespace PurrNet.Simulation.Editor
             }
         }
 
-        // Unity imports the C# purr wrote of the game (Packages/dev.purrnet.simulation.generated), and compiles it
+        // Unity imports the C# purr wrote of the game (Packages/dev.purrnet.cheetah.generated), and compiles it
         static void TakeGenerated()
         {
             if (!SessionState.GetBool(RefreshKey, false)) return;
@@ -459,7 +459,7 @@ namespace PurrNet.Simulation.Editor
             // compile of the folder purr wrote again ends only once the packages are resolved, while the scripts' load
             // is held (GeneratedTests), so the package's editor knows the folder compiles again
             if (EditorUtility.scriptCompilationFailed
-                || UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/dev.purrnet.simulation.generated/package.json") == null)
+                || UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/dev.purrnet.cheetah.generated/package.json") == null)
                 UnityEditor.PackageManager.Client.Resolve();
             AssetDatabase.Refresh();
         }
@@ -605,7 +605,7 @@ namespace PurrNet.Simulation.Editor
                 var info = new FileInfo(listed);
                 text.Append(listed).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
             }
-            var folder = Path.Combine(PurrSettings.ProjectFolder, "Packages", "dev.purrnet.simulation.generated");
+            var folder = Path.Combine(PurrSettings.ProjectFolder, "Packages", "dev.purrnet.cheetah.generated");
             if (!Directory.Exists(folder)) return text.ToString();
             var files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories);
             Array.Sort(files, StringComparer.Ordinal);
@@ -721,12 +721,14 @@ namespace PurrNet.Simulation.Editor
                 // From the project's folder, so what purr says names the project's files as Unity does (Assets/...).
                 // A batch run (a build server's, a test's) holds the project to the files of the Inspector's listeners
                 // it has, where the editor writes them again (--batch, notes/unity.md, The Inspector's listeners).
-                Arguments = "unity Assets -o Library/Purr --assets Assets --once --bindings-deps " + Dependencies + (Application.isBatchMode && !AsEditor ? " --batch" : ""),
+                // The editor always plays a development build, which has what is [Dev] (--dev, notes/csharp/dev.md).
+                Arguments = "unity Assets -o Library/Purr --assets Assets --once --dev --bindings-deps " + Dependencies + (Application.isBatchMode && !AsEditor ? " --batch" : ""),
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
             start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1"; // The project's purr is the one it names
+            start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
             start.EnvironmentVariables["PURR_BUILD_LOG"] = logPath;
             try
             {
@@ -866,7 +868,7 @@ namespace PurrNet.Simulation.Editor
             var scripts = ScriptsWhilePlaying;
             var then = scripts == 1 || ScriptsHeld && scripts != 2 ? "That happens when Play ends."
                 : scripts == 2 ? $"Unity will stop playing first. To keep playing, set {preference} to Recompile After Finished Playing."
-                : "That ends the match. To keep playing, turn on Hold script reloads while playing in Project Settings > PurrNet Simulation.";
+                : "That ends the match. To keep playing, turn on Hold script reloads while playing in Project Settings > PurrNet Cheetah.";
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
                 $"purr: the game's types changed. The match runs the new build, but new and changed fields don't show in Unity until its scripts reload. {then}");
         }
@@ -1282,7 +1284,7 @@ namespace PurrNet.Simulation.Editor
             var type = AssetDatabase.GetMainAssetTypeAtPath(path);
             if (type == null || !typeof(ScriptableObject).IsAssignableFrom(type)) return false;
             var from = type.Assembly.GetName().Name;
-            return !from.StartsWith("Unity", StringComparison.Ordinal) && !from.StartsWith("PurrNet.Simulation", StringComparison.Ordinal);
+            return !from.StartsWith("Unity", StringComparison.Ordinal) && !from.StartsWith("PurrNet.Cheetah", StringComparison.Ordinal);
         }
 
         static bool InPackage(string path)

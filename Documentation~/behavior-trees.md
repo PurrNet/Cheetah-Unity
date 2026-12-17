@@ -7,7 +7,7 @@ Deterministic AI behavior trees compile down to `packages/behaviortrees`, with e
 Declare a `static readonly BehaviorTree<T>` field on a `SimulatedIdentity` class and call `Tree.Run(this)` inside a `[Simulate]` method. `purr unity` links `packages/behaviortrees` and attaches `BehaviorTrees.Agent` to the entity automatically.
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 
 public class SentinelGuard : SimulatedIdentity
 {

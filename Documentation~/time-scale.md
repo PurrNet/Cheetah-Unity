@@ -69,6 +69,37 @@ Every engine has the same ten members on `Match`, in its own casing.
 | `Match.dt` | `float` / `f32` | Raw length of a tick in seconds (unscaled) |
 | `Match.t` | `float` / `f32` | Raw seconds since the match started (unscaled) |
 
+## Finishing a match
+
+When the game reaches its win condition, store the outcome in simulated fields and call
+`Match.Finish()`. This marks the current tick as the last one.
+
+```csharp
+using PurrNet;
+
+public class Race : SimulatedIdentity
+{
+    public PlayerID lastPlayer, winner;
+    public int remaining, score;
+
+    [Simulate]
+    void OnTick()
+    {
+        if (remaining != 1) return;
+        winner = lastPlayer;
+        Match.Finish();
+        score++;
+    }
+}
+```
+
+The score still increases and later systems still run. Calling `Finish()` again in that tick
+has no further effect. Your game decides ties and can still change the winner during the tick.
+
+A correction can undo a predicted finish. Keep the finish rule in the simulation, show the
+result from [view code](views.md) and validate a competitive result before granting rewards.
+Games split across shards cannot use `Match.Finish()`.
+
 ## Rules and limits
 
 - **Zero cost when unused**: a game whose simulated code never sets the time scale allocates no clock state and runs no

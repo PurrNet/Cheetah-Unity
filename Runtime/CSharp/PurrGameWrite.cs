@@ -1,29 +1,29 @@
-// What dev.purrnet.simulation.generated's writers of data structs call for what only game C#'s types hold (notes/unity.md, Scripts write
-// local state): a grid, written from PurrNet.Simulation.Api's Grid2/Grid3. Here
-// because the runtime doesn't reference PurrNet.Simulation.Api, and PurrNet.Simulation.Api doesn't reference the runtime.
+// What dev.purrnet.cheetah.generated's writers of data structs call for what only game C#'s types hold (notes/unity.md, Scripts write
+// local state): a grid, written from PurrNet.Cheetah.Api's Grid2/Grid3. Here
+// because the runtime doesn't reference PurrNet.Cheetah.Api, and PurrNet.Cheetah.Api doesn't reference the runtime.
 
 using System;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static unsafe class PurrGameWrite
     {
         // A grid's cells for the local state, as the view packet has a grid (PurrRead.GridEntry): its header, then each
         // chunk it has, its place and its cells (to 8 bytes), each made the game's by `conv`. In the chunks the grid has
         // (the game's own where it was read from the match, others where a script made it): the game takes either.
-        public static PurrGrid Grid2<C, L>(PurrLocalWriter writer, global::PurrNet.Simulation.Grid2<C> grid, Func<C, PurrLocalWriter, L> conv)
+        public static PurrGrid Grid2<C, L>(PurrLocalWriter writer, global::PurrNet.Cheetah.Grid2<C> grid, Func<C, PurrLocalWriter, L> conv)
             where C : struct where L : unmanaged
         {
             return Grid(writer, grid.cells, 2, conv);
         }
 
-        public static PurrGrid Grid3<C, L>(PurrLocalWriter writer, global::PurrNet.Simulation.Grid3<C> grid, Func<C, PurrLocalWriter, L> conv)
+        public static PurrGrid Grid3<C, L>(PurrLocalWriter writer, global::PurrNet.Cheetah.Grid3<C> grid, Func<C, PurrLocalWriter, L> conv)
             where C : struct where L : unmanaged
         {
             return Grid(writer, grid.cells, 3, conv);
         }
 
-        static PurrGrid Grid<C, L>(PurrLocalWriter writer, global::PurrNet.Simulation.GridCells<C> cells, int dims, Func<C, PurrLocalWriter, L> conv)
+        static PurrGrid Grid<C, L>(PurrLocalWriter writer, global::PurrNet.Cheetah.GridCells<C> cells, int dims, Func<C, PurrLocalWriter, L> conv)
             where C : struct where L : unmanaged
         {
             if (cells == null) return default;
@@ -60,17 +60,17 @@ namespace PurrNet.Simulation.Unity
         }
 
         // Whether two grids hold the same: their sizes, and every cell either has, by `same` (none the same as zero)
-        public static bool SameGrid2<C>(global::PurrNet.Simulation.Grid2<C> a, global::PurrNet.Simulation.Grid2<C> b, Func<C, C, bool> same) where C : struct
+        public static bool SameGrid2<C>(global::PurrNet.Cheetah.Grid2<C> a, global::PurrNet.Cheetah.Grid2<C> b, Func<C, C, bool> same) where C : struct
         {
             return SameCells(a.cells, b.cells, same);
         }
 
-        public static bool SameGrid3<C>(global::PurrNet.Simulation.Grid3<C> a, global::PurrNet.Simulation.Grid3<C> b, Func<C, C, bool> same) where C : struct
+        public static bool SameGrid3<C>(global::PurrNet.Cheetah.Grid3<C> a, global::PurrNet.Cheetah.Grid3<C> b, Func<C, C, bool> same) where C : struct
         {
             return SameCells(a.cells, b.cells, same);
         }
 
-        static bool SameCells<C>(global::PurrNet.Simulation.GridCells<C> a, global::PurrNet.Simulation.GridCells<C> b, Func<C, C, bool> same) where C : struct
+        static bool SameCells<C>(global::PurrNet.Cheetah.GridCells<C> a, global::PurrNet.Cheetah.GridCells<C> b, Func<C, C, bool> same) where C : struct
         {
             var sizeA = a?.size ?? default;
             var sizeB = b?.size ?? default;
@@ -79,7 +79,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         // Whether each cell `a`'s chunks have is the one `b` has there
-        static bool Within<C>(global::PurrNet.Simulation.GridCells<C> a, global::PurrNet.Simulation.GridCells<C> b, Func<C, C, bool> same) where C : struct
+        static bool Within<C>(global::PurrNet.Cheetah.GridCells<C> a, global::PurrNet.Cheetah.GridCells<C> b, Func<C, C, bool> same) where C : struct
         {
             if (a == null) return true;
             foreach (var pair in a.chunks)

@@ -1,10 +1,10 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // One of the game's local singletons as a component of a scene's (the package generates one for each:
-    // PurrNet.Simulation.Authoring.Settings for `local singleton Settings`, or [Local] on an ISingleton of the game's C#), which a
+    // PurrNet.Cheetah.Authoring.Settings for `local singleton Settings`, or [Local] on an ISingleton of the game's C#), which a
     // designer sets in the Inspector with no code. The runner writes its values into the singleton, the whole of it as
     // PurrRunner.Set does (what Unity can't author, and a Texture or an entity field left empty, stay as the singleton has
     // them), when the game starts and as the component comes later (its scene loading, the component enabled or added),

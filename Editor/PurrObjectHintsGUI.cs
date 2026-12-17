@@ -1,7 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 #if UNITY_6000_4_OR_NEWER
@@ -10,7 +10,7 @@ using Id = UnityEngine.EntityId; // Unity 6.4 names an object by its EntityId, a
 using Id = System.Int32;
 #endif
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // A component's own title bar, the same in Edit and Play, and a dot in the Hierarchy in Edit. The Hierarchy only
     // asks for cached hints, worked out between frames. An inspected object's is worked out as its header is first

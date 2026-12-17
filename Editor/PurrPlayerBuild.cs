@@ -11,9 +11,9 @@ using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // A player build of the project brings the game with it, with nothing done by hand (File > Build, a build
     // profile, BuildPipeline.BuildPlayer in a batch run). As the build starts, purr builds the game as a player has
@@ -48,7 +48,9 @@ namespace PurrNet.Simulation.Editor
             public Kind kind;
             public string folder;     // Where purr built the player's game
             public string firstScene; // The build's first scene, or null where the build didn't say its scenes
+            public string[] scenes;
             public string placedFor;  // The build (its report's GUID) whose first scene has its PurrBuilt
+            public bool hostedConsensus;
         }
 
         static Going going;
@@ -119,7 +121,7 @@ namespace PurrNet.Simulation.Editor
             var folder = FolderOf(options.target);
             Directory.CreateDirectory(folder);
             // The C# of the game's types that goes into the player, as the project has it now
-            var bound = GameHash(Path.Combine(PurrSettings.ProjectFolder, "Packages", "dev.purrnet.simulation.generated", "PurrGame.cs"), "Hash = \"");
+            var bound = GameHash(Path.Combine(PurrSettings.ProjectFolder, "Packages", "dev.purrnet.cheetah.generated", "PurrGame.cs"), "Hash = \"");
             var purrWatch = Stopwatch.StartNew();
             // The meshes of the game's MeshColliders the editor's last build named, exported for the player's build to
             // read: a player's build of one that isn't fails, saying so (PurrMeshes)
@@ -127,7 +129,7 @@ namespace PurrNet.Simulation.Editor
             // A player has the scenes as they are saved, which Unity builds it from: purr reads no copy of the editor's
             // (PurrUnsaved), and the editor's next build writes them again
             if (PurrUnsaved.Clear()) PurrBuild.Changed();
-            Run(purr, where, folder, options.target);
+            Run(purr, where, folder, options.target, (options.options & BuildOptions.Development) != 0);
             LastPurrSeconds = purrWatch.Elapsed.TotalSeconds;
             // The game's C# in the project is compiled into the player, and reads the match's values by the layout it
             // was written for. One written for another build of the game (purr in the editor hasn't built the last
@@ -136,14 +138,15 @@ namespace PurrNet.Simulation.Editor
             if (game != null && bound != null && game != bound)
             {
                 throw new BuildFailedException(
-                    "Purr: the C# in Packages/dev.purrnet.simulation.generated was made for another build of the game. " +
-                    "Press Build now in Project Settings > PurrNet Simulation, let Unity compile, then build the player again. " +
-                    "On a build server, first run the editor once with -executeMethod PurrNet.Simulation.Editor.PurrBuild.Batch.");
+                    "Purr: the C# in Packages/dev.purrnet.cheetah.generated was made for another build of the game. " +
+                    "Press Build now in Project Settings > PurrNet Cheetah, let Unity compile, then build the player again. " +
+                    "On a build server, first run the editor once with -executeMethod PurrNet.Cheetah.Editor.PurrBuild.Batch.");
             }
             var scenes = (options.scenes ?? Array.Empty<string>()).Where(s => !string.IsNullOrEmpty(s)).ToArray();
             WarnOfScenesLeftOut(folder, scenes);
             if (kind == Kind.Desktop) context.AddAdditionalPathToStreamingAssets(Stage(folder, options.target), "Purr");
-            going = new Going { kind = kind, folder = folder, firstScene = scenes.Length > 0 ? scenes[0].Replace('\\', '/') : null };
+            going = new Going { kind = kind, folder = folder, firstScene = scenes.Length > 0 ? scenes[0].Replace('\\', '/') : null,
+                scenes = scenes.Length > 0 ? scenes : EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray() };
             LastSeconds = watch.Elapsed.TotalSeconds;
         }
 
@@ -193,7 +196,11 @@ namespace PurrNet.Simulation.Editor
         static string Architecture(BuildTarget target)
         {
             var name = target == BuildTarget.StandaloneOSX ? "OSXStandalone" : target == BuildTarget.StandaloneLinux64 ? "LinuxStandalone" : "WindowsStandalone";
+#if UNITY_6000_6_OR_NEWER
+            foreach (var assembly in UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies())
+#else
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+#endif
             {
                 try
                 {
@@ -214,16 +221,21 @@ namespace PurrNet.Simulation.Editor
 
         // Builds the player's game with purr, from the project's folder, into `folder`. Throws what purr said where
         // it doesn't build.
-        static void Run(string purr, string where, string folder, BuildTarget target)
+        static void Run(string purr, string where, string folder, BuildTarget target, bool development,
+            string replay = null, bool wasm = false)
         {
+            // Unity's Development Build has what is [Dev], and any other player nothing of it (notes/csharp/dev.md): the
+            // C# Unity compiles for it goes by the same tick (DEVELOPMENT_BUILD, PurrPostProcessor)
+            var dev = development ? " --dev" : "";
             var project = PurrSettings.ProjectFolder;
             var into = Relative(project, folder);
-            var flag = PurrTargets.Flag(SystemOf(target));
+            var flag = wasm ? "--web" : PurrTargets.Flag(SystemOf(target));
             if (flag.Length > 0) flag = " " + flag;
             // A batch build holds the project to the files of the Inspector's listeners it has (--batch): one out of
             // date is an error, where the editor's build writes it again (notes/unity.md, The Inspector's listeners)
             var batch = Application.isBatchMode ? " --batch" : "";
-            var arguments = $"unity Assets -o \"{into}\" --assets Assets --once --release{flag}{batch}";
+            var mode = replay == null ? "--release" : "--distribution";
+            var arguments = $"unity Assets -o \"{into}\" --assets Assets --once {mode}{dev}{flag}{batch}";
             var start = new ProcessStartInfo
             {
                 FileName = purr,
@@ -237,6 +249,11 @@ namespace PurrNet.Simulation.Editor
                 RedirectStandardError = true,
             };
             start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1"; // The project's purr is the one it names
+            start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
+            start.EnvironmentVariables.Remove("PURR_CONSENSUS_PLAYER");
+            start.EnvironmentVariables.Remove("PURR_CONSENSUS_WASM");
+            if (wasm) start.EnvironmentVariables["PURR_CONSENSUS_WASM"] = "1";
+            if (replay != null) start.EnvironmentVariables["PURR_CONSENSUS_PLAYER"] = replay;
             var said = new StringBuilder();
             var step = "Building the game";
             var done = 0f;
@@ -303,7 +320,7 @@ namespace PurrNet.Simulation.Editor
                             at = step;
                             fraction = done;
                         }
-                        EditorUtility.DisplayProgressBar("PurrNet Simulation: building the game for the player", at, fraction);
+                        EditorUtility.DisplayProgressBar("PurrNet Cheetah: building the game for the player", at, fraction);
                     }
                     if (ended) process.WaitForExit(); // ...and for the last of what it said
                 }
@@ -379,7 +396,7 @@ namespace PurrNet.Simulation.Editor
             var suffix = Path.GetExtension(library);
             var wanted = new Dictionary<string, string>(); // The player's name for each file, and where it comes from
             var embed = Path.Combine(folder, library);
-            if (!File.Exists(embed)) throw new BuildFailedException($"Purr: {library} is missing from {folder}. The purr set in Project Settings > PurrNet Simulation can't build Unity players. Update it.");
+            if (!File.Exists(embed)) throw new BuildFailedException($"Purr: {library} is missing from {folder}. The purr set in Project Settings > PurrNet Cheetah can't build Unity players. Update it.");
             wanted[library] = embed;
             var game = Newest(folder, "game-", suffix);
             if (game < 0) throw new BuildFailedException($"Purr: the game library is missing from {folder}. Build the player again.");
@@ -429,13 +446,16 @@ namespace PurrNet.Simulation.Editor
                 build = going = new Going { kind = KindOf(target), folder = FolderOf(target) };
             }
             var id = report.summary.guid.ToString();
+            bool hosted = scene.GetRootGameObjects().Any(PurrConsensusRegistration.Hosted);
+            PurrConsensusBuild.RecordScene(build.folder, scene.path, hosted);
+            build.hostedConsensus |= hosted;
             if (build.placedFor == id) return;
             if (build.firstScene != null && scene.path.Replace('\\', '/') != build.firstScene) return;
             build.placedFor = id;
             var watch = Stopwatch.StartNew();
             var path = Path.Combine(build.folder, "unity.json");
             var text = File.Exists(path) ? File.ReadAllText(path) : "";
-            var held = new GameObject("PurrNet Simulation (build)");
+            var held = new GameObject("PurrNet Cheetah (build)");
             SceneManager.MoveGameObjectToScene(held, scene);
             var built = held.AddComponent<PurrBuilt>();
             built.map = text;
@@ -468,9 +488,104 @@ namespace PurrNet.Simulation.Editor
             if (build == null) return;
             var watch = Stopwatch.StartNew();
             if (build.kind == Kind.Web) PlaceWeb(build.folder, report.summary.outputPath);
+            // Unity still reports Unknown during successful postprocessing.
+            if (build.hostedConsensus || PurrConsensusBuild.ReusedScene(build.folder, build.scenes))
+                RegisterConsensus(build.folder, report.summary.platform, (report.summary.options & BuildOptions.Development) != 0);
             LastSeconds += watch.Elapsed.TotalSeconds;
             // In the editor's log, not the Console, which is for what needs fixing
-            Console.WriteLine($"[PurrNet Simulation] the player's game: {LastSeconds:0.00} s of this build ({LastPurrSeconds:0.00} s of them purr's own)");
+            Console.WriteLine($"[PurrNet Cheetah] the player's game: {LastSeconds:0.00} s of this build ({LastPurrSeconds:0.00} s of them purr's own)");
+        }
+
+        static void RegisterConsensus(string folder, BuildTarget target, bool development)
+        {
+            var project = PurrConsensusRegistration.BuildProject;
+            if (string.IsNullOrEmpty(project) && (!Application.isBatchMode ||
+                Environment.GetEnvironmentVariable(PurrConsensusRegistration.PublisherVariable) == null))
+            {
+                // A game may still supply a key at runtime for an existing registration.
+                Debug.LogWarning("Link the Player Builds project in Tools > PurrNet > PurrServices to register hosted consensus automatically. " +
+                    "A runtime PurrTransport.projectKey requires this build to be registered for that project.");
+                return;
+            }
+            var (build, capacity) = PurrConsensusBuild.Read(folder);
+            var editor = PurrConsensusRegistration.CapturePlayer(project, out var setup);
+            if (editor == null) throw new BuildFailedException("Purr: " + setup);
+            // A second player build in this Editor session can reuse a
+            // successful registration. The balancer still checks every grant.
+            var platform = SystemOf(target);
+            var registered = $"PurrNet.Cheetah.Registered/{editor.Scope}/{build}/{capacity}/{platform}";
+            if (SessionState.GetBool(registered, false)) return;
+            const string label = "Registering the hosted consensus build";
+            try
+            {
+                if (!Application.isBatchMode) EditorUtility.DisplayProgressBar("PurrNet Cheetah", label, 0.9f);
+                var error = PurrConsensusRegistration.RegisterPlayer(editor, build, capacity, platform).GetAwaiter().GetResult();
+                if (error != null) throw new BuildFailedException("Purr: " + error);
+                var wasm = editor.WasmOffer;
+                // WebGL and mobile register only metadata, even on a service
+                // returning an unsolicited private replay upload offer.
+                if (target == BuildTarget.StandaloneWindows64 && editor.HasOffer &&
+                    !TrySendPlayer(editor, folder, target, build, capacity, development))
+                {
+                    Debug.LogWarning("Purr: the player is registered. Independent replay is waiting for a private build. " +
+                        "Check the project's replay settings and connection, then rebuild. The local trial supports " +
+                        (wasm ? "Windows simulations without native extensions." :
+                        "Windows simulations without external assets or native extensions."));
+                    return; // A later player build can request a new offer.
+                }
+                SessionState.SetBool(registered, true);
+            }
+            finally
+            {
+                if (!Application.isBatchMode) EditorUtility.ClearProgressBar();
+            }
+        }
+
+        static bool TrySendPlayer(PurrConsensusRegistration editor, string folder, BuildTarget target, string build,
+            int capacity, bool development)
+        {
+            // Never enumerate the player's staged files. This is a separate
+            // compile in an empty folder, outside the player's output.
+            var scratch = Path.Combine(PurrSettings.ProjectFolder, "Library", "PurrReplay-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var purr = PurrSettings.Find(out var where);
+                if (purr == null) return false;
+                Directory.CreateDirectory(scratch);
+                Run(purr, where, scratch, target, development, build, editor.WasmOffer);
+                if (PurrConsensusBuild.Read(scratch) != (build, capacity) ||
+                    File.ReadAllText(Path.Combine(scratch, PurrLibrary.MadeByFile)) !=
+                    File.ReadAllText(Path.Combine(folder, PurrLibrary.MadeByFile))) return false;
+                var file = editor.WasmOffer ? PackageReplay(scratch) : Path.Combine(scratch, "replay.dll");
+                return editor.SendPlayer(file).GetAwaiter().GetResult();
+            }
+            catch (Exception) { return false; }
+            finally
+            {
+                try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); }
+                catch (Exception) { Debug.LogWarning("Purr: remove the temporary replay build in " + scratch + "."); }
+            }
+        }
+
+        // Only the two private compiler outputs. Never enumerate Assets, the
+        // player, the generated C or the contents of the scratch directory.
+        static string PackageReplay(string scratch)
+        {
+            var path = Path.Combine(scratch, "replay.prw");
+            var assets = Path.Combine(scratch, "replay.pack");
+            using var code = File.OpenRead(Path.Combine(scratch, "replay.wasm"));
+            using var pack = File.Exists(assets) ? File.OpenRead(assets) : null;
+            var length = pack?.Length ?? 0;
+            if (code.Length < 8 || code.Length > 16 * 1024 * 1024 || length > 64 * 1024 * 1024 - code.Length - 12)
+                throw new InvalidDataException();
+            using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var writer = new BinaryWriter(output);
+            writer.Write(0x31575250u); // PRW1, little endian
+            writer.Write((uint)code.Length);
+            writer.Write((uint)length);
+            code.CopyTo(output);
+            pack?.CopyTo(output);
+            return path;
         }
 
         // A WebGL player's page gets Purr's program (purr-game.js: purr.js, the game's WebAssembly and its pack),

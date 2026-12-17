@@ -16,7 +16,7 @@
 using System;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [RequireComponent(typeof(PurrRigidbody2D))]
     public abstract class PurrJoint2D : MonoBehaviour

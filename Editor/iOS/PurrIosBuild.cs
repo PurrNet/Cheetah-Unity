@@ -4,7 +4,7 @@ using UnityEditor.Build;
 using UnityEditor.Callbacks;
 using UnityEditor.iOS.Xcode;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // An iOS player's game, into the Xcode project Unity makes for it. iOS loads no library of an app's by name, so
     // the game is linked into the player, and what compiles for iOS is Xcode, on a Mac: purr wrote the game, the

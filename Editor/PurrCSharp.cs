@@ -4,24 +4,24 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Compilation;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
-    // The game's C# (notes/csharp-front-end.md, In Unity): the analyzer beside PurrNet.Simulation.Api's asmdef
+    // The game's C# (notes/csharp-front-end.md, In Unity): the analyzer beside PurrNet.Cheetah.Api's asmdef
     // (Runtime/Api/Analyzer) writes each assembly's Purr to Library/Purr/csharp/<assembly>.purr as Unity compiles it,
     // with what the bake reads of its simulated classes (<assembly>.identities.json) and where its lines came from
     // (<assembly>.purr.map), or <assembly>.none for one with no Purr code, and purr unity builds the .purr files with
     // the project's own (PurrBuild). A compile Unity's build cache answers runs no compiler, so Library/Purr made
     // anew (deleted, or a fresh clone whose compiles this machine's cache has) would build a game without the C# of
-    // assemblies whose DLLs came from the cache: an assembly referencing PurrNet.Simulation.Api with neither file has
+    // assemblies whose DLLs came from the cache: an assembly referencing PurrNet.Cheetah.Api with neither file has
     // the scripts compiled again, once a session.
     [InitializeOnLoad]
     static class PurrCSharp
     {
         internal const string Folder = "Library/Purr/csharp";
-        const string AskedKey = "PurrNet.Simulation.CSharpCompiledAgain";
-        const string NamesKey = "PurrNet.Simulation.GameAssemblies";
-        const string DirsKey = "PurrNet.Simulation.GameAssemblyDirs";
-        const string CachedKey = "PurrNet.Simulation.GameAssembliesCached";
+        const string AskedKey = "PurrNet.Cheetah.CSharpCompiledAgain";
+        const string NamesKey = "PurrNet.Cheetah.GameAssemblies";
+        const string DirsKey = "PurrNet.Cheetah.GameAssemblyDirs";
+        const string CachedKey = "PurrNet.Cheetah.GameAssembliesCached";
 
         static PurrCSharp()
         {
@@ -43,7 +43,7 @@ namespace PurrNet.Simulation.Editor
             SessionState.EraseString(DirsKey);
         }
 
-        // The project's assemblies that reference PurrNet.Simulation.Api, the package's own aside, cached in SessionState
+        // The project's assemblies that reference PurrNet.Cheetah.Api, the package's own aside, cached in SessionState
         static void GetGameAssemblies(out string[] names, out string[] dirs)
         {
             if (SessionState.GetBool(CachedKey, false))
@@ -57,7 +57,7 @@ namespace PurrNet.Simulation.Editor
             var project = PurrSettings.ProjectFolder;
             var assets = Path.Combine(project, "Assets");
             var game = CompilationPipeline.GetAssemblies()
-                .Where(a => !PackageAssemblies.Contains(a.name) && a.assemblyReferences.Any(r => r.name == "PurrNet.Simulation.Api"))
+                .Where(a => !PackageAssemblies.Contains(a.name) && a.assemblyReferences.Any(r => r.name == "PurrNet.Cheetah.Api"))
                 .ToArray();
             var nameSet = new SortedSet<string>(System.StringComparer.Ordinal);
             var dirSet = new SortedSet<string>(System.StringComparer.OrdinalIgnoreCase);
@@ -81,7 +81,7 @@ namespace PurrNet.Simulation.Editor
 
         // Generic attributes (`[On<Events.Spawned>]`, `[Before<Player>]`, `[With<Owner>]`) require C# 11
         // (`-langversion:preview` in Unity 6000.0's compiler). Ensure `Assets/csc.rsp` and any game `.asmdef` folder
-        // under Assets referencing PurrNet.Simulation.Api has `-langversion:preview`, so a compile that uses them first
+        // under Assets referencing PurrNet.Cheetah.Api has `-langversion:preview`, so a compile that uses them first
         // compiles once. This runs only once the scripts have compiled: a project or an .asmdef whose first compile
         // uses them has the analyzer write its csc.rsp inside that compile, which Unity then compiles again
         // (compiler/csharp/Analyzer/LanguageVersionFile.cs).
@@ -115,15 +115,15 @@ namespace PurrNet.Simulation.Editor
 
         // The package's assemblies and the generated package's, which hold no game code: the analyzer skips them by
         // these names (PurrAnalyzer.PackageAssemblies), and a game's own assembly may be named
-        // PurrNet.Simulation.Anything else
+        // PurrNet.Cheetah.Anything else
         internal static readonly string[] PackageAssemblies =
         {
-            "PurrNet.Simulation.Api", "PurrNet.Simulation.Game", "PurrNet.Simulation.Runtime", "PurrNet.Simulation.Runtime.CSharp",
-            "PurrNet.Simulation.Runtime.URP", "PurrNet.Simulation.Editor", "PurrNet.Simulation.Editor.Android", "PurrNet.Simulation.Editor.iOS",
-            "Unity.PurrNet.Simulation.CodeGen",
+            "PurrNet.Cheetah.Api", "PurrNet.Cheetah.Game", "PurrNet.Cheetah.Runtime", "PurrNet.Cheetah.Runtime.CSharp",
+            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS",
+            "Unity.PurrNet.Cheetah.CodeGen",
         };
 
-        // The assemblies that reference PurrNet.Simulation.Api whose compile wrote nothing in Library/Purr/csharp (or `folder`)
+        // The assemblies that reference PurrNet.Cheetah.Api whose compile wrote nothing in Library/Purr/csharp (or `folder`)
         internal static string[] Unlowered(string folder = null, string[] names = null)
         {
             folder ??= Path.Combine(PurrSettings.ProjectFolder, Folder);
@@ -137,7 +137,7 @@ namespace PurrNet.Simulation.Editor
             return missing.ToArray();
         }
 
-        // Unity's own assemblies of the scripts outside an .asmdef's folder: each references PurrNet.Simulation.Api,
+        // Unity's own assemblies of the scripts outside an .asmdef's folder: each references PurrNet.Cheetah.Api,
         // which is auto-referenced, wherever it has a script, and is gone with its last one
         static readonly string[] Predefined =
         {
@@ -150,7 +150,7 @@ namespace PurrNet.Simulation.Editor
         // The game's Purr is that of the assemblies Unity has now. What an assembly that's gone left in Library/Purr/csharp
         // (its scripts moved into an .asmdef's folder, so Assembly-CSharp has none and isn't compiled) is no compile's
         // to write again, and would build its classes a second time, from files that moved: an assembly is gone where
-        // its DLL is (Library/ScriptAssemblies), and one of an .asmdef that no longer references PurrNet.Simulation.Api
+        // its DLL is (Library/ScriptAssemblies), and one of an .asmdef that no longer references PurrNet.Cheetah.Api
         // is no game assembly (GetGameAssemblies, read again as an .asmdef changes). Before each build, while nothing
         // compiles: a few files looked at.
         internal static void RemoveGone()

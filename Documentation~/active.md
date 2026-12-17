@@ -239,10 +239,9 @@ each list (`pool.Zip(shots, (o, s) => o.activeSelf && s != null)`).
 - **A `Spawned` already on its way still comes**: an object turned off, or a script disabled, in the tick it was made
   still gets its `Spawned` (and a script that disables itself as it hears `EarlySpawned` gets `Enabled` and `Spawned`
   that tick). Unity's gets neither `OnEnable` nor `Start`.
-- **Unity's own script doesn't follow `enabled`**: the object follows the match, but a script the simulation disables
-  stays enabled in Unity, so any plain Unity message of it (an `Update` without `[Simulate]`) keeps running, and one the
-  simulation enables stays disabled in Unity. Its `[View]` methods keep running too. Mark what should stop with
-  `[Simulate]`; in a `[View]`, test a field the match sets.
+- **Unity's own script follows `enabled`**: in the frame that shows the turn, Unity's script is disabled or enabled as
+  the match has it, so its `[View]` methods and its plain `Update` stop and go on with it. Plain C# that
+  turns it turns it on this machine alone, until the match next does.
 - **One object's scripts hear a turn in the order their classes are written**, not the order of the scripts on the
   object.
 - **An object turned off in its `Update` still runs its own `LateUpdate` that tick**, as the turn is at the end of the

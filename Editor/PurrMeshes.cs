@@ -7,9 +7,9 @@ using System.Text;
 using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The meshes of the game's MeshColliders and the terrains of its TerrainColliders, exported for the simulation
     // (notes/unity/mesh-export.md, notes/unity/terrain-export.md). A build of the game lists each mesh a MeshCollider of

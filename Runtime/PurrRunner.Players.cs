@@ -1,4 +1,4 @@
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // A player of the match as PurrNet has it (notes/csharp/players.md). Game C# has one type for a player, PurrNet's
     // PlayerID: the match keeps a player as its place (1 and up), and plain C# reads the PurrNet player of that

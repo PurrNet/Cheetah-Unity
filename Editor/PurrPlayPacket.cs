@@ -1,7 +1,7 @@
 using System;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // What the editors of a match say to each other about the host's edits, over the match's own connection in
     // reliable ordered messages. Nothing here is a secret or proves who sent it: that is the connection's, and a

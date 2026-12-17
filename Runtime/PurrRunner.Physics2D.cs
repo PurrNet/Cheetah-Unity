@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // The simulation's 2D physics as Unity sees it (notes/unity/physics-runner.md), as PurrRunner.Physics.cs has the
     // 3D: the match's 2D body is the package's PurrRigidbody2D (purr unity bakes it into the Box2D package's), no
@@ -17,7 +17,7 @@ namespace PurrNet.Simulation.Unity
         bool physics2dSyncSet, physics2dSyncBefore;
 
         // The package's 2D body, found by name, as the 3D's is
-        static readonly System.Type PurrBody2DClass = System.Type.GetType("PurrNet.Simulation.PurrRigidbody2D, PurrNet.Simulation.Api");
+        static readonly System.Type PurrBody2DClass = System.Type.GetType("PurrNet.Cheetah.PurrRigidbody2D, PurrNet.Cheetah.Api");
 
         void Physics2DStart()
         {

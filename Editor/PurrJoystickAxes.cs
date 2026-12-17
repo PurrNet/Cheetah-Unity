@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The runner's joystick entries in the project's Input Manager, added on the developer's behalf (owner,
     // 2026-12-10). With Unity's Input Manager alone, Unity gives a game a joystick's axis only under a name
@@ -20,8 +20,8 @@ namespace PurrNet.Simulation.Editor
     static class PurrJoystickAxes
     {
         const string AssetPath = "ProjectSettings/InputManager.asset";
-        const string LoadedKey = "PurrNet.Simulation.JoystickAxesEnsured";
-        const string WarnedKey = "PurrNet.Simulation.JoystickAxesUnwritable";
+        const string LoadedKey = "PurrNet.Cheetah.JoystickAxesEnsured";
+        const string WarnedKey = "PurrNet.Cheetah.JoystickAxesUnwritable";
 
         // The sticks' dead zone, the Input System's own default for a stick (InputSettings.defaultDeadzoneMin), so
         // the pad reads alike with either; the triggers and the d-pad rest at 0 and have none. Provisional: a stick
@@ -114,7 +114,7 @@ namespace PurrNet.Simulation.Editor
         static void Set(SerializedProperty entry, int i)
         {
             Text(entry, "m_Name", PurrInputReader.JoystickAxisNames[i]);
-            Text(entry, "descriptiveName", $"PurrNet Simulation reads {PurrInputReader.JoystickAxisParts[i]} by it");
+            Text(entry, "descriptiveName", $"PurrNet Cheetah reads {PurrInputReader.JoystickAxisParts[i]} by it");
             Text(entry, "descriptiveNegativeName", "");
             Text(entry, "negativeButton", "");
             Text(entry, "positiveButton", "");

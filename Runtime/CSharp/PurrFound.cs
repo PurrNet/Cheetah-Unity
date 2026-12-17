@@ -6,9 +6,9 @@
 using System;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
-    sealed class PurrFound : global::PurrNet.Simulation.FoundRows
+    sealed class PurrFound : global::PurrNet.Cheetah.FoundRows
     {
         static int mainThread;
 
@@ -19,7 +19,7 @@ namespace PurrNet.Simulation.Unity
             Rows = new PurrFound();
         }
 
-        internal override global::PurrNet.Simulation.FoundReader<T> Find<T>(out int count, out int frame)
+        internal override global::PurrNet.Cheetah.FoundReader<T> Find<T>(out int count, out int frame)
         {
             count = 0;
             frame = 0;
@@ -42,7 +42,7 @@ namespace PurrNet.Simulation.Unity
         }
     }
 
-    sealed unsafe class PurrFoundOf<T> : global::PurrNet.Simulation.FoundReader<T>
+    sealed unsafe class PurrFoundOf<T> : global::PurrNet.Cheetah.FoundReader<T>
     {
         static readonly bool StructRows = typeof(T).IsValueType;
         PurrSchema viewSchema;
@@ -137,12 +137,12 @@ namespace PurrNet.Simulation.Unity
             return value;
         }
 
-        internal override global::PurrNet.Simulation.Entity EntityAt(int i, int frame)
+        internal override global::PurrNet.Cheetah.Entity EntityAt(int i, int frame)
         {
             var r = Now(frame);
             if ((uint)i >= (uint)count) throw new ArgumentOutOfRangeException(nameof(i), $"FindAll<{typeof(T).Name}>() found {count} this frame, so there is no row {i}");
             var e = r.Packet.Entity((int)entities[i]);
-            return new global::PurrNet.Simulation.Entity(e.Birth, e.Lineage);
+            return new global::PurrNet.Cheetah.Entity(e.Birth, e.Lineage);
         }
     }
 }

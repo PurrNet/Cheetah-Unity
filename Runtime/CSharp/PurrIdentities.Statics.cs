@@ -20,7 +20,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static unsafe partial class PurrIdentities
     {

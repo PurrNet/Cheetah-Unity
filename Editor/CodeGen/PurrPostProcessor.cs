@@ -14,7 +14,7 @@ using Mono.Cecil.Cil;
 using Unity.CompilationPipeline.Common.Diagnostics;
 using Unity.CompilationPipeline.Common.ILPostProcessing;
 
-namespace PurrNet.Simulation.CodeGen
+namespace PurrNet.Cheetah.CodeGen
 {
     public sealed class PurrPostProcessor : ILPostProcessor
     {
@@ -24,9 +24,9 @@ namespace PurrNet.Simulation.CodeGen
         // The package's own assemblies and the generated package's, which hold no game code (PurrCSharp.PackageAssemblies)
         static readonly string[] PackageAssemblies =
         {
-            "PurrNet.Simulation.Api", "PurrNet.Simulation.Game", "PurrNet.Simulation.Runtime", "PurrNet.Simulation.Runtime.CSharp",
-            "PurrNet.Simulation.Runtime.URP", "PurrNet.Simulation.Editor", "PurrNet.Simulation.Editor.Android", "PurrNet.Simulation.Editor.iOS",
-            "Unity.PurrNet.Simulation.CodeGen",
+            "PurrNet.Cheetah.Api", "PurrNet.Cheetah.Game", "PurrNet.Cheetah.Runtime", "PurrNet.Cheetah.Runtime.CSharp",
+            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS",
+            "Unity.PurrNet.Cheetah.CodeGen",
         };
 
         public override ILPostProcessor GetInstance() => this;
@@ -114,8 +114,12 @@ namespace PurrNet.Simulation.CodeGen
                 // What this weave goes by of each [Local] field, for the editor to hold to what the next build says
                 // the game's `.purr` files do with it. Of the editor's own compile: a player's is woven the same
                 // way and is no assembly the editor runs.
-                if (folder != null && Array.IndexOf(compiled.Defines ?? Array.Empty<string>(), "UNITY_EDITOR") >= 0) Record(folder, compiled.Name, facts ?? others);
-                if (!IdentityWeaver.Weave(assembly.MainModule, facts, said, others)) return null;
+                var defines = compiled.Defines ?? Array.Empty<string>();
+                var editors = Array.IndexOf(defines, "UNITY_EDITOR") >= 0;
+                if (folder != null && editors) Record(folder, compiled.Name, facts ?? others);
+                // A player's without Unity's Development Build has nothing of what is [Dev], as purr's build of its game
+                var release = !editors && Array.IndexOf(defines, "DEVELOPMENT_BUILD") < 0;
+                if (!IdentityWeaver.Weave(assembly.MainModule, facts, said, others, release)) return null;
                 var pe = new MemoryStream();
                 var written = new MemoryStream();
                 assembly.Write(pe, new WriterParameters

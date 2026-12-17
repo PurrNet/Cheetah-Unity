@@ -16,7 +16,7 @@ using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.Jobs;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public sealed unsafe partial class PurrRunner
     {
@@ -59,8 +59,8 @@ namespace PurrNet.Simulation.Unity
         int jobStable;                      // The frames placed in a row without going through every object
         int jobNeed = JobSettled, jobBuiltAt, jobUnworthy;
 
-        static readonly global::Unity.Profiling.ProfilerMarker placeWorkers = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Workers");
-        static readonly global::Unity.Profiling.ProfilerMarker placeRemaining = new global::Unity.Profiling.ProfilerMarker("PurrNet.Simulation.Show.Place.Remaining");
+        static readonly global::Unity.Profiling.ProfilerMarker placeWorkers = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Place.Workers");
+        static readonly global::Unity.Profiling.ProfilerMarker placeRemaining = new global::Unity.Profiling.ProfilerMarker("PurrNet.Cheetah.Show.Place.Remaining");
 
         struct PlaceJob : IJobParallelForTransform
         {

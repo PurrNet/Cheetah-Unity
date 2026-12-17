@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // What a section of a view packet holds (purr/embed.h, the view packet).
     public enum PurrSectionKind : uint

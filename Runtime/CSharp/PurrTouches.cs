@@ -1,6 +1,6 @@
-// The physics' events in Unity's words (Runtime/Api/PurrNet.Simulation.Touches.cs) as this machine hears them: a
+// The physics' events in Unity's words (Runtime/Api/PurrNet.Cheetah.Touches.cs) as this machine hears them: a
 // simulated class's [On<T>, Local] method of one is plain C# that Unity's runner calls with what was heard
-// (Api/PurrNet.Simulation.Identity.Views.cs, IdentityHearing). Each struct is read from the package's event by the
+// (Api/PurrNet.Cheetah.Identity.Views.cs, IdentityHearing). Each struct is read from the package's event by the
 // package's name (Box3D.Touched, Box2D.Hit), its fields found by name in the schema: an entity the GameObject showing
 // it, null where this machine shows none; a part's entity the Collider showing it. What only the step that found the
 // touch had (`relativeVelocity`, `contacts`) and the joint a break destroyed are the lowering's to refuse there
@@ -12,7 +12,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     internal static unsafe class PurrTouches
     {

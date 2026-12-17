@@ -18,7 +18,7 @@
 //   - each method the simulation runs ([Simulate], [On<T>], [View]) renamed, so Unity sends it no message by its name:
 //     `[Simulate] void Update()` is the simulation's alone (IdentityMessages.cs).
 //
-// The woven code calls PurrNet.Simulation.IdentityWeave (Runtime/Api/PurrNet.Simulation.Identity.Host.cs), and says
+// The woven code calls PurrNet.Cheetah.IdentityWeave (Runtime/Api/PurrNet.Cheetah.Identity.Host.cs), and says
 // each class to it as the assembly loads. This file and IdentityFacts.cs use Mono.Cecil alone, so they are tested
 // outside Unity (unity/tests/weaver); PurrPostProcessor.cs is Unity's way in. notes/unity.md, The post-processor.
 
@@ -28,7 +28,7 @@ using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-namespace PurrNet.Simulation.CodeGen
+namespace PurrNet.Cheetah.CodeGen
 {
     // What the post-processor says of the code it read: Unity's Console has it at the file and line
     public sealed class WeaveMessage
@@ -41,11 +41,11 @@ namespace PurrNet.Simulation.CodeGen
 
     public sealed partial class IdentityWeaver
     {
-        public const string ApiAssembly = "PurrNet.Simulation.Api";
-        public const string WovenSpace = "PurrNet.Simulation.Woven", WovenType = "Identities", WovenMethod = "Register";
+        public const string ApiAssembly = "PurrNet.Cheetah.Api";
+        public const string WovenSpace = "PurrNet.Cheetah.Woven", WovenType = "Identities", WovenMethod = "Register";
         public const string FillName = "<Purr>Fill", FillAnyName = "<Purr>FillAny", PutName = "<Purr>Put", CommandPrefix = "<Purr>";
 
-        const string Space = "PurrNet.Simulation";
+        const string Space = "PurrNet.Cheetah";
         const string Base = Space + ".SimulatedIdentity";
         // IdentityWeave's: how a value is laid out against C#'s
         const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsList = 16, InLocal = 32;
@@ -128,19 +128,22 @@ namespace PurrNet.Simulation.CodeGen
             elsewhere = facts ?? others;
         }
 
-        // Weaves `module`, an assembly compiled against the API (its resolver finds PurrNet.Simulation.Api). `facts` is
+        // Weaves `module`, an assembly compiled against the API (its resolver finds PurrNet.Cheetah.Api). `facts` is
         // the lowering's file for it, or null where there is none: the classes are then stamped with no
         // [RequireComponent], and named as the lowering names a class with no facts to say otherwise. `others` is what
         // the other assemblies' files say (IdentityFacts.Others), for an assembly with none of its own. True where the
         // module was changed.
-        public static bool Weave(ModuleDefinition module, IdentityFacts facts, List<WeaveMessage> said, IdentityFacts others = null)
+        public static bool Weave(ModuleDefinition module, IdentityFacts facts, List<WeaveMessage> said, IdentityFacts others = null, bool release = false)
         {
-            return new IdentityWeaver(module, facts, said, others).Run();
+            return new IdentityWeaver(module, facts, said, others) { release = release }.Run();
         }
+
+        bool release; // A player's compile that is no Development Build: nothing of what is [Dev] (IdentityWeaver.Dev.cs)
 
         bool Run()
         {
             if (module.GetType(WovenSpace, WovenType) != null) return false; // Woven already
+            if (release) LeaveOutDev();
             // The API among what the assembly was compiled against, which its own references needn't name: a script
             // that reads a simulated class of another assembly names that class and nothing of the API's
             var reference = module.AssemblyReferences.FirstOrDefault(r => r.Name == ApiAssembly) ?? new AssemblyNameReference(ApiAssembly, new Version(0, 0, 0, 0));
@@ -150,7 +153,7 @@ namespace PurrNet.Simulation.CodeGen
             fillType = api?.GetType(Space + ".IdentityFill`1");
             putType = api?.GetType(Space + ".IdentityPut`1");
             // An API from before the post-processor, or from before it wrote this: nothing to call
-            if (weave == null || commandType == null || fillType == null || putType == null) return false;
+            if (weave == null || commandType == null || fillType == null || putType == null) return changed;
 
             foreach (var type in module.GetTypes())
             {
@@ -165,7 +168,7 @@ namespace PurrNet.Simulation.CodeGen
             {
                 // A class under another simulated class is one too, and an abstract one is a component as any
                 // (a Weapon's fields are on every Aura's entity): notes/csharp-front-end.md, classes under classes
-                if (type.IsClass && !type.HasGenericParameters && Simulated(type)) Found(type);
+                if (type.IsClass && !type.HasGenericParameters && Simulated(type) && !(release && Developed(type))) Found(type);
             }
             FoundStatics(); // The classes' statics the simulation keeps (IdentityWeaver.Statics.cs)
             foreach (var type in module.GetTypes().ToList())
@@ -1001,7 +1004,7 @@ namespace PurrNet.Simulation.CodeGen
 
         // GetComponent<T>() and TryGetComponent<T>(out T) of a simulated class T, on a component or a GameObject:
         // answered for the entity (IdentityWeave.Get, TryGet), and T is one the runtime follows from here on. An
-        // Entity's own questions (PurrNet.Simulation.Identities' GetComponent, TryGetComponent and HasComponent,
+        // Entity's own questions (PurrNet.Cheetah.Identities' GetComponent, TryGetComponent and HasComponent,
         // which throw as the API has them) are answered from the frame in hand: a simulated class as the one on the
         // GameObject showing the entity, and a component that is a struct as its value.
         void Asks(MethodDefinition method, Instruction at, MethodReference called)
@@ -1759,7 +1762,7 @@ namespace PurrNet.Simulation.CodeGen
                 else if (needed == "Box2D.Body")
                     name = PurrBody2DType;
                 else if (needed == "Box3D.CharacterController")
-                    name = UsesPurrController(type) ? "PurrNet.Simulation.PurrCharacterController" : "UnityEngine.CharacterController";
+                    name = UsesPurrController(type) ? "PurrNet.Cheetah.PurrCharacterController" : "UnityEngine.CharacterController";
                 else if (!facts.ClassOfComponent.TryGetValue(needed, out name))
                     continue;
                 var found = ClassNamed(name);
@@ -1810,7 +1813,7 @@ namespace PurrNet.Simulation.CodeGen
                 if (serialize == null || formerly == null || through == null)
                 {
                     if (!savesMissed)
-                        Say(true, null, null, "UnityEngine.SerializeField, FormerlySerializedAsAttribute or PurrNet.Simulation.IdentityThroughAttribute wasn't found, so interface fields won't show in the Inspector. This Unity version may be unsupported. Update the package or report this");
+                        Say(true, null, null, "UnityEngine.SerializeField, FormerlySerializedAsAttribute or PurrNet.Cheetah.IdentityThroughAttribute wasn't found, so interface fields won't show in the Inspector. This Unity version may be unsupported. Update the package or report this");
                     savesMissed = true;
                     return;
                 }
@@ -1845,8 +1848,8 @@ namespace PurrNet.Simulation.CodeGen
             }
         }
 
-        const string PurrBodyType = "PurrNet.Simulation.PurrRigidbody", PurrBody2DType = "PurrNet.Simulation.PurrRigidbody2D";
-        const string PurrControllerType = "PurrNet.Simulation.PurrCharacterController";
+        const string PurrBodyType = "PurrNet.Cheetah.PurrRigidbody", PurrBody2DType = "PurrNet.Cheetah.PurrRigidbody2D";
+        const string PurrControllerType = "PurrNet.Cheetah.PurrCharacterController";
 
         static bool UsesPurrController(TypeDefinition type)
         {
@@ -1933,7 +1936,7 @@ namespace PurrNet.Simulation.CodeGen
 
         // ---- Said as the assembly loads ----
 
-        // static class PurrNet.Simulation.Woven.Identities { [RuntimeInitializeOnLoadMethod(SubsystemRegistration)]
+        // static class PurrNet.Cheetah.Woven.Identities { [RuntimeInitializeOnLoadMethod(SubsystemRegistration)]
         // static void Register() }: each simulated class of the assembly, each field of another assembly's class its
         // plain code reads, each class its plain code asks for, and each class a [Local] field of which it writes
         void Registration()

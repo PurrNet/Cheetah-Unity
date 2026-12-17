@@ -3,7 +3,7 @@
 A simulated class can derive from another simulated class (including `abstract` base classes):
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public abstract partial class Pickup : SimulatedIdentity

@@ -4,7 +4,7 @@ Deterministic pathfinding over walkable triangle surfaces (`packages/navigation`
 
 ```csharp
 using System.Collections.Generic;
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public class ArenaNav : SimulatedIdentity

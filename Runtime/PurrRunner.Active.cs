@@ -1,4 +1,4 @@
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // Unity's objects that are off (notes/unity.md, "Objects that are off"). Where the game's simulated C# turns an
     // object off, the schema has UnityEngine.InactiveSelf, the component an entity has while its object's own flag is

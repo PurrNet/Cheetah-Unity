@@ -6,12 +6,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     static unsafe class PurrInspectedBodies
     {
@@ -47,7 +47,7 @@ namespace PurrNet.Simulation.Editor
 
         static readonly Dictionary<string, Setting[]> Settings = new Dictionary<string, Setting[]>
         {
-            ["PurrNet.Simulation.PurrRigidbody"] = new[]
+            ["PurrNet.Cheetah.PurrRigidbody"] = new[]
             {
                 Same("m_Mass", Body, "mass"),
                 Same("m_LinearDamping", Body, "linearDamping"),
@@ -68,7 +68,7 @@ namespace PurrNet.Simulation.Editor
                 Bit("m_Constraints", 64, Locks, "lockRotationZ"),
                 Same("m_Rewind", Body, "rewind"),
             },
-            ["PurrNet.Simulation.PurrRigidbody2D"] = new[]
+            ["PurrNet.Cheetah.PurrRigidbody2D"] = new[]
             {
                 // Unity's Dynamic, Kinematic, Static
                 new Setting { path = "m_BodyType", type = Body2D, field = "type", shown = (v, had) => Get(v, 0) == Member(v, "Static") ? 2 : Get(v, 0) == Member(v, "Kinematic") ? 1 : 0, written = (v, now) => Member(v, now == 2 ? "Static" : now == 1 ? "Kinematic" : "Dynamic") },

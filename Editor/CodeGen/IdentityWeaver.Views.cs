@@ -26,7 +26,7 @@ using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-namespace PurrNet.Simulation.CodeGen
+namespace PurrNet.Cheetah.CodeGen
 {
     public sealed partial class IdentityWeaver
     {
@@ -628,7 +628,7 @@ namespace PurrNet.Simulation.CodeGen
             case "Unity.Mathematics.int2": il.Emit(OpCodes.Call, Reader("Int2")); return;
             case "Unity.Mathematics.int3": il.Emit(OpCodes.Call, Reader("Int3")); return;
             case "Unity.Mathematics.quaternion": il.Emit(OpCodes.Call, Reader("Rotation")); return;
-            case "PurrNet.Simulation.Entity": il.Emit(OpCodes.Call, Reader("Entity")); return;
+            case "PurrNet.Cheetah.Entity": il.Emit(OpCodes.Call, Reader("Entity")); return;
             case "PurrNet.PlayerID": il.Emit(OpCodes.Call, Reader("Player")); return;
             }
             if (resolved != null && IsIdentity(resolved))

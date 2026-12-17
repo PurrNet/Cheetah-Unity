@@ -6,7 +6,7 @@ using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // What the game's `.purr` files do with the [Local] fields of its C# classes, held to what the scripts were
     // compiled by. Unity's own C# reads and writes such a field by what the simulation's code does with it: a
@@ -29,9 +29,9 @@ namespace PurrNet.Simulation.Editor
     static class PurrLocalUses
     {
         const string UsesFile = "local-uses.json"; // IdentityFacts.UsesFile, in the post-processor's assembly
-        const string AskedKey = "PurrNet.Simulation.LocalUsesCompiledFor";
-        const string ToldKey = "PurrNet.Simulation.LocalUsesToldOf";
-        const string PlayingKey = "PurrNet.Simulation.LocalUsesToldOfWhilePlaying";
+        const string AskedKey = "PurrNet.Cheetah.LocalUsesCompiledFor";
+        const string ToldKey = "PurrNet.Cheetah.LocalUsesToldOf";
+        const string PlayingKey = "PurrNet.Cheetah.LocalUsesToldOfWhilePlaying";
 
         static string Folder => Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr");
 

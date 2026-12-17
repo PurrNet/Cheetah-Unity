@@ -41,7 +41,7 @@ var PurrWebLibrary = {
     PurrWebCreate: function (desc) {
         var purr = window.Purr;
         if (!purr || !purr.start || !purr.exports) {
-            console.error('Purr: purr-game.js isn\'t in this page. Build the player again in Unity with the PurrNet Simulation package, and keep all of its files.');
+            console.error('Purr: purr-game.js isn\'t in this page. Build the player again in Unity with the PurrNet Cheetah package, and keep all of its files.');
             return 0;
         }
         var argc = HEAP32[(desc >> 2) + 4], argv = HEAP32[(desc >> 2) + 5], relay = HEAP32[(desc >> 2) + 7], projectKey = HEAP32[(desc >> 2) + 9];
@@ -53,9 +53,21 @@ var PurrWebLibrary = {
         if (!PurrWeb.started) {
             PurrWeb.started = true;
             purr.start();
+        } else if (args.indexOf('--consensus') >= 0) {
+            // The page keeps the embed across Unity runner restarts. A new
+            // StartClient must explicitly ask it to join again.
+            var x = PurrWeb.program(), join = args.lastIndexOf('--join');
+            if (!x || join < 0 || !args[join + 1]) return 0;
+            var text = HEAP32[(argv >> 2) + join + 2], n = 0;
+            while (HEAPU8[text + n]) n++;
+            var at = PurrWeb.copyIn(x, text, n + 1);
+            if (!at || !x.purr_page_request(2, at, 0)) return 0;
         }
         return 1;
     },
+
+    PurrWebLoaded__deps: ['$PurrWeb'],
+    PurrWebLoaded: function () { return PurrWeb.program() ? 1 : 0; },
 
     PurrWebDestroy__deps: ['$PurrWeb'],
     PurrWebDestroy: function () {
@@ -310,6 +322,18 @@ var PurrWebLibrary = {
     // The match's network from one of Unity's own transports (purr/embed.h): what the match asks of it, what became
     // of its connections, and a frame's datagrams each way as one batch, copied between the two programs' memories.
     // Before the program runs, the runner's `--network` argument has said the same as PurrWebNetworkSupply.
+    PurrWebConsensusSnapshotBytes: function () {
+        var x = PurrWeb.program();
+        return x && x.purr_page_consensus_snapshot_bytes ? x.purr_page_consensus_snapshot_bytes() : 0;
+    },
+    PurrWebConsensusReady: function () {
+        var x = PurrWeb.program();
+        return x && x.purr_page_consensus_ready ? x.purr_page_consensus_ready() : 0;
+    },
+    PurrWebConsensusMargin: function () {
+        var x = PurrWeb.program();
+        return x && x.purr_page_consensus_margin ? x.purr_page_consensus_margin() : 0;
+    },
     PurrWebNetworkSupply__deps: ['$PurrWeb'],
     PurrWebNetworkSupply: function (supplied, datagram) {
         var x = PurrWeb.program();

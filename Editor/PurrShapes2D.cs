@@ -9,7 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The shapes Unity's 2D physics makes of a scene's TilemapCollider2Ds and CompositeCollider2Ds, exported for the
     // simulation (notes/unity/physics2d-tilemaps.md). A tilemap's shapes aren't in the scene's file: Unity makes them as

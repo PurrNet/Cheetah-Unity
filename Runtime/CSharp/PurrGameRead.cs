@@ -1,30 +1,30 @@
-// What dev.purrnet.simulation.generated's readers of data structs call for what only game C#'s types hold (notes/csharp-front-end.md, In
-// Unity): a grid, read from the view packet into PurrNet.Simulation.Api's Grid2/Grid3. Here because the runtime doesn't reference
-// PurrNet.Simulation.Api, and PurrNet.Simulation.Api doesn't reference the runtime.
+// What dev.purrnet.cheetah.generated's readers of data structs call for what only game C#'s types hold (notes/csharp-front-end.md, In
+// Unity): a grid, read from the view packet into PurrNet.Cheetah.Api's Grid2/Grid3. Here because the runtime doesn't reference
+// PurrNet.Cheetah.Api, and PurrNet.Cheetah.Api doesn't reference the runtime.
 
 using System;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static unsafe class PurrGameRead
     {
         // The grid `handle` names into `into`'s cells, each made game C#'s by `conv`: the cells it had are filled again
         // (a chunk it had keeps its array), so a grid read every frame makes nothing new once its chunks are there.
-        public static global::PurrNet.Simulation.Grid2<C> Grid2<L, C>(PurrPacket packet, PurrRunner runner, uint handle, Func<L, PurrPacket, PurrRunner, C> conv,
-            global::PurrNet.Simulation.Grid2<C> into) where L : unmanaged where C : struct
+        public static global::PurrNet.Cheetah.Grid2<C> Grid2<L, C>(PurrPacket packet, PurrRunner runner, uint handle, Func<L, PurrPacket, PurrRunner, C> conv,
+            global::PurrNet.Cheetah.Grid2<C> into) where L : unmanaged where C : struct
         {
             into.cells = Fill(into.cells, packet, runner, handle, conv);
             return into;
         }
 
-        public static global::PurrNet.Simulation.Grid3<C> Grid3<L, C>(PurrPacket packet, PurrRunner runner, uint handle, Func<L, PurrPacket, PurrRunner, C> conv,
-            global::PurrNet.Simulation.Grid3<C> into) where L : unmanaged where C : struct
+        public static global::PurrNet.Cheetah.Grid3<C> Grid3<L, C>(PurrPacket packet, PurrRunner runner, uint handle, Func<L, PurrPacket, PurrRunner, C> conv,
+            global::PurrNet.Cheetah.Grid3<C> into) where L : unmanaged where C : struct
         {
             into.cells = Fill(into.cells, packet, runner, handle, conv);
             return into;
         }
 
-        static global::PurrNet.Simulation.GridCells<C> Fill<L, C>(global::PurrNet.Simulation.GridCells<C> cells, PurrPacket packet, PurrRunner runner, uint handle,
+        static global::PurrNet.Cheetah.GridCells<C> Fill<L, C>(global::PurrNet.Cheetah.GridCells<C> cells, PurrPacket packet, PurrRunner runner, uint handle,
             Func<L, PurrPacket, PurrRunner, C> conv) where L : unmanaged where C : struct
         {
             if (!PurrRead.GridEntry(packet, handle, (uint)sizeof(L), out var at, out var count, out var perChunk, out var bytes, out var shift,
@@ -33,7 +33,7 @@ namespace PurrNet.Simulation.Unity
                 cells?.Empty();
                 return cells;
             }
-            cells ??= new global::PurrNet.Simulation.GridCells<C>(0, 0, 0, shift.x, shift.y, shift.z);
+            cells ??= new global::PurrNet.Cheetah.GridCells<C>(0, 0, 0, shift.x, shift.y, shift.z);
             cells.Begin(shift.x, shift.y, shift.z, new global::Unity.Mathematics.int3(size.x, size.y, size.z));
             var same = typeof(L) == typeof(C);
             for (var c = 0; c < count; c++)

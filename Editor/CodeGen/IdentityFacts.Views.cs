@@ -4,7 +4,7 @@
 
 using System.Collections.Generic;
 
-namespace PurrNet.Simulation.CodeGen
+namespace PurrNet.Cheetah.CodeGen
 {
     public sealed partial class IdentityFacts
     {
@@ -13,7 +13,7 @@ namespace PurrNet.Simulation.CodeGen
             public string Method;  // The C# method
             public bool Heard;     // An [On<T>, Local], called as this machine hears its event; else a [View], every frame
             public bool Changed;   // An [OnChanged(nameof(field)), Local], called as this machine hears Changed<Owner.field>
-            public string Event;   // ...its event, as metadata names it (Arena.Hit, PurrNet.Simulation.PlayerJoined, or Changed<Owner.field>)
+            public string Event;   // ...its event, as metadata names it (Arena.Hit, PurrNet.Cheetah.PlayerJoined, or Changed<Owner.field>)
             public bool Verified;  // ...heard once the server confirmed the tick
             // What each parameter is handed, in order: "event", "component" (a struct the entity has), "singleton",
             // "identity" (another class on its object), "own" (its PurrRigidbody, PurrRigidbody2D or PurrAnimator),

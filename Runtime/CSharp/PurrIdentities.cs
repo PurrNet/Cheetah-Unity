@@ -20,18 +20,18 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnsafeUtility = Unity.Collections.LowLevel.Unsafe.UnsafeUtility;
 
-// This namespace is inside PurrNet.Simulation, so a bare Math, Debug, Time, File or Path here is the API's own, which
+// This namespace is inside PurrNet.Cheetah, so a bare Math, Debug, Time, File or Path here is the API's own, which
 // simulated code is written against and which does nothing when called: System's and Unity's are named in full.
 
 // The identities project's tests (unity/Identities) start a match the way Play does, from the scene they loaded
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Identities.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Identities.Record")]
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     public static unsafe partial class PurrIdentities
     {
-        // What the API's members and the woven code ask (PurrNet.Simulation.Identity.Host.cs): the running game's
+        // What the API's members and the woven code ask (PurrNet.Cheetah.Identity.Host.cs): the running game's
         sealed partial class Host : IdentityHost
         {
             internal PurrRunner Runner;
@@ -350,7 +350,7 @@ namespace PurrNet.Simulation.Unity
 
             // Whether a component is one of the package's 3D joints (a PurrJoint's), found by its base class's name: the
             // API's, which this assembly doesn't reference
-            static bool IsJoint3D(object c) => c != null && c.GetType().BaseType?.FullName == "PurrNet.Simulation.PurrJoint";
+            static bool IsJoint3D(object c) => c != null && c.GetType().BaseType?.FullName == "PurrNet.Cheetah.PurrJoint";
 
             // ...and of a 3D joint component: the object's joint of its kind, the one of its place among the object's
             // components of that class (purr unity bakes every one, in the Inspector's order), and its bodies, as the
@@ -456,7 +456,7 @@ namespace PurrNet.Simulation.Unity
                 if (lacking != null)
                     Say(global::UnityEngine.Application.isEditor
                         ? $"Purr: the {type.Name} asset {lacking} (and maybe others) is no longer in the project, so plain C# gets null for it until the game builds again."
-                        : $"Purr: this player is missing the {type.Name} asset {lacking} (and maybe others), so plain C# gets null for it. Build the player again in Unity with the PurrNet Simulation package.", null);
+                        : $"Purr: this player is missing the {type.Name} asset {lacking} (and maybe others), so plain C# gets null for it. Build the player again in Unity with the PurrNet Cheetah package.", null);
                 return assets;
             }
         }
@@ -577,6 +577,7 @@ namespace PurrNet.Simulation.Unity
             foreach (var c in IdentityWeave.All) Empty(c, false);
             version = -1;
             watched.Clear();
+            StopSwitched();
             heldSize = heldAt = -1;
             IdentityWeave.Forget(); // ...and nothing it wrote is waiting to be sent
             PurrRunner.ViewBound = Bound;
@@ -661,6 +662,7 @@ namespace PurrNet.Simulation.Unity
             // What is still listed is on objects that go with the game: they are let go as they are
             foreach (var c in IdentityWeave.All) Empty(c, false);
             watched.Clear();
+            StopSwitched();
             version = -1;
             IdentityWeave.Forget(); // What was written and not sent had this game to go to
             PurrShown.Stopped();
@@ -687,6 +689,7 @@ namespace PurrNet.Simulation.Unity
                 followed[c.Index] ??= new Followed();
                 watched.Add(c);
             }
+            FindSwitched(runner); // Those whose scripts the simulation turns off (PurrIdentities.Enabled.cs)
             FindStatics(runner); // The classes' statics plain C# reads (PurrIdentities.Statics.cs)
             PurrShown.Found(runner, watched); // Which of them have shown lines, and which events are such lines
             PurrViews.Found(runner); // Which run [View] and [On<T>, Local] methods, and the events those hear
@@ -761,6 +764,7 @@ namespace PurrNet.Simulation.Unity
                 one.view = view;
                 one.beside = beside;
                 List(one, view);
+                ToldSwitched(one);
                 PurrShown.Told(one); // Its lines kept true run once its fields are stored
             }
             found.Clear();
@@ -839,7 +843,7 @@ namespace PurrNet.Simulation.Unity
             if (one.lost && restore && one != null)
             {
                 one.lost = false;
-                one.enabled = true;
+                one.enabled = !one.off;
             }
         }
 
@@ -993,6 +997,12 @@ namespace PurrNet.Simulation.Unity
             if (IdentityWeave.Version != version) Find(runner);
             FillStatics(runner);
             if (!ReferenceEquals(runner.Map, host.MapSeen)) Rebaked(runner);
+            FillClasses(runner);
+            Switch(runner); // Once their fields are the frame's: an OnEnable reads them
+        }
+
+        static void FillClasses(PurrRunner runner)
+        {
             if (watched.Count == 0) return;
             for (var round = 0; round < 3; round++)
             {
@@ -1718,7 +1728,7 @@ namespace PurrNet.Simulation.Unity
                 // own class's list: the entity that has its own class has this one too
                 if (!ReferenceEquals(one.listed, c)) continue;
                 one.lost = !has;
-                one.enabled = has; // The game's own code runs here: what it lets go is out of the list by the next look
+                one.enabled = has && !one.off; // The game's own code runs here: what it lets go is out of the list by the next look
                 changed = true;
             }
             // A reference to one of these is null or the object from here on: every class is gone through again

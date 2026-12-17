@@ -4,9 +4,9 @@
 #if PURR_UNITY_PHYSICS
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
-    [AddComponentMenu("PurrNet Simulation/Purr Spring Joint")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Spring Joint")]
     public sealed class PurrSpringJoint : PurrJoint
     {
         private protected override string Settings => "Box3D.DistanceJoint";

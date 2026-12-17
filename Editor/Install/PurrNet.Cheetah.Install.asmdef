@@ -1,0 +1,24 @@
+{
+    "name": "PurrNet.Cheetah.Install",
+    "rootNamespace": "PurrNet.Cheetah.Install",
+    "references": [],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "!PURR_PURRNET"
+    ],
+    "versionDefines": [
+        {
+            "name": "dev.purrnet.purrnet",
+            "expression": "1.26.0",
+            "define": "PURR_PURRNET"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -6,13 +6,13 @@
 // SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive). A scene you load this way isn't part of
 // the match, so the menu stays when you join or leave one.
 
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 // Unity has some of the same names as the simulation's API (like Button and Debug), so this file picks the ones it needs
-// instead of `using PurrNet.Simulation;`.
-using Session = PurrNet.Simulation.Session;
+// instead of `using PurrNet.Cheetah;`.
+using Session = PurrNet.Cheetah.Session;
 
 namespace HostAndJoin
 {

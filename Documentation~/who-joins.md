@@ -83,7 +83,7 @@ in a bare container, `apt-get install openssl ca-certificates`.
 When a machine leaves a match, is removed from one or can't join one, you can show why:
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 using UnityEngine;
 
 public class Menu : MonoBehaviour

@@ -6,7 +6,7 @@
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [CustomEditor(typeof(PurrAnimator)), CanEditMultipleObjects]
     sealed class PurrAnimatorInspector : Editor

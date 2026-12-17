@@ -1,7 +1,7 @@
 // Primary partial file matching Unity's MonoBehaviour filename convention for SimulatedIdentity.
-// The class body lives in PurrNet.Simulation.Identity*.cs and PurrNet.Simulation.Events.cs.
+// The class body lives in PurrNet.Cheetah.Identity*.cs and PurrNet.Cheetah.Events.cs.
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     public abstract partial class SimulatedIdentity
     {

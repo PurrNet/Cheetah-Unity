@@ -5,7 +5,7 @@
 #if UNITY_EDITOR && PURR_UNITY_PHYSICS
 using UnityEditor;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [CustomEditor(typeof(PurrJoint), true), CanEditMultipleObjects]
     sealed class PurrJointInspector : Editor

@@ -4,9 +4,9 @@ using System.IO;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // A model's objects as purr reads a prefab's (notes/unity/purr-animator.md, "A model's instance"): a scene or prefab
     // that instances an FBX (or another model file Unity imports) and adds something to it, a PurrAnimator, a simulated

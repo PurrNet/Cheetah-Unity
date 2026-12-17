@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 #endif
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // What Unity's input says this frame, as a window of Purr's own would say
     // it (PurrEmbedInput): Purr latches presses and adds up movement itself.

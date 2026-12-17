@@ -10,10 +10,10 @@ from Unity. It grows as more is carried.
 
 ## `async PurrTask` and `Wait.Seconds`
 
-In addition to Unity's `IEnumerator` coroutines, simulated `[On<T>]` handlers and helper methods can use `async PurrTask` with `PurrNet.Simulation.Wait`:
+In addition to Unity's `IEnumerator` coroutines, simulated `[On<T>]` handlers and helper methods can use `async PurrTask` with `PurrNet.Cheetah.Wait`:
 
 ```csharp
-using PurrNet.Simulation;
+using PurrNet.Cheetah;
 
 public class TimedMine : SimulatedIdentity
 {
@@ -25,7 +25,7 @@ public class TimedMine : SimulatedIdentity
         await Wait.Seconds(0.4f);
         armed = true;
         await Wait.Seconds(0.4f);
-        Detonate();
+        Destroy(gameObject);
     }
 }
 ```

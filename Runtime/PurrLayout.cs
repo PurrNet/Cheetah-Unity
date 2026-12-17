@@ -5,7 +5,7 @@ using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 using UnityEngine.Scripting;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // How a struct of the game's own C# is read from a value as the game's C lays it out. A type the game declares in
     // C# (notes/csharp-front-end.md, In Unity) has no class or Value of purr's: PurrEntity.Get<Body>() and
@@ -107,7 +107,7 @@ namespace PurrNet.Simulation.Unity
 
         static bool Local(FieldInfo field) => Purr(field.GetCustomAttributes(false));
 
-        // Whether a struct is local state as a whole: PurrNet.Simulation.LocalAttribute on it (a local singleton's data struct, or the
+        // Whether a struct is local state as a whole: PurrNet.Cheetah.LocalAttribute on it (a local singleton's data struct, or the
         // game's own C#'s)
         internal static bool LocalType(Type type) => Purr(type.GetCustomAttributes(false));
 
@@ -117,7 +117,7 @@ namespace PurrNet.Simulation.Unity
             foreach (var attribute in attributes)
             {
                 var kind = attribute.GetType();
-                if (kind.Name == "LocalAttribute" && kind.Namespace == "PurrNet.Simulation") return true;
+                if (kind.Name == "LocalAttribute" && kind.Namespace == "PurrNet.Cheetah") return true;
             }
             return false;
         }
@@ -836,7 +836,7 @@ namespace PurrNet.Simulation.Unity
         internal T Value;
     }
 
-    // What reads a data struct of dev.purrnet.simulation.generated's (PurrNet.Simulation.Game.Ball) from the schema's bytes, as purr writes it
+    // What reads a data struct of dev.purrnet.cheetah.generated's (PurrNet.Cheetah.Game.Ball) from the schema's bytes, as purr writes it
     public unsafe delegate T PurrDataReader<T>(byte* bytes, PurrPacket packet, PurrRunner runner, T had);
 
     internal static class PurrData<T>
@@ -849,7 +849,7 @@ namespace PurrNet.Simulation.Unity
         internal static PurrDataChanged<T> Changed;   // Which of its match fields two values differ in
     }
 
-    // What dev.purrnet.simulation.generated's readers call
+    // What dev.purrnet.cheetah.generated's readers call
     public static unsafe class PurrConvert
     {
         // A value as another type of its size, bit for bit: a layout's Vector2 as Unity.Mathematics' float2
@@ -863,7 +863,7 @@ namespace PurrNet.Simulation.Unity
 
         public static uint Place(PlayerID player) => PurrRunner.PlaceAt(player);
 
-        // A value of any type of the schema's (Purr's own built-in structs, as PurrNet.Simulation.Api has them) from its bytes
+        // A value of any type of the schema's (Purr's own built-in structs, as PurrNet.Cheetah.Api has them) from its bytes
         public static T Value<T>(byte* bytes, uint size, PurrPacket packet, PurrRunner runner)
         {
             return PurrValue<T>.Read(runner != null ? runner.Schema : null, bytes, size, packet, runner, default);
@@ -899,7 +899,7 @@ namespace PurrNet.Simulation.Unity
             Size = typeof(T).IsValueType ? PurrLayout.SizeOf(typeof(T)) : 0;
         }
 
-        // Its Purr name: a data struct's of dev.purrnet.simulation.generated as registered (PurrTypes.Data), a Value's by its attribute, else
+        // Its Purr name: a data struct's of dev.purrnet.cheetah.generated as registered (PurrTypes.Data), a Value's by its attribute, else
         // a C# struct's own name
         internal static string PurrName => PurrData<T>.Name ?? Name;
 
@@ -944,7 +944,7 @@ namespace PurrNet.Simulation.Unity
         // Whether the struct is local state as a whole ([Local] on it): a local singleton of the game's
         internal static readonly bool WhollyLocal = typeof(T).IsValueType && PurrLayout.LocalType(typeof(T));
 
-        // The schema's type of `T`'s local fields, for a data struct of dev.purrnet.simulation.generated's with any, or a struct of the
+        // The schema's type of `T`'s local fields, for a data struct of dev.purrnet.cheetah.generated's with any, or a struct of the
         // game's own C# with [Local] fields; else -1
         internal static int LocalIndex(PurrSchema schema)
         {
@@ -982,7 +982,7 @@ namespace PurrNet.Simulation.Unity
             return value;
         }
 
-        // Whether `T`'s values can be written into the local state: a data struct of dev.purrnet.simulation.generated's, or a struct of the
+        // Whether `T`'s values can be written into the local state: a data struct of dev.purrnet.cheetah.generated's, or a struct of the
         // game's own C#
         internal static bool Writes(bool whole)
         {
@@ -1031,7 +1031,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         // The schema's value of `T`, `stride` bytes; zero for none, or a Value of another size. A data struct of
-        // dev.purrnet.simulation.generated's reads its text and containers from `packet`, filling `had`'s, and so does a struct of the
+        // dev.purrnet.cheetah.generated's reads its text and containers from `packet`, filling `had`'s, and so does a struct of the
         // game's own C# that holds any.
         internal static T Read(PurrSchema schema, byte* bytes, uint stride, PurrPacket packet, PurrRunner runner, T had)
         {

@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // A value of the game's, read from the inspected packet (PurrRunner.Inspect) as the schema lays it out, and
     // written back as purr_embed_match_field and purr_embed_local_field take one: its bytes,

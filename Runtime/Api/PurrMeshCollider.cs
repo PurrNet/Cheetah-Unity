@@ -5,10 +5,10 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Purr Mesh Collider")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Mesh Collider")]
     public sealed class PurrMeshCollider : MonoBehaviour, IComponent
     {
         public void Set(Geometry.Mesh mesh) => throw PlainCSharp.Simulated("PurrMeshCollider.Set");

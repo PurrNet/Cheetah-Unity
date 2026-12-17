@@ -1,7 +1,7 @@
 // Unity's side of a simulated class's [View] and [On<T>, Local] methods, and plain-C# event subscriptions
 // (PurrEvents.Subscribe<T> and SimulatedIdentity.Subscribe<T>): plain C# on this machine, which the lowering
 // writes no Purr for (notes/csharp/views.md). The post-processor writes a call of each [View]/[On<T>, Local] into
-// the class and says it to IdentityWeave as the assembly loads (PurrNet.Simulation.Identity.Views.cs); this is
+// the class and says it to IdentityWeave as the assembly loads (PurrNet.Cheetah.Identity.Views.cs); this is
 // what calls them and dispatches subscribed events.
 //
 //  - An [On<T>, Local] is called as this machine hears its event: for the predicted hearing, which the engine gives once
@@ -23,7 +23,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     internal static unsafe class PurrViews
     {

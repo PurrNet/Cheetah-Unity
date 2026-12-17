@@ -5,9 +5,9 @@
 using System.ComponentModel;
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
-    [AddComponentMenu("PurrNet Simulation/Purr Character Joint")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Character Joint")]
     public sealed class PurrCharacterJoint : PurrJoint
     {
         private protected override string Settings => "Box3D.SphericalJoint";

@@ -8,9 +8,9 @@ using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // Where a name of the schedule is written: its file by its path in the project (Assets/... for the game's own,
     // Library/Purr/... for what the build wrote of the prefabs and scenes), and its line and column there, 0 for none
@@ -107,7 +107,7 @@ namespace PurrNet.Simulation.Editor
     public static class PurrSchedule
     {
         // From the project's folder, as the build runs purr: what it says names the project's files as Unity does
-        const string Arguments = "schedule Assets --assets Assets";
+        const string Arguments = "schedule Assets --assets Assets --dev";
 
         // purr checks the game here and builds nothing: one that takes longer hangs, and is ended
         const int LimitSeconds = 120;

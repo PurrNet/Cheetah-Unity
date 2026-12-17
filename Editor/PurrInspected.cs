@@ -1,9 +1,9 @@
 using System.Collections.Generic;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The objects an Inspector shows in Play have the match's values in every field of their simulated classes, whether
     // plain C# reads them or not (PurrIdentities.Inspect). An object no Inspector shows costs nothing. A value changed

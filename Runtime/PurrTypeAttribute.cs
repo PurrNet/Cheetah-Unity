@@ -1,6 +1,6 @@
 using System;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // Names the Purr type a C# struct mirrors (generated bindings carry it):
     // its fields laid out as the game's C lays the type out.

@@ -2,7 +2,7 @@
 using System;
 using System.Linq;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     /// <summary>What purr builds games for, and from which systems: the one list every engine's package has.</summary>
     static class PurrTargets

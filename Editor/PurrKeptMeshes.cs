@@ -9,7 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // The meshes of MeshColliders kept in a scene's or a prefab's own file, not a model's (ProBuilder's, or one a script
     // made and the scene saved), exported for the simulation as PurrMeshes exports a model's (notes/unity/mesh-export.md):

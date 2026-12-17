@@ -3,7 +3,7 @@ using System;
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // "Make Simulated (PurrAnimator)": a right-click on an Animator's header in the Inspector. The match's animator is
     // the package's PurrAnimator, and Unity's own Animator is this machine's: this puts a PurrAnimator on the object
@@ -15,7 +15,7 @@ namespace PurrNet.Simulation.Editor
 
         // The package's component: the editor's assembly is built without the game's API, which has it where the
         // project has Unity's animation module
-        static Type Twin => Type.GetType("PurrNet.Simulation.PurrAnimator, PurrNet.Simulation.Api");
+        static Type Twin => Type.GetType("PurrNet.Cheetah.PurrAnimator, PurrNet.Cheetah.Api");
 
         [MenuItem(Menu)]
         static void MakeThis(MenuCommand command)

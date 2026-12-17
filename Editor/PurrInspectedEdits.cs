@@ -9,13 +9,13 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using PurrNet.Simulation.Unity;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
 using UnsafeUtility = Unity.Collections.LowLevel.Unsafe.UnsafeUtility;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     [InitializeOnLoad]
     static unsafe class PurrInspectedEdits
@@ -103,7 +103,7 @@ namespace PurrNet.Simulation.Editor
             foreach (var attribute in field.CustomAttributes)
             {
                 // By name: this assembly is built without the game's API
-                if (attribute.AttributeType.FullName == "PurrNet.Simulation.LocalAttribute") return true;
+                if (attribute.AttributeType.FullName == "PurrNet.Cheetah.LocalAttribute") return true;
             }
             return false;
         }

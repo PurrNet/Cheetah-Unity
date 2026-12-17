@@ -7,7 +7,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // A component that a simulated class requires beside it, which the file of its prefab or scene hasn't
     public struct PurrMissing
@@ -35,7 +35,7 @@ namespace PurrNet.Simulation.Editor
     public static class PurrRequirements
     {
         // The base of every simulated class, by name: the editor's assembly is built without the game's API
-        const string Identity = "PurrNet.Simulation.SimulatedIdentity";
+        const string Identity = "PurrNet.Cheetah.SimulatedIdentity";
 
         // Said after the bake's error of a missing component, in the Console, where the build adds none itself: in a
         // batch run, which holds the project to the files it has, and while the game plays

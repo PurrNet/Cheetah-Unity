@@ -3,10 +3,10 @@
 
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Purr Chunk Viewer")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Chunk Viewer")]
     public sealed class PurrChunkViewer : MonoBehaviour, IComponent
     {
         public PlayerID player;

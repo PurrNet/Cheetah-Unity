@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Unity
+namespace PurrNet.Cheetah.Unity
 {
     // A Purr component on a PurrEntity: its type's Purr name (Combat.Health) and the
     // fields it sets, as a Purr literal's ("health = 10, color = Color(1, 0, 0)").
@@ -23,7 +23,7 @@ namespace PurrNet.Simulation.Unity
     // fields name other entities as `@n`, `references[n]` being the GameObject
     // whose entity is meant.
     [DisallowMultipleComponent]
-    [AddComponentMenu("PurrNet Simulation/Purr Entity")]
+    [AddComponentMenu("PurrNet Cheetah/Purr Entity")]
     [Icon(PurrIcon.Entity)]
     public sealed class PurrEntity : MonoBehaviour
     {
@@ -121,7 +121,7 @@ namespace PurrNet.Simulation.Unity
         }
 
         // `T`'s component of the entity this frame, or false (and `value` zero) without one. A value holding text,
-        // lists, maps, sets or grids (a data struct of dev.purrnet.simulation.generated's) has the ones the last read here had, filled
+        // lists, maps, sets or grids (a data struct of dev.purrnet.cheetah.generated's) has the ones the last read here had, filled
         // again: reading every frame makes nothing new, and what a script keeps changes with the match, so copy what
         // should outlast the frame.
         public bool TryGet<T>(out T value)
@@ -150,7 +150,7 @@ namespace PurrNet.Simulation.Unity
         // which Purr's views see from the next frame and Get reads from now on. Its match fields are the match's, which
         // change through commands: a value one of whose match fields isn't what the match has is refused whole, its
         // local fields too. A local entity's component (Local) is this machine's whole, and written whole. `T` is a data
-        // struct of dev.purrnet.simulation.generated's (PurrNet.Simulation.Game.Ball) or a struct of the game's own C# with [Local] fields (any struct of
+        // struct of dev.purrnet.cheetah.generated's (PurrNet.Cheetah.Game.Ball) or a struct of the game's own C# with [Local] fields (any struct of
         // its, for a local entity). False where nothing was written, saying why in the Console the first time this Play.
         public bool Set<T>(T value)
         {
@@ -254,7 +254,7 @@ namespace PurrNet.Simulation.Unity
             PurrHearing.Tell(e.Verified ? hearingVerified : hearing, kind, e, told, this);
         }
 
-        // An event as its struct (a data struct of dev.purrnet.simulation.generated's, or the game's own C#'s)
+        // An event as its struct (a data struct of dev.purrnet.cheetah.generated's, or the game's own C#'s)
         internal void HearValue(Type kind, object value, in PurrEventInfo told)
         {
             PurrHearing.Tell(told.Verified ? hearingVerified : hearing, kind, value, told, this);
@@ -308,6 +308,7 @@ namespace PurrNet.Simulation.Unity
         void Forget(int i)
         {
             if (ReferenceEquals(live[i], Part)) Part = null;
+            live[i].Beside = null; // No row's any more (PurrRunner.LiveOf)
             live[i] = live[LiveCount - 1];
             liveKinds[i] = liveKinds[LiveCount - 1];
             live[--LiveCount] = null;

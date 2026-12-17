@@ -12,7 +12,7 @@
 #if PURR_UNITY_PHYSICS2D
 using UnityEngine;
 
-namespace PurrNet.Simulation
+namespace PurrNet.Cheetah
 {
     public static class PurrPhysics2D
     {

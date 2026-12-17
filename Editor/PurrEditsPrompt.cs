@@ -1,7 +1,7 @@
 using UnityEditor;
 using UnityEngine;
 
-namespace PurrNet.Simulation.Editor
+namespace PurrNet.Cheetah.Editor
 {
     // Asked once the host of a joined match has an edit to send, and not before. A window of its own and not a dialog:
     // a dialog stops the editor, and the match would time out behind it.
