@@ -84,6 +84,18 @@ namespace PurrNet.Cheetah.CodeGen
 
         public readonly List<StaticView> StaticViews = new List<StaticView>();
 
+        // A static [ViewCall] (`"viewCalls"`, the file's own key): plain C# a call in simulated code plays on each
+        // machine. The number its calls send (`Id`), which the class's generated part holds in the constant `Constant`
+        // and plays through its `Purr__Called`, and how many values a call hands it
+        public sealed class ViewCall
+        {
+            public string Class;   // Its class, as metadata names it
+            public string Method, Constant;
+            public int Id, Values, Line;
+        }
+
+        public readonly List<ViewCall> ViewCalls = new List<ViewCall>();
+
         void AddStaticViews(Dictionary<string, object> file)
         {
             NativePasses = Whole(file, "nativePasses");
@@ -109,6 +121,18 @@ namespace PurrNet.Cheetah.CodeGen
                 foreach (var t in List(view, "with")) if (t is string name) found.With.Add(name);
                 foreach (var t in List(view, "without")) if (t is string name) found.Without.Add(name);
                 StaticViews.Add(found);
+            }
+            foreach (var c in List(file, "viewCalls"))
+            {
+                if (!(c is Dictionary<string, object> call)) continue;
+                var found = new ViewCall
+                {
+                    Class = Text(call, "class"), Method = Text(call, "method"), Constant = Text(call, "constant"),
+                    Id = Whole(call, "id"), Values = List(call, "values").Count, Line = Whole(call, "line"),
+                };
+                if (found.Class == null || found.Method == null || found.Constant == null || found.Id == 0)
+                    throw new System.FormatException("the identities file has a static [ViewCall] with no class, method, constant or id");
+                ViewCalls.Add(found);
             }
         }
     }

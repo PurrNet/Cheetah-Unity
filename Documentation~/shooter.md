@@ -1,3 +1,5 @@
+<!-- Written by the framework's docs tool from its shared page shooter.md: edit that page and write it again, not this file. -->
+
 # A whole small game: an arena shooter
 
 Players who move with WASD, shoot with Space, take 3 hits and come back at their spawn point, a score for each, a
@@ -36,7 +38,7 @@ public class Player : SimulatedIdentity
         if (move != Vector3.zero)
         {
             facing = move.normalized;
-            transform.position += facing * speed * Match.deltaTime;
+            transform.localPosition += facing * speed * Match.deltaTime;
         }
 
         if (Input.GetKeyDown(KeyCode.Space))
@@ -47,11 +49,11 @@ public class Player : SimulatedIdentity
         }
     }
 
-    // Called by a projectile that hit this player, inside the tick
-    public void TakeHit(Player shooter)
+    // Called by a projectile that hit this player, inside the tick: whether the hit knocked it out
+    public bool TakeHit()
     {
         health -= 1;
-        if (health == 0 && shooter != null) shooter.score += 1;
+        return health == 0;
     }
 
     // Once a tick, for every player, owned or not: back to the spawn point at 0 health
@@ -60,7 +62,7 @@ public class Player : SimulatedIdentity
     {
         if (health > 0) return;
         health = 3;
-        transform.position = spawnPoint;
+        transform.localPosition = spawnPoint;
         entity.Snap(); // shown there at once, not gliding across the arena
     }
 }
@@ -68,14 +70,16 @@ public class Player : SimulatedIdentity
 
 - **Every field is the match's**: health, score, where it faces. They are the same on every machine and rolled back
   with the match.
+- **An object is shown gliding** from where it was to where the match has it, between ticks. A jump (a respawn, a
+  teleport) is shown at once with `entity.Snap()`.
+
+- **A method like `TakeHit`** is plain C# that a simulated method calls: it changes the match as the caller does.
+
+- **`entity.Snap()`** goes in a `[Simulate]` or `[On<T>]` method itself, not in a method it calls.
 - **`With(typeof(Owner))`** runs `Control` only for an object a player owns, with that player's keys: each machine
   steers its own player, and the server runs everyone's.
 - **`Input.GetKeyDown`** is one tick's press, however long the key is held.
 - **A simulated object is made with `Instantiate`**, and its values are set on the lines right after it.
-- **A method like `TakeHit`** is plain C# that a simulated method calls: it changes the match as the caller does.
-- **An object is shown gliding** from where it was to where the match has it, between ticks. A jump (a respawn, a
-  teleport) is shown at once with `entity.Snap()`, in a `[Simulate]` or `[On<T>]` method itself, not in a method it
-  calls.
 
 ## The shot
 
@@ -98,27 +102,28 @@ public partial class Projectile : SimulatedIdentity
         if (Physics.SphereCast(transform.position, 0.2f, direction, out RaycastHit hit, step))
         {
             var target = hit.transform.GetComponent<Player>();
-            if (target != null && target != shooter) target.TakeHit(shooter);
+            if (target != null && target != shooter && target.TakeHit() && shooter != null) shooter.score += 1;
             var point = hit.point;
             View(() => Instantiate(hitEffect, point, Quaternion.identity));
             Destroy(gameObject);
             return;
         }
 
-        transform.position += direction * step;
+        transform.localPosition += direction * step;
         age += Match.deltaTime;
         if (age >= 2) Destroy(gameObject);
     }
 }
 ```
 
+- **`View(() => ...)`** is what only this machine shows: each machine makes the particles once, after the tick has
+  run there. What the lambda reads of the match (`point`) is copied at that line. See [Effects](effects.md).
+- **`Destroy(gameObject)`** takes the shot out of the match on every machine.
+
 - **Physics queries** see the match's colliders where the match has them: the players' capsules here. A shot
   that casts ahead each tick can't pass through someone between two ticks. See [Physics](physics.md) for
   rigidbodies, `OnTriggerEnter` and the rest.
-- **`View(() => ...)`** is what only this machine shows: each machine makes the particles once, after the tick has
-  run there. What the lambda reads of the match (`point`) is copied at that line. The class is `partial` because of
-  it. See [Effects](effects.md).
-- **`Destroy(gameObject)`** takes the shot out of the match on every machine.
+- The class is `partial` because of `View`.
 
 ## Making a player for each person
 
@@ -151,9 +156,10 @@ public class Spawner : SimulatedIdentity
 }
 ```
 
-- **`[On<Events.PlayerJoined>]`** runs on every machine as someone joins, the host too, as Play starts.
-- **`GiveOwnership(e.player)`** makes the new player theirs: `With(typeof(Owner))` then runs it with their input.
-- **`FindAll<Player>()`** is every `Player` in the match, in the same order on every machine.
+- **A player joining is an event of the match**: its handler runs on every machine as someone joins, the host too, as
+  Play starts.
+- **`GiveOwnership(player)`** makes the new player theirs: the player's tick then runs with their input.
+- **`FindAll<T>()`** is every player in the match, in the same order on every machine.
 
 ## The HUD
 
@@ -179,8 +185,8 @@ public class Hud : MonoBehaviour
 }
 ```
 
-A plain `MonoBehaviour` reads the match's objects as this frame shows them, and changes nothing of the match.
-`isOwner` is true for the player this machine steers.
+Plain code reads the match's objects as this frame shows them, and changes nothing of the match. `isOwner` is
+true for the player this machine steers.
 
 ## The scene
 
@@ -193,7 +199,7 @@ A plain `MonoBehaviour` reads the match's objects as this frame shows them, and 
    to the player.
 4. **The HUD**: a Canvas with two `Text`s and `Hud`, its **Scores** and **Health** set to them.
 5. Save the scene and press Play: you are a capsule, WASD moves it and Space shoots. Others join with the Host and
-   Join menu ([Getting started](../README.md), step 5).
+   Join menu ([Getting started](getting-started.md)).
 
 An editor script can make all of this (`PrefabUtility.SaveAsPrefabAsset`, `EditorSceneManager.SaveScene`), as Unity's
 editor API makes anything; the package needs nothing more of a scene than its simulated scripts.

@@ -1,3 +1,5 @@
+<!-- Written by the framework's docs tool from its shared page hints.md: edit that page and write it again, not this file. -->
+
 # What the simulation takes of an object
 
 Select one GameObject and look beside each component's menu in the Inspector. The **S** stays visible when

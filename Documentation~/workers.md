@@ -1,12 +1,14 @@
-# Long work on another thread (`[Worker]`)
+<!-- Written by the framework's docs tool from its shared page workers.md: edit that page and write it again, not this file. -->
 
-Building a chunk's mesh or a large level can take longer than a frame. Put that work in a `[Worker]` method and it
-runs on another thread, so the game doesn't stutter. It's for what this machine shows, not for the match itself.
+# Long work on another thread
+
+Building a chunk's mesh or a large level can take longer than a frame. Put that work in a `[Worker]` method and it runs on
+another thread, so the game doesn't stutter. Calling it starts it, and `await` gives you what it made. It's for what
+this machine shows, not for the match itself.
 
 ```csharp
 using System.Collections.Generic;
-using UnityEngine;
-using PurrNet.Cheetah;
+using Unity.Mathematics;
 
 public struct ChunkInput
 {
@@ -25,16 +27,15 @@ public class Chunk : SimulatedIdentity
     public int seed = 1;
     public MeshFilter filter;
     [Local] public int built;
-    [Local] public bool building;
 
     // Another thread. It only has what you pass it
     [Worker]
-    static ChunkMesh BuildMesh(ChunkInput input)
+    static PurrTask<ChunkMesh> BuildMesh(ChunkInput input)
     {
         var mesh = new ChunkMesh { vertices = new List<Vector3>(), triangles = new List<int>() };
         for (int z = 0; z <= input.size; z++)
             for (int x = 0; x <= input.size; x++)
-                mesh.vertices.Add(new Vector3(x, Mathf.PerlinNoise(input.seed + x * 0.1f, z * 0.1f) * 4, z));
+                mesh.vertices.Add(new Vector3(x, Math.Perlin(new float2(input.seed + x * 0.1f, z * 0.1f)) * 4, z));
         for (int z = 0; z < input.size; z++)
             for (int x = 0; x < input.size; x++)
             {
@@ -44,13 +45,13 @@ public class Chunk : SimulatedIdentity
         return mesh;
     }
 
-    // This machine's code, which can wait
-    [Local]
-    async PurrTask Rebuild()
+    // This machine's code. A view that waits isn't called again until it is done
+    [View]
+    async PurrTask Show()
     {
-        building = true;
+        if (built == seed) return;
         int from = seed;
-        var made = await PurrTask.Run(BuildMesh, new ChunkInput { seed = from, size = 32 });
+        var made = await BuildMesh(new ChunkInput { seed = from, size = 32 });
 
         // Back on Unity's thread, so Unity's objects work again
         var mesh = new Mesh();
@@ -59,10 +60,7 @@ public class Chunk : SimulatedIdentity
         mesh.RecalculateNormals();
         filter.mesh = mesh;
         built = from;
-        building = false;
     }
-
-    [View] void Show() { if (built != seed && !building) _ = Rebuild(); } // _: not waited for here
 }
 ```
 
@@ -70,17 +68,48 @@ public class Chunk : SimulatedIdentity
 
 - **The worker gets copies.** Changing a list after you pass it doesn't affect the worker. Large lists take time to
   copy, so pass only what it needs.
-- **A worker can't use Unity's objects, the match, `Time`, `Random` or static fields that change.** Read what you need
-  first and pass it in. `Mathf`, vectors and `Debug.Log` are fine. The error names the line.
-- **A worker takes and returns values**: numbers, text, structs, arrays, lists, dictionaries and sets. It takes up to
-  four; put more in a struct.
-- **If the object is destroyed or starts showing another entity, the result is dropped** and the method doesn't go on.
-- **An exception in a worker is thrown at the `await`.**
-- **On the web there are no threads**, so the work runs at once, on that frame.
+- **A worker is written like simulated code.** It can't use Unity's objects or plain C# (an `Animator`, an `AudioSource`, a UI panel, a plain script), the match, the clock, random numbers
+  or fields that change. Read what you need first and pass it in. Math, vectors and logging are fine. The error names
+  the line.
+- **A worker returns what it made**, and only that comes back.
+- **What a worker and the match both need** goes in a plain helper both call. A worker itself is only awaited.
 
-## Where you can start one
+- **A worker takes and returns values**: numbers, text, structs, arrays, lists, dictionaries, sets, and `T?` for one
+  that may find nothing.
+- **A worker returns `PurrTask<T>` and isn't `async`.** Write `return mesh;` and the caller awaits it.
+- **If the object is destroyed or starts showing another entity, the result is dropped** and the method doesn't go
+  on. A view is called again for the new entity.
+- **With no game running**, as in the editor, the worker's code runs at once where it is called.
 
-Start a worker in a `[Local] async PurrTask` method, and call that from a `[View]`, an `[On<T>, Local]` method or plain
-Unity code. Simulated code can't start one, because each machine would finish at a different time. For a level that
-must be the same for everyone, build it in simulated code from the match's seed
-([Procedural geometry](geometry.md)).
+- **An object shows another entity after its own goes** (the pool). `built` above is `[Local]`, so it is the new
+  entity's, and its `[View]` builds the mesh again; what the object holds (`filter.mesh`) is the last entity's until
+  then. `OnDestroy` doesn't run when an entity goes: let go of what an entity made in `OnDisable`
+  ([What only this machine shows](views.md)).
+
+## Where you can await one
+
+- A `[View]` method.
+- A method marked `[On<T>, Local]`, once for each event this machine hears.
+- Your own code outside the match: a button, a menu, a tool.
+
+Simulated code can't start one, because each machine would finish at a different time. For a level that must be the
+same for everyone, build it in simulated code from the match's seed ([Procedural geometry](geometry.md)).
+
+A `[View]`, `[View, Native]` or `[On<T>, Local]` method that waits is marked `async PurrTask`. Plain Unity code needs
+no mark:
+
+```csharp
+async void OnClick() { preview.mesh = ToMesh(await Chunk.BuildMesh(input)); }
+```
+
+## Priority and stopping
+
+```csharp
+[Worker(WorkerPriority.Background)]                         // every call of this worker, unless one says its own
+static PurrTask<int> CountTrees(int seed) { ... }
+
+var task = BuildMesh(input).With(WorkerPriority.Urgent);    // this call
+task.Cancel();                                              // one that waits never starts; one that runs stops soon
+```
+
+Urgent work starts before normal work, and background work last. What awaits a cancelled task never goes on.

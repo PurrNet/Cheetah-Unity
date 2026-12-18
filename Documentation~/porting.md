@@ -1,3 +1,5 @@
+<!-- Written by the framework's docs tool from its shared page porting.md: edit that page and write it again, not this file. -->
+
 # Making your scripts simulated
 
 A script becomes part of the match when its class derives from `SimulatedIdentity` instead of `MonoBehaviour`.

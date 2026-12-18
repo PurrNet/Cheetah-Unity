@@ -42,6 +42,9 @@ namespace PurrNet.Cheetah.Unity
         // hidden while its entity's gone, rather than destroyed, and left where its file has it in Unity's hierarchy until
         // the match gives its entity another parent (PurrRunner.Parents.cs)
         internal bool Authored;
+        // An Authored object whose entity stayed as its scene went (Scene.Keep: simulated code's DontDestroyOnLoad), moved
+        // to Unity's DontDestroyOnLoad (PurrRunner.KeepStaying): destroyed as its entity goes, its scene's copy being gone
+        internal bool KeptAcross;
         // What it was made for, which a rollback giving the handle to another entity changes: the entity's spawn
         // (0: not known), its UnityEngine.Source (-1: none), and the prefab it's an instance of (null: a scene's)
         internal uint Born;

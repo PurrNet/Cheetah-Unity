@@ -230,6 +230,58 @@ var PurrWebLibrary = {
         return PurrWeb.copyOut('localField', at, n ? n : 1);
     },
 
+    // Long work on the game's worker threads (purr_embed_work and the rest). A work's number is 64 bits: its low
+    // half is returned or passed, its high half written to or passed beside it
+    PurrWebWork__deps: ['$PurrWeb'],
+    PurrWebWork: function (worker, priority, value, size, high) {
+        var x = PurrWeb.program();
+        HEAPU32[high >> 2] = 0;
+        if (!x || !x.purr_page_work) return 0;
+        var at = size ? PurrWeb.copyIn(x, value, size) : 0;
+        if (size && !at) return 0;
+        var low = x.purr_page_work(worker, priority, at, size) >>> 0;
+        HEAPU32[high >> 2] = x.purr_page_work_high() >>> 0;
+        return low;
+    },
+
+    PurrWebWorkNext__deps: ['$PurrWeb'],
+    PurrWebWorkNext: function (high) {
+        var x = PurrWeb.program();
+        HEAPU32[high >> 2] = 0;
+        if (!x || !x.purr_page_work_next) return 0;
+        var low = x.purr_page_work_next() >>> 0;
+        HEAPU32[high >> 2] = x.purr_page_work_high() >>> 0;
+        return low;
+    },
+
+    // Its state, and its result copied where Unity reads it until the next one is asked for
+    PurrWebWorkResult__deps: ['$PurrWeb'],
+    PurrWebWorkResult: function (low, high, result, size) {
+        var x = PurrWeb.program();
+        HEAPU32[result >> 2] = 0;
+        HEAPU32[size >> 2] = 0;
+        if (!x || !x.purr_page_work_result) return 0;
+        var state = x.purr_page_work_result(low, high) >>> 0;
+        var at = x.purr_page_work_result_bytes(), n = at ? x.purr_page_work_result_size() >>> 0 : 0;
+        if (at && n) {
+            HEAPU32[result >> 2] = PurrWeb.copyOut('work', at, n);
+            HEAPU32[size >> 2] = n;
+        }
+        return state;
+    },
+
+    PurrWebWorkEnd__deps: ['$PurrWeb'],
+    PurrWebWorkEnd: function (low, high) {
+        var x = PurrWeb.program();
+        if (x && x.purr_page_work_end) x.purr_page_work_end(low, high);
+    },
+
+    PurrWebWorkPriority__deps: ['$PurrWeb'],
+    PurrWebWorkPriority: function (low, high, priority) {
+        var x = PurrWeb.program();
+        if (x && x.purr_page_work_priority) x.purr_page_work_priority(low, high, priority);
+    },
+
     // Time travel (purr/embed.h): the program's own match, recorded, paused and replayed
     PurrWebTravel__deps: ['$PurrWeb'],
     PurrWebTravel: function (travel, size) {

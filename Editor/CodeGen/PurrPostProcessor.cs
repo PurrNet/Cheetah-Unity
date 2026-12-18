@@ -56,7 +56,8 @@ namespace PurrNet.Cheetah.CodeGen
                     diagnostics.Add(new DiagnosticMessage
                     {
                         DiagnosticType = message.Error ? DiagnosticType.Error : DiagnosticType.Warning,
-                        MessageData = "Purr: " + message.Text,
+                        // `Assets/Hud.cs(12,9): warning PCS0601: ...`, as the C# compiler's own say theirs
+                        MessageData = message.Code + ": " + message.Text,
                         File = message.File,
                         Line = message.Line,
                         Column = message.Column,
@@ -71,7 +72,7 @@ namespace PurrNet.Cheetah.CodeGen
                 diagnostics.Add(new DiagnosticMessage
                 {
                     DiagnosticType = DiagnosticType.Error,
-                    MessageData = $"Purr: post-processing {compiledAssembly.Name} failed. This is a bug in the package: report it with this text: {e}",
+                    MessageData = $"{IdentityWeaver.Codes.Failed}: post-processing {compiledAssembly.Name} failed. This is a bug in the package: report it with this text: {e}",
                 });
                 return new ILPostProcessResult(null, diagnostics);
             }
@@ -99,7 +100,7 @@ namespace PurrNet.Cheetah.CodeGen
                 }
                 catch (Exception e) when (e is IOException || e is FormatException || e is UnauthorizedAccessException)
                 {
-                    said.Add(new WeaveMessage { Text = $"{Facts}/{compiled.Name}.identities.json couldn't be read ({e.Message}), so {compiled.Name}'s simulated classes get no [RequireComponent]. Reimport one of its scripts to compile it again" });
+                    said.Add(new WeaveMessage { Code = IdentityWeaver.Codes.NoFacts, Text = $"{Facts}/{compiled.Name}.identities.json couldn't be read ({e.Message}), so {compiled.Name}'s simulated classes get no [RequireComponent]. Reimport one of its scripts to compile it again" });
                 }
                 // An assembly of plain scripts has no file of its own: what the others' say of their [Local] fields
                 // is what its writes of them are woven by

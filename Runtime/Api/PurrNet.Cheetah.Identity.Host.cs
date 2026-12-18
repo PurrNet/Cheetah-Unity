@@ -177,6 +177,22 @@ namespace PurrNet.Cheetah
         // Says what went wrong in the Console, about `about` (a UnityEngine.Object, or null)
         internal abstract void Say(string message, object about);
 
+        // A [Worker] of the running game (notes/csharp/workers.md): begun (found by the name its code has there, with
+        // room for what it takes), given each value where the game has it, and started, which gives the task its
+        // result finishes in a later frame. WorkBegin is false where the game hasn't the worker, and off Unity's
+        // thread; WorkStart where a value isn't the game's as C# has it, or the game didn't take the work: the
+        // method's own C# runs then, as with no game running. A task's work is given another priority, and ended:
+        // where it waits it never starts, where it runs it stops at its next safe point.
+        internal virtual bool WorkBegin(IdentityWorker worker) => false;
+        internal virtual void WorkGive<P>(IdentityWorker worker, int input, P value) { }
+        internal virtual bool WorkStart<T>(IdentityWorker worker, out PurrTask<T> task)
+        {
+            task = default;
+            return false;
+        }
+        internal virtual void WorkPriority(ulong work, WorkerPriority priority) { }
+        internal virtual void WorkEnd(ulong work) { }
+
         // The match's body of the object `of` (a PurrRigidbody) is on, where that object shows an entity the
         // simulation's physics moves (the Box3D package's Body, as the frame has it): what plain C# reads of the
         // PurrRigidbody. False for any other.
@@ -504,8 +520,9 @@ namespace PurrNet.Cheetah
 
         // Finds the class in the running game: its component, each value some plain code reads, and each local field
         // plain code writes. A value the game has otherwise than C# (another size, another kind: a build of the game
-        // older than the scripts) is stored nowhere and said once, with the rest of the class's: a row is never read
-        // or written past its end.
+        // older than the scripts) is stored nowhere and said once, with every value of its field (a struct half this
+        // frame's is no value the match had); the class's other fields are still stored. A row is never read or
+        // written past its end.
         internal void Resolve(IdentityHost host, HashSet<(Type, string)> readElsewhere, HashSet<Type> asked, HashSet<Type> written = null)
         {
             Schema = Local = -1;
@@ -548,23 +565,43 @@ namespace PurrNet.Cheetah
             var local = false;
             var held = false;
             var others = false;
+            var stored = false;
+            var saidNoLocal = false;
+            HashSet<string> failed = null;
             for (var i = 0; i < Fields.Length; i++)
             {
-                var elsewhere = i >= Read && (readElsewhere.Contains((Type, Top(Fields[i]))) || Through(readElsewhere, Top(Fields[i])));
+                var top = Top(Fields[i]);
+                var elsewhere = i >= Read && (readElsewhere.Contains((Type, top)) || Through(readElsewhere, top));
                 if (i >= Read && !elsewhere) continue;
+                if (failed != null && failed.Contains(top))
+                {
+                    At[i] = -1;
+                    continue;
+                }
                 var why = Place(host, Fields[i], Sizes[i], Kinds[i], out At[i]);
                 if (why != null)
                 {
-                    for (var k = 0; k < At.Length; k++) At[k] = -1;
-                    host.Say($"Purr: {Type.FullName}.{Fields[i]} {why}, so plain C# can't see {Type.Name}'s fields. Build the game again (see the Console if it fails).", null);
-                    return;
+                    // That field alone isn't stored, every value of it; the guarded fill skips it
+                    (failed ??= new HashSet<string>()).Add(top);
+                    for (var k = 0; k < At.Length; k++)
+                    {
+                        if (Top(Fields[k]) == top) At[k] = -1;
+                    }
+                    // A game with no local fields at all fails each [Local] one: said of the first
+                    var noLocal = (Kinds[i] & IdentityWeave.InLocal) != 0 && Local < 0;
+                    if (noLocal && saidNoLocal) continue;
+                    saidNoLocal |= noLocal;
+                    host.Say($"Purr: {Type.FullName}.{Fields[i]} {why}, so plain C# reads {Type.Name}.{top} as the value it starts with (its other fields are the match's). If the game was built before this script changed, build it again (see the Console if it fails); if this stays, keep what plain C# reads of it in a field of a kind plain C# is shown (numbers, bools, enums, text, vectors, an Entity, a simulated class, lists and structs of those) and report it.", null);
+                    continue;
                 }
+                stored = true;
                 more |= elsewhere;
                 local |= (Kinds[i] & IdentityWeave.InLocal) != 0;
                 held |= (Kinds[i] & IdentityWeave.AsList) != 0 || (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsText;
                 others |= (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsReference;
             }
-            Filling = more ? 2 : Read > 0 ? 1 : 0;
+            // With a field that couldn't be placed, the fill that tests each place runs
+            Filling = !stored ? 0 : more || failed != null ? 2 : Read > 0 ? 1 : 0;
             FillsLocal = local && Filling != 0;
             FillsHeld = held && Filling != 0;
             FillsOthers = others && Filling != 0;
@@ -581,12 +618,14 @@ namespace PurrNet.Cheetah
             return false;
         }
 
-        // The class's own field a value is of: `stats` for `stats.speed`
-        static string Top(string value)
+        // The class's own field a value is of: `stats` for `stats.speed`, `posts` for `posts[].x`
+        internal static string Top(string value)
         {
-            var dot = value.IndexOf('.');
-            return dot < 0 ? value : value.Substring(0, dot);
+            var end = value.IndexOfAny(TopEnds);
+            return end < 0 ? value : value.Substring(0, end);
         }
+
+        static readonly char[] TopEnds = { '.', '[' };
 
         // Where the running game has the value `name` (a field, or a struct's field by its path) of `bytes` bytes and
         // kind `kinds` in C#: `at`, and null; or why it can't be read or written there
@@ -603,16 +642,38 @@ namespace PurrNet.Cheetah
             {
                 var dot = name.IndexOf('.', start);
                 var part = dot < 0 ? (start == 0 ? name : name.Substring(start)) : name.Substring(start, dot - start);
+                // `posts[]`: an element of the list `posts`, whose values are found inside the game's element
+                var inList = dot >= 0 && part.EndsWith("[]", StringComparison.Ordinal);
+                if (inList) part = part.Substring(0, part.Length - 2);
                 if (!host.Field(type, part, out offset, out size, out kind, out var of, out element, out purr))
                     return start == 0 ? $"isn't a field of the running game's `{Component}`" : $"has no `{part}` in the running game";
                 if (offset < 0 || size <= 0 || from + offset + size > whole || from + offset >= 1 << 24) return $"is outside the running game's `{Component}` ({size} bytes at {from + offset}, of {whole})";
                 from += offset;
                 if (dot < 0) break;
-                if (kind != "struct" || of < 0) return $"is a struct in C#, but the running game has its `{part}` as {Told(kind, size)}";
-                type = of;
+                if (inList)
+                {
+                    var listed = ListedStruct(host, kind, size, element, purr);
+                    if (listed < 0) return $"is a list of structs in C#, but the running game has its `{part}` as {purr ?? Told(kind, size)}";
+                    type = listed;
+                    whole = element;
+                    from = 0;
+                }
+                else
+                {
+                    if (kind != "struct" || of < 0) return $"is a struct in C#, but the running game has its `{part}` as {Told(kind, size)}";
+                    type = of;
+                }
                 start = dot + 1;
             }
             var value = kinds & IdentityWeave.Value;
+            if ((kinds & IdentityWeave.AsList) != 0 && value == IdentityWeave.AsFields)
+            {
+                // A list of structs of the game's own: its element's bytes, which each element's values are found in
+                if (ListedStruct(host, kind, size, element, purr) < 0) return $"is a list of structs in C#, but the running game has it as {purr ?? Told(kind, size)}";
+                if (element > 255) return $"is a list of structs of {element} bytes each in the running game, more than plain C# reads (255). Keep what plain C# reads of it in a list of a smaller struct";
+                at = from | element << 24;
+                return null;
+            }
             if ((kinds & IdentityWeave.AsList) != 0)
             {
                 // A list is eight bytes of the game's, the packet's handle of it in the first four; what each
@@ -652,13 +713,29 @@ namespace PurrNet.Cheetah
                 at = from;
                 return null;
             default:
-                if (kind == "text" || kind == "list" || kind == "map" || kind == "grid" || kind == "struct" || size != bytes) return $"is {bytes} bytes in C#, but the running game has it as {Told(kind, size)}";
+                // A value stored by its bytes whole is a number or a struct of Unity's, Unity.Mathematics' or the API's
+                // that holds numbers alone (a vector, an Entity, Builtins.Random), laid out as the game's own of its
+                // size: the API's are written from the game's (purrc --csharp-api); a struct of the game's own is
+                // stored by its fields instead
+                if (kind == "text" || kind == "list" || kind == "map" || kind == "grid" || size != bytes) return $"is {bytes} bytes in C#, but the running game has it as {Told(kind, size)}";
                 at = from;
                 return null;
             }
         }
 
         static string Told(string kind, int size) => $"{kind} of {size} bytes";
+
+        // The game's struct type a list's elements are, from its Purr type (`List<Post>`): -1 where the list's
+        // elements aren't a struct
+        static int ListedStruct(IdentityHost host, string kind, int size, int element, string purr)
+        {
+            if (kind != "list" || size != 8 || element <= 0 || purr == null) return -1;
+            var open = purr.IndexOf('<');
+            var close = purr.LastIndexOf('>');
+            if (open < 0 || close <= open + 1) return -1;
+            var type = host.TypeNamed(purr.Substring(open + 1, close - open - 1), out var bytes, out var what);
+            return type >= 0 && what == "struct" && bytes == element ? type : -1;
+        }
 
 #if UNITY_EDITOR
         // Where the running game has every value plain C# can be shown, read by plain code or not: what the Inspector
@@ -677,7 +754,7 @@ namespace PurrNet.Cheetah
             for (var i = 0; i < every.Length; i++) Place(host, Fields[i], Sizes[i], Kinds[i], out every[i]);
             for (var i = 0; i < every.Length; i++)
             {
-                if (every[i] >= 0) continue;
+                if (every[i] != -1) continue; // A list's place may be below zero: its element's bytes are its top byte
                 for (var k = 0; k < every.Length; k++)
                 {
                     if (Top(Fields[k]) == Top(Fields[i])) every[k] = -1;
@@ -826,6 +903,127 @@ namespace PurrNet.Cheetah
         }
     }
 
+    /// <summary>A <c>[Worker]</c> method's worker in the game. Generated code only.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class IdentityWorker
+    {
+        internal readonly string Name;     // The worker's name in the schema
+        internal readonly string Method;   // ...and as C# says it (Chunk.BuildMesh), for what is said of it
+        internal readonly string[] Inputs; // What it takes, by name
+        internal readonly int Priority;    // What its [Worker(...)] says: WorkerPriority's number
+        internal IdentityHost Host;
+        internal int Generation;
+        internal int Index = -1;           // Its place among the running game's workers: -1 for none
+        internal object Kept;              // What the host keeps of it: where each value goes, and how its result is read
+
+        public IdentityWorker(string name, string method, int priority, string[] inputs)
+        {
+            Name = name;
+            Method = method;
+            Priority = priority;
+            Inputs = inputs;
+        }
+    }
+
+    public static partial class IdentityWeave
+    {
+        /// <summary>
+        /// Begins a call of a <c>[Worker]</c> on the running game's worker threads. False where no game runs, or it
+        /// hasn't the worker: the method's own code runs then, at the call.
+        /// </summary>
+        public static bool Works(IdentityWorker worker)
+        {
+            var host = IdentityHost.Current;
+            return host != null && host.WorkBegin(worker);
+        }
+
+        /// <summary>Gives the worker begun the value of its parameter <paramref name="input"/>.</summary>
+        public static void Give<P>(IdentityWorker worker, int input, P value) => worker.Host.WorkGive(worker, input, value);
+
+        /// <summary>
+        /// Starts the worker begun: its task is done in the frame its result comes back in. False where the game
+        /// didn't take it: the method's own code runs then.
+        /// </summary>
+        public static bool Started<T>(IdentityWorker worker, out PurrTask<T> task) => worker.Host.WorkStart(worker, out task);
+
+        /// <summary>
+        /// Whether a <c>[View]</c> that waits is still waiting, for the entity its object shows now: it isn't run
+        /// again until then. One that waited for another entity is dropped.
+        /// </summary>
+        public static bool Waits(PurrTask task, SimulatedIdentity one)
+        {
+            var state = task.state;
+            if (state == null || state.done || state.gone) return false;
+            if (state.began.Equals(one.shown)) return true;
+            state.Abandon();
+            return false;
+        }
+
+        /// <summary>Whether a static <c>[View]</c> that waits is still waiting.</summary>
+        public static bool Waits(PurrTask task) => task.state != null && !task.state.done && !task.state.gone;
+
+        /// <summary>A <c>[View]</c> that waits was run for the entity <paramref name="one"/> shows.</summary>
+        public static PurrTask Began(PurrTask task, SimulatedIdentity one)
+        {
+            if (task.state != null) task.state.began = one.shown;
+            return task;
+        }
+
+        /// <summary>
+        /// A static <c>[View]</c> that waits for each entity is about to be run for those there are: the tasks of the
+        /// entities its last run didn't meet (gone, or no longer what it takes) are dropped.
+        /// </summary>
+        public static void Waiting(ref IdentityWaits kept)
+        {
+            if (kept == null) kept = new IdentityWaits();
+            kept.Run++;
+            if (kept.Tasks.Count == 0) return;
+            foreach (var pair in kept.Tasks)
+                if (pair.Value.Met != kept.Run - 1 || pair.Value.State.done || pair.Value.State.gone) kept.Left.Add(pair.Key);
+            foreach (var entity in kept.Left)
+            {
+                kept.Tasks[entity].State.Abandon();
+                kept.Tasks.Remove(entity);
+            }
+            kept.Left.Clear();
+        }
+
+        /// <summary>Whether that view still waits for <paramref name="entity"/>: it isn't run again for it until then.</summary>
+        public static bool Waits(IdentityWaits kept, Entity entity)
+        {
+            if (!kept.Tasks.TryGetValue(entity, out var waited)) return false;
+            if (waited.State.done || waited.State.gone)
+            {
+                kept.Tasks.Remove(entity);
+                return false;
+            }
+            waited.Met = kept.Run;
+            return true;
+        }
+
+        /// <summary>That view was run for <paramref name="entity"/>, and waits.</summary>
+        public static void Began(IdentityWaits kept, Entity entity, PurrTask task)
+        {
+            if (task.state == null || task.state.done || task.state.gone) return;
+            kept.Tasks[entity] = new IdentityWaits.Waited { State = task.state, Met = kept.Run };
+        }
+    }
+
+    /// <summary>The tasks of a static <c>[View]</c> that waits for each entity. Generated code only.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public sealed class IdentityWaits
+    {
+        internal sealed class Waited
+        {
+            internal TaskState State;
+            internal int Met; // The run of the view that last met its entity
+        }
+
+        internal readonly Dictionary<Entity, Waited> Tasks = new Dictionary<Entity, Waited>();
+        internal readonly List<Entity> Left = new List<Entity>();
+        internal int Run;
+    }
+
     /// <summary>The functions that generated code calls for simulated classes. Not for game code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static partial class IdentityWeave
@@ -838,6 +1036,7 @@ namespace PurrNet.Cheetah
         public const int AsReference = 4; // An entity: the simulated class of that type on the GameObject showing it
         public const int AsRow = 5;       // A row of a data type, of the schema's own width: the ScriptableObject asset the build baked it from
         public const int AsPlayer = 6;    // A player's place in the match: the PlayerID PurrNet has for it
+        public const int AsFields = 7;    // A struct of the game's own, a list's element: its values follow, each `list[].field`
         public const int Value = 15;      // ...those, in a kind
         public const int AsList = 16;     // With one of them: a List<T> of such values
         public const int InLocal = 32;    // The field is [Local]: among the component's local fields
@@ -988,7 +1187,7 @@ namespace PurrNet.Cheetah
         /// <summary>The elements of a list field this frame, with their count and size.</summary>
         public static IntPtr Elements(IntPtr row, int at, out int count, out int stride)
         {
-            stride = at >> 24;
+            stride = (int)((uint)at >> 24);
             count = 0;
             var host = IdentityHost.Current;
             return host == null ? IntPtr.Zero : host.List(Marshal.ReadInt32(row, at & 0xFFFFFF), stride, out count);
@@ -1225,7 +1424,7 @@ namespace PurrNet.Cheetah
             {
                 if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out var purr)) why = $"the running game's `{command.Name}` has no `{command.Fields[i]}`";
                 else if (offset < 0 || size <= 0 || offset + size > command.Size) why = $"`{command.Fields[i]}` doesn't fit in the running game's command";
-                else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a type plain C# can't pass yet (use numbers, bools, enums, text, vectors, Entity or ScriptableObject assets)";
+                else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a type plain C# can't pass yet (use numbers, bools, enums, text, vectors, an Entity, a simulated class or ScriptableObject assets)";
                 else if (command.Kinds[i] == AsText ? kind != "text" || size != 8
                          : command.Kinds[i] == AsWhole ? (kind != "enum" && kind != "int") || (size != 1 && size != 2 && size != 4 && size != 8)
                          : command.Kinds[i] == AsRow ? kind != "enum" || (size != 1 && size != 2 && size != 4)

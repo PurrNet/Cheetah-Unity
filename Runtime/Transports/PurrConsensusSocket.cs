@@ -80,6 +80,52 @@ namespace PurrNet.Cheetah.Unity
 #if PURR_NATIVE_CONSENSUS || UNITY_WEBGL
         const int Mtu = 1200;
 
+        // A room this player just left on purpose closes when the relay hears
+        // the farewell, and the balancer frees its name about a second later.
+        // Creating that room again meanwhile waits for the name. Any other
+        // name in use is refused at once.
+        const int DepartureMs = 5000, DepartureRetryMs = 250;
+        static readonly System.Collections.Generic.Dictionary<string, int> departures = new();
+        static string DepartureKey(Reservation from, string room) => from.balancer + " " + from.project + " " + room;
+
+        internal static void Departed(Reservation from, string room)
+        {
+            if (from?.balancer == null) return;
+            int now = Environment.TickCount;
+            string key = DepartureKey(from, room);
+            lock (departures) departures[key] = now;
+#if UNITY_EDITOR
+            UnityEditor.SessionState.SetString(DepartureState, now.ToString(CultureInfo.InvariantCulture) + " " + key);
+#endif
+        }
+
+#if UNITY_EDITOR
+        // Stop and then Play reloads the scripts in between, which empties the
+        // table. The Editor keeps the last departure where a reload leaves it.
+        const string DepartureState = "PurrNet.Cheetah.Consensus.Departure";
+
+        static void RecallDeparture()
+        {
+            string saved = UnityEditor.SessionState.GetString(DepartureState, "");
+            int space = saved.IndexOf(' ');
+            if (space < 1 || !int.TryParse(saved.Substring(0, space), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out int at)) return;
+            lock (departures) departures.TryAdd(saved.Substring(space + 1), at);
+        }
+#endif
+
+        static bool JustLeft(Reservation from, string room)
+        {
+            string key = DepartureKey(from, room);
+            lock (departures)
+            {
+                if (!departures.TryGetValue(key, out int at)) return false;
+                if (unchecked((uint)(Environment.TickCount - at)) < DepartureMs) return true;
+                departures.Remove(key);
+                return false;
+            }
+        }
+
         // A little over two seconds of closed ticks. Losing a tick would invalidate the whole match.
         sealed class Packets
         {
@@ -135,7 +181,10 @@ namespace PurrNet.Cheetah.Unity
             OffersMargin = capacity != 0 && offerMargin;
 #if UNITY_EDITOR
             if (create && reservation.balancer != null)
+            {
                 editor = PurrConsensusRegistration.Capture(reservation.project, reservation.balancer.Scheme == "http");
+                RecallDeparture();
+            }
 #endif
             var previous = reservation.closed;
             var build = Hex(simulation);
@@ -258,16 +307,23 @@ namespace PurrNet.Cheetah.Unity
             return true;
         }
 
-        static string Declined(HttpStatusCode code, bool create) => (int)code switch
+        static string Declined(HttpStatusCode code, bool create, string room, Uri balancer) => (int)code switch
         {
             401 => "Check the linked project in Tools/PurrNet/PurrServices or update PurrTransport.projectKey with its public key.",
             403 => "Check that the project has relay access and has not exceeded its usage limits.",
-            404 => create ? "Check that the balancer supports hosted consensus." : "Check the project, room name and that the room is running.",
-            409 => create ? "Check the simulation build and choose an unused room name." : "Check that the room is open and the simulation build matches.",
-            410 => "The room has closed. Start a new room.",
+            404 => create ? "The Master Server " + balancer?.GetLeftPart(UriPartial.Authority) + " has no hosted Consensus. " +
+                            "Set Master Server under Advanced back to https://purrtransport.purrservers.com/."
+                : "No room named '" + room + "' is running in this project. Check Room Name and the linked project on both machines, " +
+                  "and create the room first with StartHost(). A room closes when its last player leaves.",
+            409 => create
+                ? "A room named '" + room + "' is already running in this project. Join it with StartClient() or set another Room Name. " +
+                  "A room closes when its last player leaves, or two minutes after the last connection is lost."
+                : "The room '" + room + "' runs a different simulation build. Run the same build as its creator: rebuild both after a simulation or scene change.",
+            410 => "The room '" + room + "' has closed: its match ended or everyone left. Create a new room with StartHost().",
             428 => "This simulation build is not registered. Use a matching build or register it from a signed-in Unity Editor.",
-            429 => "Admission is rate limited. Wait before trying again.",
-            _ => "Check the balancer address and whether consensus is available in this region."
+            429 => "The region is full or admission is rate limited. Wait a moment before trying again.",
+            _ => "The Master Server " + balancer?.GetLeftPart(UriPartial.Authority) + " answered HTTP " + (int)code +
+                 ". Check Master Server under Advanced, and that Consensus is offered in this region."
         };
 
         // The balancer is the only recipient of a public project key. Grant
@@ -289,26 +345,51 @@ namespace PurrNet.Cheetah.Unity
         // Request a fresh grant even when reclaiming an existing seat.
         async Task<(Uri address, string ticket)> Route(string room, bool create, string build, string region, uint capacity, CancellationToken token)
         {
+            bool register = false;
 #if UNITY_EDITOR
             var registration = editor;
             editor = null;
-            var first = await GrantRequest(room, create, build, region, token, allowRegistration: create);
-            if (!first.missing) return (first.address, first.ticket);
-            // Only a missing registration can trigger a retry. The balancer
-            // has not requested a ticket or charged for this attempt.
-            string reason = await PurrConsensusRegistration.Register(registration, build, (int)capacity, token);
-            if (reason != null)
-            {
-                Fail(reason);
-                return default;
-            }
-            token.ThrowIfCancellationRequested();
+            register = create;
 #endif
-            var final = await GrantRequest(room, create, build, region, token, allowRegistration: false);
-            return (final.address, final.ticket);
+            bool waited = false;
+            try
+            {
+                while (true)
+                {
+                    var answer = await GrantRequest(room, create, build, region, token, register);
+                    if (answer.again == 0) return (answer.address, answer.ticket);
+                    // Neither answer requested a ticket or charged for the attempt.
+                    if (answer.again == 409)
+                    {
+                        // The room this player just left is still closing.
+                        waited = true;
+                        await Task.Delay(DepartureRetryMs, token);
+                        continue;
+                    }
+#if UNITY_EDITOR
+                    // A missing registration is added once, from the Editor.
+                    string reason = await PurrConsensusRegistration.Register(registration, build, (int)capacity, token);
+                    if (reason != null)
+                    {
+                        Fail(reason);
+                        return default;
+                    }
+                    token.ThrowIfCancellationRequested();
+#endif
+                    register = false;
+                }
+            }
+            catch (OperationCanceledException) when (waited)
+            {
+                // The connection's own time ran out before the name came free.
+                Fail(Declined(HttpStatusCode.Conflict, true, room, reservation.balancer));
+                throw;
+            }
         }
 
-        async Task<(Uri address, string ticket, bool missing)> GrantRequest(string room, bool create, string build,
+        // `again` is 0 for a final answer, 428 for a build to register first
+        // and 409 for a name that this player's own departure is freeing.
+        async Task<(Uri address, string ticket, int again)> GrantRequest(string room, bool create, string build,
             string region, CancellationToken token, bool allowRegistration)
         {
             var balancer = reservation.balancer;
@@ -331,8 +412,9 @@ namespace PurrNet.Cheetah.Unity
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, token);
             if (response.StatusCode != HttpStatusCode.OK)
             {
-                if (allowRegistration && (int)response.StatusCode == 428) return (null, null, true);
-                Fail(Declined(response.StatusCode, create));
+                if (allowRegistration && (int)response.StatusCode == 428) return (null, null, 428);
+                if (create && (int)response.StatusCode == 409 && JustLeft(reservation, room)) return (null, null, 409);
+                Fail(Declined(response.StatusCode, create, room, reservation.balancer));
                 return default;
             }
             var bytes = await response.Content.ReadAsByteArrayAsync();
@@ -340,7 +422,10 @@ namespace PurrNet.Cheetah.Unity
             if (grant == null || grant.protocol != 3 || grant.build != build || grant.roomName != room ||
                 !ValidTicket(grant.ticket) || grant.ticket == reservation.lastTicket) return default;
             var address = Destination(balancer, grant.host, grant.webSocketsPort);
-            if (address == null || (!create && reservation.token != null && address != reservation.relay)) return default;
+            if (address == null) return default;
+            // A rejoin sent to another relay is another room of this name (the one left has closed, and rejoins stay
+            // on the relay a room is on): the seat saved for the old one is no use there, so this joins as new
+            if (!create && reservation.token != null && address != reservation.relay) reservation.token = null;
 #if PURR_PURRNET || PURR_TEST_UDP
             // Only a paired port and certificate pin in this authenticated
             // answer enable UDP. Older websites always use WebSockets.
@@ -352,7 +437,7 @@ namespace PurrNet.Cheetah.Unity
                 udpPin = grant.udpTlsSha256;
             }
 #endif
-            return (address, grant.ticket, false);
+            return (address, grant.ticket, 0);
         }
 
         int protocol;
@@ -406,7 +491,6 @@ namespace PurrNet.Cheetah.Unity
                 lock (gate)
                     if (closing) return;
                 lifetime.Token.ThrowIfCancellationRequested();
-                var claim = create ? null : reservation.token;
                 string ticket = "";
                 Uri address;
                 if (reservation.balancer != null)
@@ -414,6 +498,12 @@ namespace PurrNet.Cheetah.Unity
                     string grant;
                     try { (address, grant) = await Route(room, create, build, region, capacity, lifetime.Token); }
                     catch (OperationCanceledException) { throw; }
+                    catch (HttpRequestException e)
+                    {
+                        // Nothing answered (no network, a name that doesn't resolve, a firewall): not a grant that doesn't fit
+                        Fail($"Couldn't reach the Master Server {reservation.balancer.GetLeftPart(UriPartial.Authority)} ({e.InnerException?.Message ?? e.Message}). Check the network, or Master Server under Advanced.");
+                        return;
+                    }
                     catch (Exception) { address = null; grant = null; }
                     if (address == null)
                     {
@@ -427,6 +517,8 @@ namespace PurrNet.Cheetah.Unity
                     ticket = ",\"ticket\":\"" + grant + "\"";
                 }
                 else address = new UriBuilder("ws", "127.0.0.1", port).Uri;
+                // After the route, which drops a seat saved for a room on another relay
+                var claim = create ? null : reservation.token;
                 bool offerBatch = reservation.project != null && address.Scheme == "wss" && capacity != 0;
                 var hello = Hello(room, build, create, capacity, snapshotBytes, offerBatch, ticket, claim);
                 using var socket = await Connect(address, lifetime.Token);
@@ -521,6 +613,11 @@ namespace PurrNet.Cheetah.Unity
             var packet = new byte[Mtu + 1];
             bool requireV3 = reservation.project != null;
             const string rejected = "The saved seat was not accepted. Check that the original room is running and this player is disconnected.";
+            // The relay closed at the hello: the seat saved isn't one of its room's. A rejoin stays on the relay its
+            // room is on, so the room left has closed and the name is a new room (or this player is in it elsewhere):
+            // the seat is forgotten, and the next Join takes a new one
+            const string refused = "The seat saved for this room wasn't accepted: the room you left has closed and its name " +
+                                   "is a new room now, or this player is still in it elsewhere. Join again to take a new seat.";
             try
             {
                 while (true)
@@ -532,7 +629,12 @@ namespace PurrNet.Cheetah.Unity
                         part = await socket.ReceiveAsync(new ArraySegment<byte>(packet, size, packet.Length - size), lifetime.Token);
                         if (part.MessageType == WebSocketMessageType.Close)
                         {
-                            Fail(!admitted && claim != null ? rejected : "The relay closed the connection.");
+                            if (!admitted && claim != null)
+                            {
+                                reservation.token = null;
+                                Fail(refused);
+                            }
+                            else Fail("The relay closed the connection.");
                             return;
                         }
                         size += part.Count;
@@ -591,6 +693,7 @@ namespace PurrNet.Cheetah.Unity
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
             bool offerReady = false, bool offerMargin = false) { }
         internal int Protocol => 0;
+        internal static void Departed(Reservation from, string room) { }
         internal string Error => "Use the Unity Editor, a desktop, Android, iOS or WebGL player for Consensus.";
         internal bool Send(byte[] data, int offset, int size) => false;
         internal bool TryRead(byte[] destination, int offset, out int size) { size = 0; return false; }

@@ -1,37 +1,45 @@
-# Effects: particles, sounds and debris from simulated code
+<!-- Written by the framework's docs tool from its shared page effects.md: edit that page and write it again, not this file. -->
 
-An explosion, a muzzle flash, a hit's sparks: in Unity you make one with `Instantiate` and let it play. In a simulated
-script it is what only this machine shows, so you write it in `View(() => ...)` where the cause is (see [What only
-this machine shows](views.md)): each machine makes it once, after the tick has run there, where the match has
-your object, and the match itself doesn't keep it (it is no entity, isn't rolled back, sent or checked).
+# Effects
+
+An explosion, a muzzle flash, a hit's sparks: each is something only this machine shows, so you make it in a View
+where its cause is (see [What only this machine shows](views.md)). Each machine makes it once, after the tick has run
+there, where the match has your object. The match doesn't keep it: it is no entity, and it isn't rolled back, sent
+or checked.
 
 ```csharp
-public partial class Barrel : SimulatedIdentity
+public partial class Cannon : SimulatedIdentity
 {
-    public GameObject explosionPrefab;   // a prefab of particles and a sound, set in the Inspector
-    public int fuse = 3;
+    public GameObject muzzleFlash;   // a prefab of particles and a sound, set in the Inspector
+    public int ticks;
 
     [Simulate]
-    void Burn()
+    void Fire()
     {
-        fuse -= 1;
-        if (fuse > 0) return;
+        ticks += 1;
+        if (ticks % 30 != 0) return;
         View(() =>
         {
-            if (explosionPrefab != null)
+            if (muzzleFlash != null)
             {
-                var fx = Instantiate(explosionPrefab, transform.position, Quaternion.identity);
+                var fx = Instantiate(muzzleFlash, transform.position, transform.rotation);
                 fx.transform.localScale = Vector3.one * 2f;
                 Destroy(fx, 3f);
             }
         });
-        Destroy(gameObject);
     }
 }
 ```
 
-The class is `partial`, as any simulated class with a View is: the package writes the lambda as a method of a part of
-it. The field stays Unity's, and the build checks what the Inspector put in it (below).
+What a View reads of the match is as it is at the View's line: the object's place is where the match has it, and a
+loop's counter is that pass's. A View inside a loop runs once each time the loop passes it.
+
+The class is `partial`, as any simulated class with a View is: the lambda becomes a method of a part of the class
+made for you.
+The field stays Unity's, and the build checks what the Inspector put in it (below). A View in a method that
+`Invoke("Explode", fuse)` runs later runs when that method does, as in any other method. A View written just before
+`Destroy(gameObject)` still runs: what it reads (`transform.position`, the prefab field) is copied at its line, so a
+barrel that destroys itself as it explodes still shows the explosion where it stood.
 
 ## Written in the match
 
@@ -48,10 +56,6 @@ one where all of these hold:
   `Instantiate(shotSound, transform).Play()`. Those lines play with it.
 - **No other line of your simulated code names the field**, except a test that it is set:
   `if (hitEffect != null) Instantiate(hitEffect, ...);`.
-
-What a View reads of the match is as it is at the View's line: `transform.position` is where the match has the
-object, a loop's `i` is that pass's. A View inside a loop runs once each time the loop passes it. One in a method that
-`Invoke("Explode", fuse)` runs later runs when it does, as in any other method.
 
 ## When the Inspector decides
 
@@ -124,4 +128,5 @@ simulated objects, says to set it to a prefab.
 - An effect whose objects have a `Rigidbody` of Unity's own moves under Unity's physics as in any Unity project, and
   lands on the level's colliders: the package leaves Unity's physics as your project has it (see
   [Physics](physics.md#what-unity-sees-of-the-simulations-objects)).
-- Plain C# (`Update`, a UI script) instantiates what it likes, as always: it isn't part of the match.
+- This machine's own scripts (a HUD, a camera, a plain script) make what they like, as always: they aren't part of the
+  match.

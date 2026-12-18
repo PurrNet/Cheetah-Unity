@@ -2,14 +2,12 @@
     "name": "PurrNet.Cheetah.Install",
     "rootNamespace": "PurrNet.Cheetah.Install",
     "references": [],
-    "includePlatforms": [
-        "Editor"
-    ],
+    "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": false,
     "precompiledReferences": [],
-    "autoReferenced": false,
+    "autoReferenced": true,
     "defineConstraints": [
         "!PURR_PURRNET"
     ],

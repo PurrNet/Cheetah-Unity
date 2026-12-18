@@ -1,12 +1,11 @@
-# Cheats and developer tools (`[Dev]`)
+<!-- Written by the framework's docs tool from its shared page dev.md: edit that page and write it again, not this file. -->
+
+# Cheats and developer tools
 
 Mark a cheat, a debug view or a whole test script `[Dev]`, and only the editor and Development Builds have it. A normal
 build has none of its code, so players can't find it or send it to your server.
 
 ```csharp
-using UnityEngine;
-using PurrNet.Cheetah;
-
 public class Gun : SimulatedIdentity
 {
     public int ammo = 6;
@@ -54,7 +53,7 @@ simulated `[Dev]` code isn't affected.
 Code that every build has can't use `[Dev]` code. You get an error in the editor (`PCS0599`), not a broken build later:
 
 ```
-`GiveAmmo` is [Dev], so `OnGUI` can't use it: a release build doesn't have it.
+`GiveAmmo` is [Dev], so `OnGUI` can't use it: a release build doesn't have it. Mark `OnGUI` [Dev] too, or put the line in `#if UNITY_EDITOR || DEVELOPMENT_BUILD`.
 ```
 
 Mark the code that uses it `[Dev]` too. In plain C# you can also use Unity's own check:

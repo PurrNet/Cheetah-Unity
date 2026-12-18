@@ -1,32 +1,41 @@
-# Installing and upgrading the package
+<!-- Written by the framework's docs tool from its shared page upgrade.md: edit that page and write it again, not this file. -->
 
-The package `dev.purrnet.cheetah` and the `purr` command go together: `purr` builds your game and writes the C# of
-your game's types (its components, singletons, events and commands) for the package to use. A released package fetches
-its matching `purr` automatically; if you point the editor at a custom `purr`, it must match the package's version.
+# Installing and upgrading
+
+The package and the `purr` command go together: `purr` builds your game, and each version of the package fits one
+version of it. A released package downloads its own `purr` the first time it's needed, and the build waits for it.
+Each version is kept in its own folder under your local application data (`PurrNet/Cheetah/purr/`), so projects on
+different versions don't get in each other's way, and a Unity, a Godot and a web project of one version share it.
 
 ## Installing
 
-1. In Unity, open **Window > Package Manager**, press **+** > **Install package from git URL...**, and add:
+In Unity, open **Window > Package Manager**, press **+** > **Install package from git URL...**, and add:
 
-   ```
-   https://github.com/PurrNet/Cheetah-Unity.git
-   ```
+```
+https://github.com/PurrNet/Cheetah-Unity.git
+```
 
-   To pin a specific release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
-2. Nothing else is needed: the editor fetches the matching `purr` binary automatically the first time it is needed
-   (progress appears in Unity's Background Tasks), and pressing Play waits until it finishes. Each version is cached
-   in its own folder under your local application data (`PurrNet/Cheetah/purr/`), so multiple projects on different
-   versions do not interfere.
+To pin a specific release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such
+as `v0.8.0`).
 
-For a local build of `purr` or a custom cache on a build server, set the path in **Project Settings > PurrNet
-Cheetah** or via `PURR_COMMAND` (and `PURR_TOOLCHAINS` for the cache folder). From then on, the editor builds the
-game each time a script, a `.purr` file, a prefab or a scene is saved, and writes the C# of your game's types into
-`Packages/dev.purrnet.cheetah.generated`.
+Nothing else is needed: the editor fetches the matching `purr` the first time it is needed (progress appears in Unity's
+Background Tasks), and pressing Play waits until it finishes.
 
-## The folder purr writes
+## Another purr
 
-`Packages/dev.purrnet.cheetah.generated` is purr's: it changes with your game, and an edit there doesn't last. Each
-C# file in it starts by saying so:
+A `purr` you built yourself, or a cache of your own on a build server, is named here. It must match the package's
+version.
+
+**Project Settings > PurrNet Cheetah**, or the `PURR_COMMAND` environment variable. `PURR_TOOLCHAINS` names the
+folder the editor keeps its downloads in.
+
+## What purr writes
+
+The editor builds the game each time a script, a `.purr` file, a prefab or a scene is saved, and writes the C# of
+your game's types (its components, singletons, events and commands) into `Packages/dev.purrnet.cheetah.generated`.
+
+That folder is purr's: it changes with your game, and an edit there doesn't last. Each C# file in it starts by saying
+so:
 
 ```csharp
 // Packages/dev.purrnet.cheetah.generated is purr's: purr unity writes it of the game's types, and an edit here

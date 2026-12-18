@@ -13,9 +13,9 @@ to 60 Hz and player limit to two.
 
 1. In **Window → Package Manager → + → Install package from git URL**, install
    `https://github.com/PurrNet/Cheetah-Unity.git`. If PurrNet is missing, Cheetah adds
-   **PurrNet 1.27.0-beta.12**. Existing projects keep their version. If you have an older
+   **PurrNet 1.27.0-beta.13**. Existing projects keep their version. If you have an older
    PurrNet, use the same menu to install
-   `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.12`.
+   `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
    Use a Cheetah release that includes **Consensus Sprint**.
 2. In Package Manager, select **PurrNet Cheetah → Samples → Consensus Sprint → Import**.
    Open `ConsensusSprint.unity`. On **NetworkManager**, check **Purr Transport → Hosting Mode →
@@ -49,17 +49,34 @@ Put a **NetworkManager** with **PurrTransport** in your simulated scene. Assign 
 and transport. Set both automatic start flags to **None** if a menu starts play. New transports
 with Cheetah installed choose Consensus. On existing components, select it explicitly.
 
-Give both players the same room name in the same project. Set a region on the creator.
-These are ordinary menu callbacks, one start call per machine.
+A new PurrTransport has **Local Discovery** checked, so testing on your own machine needs no room
+name. Set a region on the creator. These are ordinary menu callbacks, one start call per machine.
+
+```csharp
+networkManager.StartHost();    // Create a new room and enter as a client.
+
+// In the other instance
+networkManager.StartClient();  // Join the room this machine hosts, or reclaim this player's seat.
+```
+
+Each `StartHost()` makes up a new room, and `StartClient()` joins the one this machine hosts now. A
+client started first waits up to a minute for it. A build looks for the rooms of the machine that
+built it, so your Editor and your builds find each other, on a phone or in a browser too.
+
+To play with someone on another machine, give both players the same room name in the same project.
+Setting a name turns Local Discovery off. In the Inspector, uncheck it and fill in **Room Name**.
 
 ```csharp
 transport.roomName = "race";
-networkManager.StartHost();    // Create the room and enter as a client.
+networkManager.StartHost();
 
-// In the other instance
+// On the other machine
 transport.roomName = "race";
-networkManager.StartClient();  // Join or reclaim this player's seat.
+networkManager.StartClient();
 ```
+
+A PurrTransport saved before Local Discovery keeps its Room Name until you check the box. If the
+Inspector shows no **Local Discovery**, update PurrNet or set room names as above.
 
 In `SprintRace.cs`, the clock is already running when the first player joins. The race waits for both
 players before accepting a step. Each `[Command]` uses the caller's `[Sender]` to select the lane, so a
@@ -70,8 +87,11 @@ has applied the relay's closed tick. Competitive rewards still need independent 
 - Late arrivals appear when the relay has their first input, even when it is neutral. Give objects
   an owner to read that player's keys. Unowned objects read neutral input.
 - `networkManager.StopClient()` or `Session.Leave()` leaves just this machine. A disconnected player
-  must call `StartClient()` to return. Keep the same manager and process. If everyone leaves, the
-  hosted clock continues for up to two minutes, or until the match ends. `Session.End()` has no effect.
+  must call `StartClient()` to return. Keep the same manager and process. `Session.End()` has no effect,
+  and from a button the Console says so: `Match.Finish()` in simulated code ends the match for everyone.
+- When the last player leaves on purpose, the room closes at once and its name is free again. Stopping
+  Play Mode and quitting the game count as leaving. A player whose connection was lost can still
+  return, so the room they left empty keeps running for up to two minutes, or until the match ends.
 - Native players try UDP and browsers try WebRTC. Both can fall back to secure WebSockets.
 - Keep **Player Hosted** for games that rely on a player server, server RPCs, server authenticators
   or NetworkIdentity replication. Consensus shares simulated state through the agreed inputs.
@@ -88,5 +108,14 @@ has applied the relay's closed tick. Competitive rewards still need independent 
   Creating a room in Play Mode registers a missing simulation ID. Building a player registers the
   simulation when a scene includes a hosted transport. Both send
   metadata only. Joining and running an exported player cannot register a build.
+- **Room name in use** — a project runs one room per name. Join the running room with
+  `StartClient()` or set another Room Name. A room closes when its last player leaves. After a crash
+  or a lost connection it stays for two minutes. Everyone who opens the scene shares its saved Room
+  Name, so teammates testing in one project each need their own, or **Local Discovery**, which
+  never uses a name twice.
+- **No room found** — Local Discovery looks for a host started on this machine, or by a build this
+  machine made, in the same project and Hosting Mode. Start the host, or set the host's Room Name
+  to join a room hosted elsewhere. With a direct local Master Server address, set Room Name.
 - **Join refused** — check the room code and project, rebuild after a simulation or scene change,
-  and run the same build on both machines. A restarted app loses its private seat token.
+  and run the same build on both machines. A restarted app loses its private seat token. A room
+  that everyone left has closed. Create it again with `StartHost()`.

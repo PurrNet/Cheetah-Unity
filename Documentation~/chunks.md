@@ -1,55 +1,88 @@
-# Endless worlds (`Chunks`)
+<!-- Written by the framework's docs tool from its shared page chunks.md: edit that page and write it again, not this file. -->
 
-`Chunks` streams an endless world cut into grid cells (`Chunks.Size` metres wide), with separate `Dimension` layers (such as an overworld and an underworld). Each player only receives the chunks and entities near their viewer.
+# Endless worlds
+
+`Chunks` cuts an endless world into cubes of one size, and keeps only the ones near a player. A **viewer**, on a
+player's entity, keeps the chunks around it loaded for that player. A chunk is made when a viewer comes near, and you
+fill it. Once nobody has been near it for a while, it goes, and you empty it. Each player is sent only the chunks near
+their viewers, with what you put in them.
 
 ```csharp
-using PurrNet.Cheetah;
-using UnityEngine;
-
 public class WorldStreamer : SimulatedIdentity
 {
-    public Island islandPrefab;
-
     [On<Events.EarlySpawned>]
     void Configure()
     {
-        Chunks.Size = 16f;
-        Chunks.Linger = 10; // ticks an unoccupied chunk stays loaded before unloading
+        Chunks.Size = 16f;     // a chunk's side, in metres
+        Chunks.Linger = 60;    // ticks a chunk stays after everybody has left it
     }
 
     [On<Events.PlayerJoined>]
-    void Join(Events.PlayerJoined e)
+    static void Join(Events.PlayerJoined e)
     {
-        var viewer = GetComponent<PurrChunkViewer>();
-        viewer.player = e.player; // required: an unset PlayerID does not keep chunks loaded
-        viewer.radius = new Vector3Int(1, 0, 1);
-        viewer.dimension = 0;
+        // The player's entity: two chunks to each side, one up and down, kept loaded around it
+        Spawn(new Explorer(), new PurrChunkViewer { player = e.player, radius = new Vector3Int(2, 1, 2) });
     }
 
     [On<Chunks.Loading>]
-    static void OnChunkLoading(Chunks.Chunk chunk, WorldStreamer world)
+    void Fill(Chunk chunk)
     {
-        if (chunk.at.y != 0) return;
-        // Spawn a chunk-scoped entity (sets Visibility { group = chunk.group })
-        var island = Spawn(world.islandPrefab, chunk.center, Quaternion.identity, chunk);
-        island.chunkAt = chunk.at;
-        island.dimension = chunk.dimension;
+        if (chunk.At.y != 0) return;
+        Spawn(new Island { chunkKey = chunk.Key }, inChunk: chunk);   // sent only to players near the chunk
     }
 
     [On<Chunks.Unloading>]
-    static void OnChunkUnloading(Chunks.Chunk chunk)
+    void Empty(Chunk chunk)
     {
-        // Destroy chunk entities explicitly: chunk visibility does not auto-despawn them
         foreach (var island in FindAll<Island>())
-            if (island.chunkAt == chunk.at && island.dimension == chunk.dimension)
+            if (island.chunkKey == chunk.Key)
                 Destroy(island.gameObject);
     }
 }
 ```
 
-## Rules and notes
+## What a chunk has
 
-- **Assign `viewer.player`**: attach `PurrChunkViewer` to a player entity (works on `Transform` entities as well as `PurrRigidbody` / `CharacterController` bodies) and set `viewer.player = e.player` when the player joins. Viewers with `player == default` are ignored.
-- **Dimensions**: change `viewer.dimension` to move a player between isolated dimensions; old-dimension chunks unload after `Chunks.Linger` ticks and new-dimension chunks fire `[On<Chunks.Loading>]`.
-- **Visibility vs. destruction**: passing `chunk` to `Spawn(..., chunk)` or calling `Chunks.Attach(entity, chunk)` attaches `Visibility { group = chunk.group }` so only players near the chunk receive it over the wire. When the chunk unloads, destroy its entities explicitly in `[On<Chunks.Unloading>]` if you want them removed from the authoritative world.
-- **State hiding & commands**: `Chunks` hides state from players via `Visibility`. Commands run on the server alone in state-hiding matches, and any local/verified events or `View(...)` lambdas they emit are journaled per permitted recipient; `Chunks` is mutually exclusive with `[assembly: Settings(..., hostMigration = true)]`.
+| Member | What it is |
+|---|---|
+| `chunk.At` | Its place on the grid of chunks (`Vector3Int`) |
+| `chunk.Center` | Its middle, in the world |
+| `chunk.Dimension` | Its dimension |
+| `chunk.Key` | Text that names it, to save and load it by |
+| `chunk.Group`, `chunk.Audience` | Its visibility group, and the players near it this tick (see [Hiding state from players](visibility.md)) |
+| `chunk.Unloading` | Whether it is going |
+| `Chunks.ChunkAt(position, Chunks.Size)` | The place on the grid of the chunk a point is in |
+
+## Rules
+
+- **A viewer needs its player.** A viewer whose player isn't set keeps nothing loaded.
+- **What you put in a chunk is yours to remove.** Putting something in a chunk decides who is sent it; it doesn't
+  destroy it when the chunk goes. Destroy it when the chunk is unloading, if it should leave the match too.
+- **Dimensions are worlds apart.** A viewer sees only its own dimension's chunks. Change a viewer's dimension to move
+  its player to another: the old chunks go after the linger, and the new ones are made and filled.
+- **The server holds every loaded chunk**, and each player only those near them. So chunks don't go together with
+  host migration (see [When the host leaves](network.md#when-the-host-leaves)).
+
+- `PurrChunkViewer` works on any entity with a place: a plain object, a body or a character controller. Its
+  `dimension` moves it between dimensions.
+- `Spawn(..., inChunk: chunk)` puts a new entity in a chunk; `Chunks.Attach(entity, chunk)` puts one that already
+  exists there.
+- Commands run on the server alone in a match that hides the world from players, and the local and verified events
+  and `View(...)` lambdas they cause reach each player who may see them.
+
+## Rooms, areas and levels
+
+A match is one world: its scene, and what code spawns into it. What a game calls its rooms or areas are parts of that
+world, and an endless world of chunks is only one of them:
+
+| You want | In the match |
+|---|---|
+| Rooms of a level, a house, an arena split in parts | Parts of the scene. Walls keep bodies apart; collision layers keep one part's bodies from touching another's ([Layers](physics.md#layers)) |
+| To know who is in which room | A trigger for each room, and its touches ([Touches](physics.md#touches)) |
+| A room players outside it can't see into | A visibility group for what's in it ([Hiding state from players](visibility.md)) |
+| A big world, only the parts near players | Chunks, above |
+| Worlds apart in one match (an instance per team) | Chunk dimensions: each team's viewers in a dimension of its own |
+| Another level | A scene loaded by simulated code ([Restarting, the next level, and scenes beside each other](scene-loads.md)) |
+
+Dimensions decide who is sent what, not what collides: put them apart in space too, or on other collision layers. A
+room of [Networking](network.md#rooms-on-purrnets-relay) is a whole match: one room is one match.

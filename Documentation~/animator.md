@@ -1,40 +1,53 @@
-# Deterministic animation (`PurrAnimator`)
+<!-- Written by the framework's docs tool from its shared page animator.md: edit that page and write it again, not this file. -->
 
-`PurrAnimator` runs an `AnimatorController` state machine inside the deterministic simulation, rolled back and replayed with the match, paused/scaled by `Match.timeScale`, and synced automatically to your GameObject's bone hierarchy.
+# Animation the match depends on
 
-## Scene and asset setup
+Most animation is only looks: play it from this machine's code with the engine's own animation, and nothing changes
+(see [What only this machine shows](views.md)).
 
-1. Add a `PurrAnimator` component (in place of Unity's `Animator`, or right-click > **Make Simulated**) on a GameObject backed by a model asset (`.fbx`/`.dae`) with a Generic or Humanoid `Avatar` set on `PurrAnimator.avatar`.
-2. Assign your `RuntimeAnimatorController` (`.controller`) to `PurrAnimator.runtimeAnimatorController`.
-3. `PurrBuild` automatically exports the controller's state machine, parameters, transitions, clip events, and sampled bone poses (`PURRCLIP`) during the build.
+Use `PurrAnimator` when the match depends on the animation: a sword that hits at a certain frame, a hand bone that
+holds a hitbox, a step that moves the character. `PurrAnimator` runs the state machine inside the match. It is rolled
+back and replayed with the match, it follows the match's time scale, and the bones on screen follow the match's pose.
 
-## Driving parameters and reading state in simulated code
+## Setting it up
 
-Take `PurrAnimator` as a parameter of `[Simulate]` / `[On<T>]` or fetch it via `GetComponent<PurrAnimator>()` (or cache it in a field in `Awake()`):
+1. Add a `PurrAnimator` component in place of Unity's `Animator` (or right-click it > **Make Simulated**), on a
+   GameObject of a model (`.fbx`, `.dae`). Set its `avatar` to the model's Generic or Humanoid `Avatar`.
+2. Set its `runtimeAnimatorController` to your Animator Controller (`.controller`).
+3. The build takes the controller's states, parameters, transitions, clip events and bone poses with it.
+
+## Driving it from simulated code
+
+Set its parameters and read its state in the match, as you would with the engine's own animator:
 
 ```csharp
+using PurrNet;
+
 public struct SwingHit : IEvent { }
 
 public class Automaton : SimulatedIdentity
 {
     public float moveSpeed;
+    public bool swingQueued;
+    public bool idle;
     public int swingHits;
+
+    [Command]
+    public void Swing([Sender] PlayerID sender = default) => swingQueued = true;
 
     [Simulate]
     void Drive(PurrAnimator anim)
     {
         anim.SetFloat("speed", moveSpeed);
-        var state = anim.GetCurrentAnimatorStateInfo(0);
-        if (state.IsName("Idle")) { /* ... */ }
+        if (swingQueued)
+        {
+            anim.SetTrigger("swing");
+            swingQueued = false;
+        }
+        idle = anim.GetCurrentAnimatorStateInfo(0).IsName("Idle");
     }
 
-    [Command]
-    public void Swing([Sender] PlayerID sender = default)
-    {
-        GetComponent<PurrAnimator>().SetTrigger("swing");
-    }
-
-    // Fired by an AnimationEvent with functionName == "SwingHit" on the Swing clip
+    // An AnimationEvent on the Swing clip whose Function is "SwingHit"
     [On<SwingHit>]
     void OnSwingHit(SwingHit e)
     {
@@ -43,6 +56,22 @@ public class Automaton : SimulatedIdentity
 }
 ```
 
-- **Clip events**: add an `AnimationEvent` on a clip whose `functionName` matches a `public struct MyEvent : IEvent` type name. When the simulation crosses that clip timestamp, `PurrAnimator` dispatches the event deterministically to `[On<MyEvent>]` handlers on that entity.
-- **Bone poses**: child bone `Transform`s matching the exported `Avatar` hierarchy are updated automatically from the simulation's sampled bone pose every frame.
-- **Time scale**: `PurrAnimator` advances by `Match.deltaTime`, so `Match.timeScale = 0` freezes animations and clip events cleanly on every machine.
+Take `PurrAnimator` as a parameter of a `[Simulate]` or `[On<T>]` method, or get it with
+`GetComponent<PurrAnimator>()` (or keep it in a field set in `Awake()`). Its members are those of Unity's `Animator`:
+`SetFloat`, `SetBool`, `SetInteger`, `SetTrigger`, `ResetTrigger`, `GetCurrentAnimatorStateInfo`,
+`GetNextAnimatorStateInfo`, `GetAnimatorTransitionInfo`, `IsInTransition`, `Play`, `CrossFade`, layer weights.
+
+## Clip events
+
+A clip event runs a match event at a moment of an animation, on every machine, when the match's animation crosses it.
+
+Add an `AnimationEvent` to a clip whose **Function** is the name of a `public struct MyEvent : IEvent`. Its
+`[On<MyEvent>]` methods on that object run when the match crosses the event's time. The event's float, int and string
+go into the struct's one field of each kind.
+
+## Bones and time
+
+- **Bones**: the bones of the model are placed from the match's pose every frame, so what a player sees is what the
+  match's hitboxes saw, rollbacks included.
+- **Time**: `PurrAnimator` advances by the match's scaled tick length, so pausing the match (a time scale of `0`)
+  freezes animations and clip events on every machine (see [The match clock](time-scale.md)).

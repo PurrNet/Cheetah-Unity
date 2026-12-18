@@ -1,70 +1,89 @@
-# A simulated game in Unity
+<!-- Written by the framework's docs tool from its shared page index.md: edit that page and write it again, not this file. -->
 
-With the package `dev.purrnet.cheetah` in your project, your game's C# runs as a deterministic match: the same on
-every machine, with prediction and rollback, and checked every tick. You write Unity's C# as you
-know it; a script is part of the match when its class derives from `SimulatedIdentity` instead of `MonoBehaviour`.
+# PurrNet Cheetah
 
-New to it? [Getting started](../README.md): install, a first simulated script, Play, and a
-second machine joining.
+PurrNet Cheetah runs your game's code as a deterministic match. Every machine runs the same match, with prediction
+and rollback, and the world is checked every tick. You write your engine's own language as you know it: a
+class that derives from `SimulatedIdentity` is part of the match, and the rest of your code is this machine's, as it always was.
 
-- [Consensus Sprint](consensus.md) is a two-player race through the relay with no player server.
-- The **Arena** sample (Package Manager > PurrNet Cheetah > Samples): a shooter for up to four players to open and
+New here? Make [your first game](getting-started.md): install, a first simulated script, Play, and a second machine
+joining. Then read [Simulated scripts](scripts.md).
+
+- The **Arena** sample (Package Manager > PurrNet Cheetah > Samples) is a shooter for up to four players to open and
   play, with walls, a host and join menu, and each script commented.
-- [A whole small game](shooter.md): an arena shooter in four scripts, with players who move and shoot, hits,
-  a score, a HUD and particles, each part saying which rule of simulated code it shows.
-- [Testing your game](testing.md): a PlayMode test that loads a scene, starts the match, presses keys and reads
-  what happened.
-- [Where a match is played](network.md): `Session.Open`, `Join` and `Connect`; rooms on PurrNet's relay, or
-  your own network with PurrNet's UDP Transport.
-- [Which scenes a match plays](scenes.md): the build's first, the editor's open ones, a machine that joins,
-  scenes of your own, and starting a round over without loading a scene.
+- [Consensus Sprint](consensus.md) is a two-player race through the relay with no player server.
 
-[Installing and upgrading the package](upgrade.md): the package and purr as a pair, and what to do where the C#
-purr writes of your game's types doesn't compile after an upgrade.
+## Start
 
-Start with your own scripts:
+| Page | What it answers |
+|---|---|
+| [Your first game](getting-started.md) | Install, a first script, press Play, play with someone |
+| [A whole small game](shooter.md) | An arena shooter: players who move and shoot, hits, a score, a HUD and effects |
+| [Installing and upgrading](upgrade.md) | The package and `purr` as a pair, and moving to a new version |
 
-- [Making your scripts simulated](porting.md): **Make Simulated** (or `purr port`) changes a `MonoBehaviour` into
-  a simulated class, shows each change before it writes anything, and lists what is left for you.
-- [What the simulation takes of an object](hints.md). Look for an **S** on each simulated component's header
-  in the Inspector and a dot beside the object in the Hierarchy.
+| Page | What it answers |
+|---|---|
+| [Making your scripts simulated](porting.md) | **Make Simulated** (or `purr port`): a `MonoBehaviour` changed into a simulated class |
+| [What the simulation takes of an object](hints.md) | The **S** on a simulated component's header and the dot in the Hierarchy |
 
-What your simulated code can use, page by page:
+## Simulated code
 
-- [What only this machine shows](views.md): `View(() => animator.SetTrigger("Hit"));`, `[On<T>, Local]` and
-  `[View]`, where an animation, a sound or a UI panel goes, apart from the match.
-- [Commands and ownership](commands.md): `[Command]`, `[WithOwnership]` and `[Sender] PlayerID sender`, called from UI and tests.
-- [Who may join a match](who-joins.md): `MatchAuthenticator`, a Steam account, a login or a password checked by your own
-  code, on the machine that hosts or beside a dedicated server.
-- [Simulated class inheritance](inheritance.md): `abstract` / `virtual` `SimulatedIdentity` hierarchies, `override`, and `FindAll<Base>()`.
-- [Turning objects off](active.md): `gameObject.SetActive(false)` and `enabled = false` in the match, hierarchies,
-  pools and physics.
-- [Input](input.md): `Input`, the Input System's devices and the camera's rays, each player's own.
-- [Physics](physics.md) and [2D physics](physics2d.md): your rigidbodies and colliders as you made them.
-- [Deterministic random](random.md): `UnityEngine.Random` in simulated code, and per-entity streams.
-- [Coroutines](coroutines.md): `StartCoroutine` / `yield return` and `async PurrTask` / `Wait.Seconds` in the match's time.
-- [Long work on another thread](workers.md): a `[Worker]` method builds a chunk's mesh away from Unity's thread, and
-  `await PurrTask.Run(BuildMesh, source)` brings it back.
-- [Cheats and developer tools](dev.md): `[Dev]` code is in the editor and Development Builds, and not in a normal build.
-- [Behavior trees](behavior-trees.md): deterministic `BehaviorTree<T>` AI (`Selector`, `Sequence`, `Wait`, `Cooldown`, and `Running` vs `Success` semantics).
-- [Deterministic animation](animator.md): `PurrAnimator` state machines, clip events (`AnimationEvent` to `IEvent`), and live bone pose sync.
-- [Pausing and slow motion](time-scale.md): `Match.timeScale = 0;` pauses the match on every machine, and Unity's
-  own scale stays this machine's.
-- [C# events between scripts](events.md): `enemy.Died += OnEnemyDied;` and `Died?.Invoke(this);`, inside the
-  match, and `SendMessage("Heal", 5)`, `BroadcastMessage` and `SendMessageUpwards` by a name.
-- [Effects](effects.md): `View(() => Instantiate(explosionPrefab, transform.position, Quaternion.identity));`
-  of particles and sounds, made on each machine once the tick has run.
-- [Collections](collections.md) and [LINQ](linq.md): `List<T>`, `Dictionary<K, V>` and the rest, and
-  LINQ on them.
-- [Read-only data assets (`ScriptableObject`)](scriptable-objects.md): baking `ScriptableObject` assets for deterministic reads in simulated code.
-- [Navigation (`Navigation.NavMesh`)](navigation.md): deterministic A* + funnel pathfinding, surface raycasts, and nearest walkable points.
-- [Endless worlds (`Chunks`)](chunks.md): player-scoped chunk streaming, dimensions, `Chunks.Loading`/`Unloading`, and `PurrChunkViewer`.
-- [Procedural geometry (`Geometry.Mesh`)](geometry.md): meshes built in code and live procedural `PurrMeshCollider`s.
-- [State hiding (`Visibility`)](visibility.md): per-player and group-scoped `Audience`, `VisibilityGroup`, `Events.Shown`, and `Events.Hidden`.
-- [Text and numbers](text.md): `ToString("F2")`, `N0`, `00.000` and the rest, written as Unity writes them, the
-  same on every machine.
-- [What this machine saved](saved.md): `PlayerPrefs.GetInt("HighScore", 0)` into a `[Local]` field, this
-  machine's and out of the match.
+| Page | What it answers |
+|---|---|
+| [Simulated scripts](scripts.md) | Which class to extend, what is the match's and what is this machine's, what runs each tick, the types a field may have |
+| [Spawning, owners and finding objects](spawning.md) | An object for each player, removing it, owners and players, finding objects, parents, teleporting |
+| [Commands and ownership](commands.md) | Buttons and menus that change the match, and who may send them |
+| [Events](events.md) | Events between objects, the built-in ones, and handlers on this machine |
+| [What only this machine shows](views.md) | Animation, sound and UI beside the match, never in it |
+| [Effects](effects.md) | Particles and sounds made on each machine once the tick has run |
+| [Simulated classes under other classes](inheritance.md) | Abstract and virtual classes, overrides, finding every one of a base |
+| [The match clock, pausing and slow motion](time-scale.md) | The match's time, and pausing it on every machine |
+| [Waiting in the match's time](coroutines.md) | Waits and timers that agree on every machine |
+| [Random numbers](random.md) | Random numbers every machine draws alike |
+| [Lists, maps and sets in match state](collections.md) | Collections in the match, and what each engine takes |
+| [Text and numbers](text.md) | Text and numbers written the same on every machine |
+| [What this machine saved](saved.md) | A high score or a setting, this machine's and out of the match |
 
-When two machines don't play together: [When a Join is refused](refused-join.md), the sentence the joiner reads
-and what each one means you do.
+| Page | What it answers |
+|---|---|
+| [Turning objects off](active.md) | `SetActive(false)` and `enabled = false` in the match, pools and physics |
+| [Long work on another thread](workers.md) | A `[Worker]` method, and `await PurrTask.Run` bringing its result back |
+| [Cheats and developer tools](dev.md) | `[Dev]` code in the editor and Development Builds only |
+| [Read-only data assets](scriptable-objects.md) | `ScriptableObject` assets read in simulated code |
+
+| Page | What it answers |
+|---|---|
+| [LINQ in a simulated game](linq.md) | LINQ over the match's collections |
+
+## The world
+
+| Page | What it answers |
+|---|---|
+| [Input](input.md) | Each player's keys, buttons and sticks, read in the match |
+| [Which scenes a match plays](scenes.md) | The scenes a match starts with, loading others, starting a round over |
+| [Restarting, the next level, and scenes beside each other](scene-loads.md) | A scene loaded from the match's code on every machine at one tick, each player joining it, an object kept across loads |
+| [Physics](physics.md) and [2D physics](physics2d.md) | Bodies, colliders, joints, queries and characters, the same on every machine |
+| [Animation the match depends on](animator.md) | Animations every machine agrees on, with their events and bones |
+| [Behavior trees](behavior-trees.md) | AI that decides the same on every machine |
+| [Navigation](navigation.md) | Paths over walkable ground, rays along it, the nearest walkable point |
+| [Procedural geometry](geometry.md) | Meshes made in code, and colliders made from them |
+| [Endless worlds](chunks.md) | Chunks streamed to the players near them |
+
+## Playing together
+
+| Page | What it answers |
+|---|---|
+| [Where a match is played](network.md) | Rooms on the relay, your own network, dedicated servers, the host leaving |
+| [A game's settings](settings.md) | How fast it ticks, how many play, how clients keep up, host migration |
+| [Playing together with Consensus](consensus.md) | A match with no player server |
+| [Who may join a match](who-joins.md) | Your own check of an account or a password |
+| [When a join is refused](refused-join.md) | The sentence the joiner reads, and what each means you do |
+| [Hiding state from players](visibility.md) | Keeping something from a player so it can't be cheated out |
+| [Trying simulation edits together](shared-play.md) | Editing one running match together |
+| [Sharing simulation libraries](shared-libraries.md) | One piece of simulation used by several games |
+
+## Making it
+
+| Page | What it answers |
+|---|---|
+| [Testing your game](testing.md) | Tests that start a match and press keys, the desync check, checkpoints, replays |

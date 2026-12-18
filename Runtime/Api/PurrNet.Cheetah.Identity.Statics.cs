@@ -50,8 +50,9 @@ namespace PurrNet.Cheetah
         }
 
         // Finds the singleton in the running game, and each static some plain code reads: `Filling` is 1 where one
-        // is stored. A game that has the singleton otherwise than C# (a build older than the scripts) stores none
-        // and says so once, as a class's fields are (IdentityClass.Resolve): nothing is read past the value's end.
+        // is stored. A static the game has otherwise than C# (a build older than the scripts) is stored nowhere and
+        // said once, every value of it, as a class's field is (IdentityClass.Resolve); the class's other statics are
+        // still stored (the fill tests each place). Nothing is read past the value's end.
         // Where no plain code reads a static of the class, nothing is looked for and nothing is said.
         internal void Find(IdentityHost host, HashSet<(Type, string)> readElsewhere)
         {
@@ -71,33 +72,42 @@ namespace PurrNet.Cheetah
             }
             Schema = type;
             Local = host.LocalOf(type, out LocalSize);
-            bool local = false, held = false, others = false;
+            bool local = false, held = false, others = false, stored = false, saidNoLocal = false;
+            HashSet<string> failed = null;
             for (var i = 0; i < Fields.Length; i++)
             {
-                if (i >= Read && !readElsewhere.Contains((Type, Top(Fields[i])))) continue;
+                var top = Top(Fields[i]);
+                if (i >= Read && !readElsewhere.Contains((Type, top))) continue;
+                if (failed != null && failed.Contains(top)) continue;
                 var why = Place(host, Fields[i], Sizes[i], Kinds[i], out At[i]);
                 if (why != null)
                 {
-                    for (var k = 0; k < At.Length; k++) At[k] = -1;
-                    host.Say($"Purr: {Type.FullName}.{Fields[i]}, a static, {why}, so plain C# can't see {Type.Name}'s statics. Build the game again (see the Console if it fails).", null);
-                    return;
+                    // That static alone isn't stored, every value of it (a struct half this frame's is no value the
+                    // match had): the fill leaves each value whose place is -1
+                    (failed ??= new HashSet<string>()).Add(top);
+                    for (var k = 0; k < At.Length; k++)
+                    {
+                        if (Top(Fields[k]) == top) At[k] = -1;
+                    }
+                    // A game with no local fields at all fails each [Local] static: said of the first
+                    var noLocal = (Kinds[i] & IdentityWeave.InLocal) != 0 && Local < 0;
+                    if (noLocal && saidNoLocal) continue;
+                    saidNoLocal |= noLocal;
+                    host.Say($"Purr: {Type.FullName}.{Fields[i]}, a static, {why}, so plain C# reads {Type.Name}.{top} as the value it was declared with (its other statics are the match's). If the game was built before this script changed, build it again (see the Console if it fails); if this stays, keep what plain C# reads of it in a static of a kind plain C# is shown (numbers, bools, enums, text, vectors, an Entity, a simulated class, lists and structs of those) and report it.", null);
+                    continue;
                 }
+                stored = true;
                 local |= (Kinds[i] & IdentityWeave.InLocal) != 0;
                 held |= (Kinds[i] & IdentityWeave.AsList) != 0 || (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsText;
                 others |= (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsReference;
             }
+            if (!stored) return;
             Filling = 1;
             FillsLocal = local;
             FillsHeld = held;
             FillsOthers = others;
         }
 
-        // The static a value is of: `stats` for `stats.speed`
-        static string Top(string value)
-        {
-            var dot = value.IndexOf('.');
-            return dot < 0 ? value : value.Substring(0, dot);
-        }
     }
 
     /// <summary>Registers the static fields of simulated classes. Called by generated code only.</summary>

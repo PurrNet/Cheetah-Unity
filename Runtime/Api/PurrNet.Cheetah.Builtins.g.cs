@@ -4248,7 +4248,10 @@ namespace PurrNet.Cheetah
         /// </summary>
         public static PurrTask Seconds(float seconds) => throw PlainCSharp.Simulated("Wait.Seconds");
     }
+}
 
+namespace PurrNet.Cheetah.Builtins
+{
     /// <summary>
     /// Loads and unloads scenes at the end of the tick.
     /// </summary>
@@ -4289,7 +4292,10 @@ namespace PurrNet.Cheetah
         /// </summary>
         public static bool IsPrepared<TScene>(TScene scene, PlayerID player) where TScene : struct, IScene => throw PlainCSharp.Simulated("Scene.IsPrepared");
     }
+}
 
+namespace PurrNet.Cheetah
+{
     /// <summary>
     /// Reads and writes JSON, the same on every machine.
     /// </summary>

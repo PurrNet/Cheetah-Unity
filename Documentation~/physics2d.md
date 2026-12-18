@@ -1,18 +1,41 @@
-# Unity's 2D physics in a simulated game
+<!-- Written by the framework's docs tool from its shared page physics2d.md: edit that page and write it again, not this file. -->
+
+# 2D physics
+
+A 2D game's match has a 2D physics of its own (the Box2D package): bodies that move in x and y and turn about z,
+the same on every machine, rolled back and replayed with the match, and checked every tick. Bodies, colliders,
+queries, touches, joints and layers are what they are in [3D physics](physics.md), with 2D's shapes: boxes, circles,
+capsules, polygons and edges. This page says what 2D has of its own.
 
 Your scenes keep their `BoxCollider2D`, `CircleCollider2D`, `CapsuleCollider2D`, `PolygonCollider2D`,
 `EdgeCollider2D` and Physics Material 2D as you made them, and what the match moves has the package's body beside
 them: a `PurrRigidbody2D`, with the fields and members of Unity's `Rigidbody2D`, held by the package's 2D joints.
-When purr builds the game it bakes them into the simulation's own 2D physics (Box2D): the same on every
-machine, rolled back and replayed with the match, and checked every tick. A project with both 2D and 3D physics gets
-both automatically, and a game can be its scenes alone: objects with these and no script of yours build and play.
-Unity's own 2D physics is left as your project has it: a `Rigidbody2D` of Unity's own is Unity's, and the match has
-nothing of its object. The 3D half is [Unity's physics in a simulated game](physics.md).
+When purr builds the game it bakes them into the simulation's own 2D physics. A project with both 2D and 3D physics
+gets both automatically, and a game can be its scenes alone: objects with these and no script of yours build and
+play. Unity's own 2D physics is left as your project has it: a `Rigidbody2D` of Unity's own is Unity's, and the match
+has nothing of its object.
 
 This page says what is taken, what is left to Unity and what to do instead, and where the simulation behaves
-differently from Unity's own 2D physics. It grows as more of Unity's 2D physics is carried.
+differently from Unity's own 2D physics.
 
-## The match's body: `PurrRigidbody2D`
+## Bodies and colliders
+
+```csharp
+public class Jumper : SimulatedIdentity
+{
+    public bool wantsToJump;
+
+    [Simulate]
+    void Jump()
+    {
+        var rb = GetComponent<PurrRigidbody2D>();
+        if (wantsToJump)
+            rb.AddForce(Vector2.up * 5, ForceMode2D.Impulse);
+    }
+}
+```
+
+### The match's body: `PurrRigidbody2D`
 
 Add Component > PurrNet Cheetah > Purr Rigidbody 2D, beside Unity's 2D colliders. It has the fields of Unity's
 `Rigidbody2D` in the Inspector and its members in code, and the object has no body in Unity's own 2D physics:
@@ -23,10 +46,10 @@ below).
 
 **Objects made with Unity's own** are made the package's by a right-click: on the object in the Hierarchy, PurrNet
 Cheetah > Make Bodies Simulated (the objects selected and everything under them), or on the `Rigidbody2D` or the
-joint itself in the Inspector, Make Simulated (PurrRigidbody2D), (PurrHingeJoint2D) and so on (that object alone). Each `Rigidbody2D` and 2D joint
-of Unity's becomes the package's of its name with its values, and so does what a joint holds them to; Undo brings
-them back. What it leaves, and the editor script's form, are [the 3D
-page's](physics.md#the-matchs-body-purrrigidbody).
+joint itself in the Inspector, Make Simulated (PurrRigidbody2D), (PurrHingeJoint2D) and so on (that object alone).
+Each `Rigidbody2D` and 2D joint of Unity's becomes the package's of its name with its values, and so does what a joint
+holds them to; Undo brings them back. What it leaves, and the editor script's form, are [the 3D
+page's](physics.md).
 
 **A `Rigidbody2D` of Unity's own is Unity's physics'.** Its object and everything under it stay Unity's: the match
 has no body for it and none of those colliders, and Unity's 2D physics moves it as in any Unity project. Use it for
@@ -41,7 +64,7 @@ aren't read. The build says nothing of one, but where it surely isn't meant:
 
 `UnityOnlyPhysics` keeps an object's colliders, and those under it, Unity's own where it has no such body.
 
-## What purr bakes
+### What purr bakes
 
 | In Unity | In the simulation |
 |---|---|
@@ -66,19 +89,19 @@ aren't read. The build says nothing of one, but where it surely isn't meant:
 | **Is Trigger** | A sensor: bodies pass through it. Beside a solid collider it weighs nothing, as in Unity |
 | A collider on a child of a `PurrRigidbody2D`'s object, at any depth | A part of that body, placed and turned as the child and the objects between put it |
 | A collider with no `PurrRigidbody2D` on or above it | Scenery: a static body. Where your code moves its object (`transform.position += ...`, `transform.rotation = ...`), the body goes where the Transform is at each step, as Unity moves the collider: what rests on it is woken, pushed up or left to fall after it, and isn't carried along, as in Unity. A static `PurrRigidbody2D` goes where its Transform goes too, and where your code sets its `position` or `rotation`, its Transform goes there |
+| A `TilemapCollider2D` or `CompositeCollider2D` of a scene | Its shapes, exported by the editor as it builds the game |
 | **Fixed Timestep** (Project Settings > Time) | The match's tick rate, unless your game sets its own `tickRate` |
 | **Gravity** and **Bounce Threshold** (Project Settings > Physics 2D) | The same, set as the match starts |
 | The object's **Layer**, and Physics 2D's **Layer Collision Matrix** | The same: each collider meets what its layer's row meets (Layers, below) |
 | `PurrHingeJoint2D`, `PurrDistanceJoint2D`, `PurrSpringJoint2D`, `PurrFixedJoint2D`, `PurrSliderJoint2D`, `PurrWheelJoint2D`, `PurrFrictionJoint2D` | The same joint, between the same bodies or the body and the world (Joints, below) |
 
-A collider with no material, of its own or its `PurrRigidbody2D`'s, has Unity's default: a friction of 0.4 and no bounce.
-A body moves in x and y and turns about z; its
-object's z stays where you put it. An inactive object and a disabled collider are left out, and a body that
-isn't **Simulated** is out of the physics until its code puts it in. An object with `UnityOnlyPhysics` or a `Rigidbody2D` of Unity's own, and everything
-under it, stays Unity's own.
+A collider with no material, of its own or its `PurrRigidbody2D`'s, has Unity's default: a friction of 0.4 and no
+bounce. A body moves in x and y and turns about z; its object's z stays where you put it. An inactive object and a
+disabled collider are left out, and a body that isn't **Simulated** is out of the physics until its code puts it in.
+An object with `UnityOnlyPhysics` or a `Rigidbody2D` of Unity's own, and everything under it, stays Unity's own.
 
-**Not carried yet, and said as a warning of the object when the game is built** (the rest of the game still builds and
-plays):
+**Not carried yet, and said as a warning of the object when the game is built** (the rest of the game still builds
+and plays):
 
 | You have | What happens, and what to do |
 |---|---|
@@ -106,37 +129,31 @@ plays):
 
 In each case putting `UnityOnlyPhysics` on the object keeps its physics Unity's own instead.
 
-## Your object's `PurrRigidbody2D` in simulated code
+Each tile of a `TilemapCollider2D` with no `CompositeCollider2D` is its own polygon, so a sharp `BoxCollider2D` (an
+**Edge Radius** of 0) sliding flat across the tiles can catch on the seams between them. Add a `CompositeCollider2D` on
+the tilemap, or give what slides a small **Edge Radius**, a `CircleCollider2D` or a `CapsuleCollider2D`.
 
-In a `[Simulate]` method, `GetComponent<PurrRigidbody2D>()` is the object's own body:
+### Your object's `PurrRigidbody2D` in simulated code
 
-```csharp
-[Simulate]
-void Jump()
-{
-    var rb = GetComponent<PurrRigidbody2D>();
-    if (wantsToJump)
-        rb.AddForce(Vector2.up * 5, ForceMode2D.Impulse);
-}
-```
-
-A class whose code reaches its `PurrRigidbody2D` needs one on its object: the build stops with an error naming the
-object where it has none, and adding the script in the Inspector adds a `PurrRigidbody2D` for you. Angles are
-Unity's: `rotation` in degrees, `angularVelocity` in degrees a second, and `AddTorque` as Unity takes it. A plain
-script (a HUD) reads the body's live `position`, `rotation`, `linearVelocity`, `angularVelocity` and other properties
-directly from the `PurrRigidbody2D`; what it sets or pushes is left undone and reported once.
+In a `[Simulate]` method, `GetComponent<PurrRigidbody2D>()` is the object's own body (above). A class whose code
+reaches its `PurrRigidbody2D` needs one on its object: the build stops with an error naming the object where it has
+none, and adding the script in the Inspector adds a `PurrRigidbody2D` for you. Angles are Unity's: `rotation` in
+degrees, `angularVelocity` in degrees a second, and `AddTorque` as Unity takes it. A plain script (a HUD) reads the
+body's live `position`, `rotation`, `linearVelocity`, `angularVelocity` and other properties directly from the
+`PurrRigidbody2D`; what it sets or pushes is left undone and reported once.
 
 **Taken:** `linearVelocity` (`velocity`), `linearVelocityX` and `linearVelocityY` (`velocityX`, `velocityY`),
-`angularVelocity`, `position`, `rotation`, `linearDamping` (`drag`), `angularDamping` (`angularDrag`), `gravityScale`,
-`freezeRotation`, `bodyType`, `isKinematic`; `constraints`, read and set, with `|=`, `&=` and `^=` too
+`angularVelocity`, `position`, `rotation`, `linearDamping` (`drag`), `angularDamping` (`angularDrag`),
+`gravityScale`, `freezeRotation`, `bodyType`, `isKinematic`; `constraints`, read and set, with `|=`, `&=` and `^=` too
 (`rb.constraints = RigidbodyConstraints2D.FreezePositionX;`: an axis frozen stops along it at once); `simulated`, read
 and set (out of the physics, it keeps its speeds and goes on with them when it's back, from where it is);
-`collisionDetectionMode` and `sleepMode` set to a value written out (`rb.sleepMode = RigidbodySleepMode2D.NeverSleep;`); `AddForce`, `AddForceX`, `AddForceY`,
-`AddRelativeForce`, `AddRelativeForceX`, `AddRelativeForceY` and `AddTorque` in both `ForceMode2D`s; `SetRotation`,
-`Sleep`, `WakeUp`, `IsSleeping`, `IsAwake`, `GetPoint`, `GetRelativePoint`, `GetVector` and `GetRelativeVector`;
-`MovePosition`, `MoveRotation` and `MovePositionAndRotation` of the object's own body (A body sent to a place, below);
-`AddForceAtPosition` in both `ForceMode2D`s, `GetPointVelocity`, `GetRelativePointVelocity`, and `centerOfMass` and
-`worldCenterOfMass` read (Pushes at a point, below); `mass` and `inertia`, read and set (A body's mass, below).
+`collisionDetectionMode` and `sleepMode` set to a value written out (`rb.sleepMode =
+RigidbodySleepMode2D.NeverSleep;`); `AddForce`, `AddForceX`, `AddForceY`, `AddRelativeForce`, `AddRelativeForceX`,
+`AddRelativeForceY` and `AddTorque` in both `ForceMode2D`s; `SetRotation`, `Sleep`, `WakeUp`, `IsSleeping`, `IsAwake`,
+`GetPoint`, `GetRelativePoint`, `GetVector` and `GetRelativeVector`; `MovePosition`, `MoveRotation` and
+`MovePositionAndRotation` of the object's own body (A body sent to a place, below); `AddForceAtPosition` in both
+`ForceMode2D`s, `GetPointVelocity`, `GetRelativePointVelocity`, and `centerOfMass` and `worldCenterOfMass` read
+(Pushes at a point, below); `mass` and `inertia`, read and set (A body's mass, below).
 
 **Refused, PCS0533, each with what to write:**
 
@@ -157,25 +174,29 @@ and set (out of the physics, it keeps its speeds and goes on with them when it's
 write it, is that body:
 
 ```csharp
-PurrRigidbody2D rb;
-
-void Awake()
+public class Runner : SimulatedIdentity
 {
-    rb = GetComponent<PurrRigidbody2D>();
-}
+    public float speed = 4;
+    PurrRigidbody2D rb;
 
-[Simulate]
-void FixedUpdate()
-{
-    rb.linearVelocity = new Vector2(speed, rb.linearVelocity.y);
+    void Awake()
+    {
+        rb = GetComponent<PurrRigidbody2D>();
+    }
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        rb.linearVelocity = new Vector2(speed, rb.linearVelocity.y);
+    }
 }
 ```
 
-To pass a body's value to Unity's presentation objects (such as an `Animator`), wrap it in `View(() => ...)` or read it
-in a `[View]` method: `View(() => animator.SetFloat("Speed", Mathf.Abs(rb.linearVelocity.x)));` hands the Animator the
-speed at that line (a bare Unity presentation call in a simulated method is refused, PCS0548). The body itself can't be
-captured by a `View(...)` (PCS0544): read what you need of it (`rb.linearVelocity`), or take `PurrRigidbody2D rb` as a
-parameter of a `[View]` method.
+To pass a body's value to Unity's presentation objects (such as an `Animator`), wrap it in `View(() => ...)` or read
+it in a `[View]` method: `View(() => animator.SetFloat("Speed", Mathf.Abs(rb.linearVelocity.x)));` hands the Animator
+the speed at that line (a bare Unity presentation call in a simulated method is refused, PCS0548). The body itself
+can't be captured by a `View(...)` (PCS0544): read what you need of it (`rb.linearVelocity`), or take
+`PurrRigidbody2D rb` as a parameter of a `[View]` method.
 
 Any other `PurrRigidbody2D` is another object's, and its code reads and changes it as yours: a field the Inspector
 fills (`public PurrRigidbody2D target;`, which the build checks names an object with one), or one your code asks for:
@@ -200,11 +221,11 @@ before the physics step, as one that changes its own does.
 | `new PurrRigidbody2D()` (PCS0533) | Give the object one in the Inspector |
 | `GetComponentInParent<PurrRigidbody2D>()` asked of other than a collider (PCS0533) | An object's own body is `GetComponent<PurrRigidbody2D>()` |
 
-### Unity's own `Rigidbody2D` and joints in simulated code
+#### Unity's own `Rigidbody2D` and joints in simulated code
 
 Unity's `Rigidbody2D` and 2D joints are the bodies and joints of Unity's own physics, which the match doesn't have,
-and nothing turns one into the package's but that right-click. Simulated code that names one, or reaches one through a member
-of Unity's, is refused with the line to write:
+and nothing turns one into the package's but that right-click. Simulated code that names one, or reaches one through
+a member of Unity's, is refused with the line to write:
 
 | You wrote | Write instead |
 |---|---|
@@ -221,13 +242,13 @@ of Unity's, is refused with the line to write:
 Each is said once, where the value is declared. A `[View]` method and a `View(() => ...)` are plain C#, this
 machine's own, where a `Rigidbody2D` is Unity's.
 
-## A body sent to a place
+### A body sent to a place
 
-`rb.MovePosition(p)`, `rb.MoveRotation(angle)` and `rb.MovePositionAndRotation(p, angle)` in a `[Simulate]` method (or
-`FixedUpdate`) send the object's own `PurrRigidbody2D` where Unity's 2D sends it, over the tick's physics step:
+`rb.MovePosition(p)`, `rb.MoveRotation(angle)` and `rb.MovePositionAndRotation(p, angle)` in a `[Simulate]` method
+(or `FixedUpdate`) send the object's own `PurrRigidbody2D` where Unity's 2D sends it, over the tick's physics step:
 
 ```csharp
-public class Platform : SimulatedIdentity
+public class Lift : SimulatedIdentity
 {
     PurrRigidbody2D rb;
     void Awake() => rb = GetComponent<PurrRigidbody2D>();
@@ -238,14 +259,14 @@ public class Platform : SimulatedIdentity
 ```
 
 - **The body, Kinematic or Dynamic, is given the speeds that take it there** in the step, and after it gets back the
-  ones it had: a body going along goes on as it went. What rides a moving platform goes with it, and what is in its way
-  is pushed.
+  ones it had: a body going along goes on as it went. What rides a moving platform goes with it, and what is in its
+  way is pushed.
 - **A Kinematic body is exactly where it was sent** after the step. A Dynamic one is where the step took it: gravity
   pulls on it in that step too, and what is in its way stops it.
 - **A body is turned about its center of mass**, as Unity turns one: a Dynamic body whose collider is off its
   object's place swings its place round its center. A Kinematic body's center is its place.
-- The angle is in degrees, or a `Quaternion`'s turn about z. A `MovePosition` and a `MoveRotation` in one tick are one
-  move; the last of each wins.
+- The angle is in degrees, or a `Quaternion`'s turn about z. A `MovePosition` and a `MoveRotation` in one tick are
+  one move; the last of each wins.
 - The method runs before the step, as `FixedUpdate` runs before Unity's 2D physics, so the body is there after this
   tick.
 - The build gives each object of the class a small record of where it is sent, from the start, so sending costs
@@ -253,41 +274,41 @@ public class Platform : SimulatedIdentity
 - **Another object's body** (`target.MovePosition(p)`, through a reference) is refused, PCS0533: the build can't tell
   which objects that may be. A method of that object's own class sends it.
 
-## Turning a collider off, or making it a trigger
+### Turning a collider off, or making it a trigger
 
 An object's own code turns its collider off and on as in Unity, and reads whether it is on:
 
 ```csharp
-public void Die()
+public class Enemy2D : SimulatedIdentity
 {
-    GetComponent<Collider2D>().enabled = false;
+    public void Die()
+    {
+        GetComponent<Collider2D>().enabled = false;
+    }
+
+    public void Open()
+    {
+        GetComponent<Collider2D>().isTrigger = true;
+    }
 }
 ```
 
 While it is off nothing meets it and no query finds it: it falls through the floor, its touches end (with their
 `OnCollisionExit2D`), and a body asleep on it wakes. On again, it meets what its layer meets, the layer it has then.
 `collider.enabled` reads whether it is on, of any `Collider2D` (its own, a field's, one a query or a touch gave).
-`GetComponent<Collider2D>()` is the object's collider whatever its kind, none (`== null`) where it has none, and a field
-that keeps it (`Collider2D own; void Awake() { own = GetComponent<Collider2D>(); }`) is it, as a `PurrRigidbody2D` field
-is. A collider that is off in the scene, of an object whose code turns it, starts off. The collider turned is the
-object's first in the Inspector, the one `GetComponent<Collider2D>()` gives; with the runner's Physics Mirror on, Unity's
-own on the object follows it, so a plain script's `Physics2D.Raycast` misses it while it is off.
+`GetComponent<Collider2D>()` is the object's collider whatever its kind, none (`== null`) where it has none, and a
+field that keeps it (`Collider2D own; void Awake() { own = GetComponent<Collider2D>(); }`) is it, as a
+`PurrRigidbody2D` field is. A collider that is off in the scene, of an object whose code turns it, starts off. The
+collider turned is the object's first in the Inspector, the one `GetComponent<Collider2D>()` gives; with the runner's
+Physics Mirror on, Unity's own on the object follows it, so a plain script's `Physics2D.Raycast` misses it while it is
+off.
 
-It makes its collider a trigger, or solid, the same way, and any code reads whether a collider is one, and its
-friction and bounciness:
-
-```csharp
-public void Open()
-{
-    GetComponent<Collider2D>().isTrigger = true;
-}
-```
-
-A trigger is passed through and hears `OnTriggerEnter2D` and `OnTriggerExit2D`; made solid, what is in it is pushed
-out. A touch goes on through the change as Unity's does: a box resting on a floor made a trigger hears nothing then,
-falls, and hears `OnTriggerExit2D` when it is out of it; a trigger made solid around a box hears no
-`OnCollisionEnter2D`, and pushes the box out. `collider.friction` and `bounciness` are the collider's material's, else
-its body's, else Unity's default (0.4 and 0).
+It makes its collider a trigger, or solid, the same way (`Open`, above), and any code reads whether a collider is one,
+and its friction and bounciness. A trigger is passed through and hears `OnTriggerEnter2D` and `OnTriggerExit2D`; made
+solid, what is in it is pushed out. A touch goes on through the change as Unity's does: a box resting on a floor made
+a trigger hears nothing then, falls, and hears `OnTriggerExit2D` when it is out of it; a trigger made solid around a
+box hears no `OnCollisionEnter2D`, and pushes the box out. `collider.friction` and `bounciness` are the collider's
+material's, else its body's, else Unity's default (0.4 and 0).
 
 | You write | Instead |
 |---|---|
@@ -302,23 +323,26 @@ its body's, else Unity's default (0.4 and 0).
 An object's code gives its collider another material, and moves it on its body, the same way:
 
 ```csharp
-public PhysicsMaterial2D ice, rubber;
-
-public void Land(bool onIce)
+public class Skater : SimulatedIdentity
 {
-    var own = GetComponent<Collider2D>();
-    own.sharedMaterial = onIce ? ice : new PhysicsMaterial2D { friction = 1 };
-    own.offset = new Vector2(0, -0.25f);
+    public PhysicsMaterial2D ice, rubber;
+
+    public void Land(bool onIce)
+    {
+        var own = GetComponent<Collider2D>();
+        own.sharedMaterial = onIce ? ice : new PhysicsMaterial2D { friction = 1 };
+        own.offset = new Vector2(0, -0.25f);
+    }
 }
 ```
 
 A `PhysicsMaterial2D` field holds the **Friction** and **Bounciness** of the material the Inspector gives it, Unity's
 default (0.4 and 0) where it gives none; `new PhysicsMaterial2D { friction = 0, bounciness = 1 }` makes one. A collider
-given one meets others with it from the next step, mixed as above, and any code reads `collider.sharedMaterial` and its
-`friction` and `bounciness`. An offset moves the collider on its body from the next step, through its object's scale
-and turn: what it touches and the body's center of mass follow, as in Unity, and its mass stays. As in Unity, a
-material made with a friction or a bounciness that is not a number or is infinite keeps the new material's own (0.4 and
-0), one below 0 is 0, and one over 100,000 is 100,000; Unity logs an error for the first, and the simulation logs
+given one meets others with it from the next step, mixed as above, and any code reads `collider.sharedMaterial` and
+its `friction` and `bounciness`. An offset moves the collider on its body from the next step, through its object's
+scale and turn: what it touches and the body's center of mass follow, as in Unity, and its mass stays. As in Unity, a
+material made with a friction or a bounciness that is not a number or is infinite keeps the new material's own (0.4
+and 0), one below 0 is 0, and one over 100,000 is 100,000; Unity logs an error for the first, and the simulation logs
 nothing. An offset that is not a number is 0, and one past a million either way a million.
 
 | You write | Instead |
@@ -330,15 +354,85 @@ nothing. An offset that is not a number is 0, and one past a million either way 
 | Another object's collider's material or offset (PCS0533) | Change it in a method of that object's class, and call that |
 | `own.offset += v;`, or an offset set inside an expression (PCS0533) | `own.offset = own.offset + v;` on a line of its own |
 
-The object's collider is the one whose material and offset change, with the same two errors when the game is built as
-for turning it off, above.
+The object's collider is the one whose material and offset change, with the same two errors when the game is built
+as for turning it off, above.
+
+### Pushes at a point
+
+`rb.AddForceAtPosition(force, point)` pushes the body where Unity's 2D pushes it: as a push at its center would, and
+turned by the push about its center of mass, over its inertia. `rb.GetPointVelocity(point)` is how fast a point that
+turns with the body goes (`GetRelativePointVelocity` of a point in the body's own frame), and `rb.centerOfMass` (in
+the body's frame) and `rb.worldCenterOfMass` are where its weight is centered:
+
+```csharp
+public class Lander2D : SimulatedIdentity
+{
+    public bool thrusting;
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        var rb = GetComponent<PurrRigidbody2D>();
+        if (thrusting) // its left engine, half a meter left of its middle: it goes, and turns right
+            rb.AddForceAtPosition(rb.GetRelativeVector(Vector2.up) * 20, rb.GetRelativePoint(new Vector2(-0.5f, 0)));
+    }
+}
+```
+
+- **The center of mass is the colliders'**, each weighed by its area, as Unity's 2D weighs them: a box with a circle
+  two meters above it has its center 0.88 meters up. A Kinematic or Static body's center is its place.
+- `ForceMode2D.Force` (the default) is a tick's push, `Impulse` all at once, as `AddForce` gives them.
+- Each works of the object's own body and of another's (what a ray met, a field), as `AddForce` does. Code that reads
+  a center or a point's speed reads the world the last physics step left, as a query does.
+- A body never asked pays nothing for it: nothing about its center is kept.
+
+### A body's mass
+
+`rb.mass` and `rb.inertia` are Unity's, read and set, from the tick the object is made:
+
+```csharp
+public class Hauler : SimulatedIdentity
+{
+    public bool pickedUp;
+    public float crateMass = 2, thrust = 3;
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        var rb = GetComponent<PurrRigidbody2D>();
+        if (pickedUp)
+        {
+            rb.mass += crateMass;   // heavier: the same push moves it less, from this tick's step
+            pickedUp = false;
+        }
+        rb.AddForce(Vector2.right * thrust * rb.mass); // the same speed whatever it weighs
+    }
+}
+```
+
+- **`mass`** is the Inspector's **Mass**, or with **Use Auto Mass** what its colliders weigh (their area times their
+  density), and 1 where they weigh nothing. A mass set is Unity's: one that isn't a number, or is infinite, changes
+  nothing, and the rest is kept between 0.0001 and 1,000,000 (-3 is 0.0001). With Use Auto Mass on, a mass set changes
+  nothing, as in Unity; set it off in the Inspector to set the mass from code.
+- **`inertia`** is what the colliders make of the body's mass until code sets it; one set is kept, through a mass set
+  and colliders that come and go, as Unity keeps it, and is set with the same limits. A Kinematic or Static body
+  reads 0, one with **Freeze Rotation** 0 unless its inertia was set, and one with no solid collider 1.
+- A mass or an inertia set is the body's in this tick's step: an impulse given after it is divided by the new mass.
+- It is the match's, as a body's speed is: the same after a rollback, and on a player who joins later.
+- Another object's body is read and set the same way (what touched, what a ray met, a field the Inspector fills),
+  each change a line of its own.
+- What it costs: an object whose class reads or sets its own body's mass or inertia keeps its mass/inertia state, and
+  the physics is told of it only in a tick it changes. Where any code of your game reads or sets another object's,
+  every `PurrRigidbody2D`'s object keeps one. A game that never names `mass` or `inertia` keeps none and asks nothing.
 
 ## One-way platforms
 
+A one-way platform lets a body jump up through it from below and stands it on top. One that stops inside it falls
+back through. What a touch was let through is part of the match, so a rollback in the middle of a jump plays it again
+the same, and the platform moves and turns with its body.
+
 A `PlatformEffector2D` makes the colliders on its object that are **Used By Effector** a one-way platform in the
-simulation, as in Unity: a body jumps up through it from below and lands on it, and one that stops inside it falls back
-through. What a touch was let through is part of the match, so a rollback in the middle of a jump plays it again the same.
-The platform moves and turns with its body. Its settings:
+simulation, as in Unity. Its settings:
 
 | In the Inspector | In the simulation |
 |---|---|
@@ -348,17 +442,23 @@ The platform moves and turns with its body. Its settings:
 | **Use Side Friction**, **Use Side Bounce**, **Side Arc** | Each off, as in Unity's default, a body against the platform's sides within the Side Arc has no friction or bounce there, so it slides down a side rather than cling to it |
 | **Use One Way Grouping**, **Collider Mask** | Not read, and said where it would matter (the table above) |
 
-A collider beside the effector that isn't **Used By Effector** is solid from every side, in the simulation as in Unity;
-the build says so of the object, in case it was meant one-way.
+A collider beside the effector that isn't **Used By Effector** is solid from every side, in the simulation as in
+Unity; the build says so of the object, in case it was meant one-way.
 
 The platform's own class turns it by its **Rotational Offset**, Unity's drop-through:
 
 ```csharp
-PlatformEffector2D effector;
-void Awake() { effector = GetComponent<PlatformEffector2D>(); }
+public struct DropThrough : IEvent { }
+public struct Held : IEvent { }
 
-[On<DropThrough>] void Drop(DropThrough e) { effector.rotationalOffset = 180; } // what comes down on it falls through
-[On<Held>] void Hold(Held e) { effector.rotationalOffset = 0; }                 // one-way from below again
+public class Ledge : SimulatedIdentity
+{
+    PlatformEffector2D effector;
+    void Awake() { effector = GetComponent<PlatformEffector2D>(); }
+
+    [On<DropThrough>] void Drop(DropThrough e) { effector.rotationalOffset = 180; } // what comes down on it falls through
+    [On<Held>] void Hold(Held e) { effector.rotationalOffset = 0; }                 // one-way from below again
+}
 ```
 
 Read, `rotationalOffset` gives what the Inspector set or the code since; `+=` and the rest work. Turning it wakes and
@@ -371,13 +471,12 @@ Its other settings stay the Inspector's.
 
 Each of the package's 2D joints (Add Component > PurrNet Cheetah > Purr Hinge Joint 2D and the others; adding one
 adds a `PurrRigidbody2D`) joins its object's body to its **Connected Rigid Body**, another object's `PurrRigidbody2D`,
-or, with none, to
-the world at its **Connected Anchor**, as Unity's 2D physics does: the same Box2D joints, between the same two bodies,
-turning and sliding the same way round. A joint that is turned off joins nothing, as in Unity. **Enable Collision**
-lets the two bodies meet; **Auto Configure Connected Anchor** and **Auto Configure Distance** are worked out from where
-the scene has the objects, as Unity works them out when the game starts. A joint you add in the Inspector has Auto
-Configure Connected Anchor on, where Unity's is added with it off. Unity's own 2D joints hold bodies of Unity's own
-and aren't read: the right-click above makes a rig of them the package's.
+or, with none, to the world at its **Connected Anchor**, as Unity's 2D physics does: the same Box2D joints, between
+the same two bodies, turning and sliding the same way round. A joint that is turned off joins nothing, as in Unity.
+**Enable Collision** lets the two bodies meet; **Auto Configure Connected Anchor** and **Auto Configure Distance** are
+worked out from where the scene has the objects, as Unity works them out when the game starts. A joint you add in the
+Inspector has Auto Configure Connected Anchor on, where Unity's is added with it off. Unity's own 2D joints hold bodies
+of Unity's own and aren't read: the right-click above makes a rig of them the package's.
 
 | Joint | In the simulation |
 |---|---|
@@ -395,22 +494,46 @@ suspension, distance, frequency, dampingRatio, maxForce/maxTorque, reading `reac
 `jointAngle`, `jointSpeed`, `jointTranslation`, `jointLinearSpeed`, and destroying a joint with `Destroy(joint)`.
 `AddComponent<Purr*Joint2D>()` and moving anchors or slider angle from code aren't carried yet.
 
-## Queries
-
-In a `[Simulate]` method, `Physics2D` asks the simulation's 2D physics:
-
 ```csharp
-public LayerMask ground; // set in the Inspector
-
-[Simulate]
-void Look()
+public class Crane : SimulatedIdentity
 {
-    var hit = Physics2D.Raycast(transform.position, Vector2.down, 1.1f, ground);
-    grounded = hit;
-    if (hit && hit.collider.GetComponent<Enemy>() != null)
-        stomped = true;
+    PurrHingeJoint2D hinge;
+
+    [On<Events.Spawned>] void OnSpawned() { hinge = GetComponent<PurrHingeJoint2D>(); }
+
+    [Simulate]
+    void Turn()
+    {
+        if (hinge != null && hinge.jointAngle > 45)
+            Destroy(hinge);
+    }
 }
 ```
+
+Unlike a `PurrRigidbody2D`, a 2D joint kept in a field is a reference to another entity of the match: give it the
+field in `[On<Events.EarlySpawned>]`, `[On<Events.Spawned>]` or a `[Simulate]` method, as above, not in a plain
+`Awake`.
+
+## Queries
+
+```csharp
+public class Stomper2D : SimulatedIdentity
+{
+    public LayerMask ground; // set in the Inspector
+    public bool grounded, stomped;
+
+    [Simulate]
+    void Look()
+    {
+        var hit = Physics2D.Raycast(transform.position, Vector2.down, 1.1f, ground);
+        grounded = hit;
+        if (hit && hit.collider.GetComponent<Jumper>() != null)
+            stomped = true;
+    }
+}
+```
+
+In a `[Simulate]` method, `Physics2D` asks the simulation's 2D physics.
 
 **Taken, in every overload with a layer mask or none:** `Raycast`, `Linecast`, `CircleCast`, `BoxCast`,
 `CapsuleCast` and their `All` forms; `OverlapPoint`, `OverlapCircle`, `OverlapBox`, `OverlapArea`, `OverlapCapsule`
@@ -442,53 +565,284 @@ where its simulated code asks.
 | `Physics2D.GetRayIntersection` and its forms | `Physics2D.OverlapPoint` of where the ray crosses z = 0 |
 | `Physics2D.Simulate`, `SyncTransforms`, `autoSyncTransforms`, the solver settings | Nothing: the simulation steps its 2D physics every tick itself |
 
-An operator or constant initializer that asks `Physics2D` is refused (PCS0521): ask in a method of your simulated class; a query in a property is refused too.
-
-## Layers
-
-Each 2D collider is on its object's **Layer**, and meets what Physics 2D's **Layer Collision Matrix** (Project Settings >
-Physics 2D) has its layer meet, as in Unity: purr reads both when it builds the game. A collider on Default, where
-Default meets every layer, is baked as before, so a project that doesn't use layers costs nothing for them. In
-simulated code a layer is its number and a mask its bits, as in 3D ([Layers](physics.md#layers)):
-`LayerMask` fields and `mask.value`, `LayerMask.NameToLayer` and `GetMask` of names said in the call,
-`gameObject.layer` read and set (`hit.collider.gameObject.layer`), and `Physics2D.GetIgnoreLayerCollision(a, b)` and
-`Physics2D.GetLayerCollisionMask(layer)`, which read the project's Physics 2D matrix (not 3D's), or the game's own where
-its code changes it ("The matrix changed from code", below).
+An operator or constant initializer that asks `Physics2D` is refused (PCS0521): ask in a method of your simulated
+class; a query in a property is refused too.
 
 **Plain C# asks Unity's 2D physics, not the simulation's.** `Physics2D.Raycast` in `Update` or a button's method is
 Unity's own. It meets the level's colliders (scenery), and a simulated body's where the runner's **Physics Mirror** is
-When Asked (What Unity sees of the simulation's objects, below). Use it for what only shows (aiming a cursor, a hover
-outline). What decides the game asks in a `[Simulate]` method.
+When Asked ([What Unity sees of the simulation's objects](#what-unity-sees-of-the-simulations-objects), below). Use it
+for what only shows (aiming a cursor, a hover outline). What decides the game asks in a `[Simulate]` method.
 
-## Collision and trigger messages
+### Touches
 
-Mark `OnCollisionEnter2D`, `OnCollisionStay2D`, `OnTriggerEnter2D` and `OnTriggerStay2D` with `[On<Events.Touched2D>]`,
-and `OnCollisionExit2D` and `OnTriggerExit2D` with `[On<Events.Parted2D>]`, and the simulation sends them, on every
-machine, as its 2D physics finds two colliders touching, staying in touch, or no longer touching:
+The ground check of every platformer tutorial is the simulation's: `IsTouching`, `IsTouchingLayers` and `GetContacts`
+of a `PurrRigidbody2D`, a `Collider2D` and `Physics2D` answer as Unity's 2D does, of the world the last physics step
+left:
 
 ```csharp
-[On<Events.Touched2D>]
-void OnTriggerEnter2D(Collider2D other)
+public class Platformer : SimulatedIdentity
 {
-    if (other.CompareTag("Player"))
-    {
-        other.GetComponent<Wallet>().coins += 1;
-        Destroy(gameObject);
-    }
-}
+    public int groundLayers;   // an int mask: 1 << LayerMask.NameToLayer("Ground"), set in the Inspector
+    public float jumpSpeed = 6;
+    public bool jump, grounded;
 
-[On<Events.Touched2D>]
-void OnCollisionEnter2D(Collision2D collision)
-{
-    if (collision.relativeVelocity.magnitude > 8)
-        health -= 10;
+    [Simulate]
+    void FixedUpdate()
+    {
+        var rb = GetComponent<PurrRigidbody2D>();
+        grounded = rb.IsTouchingLayers(groundLayers);
+        if (jump && grounded)
+            rb.AddForce(Vector2.up * jumpSpeed, ForceMode2D.Impulse);
+    }
 }
 ```
 
+- **A trigger counts**, from both sides: a collider in a trigger touches it, and the trigger touches the collider, by
+  the other's layer (a trigger on the Water layer makes what's in it `IsTouchingLayers` of Water).
+- **`GetContacts` of `ContactPoint2D`s** gives where solids touch (a trigger's touch has no points): each point's
+  `collider` is the other's, `otherCollider` yours, and its `normal` points into yours. **Of `Collider2D`s**, it gives
+  each collider touching once, triggers included.
+- An array is filled up to its length, and a `List` cleared and filled with all of them; each gives how many it wrote.
+  Make the array or the list in the method, or keep it in a field: it is yours, filled where you call.
+- A body's questions take all its colliders; a collider's its own shapes. `Physics2D.IsTouching(a, b)` is
+  `a.IsTouching(b)`.
+- Nothing is kept for them: a game that never asks pays nothing.
+
+### Points and distances
+
+`OverlapPoint`, `ClosestPoint` and `Distance` of a `PurrRigidbody2D`, a `Collider2D` and `Physics2D` answer as Unity's
+2D does, of the world the last physics step left:
+
+```csharp
+public class Reacher : SimulatedIdentity
+{
+    public Collider2D ground;   // the Inspector's, or one a query found
+    public Vector2 target;
+    public bool nearGround, reached;
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        var feet = GetComponent<Collider2D>();
+        var gap = feet.Distance(ground);
+        nearGround = gap.isValid && gap.distance < 0.1f;
+        if (feet.OverlapPoint(target)) reached = true;
+    }
+}
+```
+
+- **`OverlapPoint`** has no skin: a point on the edge is in, one 5 mm out isn't.
+- **`ClosestPoint`** gives the point of the collider (or of the body's colliders, the nearest) nearest the point, or
+  the point itself where it's inside. **`Distance`** gives a `ColliderDistance2D`: `distance` between the nearest
+  points, less than nothing by how deep they overlap (`isOverlapped`), `pointA` on the first and `pointB` on the
+  second, `normal` from pointB to pointA. Both measure a box, a polygon or an edge with Unity's skin of 0.01 (its
+  Default Contact Offset), a circle with none, as Unity's do: two boxes 2 apart are 1.98.
+- A body's questions take all its colliders; a collider's its own shapes. `Physics2D.ClosestPoint(point, collider)`
+  is `collider.ClosestPoint(point)`, `Physics2D.Distance(a, b)` is `a.Distance(b)`.
+- A `ColliderDistance2D` is what the physics found: keep a value of your own to change. Nothing is kept for these: a
+  game that never asks pays nothing.
+
+### Casts of a collider
+
+`Cast` of a `Collider2D` and a `PurrRigidbody2D`, and `Raycast` of a `Collider2D`, answer as Unity's 2D does, of the
+world the last physics step left:
+
+```csharp
+public class Feeler : SimulatedIdentity
+{
+    public int groundLayers;
+    public Vector2 facing = Vector2.right, wallAt;
+    public bool landing;
+    RaycastHit2D[] hits = new RaycastHit2D[4];
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        var feet = GetComponent<Collider2D>();
+        landing = feet.Cast(Vector2.down, hits, 0.1f) > 0; // what the feet would meet going 10 cm down
+        int ahead = feet.Raycast(facing, hits, 2, groundLayers); // a ray from the feet's middle
+        if (ahead > 0) wallAt = hits[0].point;
+    }
+}
+```
+
+- **`Cast`** moves the collider's shapes (a body's: all its colliders') from where they are and gives what they meet,
+  nearest first. It meets every layer and triggers, and a collider's passes over the other colliders of its body
+  unless `ignoreSiblingColliders` is false. A hit is 5 mm short of a face, as Unity's is; its `point` is the middle of
+  where the faces meet, its `centroid` the body's place moved along to it.
+- **`Raycast`** of a collider starts at the middle of its bounds and passes over that collider alone; its layers are
+  all unless `layerMask` says.
+- An array is filled up to its length, a list made what was found; each gives how many. `fraction` is the distance's
+  share of the one asked, or with none (`Mathf.Infinity`) the distance itself, as Unity's.
+- Nothing is kept for these: a game that never asks pays nothing.
+
+### Contact filters
+
+A `ContactFilter2D` chooses what a touch or a cast keeps, as the ground check and the kinematic controller of Unity's
+tutorials use one:
+
+```csharp
+public class Mover2D : SimulatedIdentity
+{
+    public ContactFilter2D ground;   // the Inspector's: Use Normal Angle, 45 to 135, so only what is underneath
+    public bool grounded;
+    public int count;
+    ContactFilter2D movement;
+    RaycastHit2D[] hits = new RaycastHit2D[16];
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        var rb = GetComponent<PurrRigidbody2D>();
+        grounded = rb.IsTouching(ground);
+        movement.useTriggers = false;
+        movement.SetLayerMask(Physics2D.GetLayerCollisionMask(gameObject.layer));
+        count = rb.Cast(Vector2.down, movement, hits, 0.1f);
+    }
+}
+```
+
+- **Taken:** `new ContactFilter2D()`, with its parts by name (`new ContactFilter2D { useTriggers = true }`), a field
+  the Inspector sets, `ContactFilter2D.noFilter`; `useTriggers`, `useLayerMask`, `layerMask`, `useNormalAngle`,
+  `useOutsideNormalAngle`, `minNormalAngle`, `maxNormalAngle`, `SetLayerMask`, `ClearLayerMask`, `SetNormalAngle`,
+  `ClearNormalAngle`, `NoFilter`, `isFiltering` and `IsFilteringNormalAngle`. A filter is given to `IsTouching`
+  (with another collider or none), `GetContacts` (of points or of colliders), `Overlap` and `Cast` of a body or a
+  collider, `Raycast` of a collider, and `Physics2D.IsTouching`, `GetContacts` and `OverlapCollider`.
+- **`Overlap`** of a collider or a body (`OverlapCollider` before Unity 6), with a filter or none, gives the colliders
+  it overlaps or touches where it is, into your array or list, and how many: a box's, a polygon's and an edge's
+  outline count 0.01 out (Unity's Default Contact Offset), a circle's and a capsule's none, as Unity's; its own body's
+  colliders never. A filter keeps the others' triggers and layers, and asks no normal, as Unity's doesn't.
+- **What it keeps is Unity's:** `new ContactFilter2D()` leaves triggers out, `NoFilter()` keeps everything;
+  `useLayerMask` keeps the layers of `layerMask`; `useNormalAngle` keeps a touch with a point whose normal is in the
+  range (degrees, counter-clockwise from right), a trigger's touch whatever the range (it has no points), and a cast's
+  hits by their normals; `useOutsideNormalAngle` keeps the rest instead. `SetNormalAngle` puts the range in 0 to 360
+  as Unity's does.
+- **Refused, PCS0533:** a filter's depth (`useDepth`, `minDepth`, `maxDepth`, `SetDepth`, `IsFilteringDepth`): leave
+  it out, the 2D bodies have no z; `IsFilteringTrigger` and `IsFilteringLayerMask`: write what each says
+  (`!filter.useTriggers && collider.isTrigger`); `filter.NoFilter()` used as a value: write it on a line of its own,
+  or `new ContactFilter2D().NoFilter()`; `Physics2D`'s queries with a filter: the plain form with a layer mask
+  ("Queries", above).
+
+## Layers
+
+Each 2D collider is on its object's **Layer**, and meets what Physics 2D's **Layer Collision Matrix** (Project Settings
+> Physics 2D) has its layer meet, as in Unity: purr reads both when it builds the game. A collider on Default, where
+Default meets every layer, is baked as before, so a project that doesn't use layers costs nothing for them. In
+simulated code a layer is its number and a mask its bits, as in 3D ([Layers](physics.md)): `LayerMask` fields and
+`mask.value`, `LayerMask.NameToLayer` and `GetMask` of names said in the call, `gameObject.layer` read and set
+(`hit.collider.gameObject.layer`), and `Physics2D.GetIgnoreLayerCollision(a, b)` and
+`Physics2D.GetLayerCollisionMask(layer)`, which read the project's Physics 2D matrix (not 3D's), or the game's own
+where its code changes it (The matrix changed from code, below).
+
+### Colliders that never touch
+
+`Physics2D.IgnoreCollision(a, b)` in a `[Simulate]` method (or a method it calls) makes two colliders pass through
+each other from this tick's physics step, sensors too; `IgnoreCollision(a, b, false)` makes them meet again, and
+`Physics2D.GetIgnoreCollision(a, b)` asks, either way round:
+
+```csharp
+public class Dropper : SimulatedIdentity
+{
+    public bool dropping;
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        if (dropping) // through the platform under it, and onto the next
+        {
+            var platform = Physics2D.OverlapPoint((Vector2)transform.position + Vector2.down);
+            if (platform != null)
+                Physics2D.IgnoreCollision(GetComponent<Collider2D>(), platform);
+        }
+    }
+}
+```
+
+- Two colliders resting on each other part in that tick's step, each hearing `OnCollisionExit2D` once, and a sleeping
+  body wakes, as in Unity; said to meet again while they overlap, they touch in the next step and are pushed apart.
+- **A pair is of two objects' colliders, all of them.** A collider in the simulation's code is its object's: an object
+  with a box and a circle ignores both with the other's, where Unity ignores the one you named. Put the collider you
+  mean on a child object of its own (with no `PurrRigidbody2D`) to ignore it alone: `collision.collider`,
+  `hit.collider` and the child's own `GetComponent<Collider2D>()` are that child's.
+- Queries still meet an ignored collider, as Unity's do.
+- The pairs are the match's: a snapshot, a rollback and a player who joins late all have them. A pair whose collider
+  is destroyed goes.
+- A game that never calls these pays nothing for them.
+
+### The matrix changed from code
+
+`Physics2D.IgnoreLayerCollision(a, b)` in a `[Simulate]` method (or a method it calls) sets two layers apart in
+Physics 2D's Layer Collision Matrix from this tick's physics step, `IgnoreLayerCollision(a, b, false)` sets them to
+meet again, and `Physics2D.SetLayerCollisionMask(layer, mask)` sets a layer's whole row. `GetIgnoreLayerCollision` and
+`GetLayerCollisionMask` read the matrix as the code has left it:
+
+```csharp
+public class PowerUp : SimulatedIdentity
+{
+    public bool ghost, wasGhost;
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        if (ghost != wasGhost) // a power-up: walk through walls, but not the floor
+        {
+            Physics2D.IgnoreLayerCollision(LayerMask.NameToLayer("Player"), LayerMask.NameToLayer("Walls"), ghost);
+            wasGhost = ghost;
+        }
+    }
+}
+```
+
+- The matrix starts as your project's (Project Settings > Physics 2D), and is the same both ways round, as Unity's
+  is: `SetLayerCollisionMask(8, mask)` sets layer 8's bit in every other layer's row as `mask` has that layer.
+- Two colliders resting on each other part in that tick's step and a sleeping body wakes, as in Unity. **Layers set
+  to meet again while their colliders overlap touch in the next step**, and are pushed apart: Unity's 2D touches a
+  step later.
+- A layer outside 0 to 31 is an error where it's a number in the call, as Unity's throws; worked out as the game runs,
+  it changes nothing.
+- The matrix is the match's: a snapshot, a rollback and a player who joins late all have it.
+- A method that reads the matrix of a game whose code changes it must be a method: a property or an operator that
+  reads it is refused (PCS0521). With your code in several assemblies, read and change it in the same one: purr says
+  so when it builds the game.
+- **What it costs.** A game whose code changes the matrix has every 2D collider ask it of each pair it may make, and
+  a row changed has the colliders on its layer asked again. A game that never calls these has none of that, and reads
+  the project's matrix as constants.
+
+## Touches
+
+```csharp
+public class Collector : SimulatedIdentity
+{
+    public int coins, health = 100;
+
+    [On<Events.Touched2D>]
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        if (other.CompareTag("Coin"))
+            coins += 1;
+    }
+
+    [On<Events.Touched2D>]
+    void OnCollisionEnter2D(Collision2D collision)
+    {
+        if (collision.relativeVelocity.magnitude > 8)
+            health -= 10;
+    }
+}
+```
+
+### Collision and trigger messages
+
+Mark `OnCollisionEnter2D`, `OnCollisionStay2D`, `OnTriggerEnter2D` and `OnTriggerStay2D` with
+`[On<Events.Touched2D>]`, and `OnCollisionExit2D` and `OnTriggerExit2D` with `[On<Events.Parted2D>]`, and the
+simulation sends them, on every machine, as its 2D physics finds two colliders touching, staying in touch, or no
+longer touching (above).
+
 Unity's own 2D physics doesn't move a simulated object, and sends a touch only of what it moves itself: an unmarked
-one never runs for the match's touches. The build warns of it (PCS0909), and the quick fix adds the mark. What only shows the touch (a sound, a spark) is
-marked `[On<Events.Touched2D>, Local]` (or `[On<Events.Parted2D>, Local]`): it runs on this machine as its simulation sees the touch, changes nothing of the match, and
-reads its own object alone (what the touch was, how hard and against what, is kept in a field by the simulated handler).
+one never runs for the match's touches. The build warns of it (PCS0909), and the quick fix adds the mark. What only
+shows the touch (a sound, a spark) is marked `[On<Events.Touched2D>, Local]` (or `[On<Events.Parted2D>, Local]`): it
+runs on this machine as its simulation sees the touch, changes nothing of the match, and reads its own object alone
+(what the touch was, how hard and against what, is kept in a field by the simulated handler).
 
 As in Unity, a collision message goes to both bodies' objects and a trigger message to the trigger's and to the
 object of what came in; each is sent once for each pair of colliders, so a body of two colliders on the floor hears
@@ -502,8 +856,9 @@ collider's messages too, collisions and triggers, as in Unity: its `collision.ot
 (`other.GetComponent<Wallet>()`, `other.CompareTag("Player")`, `other.transform.position`). A `Collision2D`'s
 `gameObject` and `transform` (the other body's object), `collider` (the other's collider: Unity 2D names it so) and
 `otherCollider` (this object's own), `relativeVelocity`, `contacts`, `contactCount`, `GetContact(i)` and `enabled`
-(always true: a touch a one-way platform lets through isn't sent); a `ContactPoint2D`'s `point`, `normal`, `separation`, `normalImpulse`,
-`collider`, `otherCollider` and `enabled`. A `Collision2D` can be handed to a method of your own, as any value.
+(always true: a touch a one-way platform lets through isn't sent); a `ContactPoint2D`'s `point`, `normal`,
+`separation`, `normalImpulse`, `collider`, `otherCollider` and `enabled`. A `Collision2D` can be handed to a method of
+your own, as any value.
 
 **Refused, each with what to write:**
 
@@ -520,269 +875,58 @@ collider's messages too, collisions and triggers, as in Unity: its `collision.ot
 
 ### The touch as the simulation's event
 
-As in 3D ([the touch as the simulation's event](physics.md#the-touch-as-the-simulations-event)), the same
-touches are events of the simulation's own, with Unity's 2D suffix: `Events.Touched2D`, `Events.Parted2D` and `Events.Hit2D`.
+As in 3D ([Touches](physics.md)), the same touches are events of the simulation's own, with Unity's 2D suffix:
+`Events.Touched2D`, `Events.Parted2D` and `Events.Hit2D`.
 
 ```csharp
-[On<Events.Touched2D>]
-void OnTouched2D(Events.Touched2D t)
+public class Spiky : SimulatedIdentity
 {
-    if (t.trigger) { coins += 1; return; }
-    if (t.other.CompareTag("Spikes")) health -= 10; // t.other: the GameObject touched
-    var mine = t.thisCollider;                      // yours: what a Collision2D calls otherCollider
-}
-```
+    public int coins, health = 100;
 
-`t.collider` is the other's `Collider2D` and `t.thisCollider` yours, the same words as 3D's. A `ContactPoint2D` in
-`t.contacts` keeps Unity 2D's own names. `Events.Hit2D` has `other`, `collider`, `thisCollider`, `point`, `normal` and `speed`.
-
-An `[On<Events.Touched2D>, Local]` method is plain C# with Unity's own objects, as in 3D. Its `t.other` and colliders are null
-where this machine shows none or can't say which collider.
-
-## Touches
-
-The ground check of every platformer tutorial is the simulation's: `IsTouching`, `IsTouchingLayers` and `GetContacts`
-of a `PurrRigidbody2D`, a `Collider2D` and `Physics2D` answer as Unity's 2D does, of the world the last physics step left:
-
-```csharp
-[Simulate]
-void FixedUpdate()
-{
-    var rb = GetComponent<PurrRigidbody2D>();
-    grounded = rb.IsTouchingLayers(groundLayers); // an int mask: 1 << LayerMask.NameToLayer("Ground"), set in the Inspector
-    if (jump && grounded)
-        rb.AddForce(Vector2.up * jumpSpeed, ForceMode2D.Impulse);
-}
-```
-
-- **A trigger counts**, from both sides: a collider in a trigger touches it, and the trigger touches the collider, by
-  the other's layer (a trigger on the Water layer makes what's in it `IsTouchingLayers` of Water).
-- **`GetContacts` of `ContactPoint2D`s** gives where solids touch (a trigger's touch has no points): each point's
-  `collider` is the other's, `otherCollider` yours, and its `normal` points into yours. **Of `Collider2D`s**, it gives
-  each collider touching once, triggers included.
-- An array is filled up to its length, and a `List` cleared and filled with all of them; each gives how many it wrote.
-  Make the array or the list in the method, or keep it in a field: it is yours, filled where you call.
-- A body's questions take all its colliders; a collider's its own shapes. `Physics2D.IsTouching(a, b)` is
-  `a.IsTouching(b)`.
-- Nothing is kept for them: a game that never asks pays nothing.
-
-## Points and distances
-
-`OverlapPoint`, `ClosestPoint` and `Distance` of a `PurrRigidbody2D`, a `Collider2D` and `Physics2D` answer as Unity's 2D
-does, of the world the last physics step left:
-
-```csharp
-[Simulate]
-void FixedUpdate()
-{
-    var feet = GetComponent<Collider2D>();
-    var gap = feet.Distance(ground); // ground: a Collider2D the Inspector gives, or a query found
-    nearGround = gap.isValid && gap.distance < 0.1f;
-    if (feet.OverlapPoint(target)) reached = true;
-}
-```
-
-- **`OverlapPoint`** has no skin: a point on the edge is in, one 5 mm out isn't.
-- **`ClosestPoint`** gives the point of the collider (or of the body's colliders, the nearest) nearest the point, or
-  the point itself where it's inside. **`Distance`** gives a `ColliderDistance2D`: `distance` between the nearest
-  points, less than nothing by how deep they overlap (`isOverlapped`), `pointA` on the first and `pointB` on the
-  second, `normal` from pointB to pointA. Both measure a box, a polygon or an edge with Unity's skin of 0.01 (its
-  Default Contact Offset), a circle with none, as Unity's do: two boxes 2 apart are 1.98.
-- A body's questions take all its colliders; a collider's its own shapes. `Physics2D.ClosestPoint(point, collider)`
-  is `collider.ClosestPoint(point)`, `Physics2D.Distance(a, b)` is `a.Distance(b)`.
-- A `ColliderDistance2D` is what the physics found: keep a value of your own to change. Nothing is kept for these: a
-  game that never asks pays nothing.
-
-## Casts of a collider
-
-`Cast` of a `Collider2D` and a `PurrRigidbody2D`, and `Raycast` of a `Collider2D`, answer as Unity's 2D does, of the world
-the last physics step left:
-
-```csharp
-RaycastHit2D[] hits = new RaycastHit2D[4];
-
-[Simulate]
-void FixedUpdate()
-{
-    var feet = GetComponent<Collider2D>();
-    landing = feet.Cast(Vector2.down, hits, 0.1f) > 0; // what the feet would meet going 10 cm down
-    int ahead = feet.Raycast(facing, hits, 2, groundLayers); // a ray from the feet's middle
-    if (ahead > 0) wallAt = hits[0].point;
-}
-```
-
-- **`Cast`** moves the collider's shapes (a body's: all its colliders') from where they are and gives what they meet,
-  nearest first. It meets every layer and triggers, and a collider's passes over the other colliders of its body unless
-  `ignoreSiblingColliders` is false. A hit is 5 mm short of a face, as Unity's is; its `point` is the middle of where
-  the faces meet, its `centroid` the body's place moved along to it.
-- **`Raycast`** of a collider starts at the middle of its bounds and passes over that collider alone; its layers are all
-  unless `layerMask` says.
-- An array is filled up to its length, a list made what was found; each gives how many. `fraction` is the distance's
-  share of the one asked, or with none (`Mathf.Infinity`) the distance itself, as Unity's.
-- Nothing is kept for these: a game that never asks pays nothing.
-
-## Contact filters
-
-A `ContactFilter2D` chooses what a touch or a cast keeps, as the ground check and the kinematic controller of Unity's
-tutorials use one:
-
-```csharp
-public ContactFilter2D ground;   // the Inspector's: Use Normal Angle, 45 to 135, so only what is underneath
-ContactFilter2D movement;
-RaycastHit2D[] hits = new RaycastHit2D[16];
-
-[Simulate]
-void FixedUpdate()
-{
-    var rb = GetComponent<PurrRigidbody2D>();
-    grounded = rb.IsTouching(ground);
-    movement.useTriggers = false;
-    movement.SetLayerMask(Physics2D.GetLayerCollisionMask(gameObject.layer));
-    int count = rb.Cast(Vector2.down, movement, hits, 0.1f);
-}
-```
-
-- **Taken:** `new ContactFilter2D()`, with its parts by name (`new ContactFilter2D { useTriggers = true }`), a field
-  the Inspector sets, `ContactFilter2D.noFilter`; `useTriggers`, `useLayerMask`, `layerMask`, `useNormalAngle`,
-  `useOutsideNormalAngle`, `minNormalAngle`, `maxNormalAngle`, `SetLayerMask`, `ClearLayerMask`, `SetNormalAngle`,
-  `ClearNormalAngle`, `NoFilter`, `isFiltering` and `IsFilteringNormalAngle`. A filter is given to `IsTouching`
-  (with another collider or none), `GetContacts` (of points or of colliders), `Overlap` and `Cast` of a body or a
-  collider, `Raycast` of a collider, and `Physics2D.IsTouching`, `GetContacts` and `OverlapCollider`.
-- **`Overlap`** of a collider or a body (`OverlapCollider` before Unity 6), with a filter or none, gives the colliders
-  it overlaps or touches where it is, into your array or list, and how many: a box's, a polygon's and an edge's outline
-  count 0.01 out (Unity's Default Contact Offset), a circle's and a capsule's none, as Unity's; its own body's
-  colliders never. A filter keeps the others' triggers and layers, and asks no normal, as Unity's doesn't.
-- **What it keeps is Unity's:** `new ContactFilter2D()` leaves triggers out, `NoFilter()` keeps everything;
-  `useLayerMask` keeps the layers of `layerMask`; `useNormalAngle` keeps a touch with a point whose normal is in the
-  range (degrees, counter-clockwise from right), a trigger's touch whatever the range (it has no points), and a cast's
-  hits by their normals; `useOutsideNormalAngle` keeps the rest instead. `SetNormalAngle` puts the range in 0 to 360
-  as Unity's does.
-- **Refused, PCS0533:** a filter's depth (`useDepth`, `minDepth`, `maxDepth`, `SetDepth`, `IsFilteringDepth`): leave
-  it out, the 2D bodies have no z; `IsFilteringTrigger` and `IsFilteringLayerMask`: write what each says
-  (`!filter.useTriggers && collider.isTrigger`); `filter.NoFilter()` used as a value: write it on a line of its own,
-  or `new ContactFilter2D().NoFilter()`; `Physics2D`'s queries with a filter: the plain form with a layer mask
-  ("Queries", above).
-
-## Pushes at a point
-
-`rb.AddForceAtPosition(force, point)` pushes the body where Unity's 2D pushes it: as a push at its center would, and
-turned by the push about its center of mass, over its inertia. `rb.GetPointVelocity(point)` is how fast a point that
-turns with the body goes (`GetRelativePointVelocity` of a point in the body's own frame), and `rb.centerOfMass` (in
-the body's frame) and `rb.worldCenterOfMass` are where its weight is centered:
-
-```csharp
-[Simulate]
-void FixedUpdate()
-{
-    var rb = GetComponent<PurrRigidbody2D>();
-    if (thrusting) // its left engine, half a meter left of its middle: it goes, and turns right
-        rb.AddForceAtPosition(rb.GetRelativeVector(Vector2.up) * 20, rb.GetRelativePoint(new Vector2(-0.5f, 0)));
-}
-```
-
-- **The center of mass is the colliders'**, each weighed by its area, as Unity's 2D weighs them: a box with a circle
-  two meters above it has its center 0.88 meters up. A Kinematic or Static body's center is its place.
-- `ForceMode2D.Force` (the default) is a tick's push, `Impulse` all at once, as `AddForce` gives them.
-- Each works of the object's own body and of another's (what a ray met, a field), as `AddForce` does. Code that reads
-  a center or a point's speed reads the world the last physics step left, as a query does.
-- A body never asked pays nothing for it: nothing about its center is kept.
-
-## A body's mass
-
-`rb.mass` and `rb.inertia` are Unity's, read and set, from the tick the object is made:
-
-```csharp
-[Simulate]
-void FixedUpdate()
-{
-    var rb = GetComponent<PurrRigidbody2D>();
-    if (pickedUp)
+    [On<Events.Touched2D>]
+    void OnTouched2D(Events.Touched2D t)
     {
-        rb.mass += crateMass;   // heavier: the same push moves it less, from this tick's step
-        pickedUp = false;
-    }
-    rb.AddForce(Vector2.right * thrust * rb.mass); // the same speed whatever it weighs
-}
-```
-
-- **`mass`** is the Inspector's **Mass**, or with **Use Auto Mass** what its colliders weigh (their area times their
-  density), and 1 where they weigh nothing. A mass set is Unity's: one that isn't a number, or is infinite, changes
-  nothing, and the rest is kept between 0.0001 and 1,000,000 (-3 is 0.0001). With Use Auto Mass on, a mass set changes
-  nothing, as in Unity; set it off in the Inspector to set the mass from code.
-- **`inertia`** is what the colliders make of the body's mass until code sets it; one set is kept, through a mass set
-  and colliders that come and go, as Unity keeps it, and is set with the same limits. A Kinematic or Static body
-  reads 0, one with **Freeze Rotation** 0 unless its inertia was set, and one with no solid collider 1.
-- A mass or an inertia set is the body's in this tick's step: an impulse given after it is divided by the new mass.
-- It is the match's, as a body's speed is: the same after a rollback, and on a player who joins later.
-- Another object's body is read and set the same way (what touched, what a ray met, a field the
-  Inspector fills), each change a line of its own.
-- What it costs: an object whose class reads or sets its own body's mass or inertia keeps its mass/inertia state, and
-  the physics is told of it only in a tick it changes. Where any code of your game reads or sets another object's,
-  every `PurrRigidbody2D`'s object keeps one. A game that never names `mass` or `inertia` keeps none and asks nothing.
-
-## Colliders that never touch
-
-`Physics2D.IgnoreCollision(a, b)` in a `[Simulate]` method (or a method it calls) makes two colliders pass through
-each other from this tick's physics step, sensors too; `IgnoreCollision(a, b, false)` makes them meet again, and
-`Physics2D.GetIgnoreCollision(a, b)` asks, either way round:
-
-```csharp
-[Simulate]
-void FixedUpdate()
-{
-    if (dropping) // through the platform under it, and onto the next
-    {
-        var platform = Physics2D.OverlapPoint((Vector2)transform.position + Vector2.down);
-        if (platform != null)
-            Physics2D.IgnoreCollision(GetComponent<Collider2D>(), platform);
+        if (t.trigger) { coins += 1; return; }
+        if (t.other.CompareTag("Spikes")) health -= 10; // t.other: the GameObject touched
     }
 }
 ```
 
-- Two colliders resting on each other part in that tick's step, each hearing `OnCollisionExit2D` once, and a sleeping
-  body wakes, as in Unity; said to meet again while they overlap, they touch in the next step and are pushed apart.
-- **A pair is of two objects' colliders, all of them.** A collider in the simulation's code is its object's: an object
-  with a box and a circle ignores both with the other's, where Unity ignores the one you named. Put the collider you
-  mean on a child object of its own (with no `PurrRigidbody2D`) to ignore it alone: `collision.collider`, `hit.collider`
-  and the child's own `GetComponent<Collider2D>()` are that child's.
-- Queries still meet an ignored collider, as Unity's do.
-- The pairs are the match's: a snapshot, a rollback and a player who joins late all have them. A pair whose collider is
-  destroyed goes.
-- A game that never calls these pays nothing for them.
+`t.collider` is the other's `Collider2D` and `t.thisCollider` yours (what a `Collision2D` calls `otherCollider`), the
+same words as 3D's. A `ContactPoint2D` in `t.contacts` keeps Unity 2D's own names. `Events.Hit2D` has `other`,
+`collider`, `thisCollider`, `point`, `normal` and `speed`.
 
-## The matrix changed from code
+An `[On<Events.Touched2D>, Local]` method is plain C# with Unity's own objects, as in 3D. Its `t.other` and colliders
+are null where this machine shows none or can't say which collider.
 
-`Physics2D.IgnoreLayerCollision(a, b)` in a `[Simulate]` method (or a method it calls) sets two layers apart in
-Physics 2D's Layer Collision Matrix from this tick's physics step, `IgnoreLayerCollision(a, b, false)` sets them to meet
-again, and `Physics2D.SetLayerCollisionMask(layer, mask)` sets a layer's whole row. `GetIgnoreLayerCollision` and
-`GetLayerCollisionMask` read the matrix as the code has left it:
+## Hitting what a player saw
+
+As in [3D](physics.md): keep a history of the bodies that can be shot, and cast the shot in the world as its owner saw
+it. Bodies with no history stay solid, so a shot can't pass through walls.
 
 ```csharp
-[Simulate]
-void FixedUpdate()
+[assembly: Settings(maxRewind = 0.5f)]
+
+public class Gunner : SimulatedIdentity
 {
-    if (ghost != wasGhost) // a power-up: walk through walls, but not the floor
+    public bool hitAny;
+
+    [Simulate, With(typeof(Owner))]
+    void Fire()
     {
-        Physics2D.IgnoreLayerCollision(LayerMask.NameToLayer("Player"), LayerMask.NameToLayer("Walls"), ghost);
-        wasGhost = ghost;
+        if (!Input.GetKeyDown(KeyCode.F)) return;
+        if (!PurrPhysics2D.Rewind(out var world)) return;     // too long ago
+        var hit = world.Raycast(transform.position, Vector2.right, 50f);
+        hitAny = hit;
     }
 }
 ```
 
-- The matrix starts as your project's (Project Settings > Physics 2D), and is the same both ways round, as Unity's
-  is: `SetLayerCollisionMask(8, mask)` sets layer 8's bit in every other layer's row as `mask` has that layer.
-- Two colliders resting on each other part in that tick's step and a sleeping body wakes, as in Unity. **Layers set
-  to meet again while their colliders overlap touch in the next step**, and are pushed apart: Unity's 2D touches a step
-  later.
-- A layer outside 0 to 31 is an error where it's a number in the call, as Unity's throws; worked out as the game runs,
-  it changes nothing.
-- The matrix is the match's: a snapshot, a rollback and a player who joins late all have it.
-- A method that reads the matrix of a game whose code changes it must be a method: a property or an operator that
-  reads it is refused (PCS0521). With your code in several assemblies, read and change it in the same one: purr says so
-  when it builds the game.
-- **What it costs.** A game whose code changes the matrix has every 2D collider ask it of each pair it may make, and
-  a row changed has the colliders on its layer asked again. A game that never calls these has none of that, and reads
-  the project's matrix as constants.
+Tick **Rewind** on each `PurrRigidbody2D` that can be shot (or set `rb.rewind = true` in simulated code). Inside an
+owned object's `[Simulate]` or `[Command]` method, `PurrPhysics2D.Rewind(out var world)` takes the owning player's view
+time, and `PurrPhysics2D.Rewind(time, out var world)` one your input carries. The rewound `world` asks `Raycast`,
+`Linecast`, `CircleCast`, `BoxCast`, `CapsuleCast` and their `All` forms, and `OverlapPoint`, `OverlapCircle`,
+`OverlapBox` and their `All` forms, as `Physics2D` does.
 
 ## Where it behaves differently from Unity
 
@@ -816,16 +960,16 @@ void FixedUpdate()
   Tolerance** aren't read.
 - **Damping is given in Box2D's four steps a tick**, so a damped body slows a hair more each tick than in Unity (two
   thousandths of its speed more at a damping of 4, 50 ticks a second).
-- **A Dynamic body sent to a place** (`MovePosition`) falls 5/8 of what Unity's does in that step (Box2D's four steps a
-  tick: 2.5 millimeters at 50 ticks a second where Unity's falls 3.9), turns no more than about 45 degrees a tick where
-  Unity's turns 90, and is stopped by a static wall in its way, where Unity's Discrete body goes through.
-- **A body turns at most an eighth of a turn a tick** (Box2D's cap: 39.27 radians, 2250 degrees, a second at 50 ticks a
-  second), where Unity's 2D lets it turn twice that. A push at a point that would spin a small body faster than that
+- **A Dynamic body sent to a place** (`MovePosition`) falls 5/8 of what Unity's does in that step (Box2D's four steps
+  a tick: 2.5 millimeters at 50 ticks a second where Unity's falls 3.9), turns no more than about 45 degrees a tick
+  where Unity's turns 90, and is stopped by a static wall in its way, where Unity's Discrete body goes through.
+- **A body turns at most an eighth of a turn a tick** (Box2D's cap: 39.27 radians, 2250 degrees, a second at 50 ticks
+  a second), where Unity's 2D lets it turn twice that. A push at a point that would spin a small body faster than that
   spins it that fast. A body spinning fast turns a hair less a tick than Unity's (1% at 30 radians a second).
 - **Discrete bodies are swept against static ones.** Box2D sweeps every fast body against scenery, so a Discrete ball
   doesn't pass through a thin wall where Unity's would; Continuous sweeps it against other bodies too.
-- **A body whose colliders are all triggers turns as its triggers make it.** It has its mass, as in Unity, spread over
-  the triggers; Unity turns it as if each meter of it weighed nothing (an inertia of 1).
+- **A body whose colliders are all triggers turns as its triggers make it.** It has its mass, as in Unity, spread
+  over the triggers; Unity turns it as if each meter of it weighed nothing (an inertia of 1).
 - **A rounded box turns as rounded.** It weighs what Unity weighs it (its box without the radius), but turns a little
   more slowly, as its rounded edges make it, and reads that inertia.
 - **A Use Auto Mass body made Kinematic by code reads its colliders' mass**, as it had while Dynamic, where Unity's
@@ -833,8 +977,8 @@ void FixedUpdate()
 - **The tick an object is made, `inertia` is worked out by the build**, as the physics would, and can be a millionth
   from what it reads the next tick: 0.666666687 then 0.666666746 for a box a meter across that weighs 4.
 - **Solver settings aren't read**: Velocity and Position Iterations, the speed limits, Baumgarte and the rest of
-  Physics 2D's settings but Gravity, Bounce Threshold, the Layer Collision Matrix and the queries' two, which are taken
-  as on.
+  Physics 2D's settings but Gravity, Bounce Threshold, the Layer Collision Matrix and the queries' two, which are
+  taken as on.
 - **A cast's `point` can be a centimeter from Unity's along a face.** `BoxCast`, `CircleCast`, `CapsuleCast` and a
   collider's or a body's `Cast` give the middle of where the two shapes meet, as Unity's do, with Unity's skin on boxes
   and polygons. Where a box's face lies along another's and runs past its end (a box half over a ledge's end), Unity's
@@ -846,22 +990,22 @@ void FixedUpdate()
   it, so the two are the same place). It comes back awake, where Unity's that was asleep stays asleep.
 - **An endless query goes 10 kilometers.** A query with no `distance` (Unity's infinity) reaches 10,000 meters.
 - **An overlap's collider is its body's object.** `Physics2D.OverlapCircle` and the other overlaps give the object
-  of the body they found: a collider on a child of a `PurrRigidbody2D`'s object is found as the body's object, where Unity
-  gives the child's. A ray's or a cast's `hit.collider` is the collider's own object, as in Unity.
-- **A box your code's collider lifts can creep along it.** A collider with no `PurrRigidbody2D` that your code moves up
-  into a box resting on it pushes the box up, as in Unity; a box free to turn tilts a little as it rises and creeps
+  of the body they found: a collider on a child of a `PurrRigidbody2D`'s object is found as the body's object, where
+  Unity gives the child's. A ray's or a cast's `hit.collider` is the collider's own object, as in Unity.
+- **A box your code's collider lifts can creep along it.** A collider with no `PurrRigidbody2D` that your code moves
+  up into a box resting on it pushes the box up, as in Unity; a box free to turn tilts a little as it rises and creeps
   along (10 centimeters over a meter lifted at a meter a second, in the case tested), where Unity's goes straight up.
   One that can't turn (**Freeze Rotation**, as a character has) goes straight up. A lift that carries what's on it is
   a kinematic `PurrRigidbody2D` sent by `MovePosition`.
-- **Scenery is placed by its body.** An object with a 2D collider and no `PurrRigidbody2D` on it or above it, with nothing
-  under it and no script of your game's on it, never moves, so the simulation keeps no Transform of it. What a query met there reads its body's place:
-  `hit.transform.position`, `rotation`, `up` and the other values in the world's space are Unity's, with a z of 0,
-  but `lossyScale` reads 1 and its local values (`localPosition`, `localRotation`, `localScale`) read zero. Read the
-  world's values of what a query met.
+- **Scenery is placed by its body.** An object with a 2D collider and no `PurrRigidbody2D` on it or above it, with
+  nothing under it and no script of your game's on it, never moves, so the simulation keeps no Transform of it. What a
+  query met there reads its body's place: `hit.transform.position`, `rotation`, `up` and the other values in the
+  world's space are Unity's, with a z of 0, but `lossyScale` reads 1 and its local values (`localPosition`,
+  `localRotation`, `localScale`) read zero. Read the world's values of what a query met.
 - **A message reaches a body's object before its child collider's**, in the same tick, where Unity calls the
   collider's object first: sending the child's first would cost every game a look at each touch, one with no such
-  script too. A script on a child collider's object hears only if it was in the scene or the prefab: one
-  added by `AddComponent` there as the game runs hears nothing.
+  script too. A script on a child collider's object hears only if it was in the scene or the prefab: one added by
+  `AddComponent` there as the game runs hears nothing.
 - **`relativeVelocity` is the two bodies' as the tick began**, before the step that found the touch: within what a
   tick's gravity adds (0.2 meters a second at 50 ticks a second) of how fast they met.
 - **A contact's `point` is midway between the two surfaces** where they overlap, within millimeters of Unity's.
@@ -872,9 +1016,9 @@ void FixedUpdate()
   Where it is is the world's, as in Unity.
 - **Another object's Static `PurrRigidbody2D` is none**, as scenery is: `other.GetComponent<PurrRigidbody2D>()` (of
   what touched, of what a ray met) and a collider's `GetComponentInParent<PurrRigidbody2D>()` of a body that is Static
-  (in the Inspector, or made so by code) are null, where Unity's `Rigidbody2D` of a Static body is given. The simulation bakes the two alike. Where code reaches another
-  object's body to change it, give that body **Body Type** Kinematic, which nothing moves either. A field the Inspector
-  fills names it whatever its type.
+  (in the Inspector, or made so by code) are null, where Unity's `Rigidbody2D` of a Static body is given. The
+  simulation bakes the two alike. Where code reaches another object's body to change it, give that body **Body Type**
+  Kinematic, which nothing moves either. A field the Inspector fills names it whatever its type.
 - **A touch a one-way platform lets through sends nothing.** Unity sends `OnCollisionEnter2D` with
   `collision.enabled` false as a body passes up through a platform; the simulation has no touch there, so a body that
   jumps up through a platform and lands hears `OnCollisionEnter2D` once, as it lands.
@@ -908,28 +1052,16 @@ that isn't `simulated`, where the simulation's queries don't.
 
 A plain script (a HUD, a camera) or `[View]` method reads a `PurrRigidbody2D`'s live `position`, `rotation`,
 `linearVelocity` (`velocity`), `angularVelocity`, `bodyType`, `simulated`, dampings, `gravityScale`, and
-`IsSleeping()`/`IsAwake()` directly from the component, as well as a 2D joint's live `reactionForce`, `reactionTorque`,
-`jointAngle`, `jointSpeed`, `jointTranslation` and `jointLinearSpeed`. What a plain script sets or pushes while the game
-runs is left undone and reported once in the Console, with the `[Simulate]` method to write. A plain script's
-`OnCollisionEnter2D` (or another of the six) on a simulated object runs only as a `Rigidbody2D` of Unity's own touches
-the collider, never for the match's touches.
+`IsSleeping()`/`IsAwake()` directly from the component, as well as a 2D joint's live `reactionForce`,
+`reactionTorque`, `jointAngle`, `jointSpeed`, `jointTranslation` and `jointLinearSpeed`. What a plain script sets or
+pushes while the game runs is left undone and reported once in the Console, with the `[Simulate]` method to write. A
+plain script's `OnCollisionEnter2D` (or another of the six) on a simulated object runs only as a `Rigidbody2D` of
+Unity's own touches the collider, never for the match's touches.
 
-## Lag compensation (2D Rewind)
+## Not carried yet
 
-To hitscan moving 2D bodies at the shooting player's view time:
-
-1. Enable a rewind history window at assembly level: `[assembly: Settings(maxRewind = 0.5f)]`.
-2. Mark moving target bodies with `rewind = true` on `PurrRigidbody2D` (in the Inspector or in simulated code).
-3. Inside an owned entity's `[Simulate]` or `[Command]` method, ask `PurrPhysics2D.Rewind(ViewTime, out var pastWorld)` and query `pastWorld.Raycast(...)` / `pastWorld.Overlap(...)`. Non-rewind scenery stays solid so shots cannot pass through walls.
-
-Note on caching 2D joints in fields: unlike `PurrRigidbody2D`, a 2D joint (`PurrHingeJoint2D`, etc.) is a child entity reference in simulation state, so fetch it in `[On<Events.EarlySpawned>]` / `[On<Events.Spawned>]` or inside `[Simulate]` (`GetComponent<PurrHingeJoint2D>()`), not in plain `void Awake()`.
-
-Note on standalone `TilemapCollider2D` seams: each tile of an un-composited `TilemapCollider2D` is exported as its own polygon, so a sharp `BoxCollider2D` (`edgeRadius = 0`) sliding flat across tiles can catch on internal tile seams (Box2D ghost-vertex contact). Add a `CompositeCollider2D` on the tilemap, or give sliding bodies a small `edgeRadius`, `CircleCollider2D`, or `CapsuleCollider2D`.
-
-## Not yet
-
-A collider turned off where its object has another (put it on a child object), tiles changed by code as the game runs,
-the effectors other than `PlatformEffector2D`, `PlatformEffector2D` settings other than `rotationalOffset` from code,
-`AddComponent<Purr*Joint2D>()` and moving 2D joint anchors or slider angle from code, `OnJointBreak2D`, `TargetJoint2D`
-and `RelativeJoint2D`, `Physics2D` queries with a `ContactFilter2D`, and the messages for a script added by code to a
-child collider's object.
+A collider turned off where its object has another (put it on a child object), tiles changed by code as the game
+runs, the effectors other than `PlatformEffector2D`, `PlatformEffector2D` settings other than `rotationalOffset` from
+code, `AddComponent<Purr*Joint2D>()` and moving 2D joint anchors or slider angle from code, `OnJointBreak2D`,
+`TargetJoint2D` and `RelativeJoint2D`, `Physics2D` queries with a `ContactFilter2D`, and the messages for a script
+added by code to a child collider's object.

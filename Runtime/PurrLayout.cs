@@ -292,9 +292,30 @@ namespace PurrNet.Cheetah.Unity
             if (cut >= 0) purr = purr.Substring(0, cut);
             purr = purr.Trim();
             object made = null;
+            if (purr.EndsWith("?", StringComparison.Ordinal))
+            {
+                // A value that may be none (`int?`, a `string` or a list that may be null): Purr stores its value
+                // and whether there is one, a type of the schema's under that name
+                var stored = schema.Type(schema.TypeIndex(purr));
+                var value = stored?.Field("value");
+                var ok = stored?.Field("ok");
+                var under = Nullable.GetUnderlyingType(cs);
+                if (value == null || ok == null || (under == null && cs.IsValueType)) return null;
+                var inner = Make(under ?? cs, purr.Substring(0, purr.Length - 1), schema, value.element);
+                if (inner == null || SizeOf(inner) != value.size) return null;
+                return Activator.CreateInstance((under != null ? typeof(PurrMaybeCodec<>) : typeof(PurrMaybeHeldCodec<>)).MakeGenericType(under ?? cs),
+                                                inner, (int)value.offset, (int)ok.offset, (int)stored.size);
+            }
             if (cs == typeof(string))
             {
                 if (purr == "string") made = new PurrTextCodec();
+            }
+            else if (cs.IsArray && cs.GetArrayRank() == 1 && Generic(purr, "List", out var of) && of.Count == 1)
+            {
+                // An array, which Purr has as a list
+                var e = cs.GetElementType();
+                var inner = Make(e, of[0], schema);
+                if (inner != null && (element == 0 || element == SizeOf(inner))) made = Of(typeof(PurrArrayCodec<>), e, inner);
             }
             else if (cs == typeof(PlayerID))
             {
@@ -591,6 +612,121 @@ namespace PurrNet.Cheetah.Unity
             }
             return true;
         }
+    }
+
+    // An array, which Purr has as a list: read into the array read before where that is as long
+    internal sealed unsafe class PurrArrayCodec<E> : PurrCodec<E[]>
+    {
+        readonly PurrCodec<E> inner;
+
+        [Preserve]
+        public PurrArrayCodec(PurrCodec<E> inner)
+        {
+            this.inner = inner;
+            Size = 8;
+        }
+
+        internal override E[] Read(byte* at, PurrPacket packet, PurrRunner runner, E[] had)
+        {
+            var count = 0;
+            var items = packet != null && at != null ? (byte*)packet.List(((PurrText*)at)->handle, (uint)inner.Size, out count) : null;
+            if (items == null) count = 0;
+            var array = had != null && had.Length == count ? had : count == 0 ? Array.Empty<E>() : new E[count];
+            for (var i = 0; i < count; i++) array[i] = inner.Read(items + (long)i * inner.Size, packet, runner, array[i]);
+            return array;
+        }
+
+        internal override void Write(in E[] value, byte* at, PurrLocalWriter writer, int offset)
+        {
+            *(ulong*)at = 0;
+            if (value == null || value.Length == 0) return;
+            if (inner.Size > 4096) return; // An element bigger than any Purr makes a list of
+            var each = inner.Size;
+            var handle = writer.Reserve(value.Length * each, out var place);
+            var one = stackalloc byte[each];
+            for (var i = 0; i < value.Length; i++)
+            {
+                for (var b = 0; b < each; b++) one[b] = 0;
+                inner.Write(value[i], one, writer, -1);
+                // Where the list's bytes are once the element's own text and containers are written
+                UnsafeUtility.MemCpy(writer.HeldAt(place + i * each), one, each);
+            }
+            *(uint*)at = handle;
+        }
+
+        internal override bool Same(in E[] a, in E[] b)
+        {
+            var count = a?.Length ?? 0;
+            if (count != (b?.Length ?? 0)) return false;
+            for (var i = 0; i < count; i++)
+            {
+                if (!inner.Same(a[i], b[i])) return false;
+            }
+            return true;
+        }
+    }
+
+    // A value that may be none (`int?`): Purr's `T?` as it is stored, its value at `value` and whether there is one
+    // at `ok`
+    internal sealed unsafe class PurrMaybeCodec<E> : PurrCodec<E?> where E : struct
+    {
+        readonly PurrCodec<E> inner;
+        readonly int value, ok;
+
+        [Preserve]
+        public PurrMaybeCodec(PurrCodec<E> inner, int value, int ok, int size)
+        {
+            this.inner = inner;
+            this.value = value;
+            this.ok = ok;
+            Size = size;
+        }
+
+        internal override E? Read(byte* at, PurrPacket packet, PurrRunner runner, E? had)
+        {
+            if (at == null || at[ok] == 0) return null;
+            return inner.Read(at + value, packet, runner, had ?? default);
+        }
+
+        internal override void Write(in E? given, byte* at, PurrLocalWriter writer, int offset)
+        {
+            for (var i = 0; i < inner.Size; i++) at[value + i] = 0;
+            at[ok] = given.HasValue ? (byte)1 : (byte)0;
+            if (given.HasValue) inner.Write(given.Value, at + value, writer, -1);
+        }
+
+        internal override bool Same(in E? a, in E? b) => a.HasValue == b.HasValue && (!a.HasValue || inner.Same(a.Value, b.Value));
+    }
+
+    // ...and one C# has as a reference that may be null (text, a list, an array)
+    internal sealed unsafe class PurrMaybeHeldCodec<F> : PurrCodec<F> where F : class
+    {
+        readonly PurrCodec<F> inner;
+        readonly int value, ok;
+
+        [Preserve]
+        public PurrMaybeHeldCodec(PurrCodec<F> inner, int value, int ok, int size)
+        {
+            this.inner = inner;
+            this.value = value;
+            this.ok = ok;
+            Size = size;
+        }
+
+        internal override F Read(byte* at, PurrPacket packet, PurrRunner runner, F had)
+        {
+            if (at == null || at[ok] == 0) return null;
+            return inner.Read(at + value, packet, runner, had);
+        }
+
+        internal override void Write(in F given, byte* at, PurrLocalWriter writer, int offset)
+        {
+            for (var i = 0; i < inner.Size; i++) at[value + i] = 0;
+            at[ok] = given != null ? (byte)1 : (byte)0;
+            if (given != null) inner.Write(given, at + value, writer, -1);
+        }
+
+        internal override bool Same(in F a, in F b) => (a == null) == (b == null) && (a == null || inner.Same(a, b));
     }
 
     // A set: its count, 0, then its keys (to 8 bytes)

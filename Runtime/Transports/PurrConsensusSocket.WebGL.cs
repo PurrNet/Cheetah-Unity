@@ -16,15 +16,15 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern unsafe int PurrConsensusPoll(int id, byte* bytes, out int size);
         [DllImport("__Internal")] static extern void PurrConsensusCancel(int id);
 
-        readonly string room, build;
+        readonly string room, build, region;
         readonly bool create;
         readonly uint capacity, snapshotBytes;
-        readonly byte[] claim;
+        byte[] claim;
         readonly byte[] scratch = new byte[Mtu];
         PurrWebClient client;
         Uri address;
         int request, frame = -1;
-        double deadline;
+        double deadline, retryAt;
         bool offerBatch, welcome;
 
         internal string Error => error;
@@ -44,6 +44,7 @@ namespace PurrNet.Cheetah.Unity
             this.create = create;
             this.capacity = capacity;
             this.snapshotBytes = snapshotBytes;
+            this.region = region;
             build = Hex(simulation);
             claim = create ? null : reservation.token;
             OffersReady = capacity != 0 && offerReady;
@@ -56,6 +57,12 @@ namespace PurrNet.Cheetah.Unity
                 Connect(new UriBuilder("ws", "127.0.0.1", port).Uri, null, null);
                 return;
             }
+            Ask();
+        }
+
+        void Ask()
+        {
+            var balancer = reservation.balancer;
             if (balancer.Scheme == "https")
                 request = PurrConsensusGrant(new Uri(balancer, create ? "/consensus/allocate" : "/consensus/join").AbsoluteUri,
                     reservation.project, build, room, create ? region : "");
@@ -85,7 +92,10 @@ namespace PurrNet.Cheetah.Unity
             request = 0;
             if (status != 200)
             {
-                Fail(Declined((HttpStatusCode)status, create));
+                // The room this player just left is still closing. Ask again.
+                if (create && status == 409 && JustLeft(reservation, room))
+                    retryAt = UnityEngine.Time.realtimeSinceStartupAsDouble + DepartureRetryMs / 1000.0;
+                else Fail(Declined((HttpStatusCode)status, create, room));
                 return;
             }
             Grant grant = null;
@@ -99,8 +109,16 @@ namespace PurrNet.Cheetah.Unity
                 ValidTicket(grant.ticket) && grant.ticket != reservation.lastTicket && ValidOffer(balancer, grant.webRtcUrl))
             {
                 var endpoint = Destination(balancer, grant.host, grant.webSocketsPort);
-                if (endpoint != null && (claim == null || endpoint == reservation.relay))
+                if (endpoint != null)
                 {
+                    // A rejoin sent to another relay is another room of this name (the one left has closed, and
+                    // rejoins stay on the relay a room is on): the seat saved for the old one is dropped, and this
+                    // joins as new
+                    if (claim != null && endpoint != reservation.relay)
+                    {
+                        claim = null;
+                        reservation.token = null;
+                    }
                     Connect(endpoint, grant.ticket, grant.webRtcUrl);
                     return;
                 }
@@ -204,6 +222,14 @@ namespace PurrNet.Cheetah.Unity
                 frame = UnityEngine.Time.frameCount;
                 if (UnityEngine.Time.realtimeSinceStartupAsDouble >= deadline) Fail("Timed out waiting for PurrLay.");
                 else if (request != 0) Poll();
+                else if (retryAt != 0)
+                {
+                    if (UnityEngine.Time.realtimeSinceStartupAsDouble >= retryAt)
+                    {
+                        retryAt = 0;
+                        Ask();
+                    }
+                }
                 else client?.ProcessMessageQueue();
             }
             var packet = incoming.First;

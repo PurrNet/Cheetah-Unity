@@ -1,10 +1,39 @@
+<!-- Written by the framework's docs tool from its shared page text.md: edit that page and write it again, not this file. -->
+
 # Text and numbers in a simulated game
 
 Text your simulated code keeps (a lap's time, a name, a log) is part of the match: the same characters on every
-machine, hashed every tick. You write it as you do in C#: `$"..."`, `string.Format`, `ToString("F2")`, `+` and a
-`StringBuilder`. This page says how numbers are written, and what is refused.
+machine, checked every tick. You write it as you do in your language. This page says how numbers are written into
+it, and what is refused.
+
+```csharp
+public class Lap : SimulatedIdentity
+{
+    public float seconds;
+    public int laps, points;
+    public string time = "", board = "";
+
+    [Simulate]
+    void Write()
+    {
+        seconds += Match.deltaTime;
+        int minutes = (int)(seconds / 60f);
+        time = minutes.ToString("00") + ":" + (seconds - minutes * 60).ToString("00.000");   // "01:07.250"
+        board = $"Lap {laps:D2}, {points * 1000:N0} points, {seconds / 90f:P1} of par";  // "Lap 03, 12,000 points, 74.7 % of par"
+    }
+}
+```
+
+**The point is always `.`**, on every machine, whatever language the machine is set to, so every player's match has
+the same text. **A number with no format** is written with the fewest digits that read back as the same number:
+`0.1`, `2.5`, `3`.
+
+**A half rounds away from zero** where a format cuts decimals: `0.125` with two decimals is `0.13`. What rounds to zero
+has no minus sign: `-0.001` with two decimals is `0.00`.
 
 ## Number formats
+
+You write it as in C#: `$"..."`, `string.Format`, `ToString("F2")`, `+` and a `StringBuilder`.
 
 | Format | Writes | Example |
 |---|---|---|
@@ -17,14 +46,14 @@ machine, hashed every tick. You write it as you do in C#: `$"..."`, `string.Form
 
 They work in `ToString`, in `$"{x:F2}"`, in `string.Format`, `StringBuilder.AppendFormat` and `Debug.LogFormat`.
 
+Thousands are always parted by `,`. Passing `CultureInfo.InvariantCulture` is allowed and changes nothing. A bool is
+written `true` and `false`, where C#'s text of one is `True` and `False`: text compared with `"True"` is never equal.
+`AppendLine` adds `"\n"` on every machine.
+
 **Rounding is Unity's.** A number is written as Unity's C# writes it: a double's first 15 digits (a float's 7), then
 a half rounds away from zero. `0.125f.ToString("F2")` is `0.13`, as in the Editor (a .NET 8 program writes `0.12`).
-What rounds to zero has no minus sign: `(-0.001f).ToString("F2")` is `0.00`.
-
-**The point is always `.`**, and thousands are always parted by `,`, on every machine. C# in Unity writes a number in
-the machine's language where none is given: in Unity set to German, `0.125.ToString("F2")` is `0,13`. A simulated
-game's text is `0.13` everywhere, so that every player's match is the same. Passing
-`CultureInfo.InvariantCulture` is allowed and changes nothing.
+C# in Unity writes a number in the machine's language where none is given: in Unity set to German,
+`0.125.ToString("F2")` is `0,13`. A simulated game's text is `0.13` everywhere.
 
 ## What is refused, and what to write
 
@@ -37,5 +66,11 @@ game's text is `0.13` everywhere, so that every player's match is the same. Pass
 | `x.ToString("F12")` of a float | a float has 9 decimals that mean something | `F9` or fewer |
 | `x.ToString("N0", new CultureInfo("de-DE"))`, `CultureInfo.CurrentCulture` | another machine would write other text | no culture, or `CultureInfo.InvariantCulture` |
 
-Text you only show (a `Text` or a label set in a `[View]`, or in a `View(...)` from what the text is made of) stays
-plain C#, with every format .NET has: `label.text = speed.ToString("E2");` is fine there.
+Every message names the line and says what to write.
+
+Text you only show (a label set in a `[View]` method, or in a view lambda from what the text is made of) is your
+engine's own, with every format it has:
+
+```csharp
+[View] void Show() => label.text = speed.ToString("E2");      // fine: plain C#
+```

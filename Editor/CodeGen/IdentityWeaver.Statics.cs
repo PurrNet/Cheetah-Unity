@@ -128,7 +128,7 @@ namespace PurrNet.Cheetah.CodeGen
             }
             if (state.Warned) return;
             state.Warned = true;
-            Say(false, method, instruction, $"{type.Name}.{state.Name} is a simulated static. Plain C# only sees its declared value here, because it can't read {state.Lacks} yet. Keep what plain C# needs in a static of a supported type: {ShownKinds}");
+            Say(Codes.UnreadStatic, false, method, instruction, $"{type.Name}.{state.Name} is a simulated static. Plain C# only sees its declared value here, because it can't read {state.Lacks} yet. Keep what plain C# needs in a static of a supported type: {ShownKinds}");
         }
 
         // A static of another assembly's class, the first time this assembly's plain code reads it: what that
@@ -193,17 +193,23 @@ namespace PurrNet.Cheetah.CodeGen
                 for (var f = 0; f < kept.Shown.Count; f++)
                 {
                     var leaf = kept.Shown[f];
-                    if (leaf.Of.Local != (local == 1)) continue;
+                    // An element's value is stored with its list's element
+                    if (leaf.Of.Local != (local == 1) || leaf.In != null) continue;
                     var after = Instruction.Create(OpCodes.Nop);
                     // place = at[f]; if (place >= 0) { ... }
                     il.Emit(OpCodes.Ldarg_2);
                     il.Emit(OpCodes.Ldc_I4, f);
                     il.Emit(OpCodes.Ldelem_I4);
                     il.Emit(OpCodes.Stloc, place);
-                    il.Emit(OpCodes.Ldloc, place);
-                    il.Emit(OpCodes.Ldc_I4_0);
-                    il.Emit(OpCodes.Blt, after);
-                    if (leaf.List != null) StoreList(il, lists ??= new ListLocals(body, module), leaf, null, row, place);
+                    None(il, place, leaf, after);
+                    var shown = kept.Shown;
+                    if (leaf.List != null)
+                        StoreList(il, lists ??= new ListLocals(body, module), leaf, null, row, place, sub =>
+                        {
+                            il.Emit(OpCodes.Ldarg_2);
+                            il.Emit(OpCodes.Ldc_I4, shown.IndexOf(sub));
+                            il.Emit(OpCodes.Ldelem_I4);
+                        });
                     else
                     {
                         Owner(il, null, leaf);

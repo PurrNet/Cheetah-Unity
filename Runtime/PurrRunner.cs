@@ -557,6 +557,10 @@ namespace PurrNet.Cheetah.Unity
             sceneLoads.Clear();
             scenesKept.Clear();
             scenesLeft.Clear();
+            scenesHeld.Clear();
+            scenesGoing.Clear();
+            scenesToSettle.Clear();
+            handLoadsSaid.Clear();
             scenesMatch = -1;
             scenesTold.Clear();
             scenesClosing.Clear();
@@ -700,6 +704,7 @@ namespace PurrNet.Cheetah.Unity
 #endif
                     projectKey = string.IsNullOrEmpty(key) ? IntPtr.Zero : Str(key),
                     startHeld = (byte)(holdsStarts ? 1 : 0), // For the editor's scenes (OpenWithEditorScenes)
+                    buildHint = Str("press Build now in Project Settings > PurrNet Cheetah and fix the errors in the Console"),
                 };
                 return library.Create(&desc);
             }
@@ -1172,7 +1177,8 @@ namespace PurrNet.Cheetah.Unity
         internal static Action<PurrDisconnect, string> Disconnected;
         uint disconnectsHeard; // The status' count, as last said
 
-        // Each match gone from since the last frame. Only one it left for another is there beside a later one, in a frame
+        // Each match gone from since the last frame (one left for another it started or joined isn't counted). One that
+        // ended in a frame where another began (a leave, then a start) is heard as left
         void HearDisconnects()
         {
             var count = status.disconnects;
@@ -1545,6 +1551,8 @@ namespace PurrNet.Cheetah.Unity
                 }
             }
             showFind.End();
+            // The objects of scenes going whose entities stay, out of them before Unity unloads them (Scene.Keep)
+            if (scenesGoing.Count > 0) KeepStaying(count);
             // A GameObject made for an entity may hold components nothing read till now (its prefab's): the frame's
             // packet is written again with them, so they're its entity's values from its first frame
             if (read && SendReads()) Reread();
@@ -1581,6 +1589,8 @@ namespace PurrNet.Cheetah.Unity
             showActive.Begin();
             // Each GameObject on or off as its entity is (PurrRunner.Active.cs)
             ActivePlaced(count, same && !found, carried && !carriedWhole);
+            // A scene's objects whose entities never came, off, once a frame has shown the scene
+            if (read && scenesToSettle.Count > 0) SettleShown();
             showActive.End();
             showLive.Begin();
             Live(count);
@@ -1591,6 +1601,7 @@ namespace PurrNet.Cheetah.Unity
             if (read) Hear(count);
             showHear.End();
             showShown.Begin();
+            WorkDone?.Invoke(this); // What awaited a [Worker] whose result is back goes on (PurrRunner.Work.cs)
             if (read) ViewsShown?.Invoke(this); // The lines kept true, and the others shown once
             timeLate.Begin();
             if (read) AfterViews?.Invoke(this); // What they asked of the game for this frame (PurrAnimatorsShown.Late)
@@ -2398,6 +2409,16 @@ namespace PurrNet.Cheetah.Unity
             view.Placed = false; // Where it goes from here isn't where the runner put it
             view.PlacedUnder = null;
             view.PosedByAnimator = false;
+            // Kept from a scene that went (KeepStaying), or by plain C#'s DontDestroyOnLoad as it woke: no copy of its
+            // scene is its home now. A scene's object alone: one inside a prefab's instance is in DontDestroyOnLoad
+            // where its instance is (the runner's own scene, say), and goes with its instance to the pool
+            if (view.KeptAcross || view.Authored && view.gameObject.scene.name == "DontDestroyOnLoad" && Map?.Of(view.SourceAsset) is { scene: true })
+            {
+                strays.Remove(view);
+                ViewDestroyed?.Invoke(view);
+                Destroy(view.gameObject);
+                return;
+            }
             // Its classes are told it shows none once it's asleep: their OnDisable still knows which entity it was. One
             // destroyed isn't told at all, so its OnDisable and OnDestroy know too.
             if (view.Authored)
@@ -3018,8 +3039,15 @@ namespace PurrNet.Cheetah.Unity
                     scenesLeft.Add((scene, root.local));
                     continue;
                 }
-                Unload(scene);
+                // A tick this machine guessed took it (a restart, say): kept till the server has that tick
+                if (!ended && !root.local && status.verifiedTick < status.predictedTick && scene.IsValid() && scene.isLoaded)
+                {
+                    scenesHeld.Hold(root, scene, status.predictedTick);
+                    continue;
+                }
+                Going(scene);
             }
+            if (scenesHeld.Count > 0) SettleHeld(ended);
             if (scenesClosing.Count > 0) scenesClosing.RemoveWhere(root => !sceneRoots.ContainsKey(root));
             // What it has that's not shown yet: the match's first, so a scene open as this started is the match's where
             // both have it
@@ -3036,6 +3064,7 @@ namespace PurrNet.Cheetah.Unity
                     if (open.IsValid())
                     {
                         sceneOf[pair.Key] = open;
+                        scenesToSettle.Add(open);
                         continue;
                     }
                     // The match's are the network's to load where it loads scenes: here, or on the server, whose
@@ -3050,6 +3079,103 @@ namespace PurrNet.Cheetah.Unity
             }
             if (scenesLeft.Count > 0) SettleLeft();
             if (scenesTold.Count > 0) TellScenes();
+        }
+
+        // A scene whose root went, unloaded: its objects whose entities stay are kept first (KeepStaying)
+        void Going(UnityEngine.SceneManagement.Scene scene)
+        {
+            if (scene.IsValid() && scene.isLoaded && !scenesGoing.Contains(scene)) scenesGoing.Add(scene);
+            Unload(scene);
+        }
+
+        // Scenes whose match roots went in a tick this machine predicted, with that tick: a guess the server undoes (a
+        // restart from a tick that didn't go so) takes its copy back, rather than a third loading while the second
+        // does. Each goes once the server has its tick (PurrEmbedStatus.verifiedTick), or its match ends (HeldScenes).
+        readonly HeldScenes<SceneRoot> scenesHeld = new HeldScenes<SceneRoot>();
+
+        // Made once, so a frame with a scene held makes nothing
+        Func<SceneRoot, bool> heldBack;
+        Action<SceneRoot, UnityEngine.SceneManagement.Scene> heldRestore;
+        Action<UnityEngine.SceneManagement.Scene> heldGoing;
+
+        void SettleHeld(bool ended) =>
+            scenesHeld.Settle(ended, status.verifiedTick, heldBack ??= HeldBack, heldRestore ??= HeldRestore, heldGoing ??= Going);
+
+        bool HeldBack(SceneRoot root) => sceneRoots.ContainsKey(root) && !sceneOf.ContainsKey(root);
+
+        void HeldRestore(SceneRoot root, UnityEngine.SceneManagement.Scene scene)
+        {
+            sceneOf[root] = scene;
+            scenesToSettle.Add(scene);
+        }
+
+        // Scenes unloaded this frame, whose objects whose entities stay are moved out first (KeepStaying)
+        readonly List<UnityEngine.SceneManagement.Scene> scenesGoing = new List<UnityEngine.SceneManagement.Scene>();
+
+        // A scene's object whose entity stays as its scene goes, Scene.Keep's (simulated code's DontDestroyOnLoad): to
+        // Unity's DontDestroyOnLoad, as Unity keeps it, where the match has it at the top. One under another entity's
+        // object goes where that one does.
+        void KeepStaying(int count)
+        {
+            foreach (var view in shown.Values)
+            {
+                if (view == null || !view.Authored || view.KeptAcross || view.Row < 0 || view.Row >= count || !ReferenceEquals(byRow[view.Row], view)) continue;
+                if (!scenesGoing.Contains(view.gameObject.scene)) continue;
+                var entity = Packet.Entity(view.Row);
+                if (entity.HasParent && !IsScene((int)entity.Parent)) continue;
+                if (view.transform.parent != null) view.transform.SetParent(null, true);
+                // At the top of another scene the match moved it to: that one's
+                if (entity.HasParent && sceneOf.TryGetValue(new SceneRoot(Packet.Entity((int)entity.Parent)), out var its)
+                    && its.IsValid() && its.isLoaded && !scenesGoing.Contains(its))
+                {
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(view.gameObject, its);
+                    continue;
+                }
+                DontDestroyOnLoad(view.gameObject);
+                view.KeptAcross = true;
+            }
+            scenesGoing.Clear();
+        }
+
+        // Scenes claimed for roots, settled once a frame has shown them: their objects whose entities never came (a
+        // copy a manager destroyed as it woke, an object a joined match had destroyed before) are switched off, as the
+        // runner switches one off whose entity goes. One whose entity comes later is switched on as it's shown (MakeView).
+        readonly List<UnityEngine.SceneManagement.Scene> scenesToSettle = new List<UnityEngine.SceneManagement.Scene>();
+
+        void SettleShown()
+        {
+            foreach (var scene in scenesToSettle)
+            {
+                if (!scene.IsValid() || !scene.isLoaded || Map == null) continue;
+                var a = Map.Of(AssetOfScene(scene.path));
+                if (a == null) continue;
+                for (var node = 1; node < a.nodes.Length; node++)
+                {
+                    var found = FoundInScene(scene, a.nodes[node]);
+                    if (found == null || !found.gameObject.activeSelf) continue;
+                    if (found.TryGetComponent<PurrEntity>(out var view) && view.Showing) continue;
+                    found.gameObject.SetActive(false);
+                }
+            }
+            scenesToSettle.Clear();
+        }
+
+        // A scene of the match's loaded by hand while this machine is in a match (SceneManager.LoadScene in plain C#):
+        // a copy of this machine's, which no root claims and the runner leaves alone (notes/unity/scenes.md). Said once
+        // a scene, with what to write to load it in the match.
+        readonly HashSet<string> handLoadsSaid = new HashSet<string>();
+
+        void HandLoaded(UnityEngine.SceneManagement.Scene scene)
+        {
+            if (State != PurrSessionState.Connected || Map == null || network is IPurrNetworkScenes || scenesStarted.Contains(scene)) return;
+            var asset = AssetOfScene(scene.path);
+            if (asset < 0 || Map.Of(asset).nodes.Length <= 1) return;
+            foreach (var had in sceneOf.Values)
+            {
+                if (had == scene) return;
+            }
+            if (handLoadsSaid.Add(scene.path))
+                Debug.LogWarning($"Purr: {System.IO.Path.GetFileName(scene.path)} was loaded by hand, and it is one of the match's scenes: this copy is this machine's and shows nothing. To load it in the match, call a [Command] whose body loads it.", this);
         }
 
         // Scenes whose roots went as their match ended, kept for the next match's roots of them (TakeLeft), with
@@ -3268,10 +3394,15 @@ namespace PurrNet.Cheetah.Unity
                 if (sceneLoads[i].path != scene.path) continue;
                 var root = sceneLoads[i].root;
                 sceneLoads.RemoveAt(i);
-                if (sceneRoots.ContainsKey(root) && !sceneOf.ContainsKey(root)) sceneOf[root] = scene;
+                if (sceneRoots.ContainsKey(root) && !sceneOf.ContainsKey(root))
+                {
+                    sceneOf[root] = scene;
+                    scenesToSettle.Add(scene);
+                }
                 else Unload(scene);
                 return;
             }
+            HandLoaded(scene);
         }
 
         // A scene unloaded: one this runner unloaded, or one of the match's another unloaded, which is loaded again.
@@ -3280,6 +3411,7 @@ namespace PurrNet.Cheetah.Unity
             scenesStarted.Remove(scene);
             homesOf.Remove(scene);
             scenesLeft.RemoveAll(left => left.scene == scene); // Another unloaded it: a scene loaded alone, say
+            scenesHeld.Forget(scene);
             if (sceneUnloads.Remove(scene)) return;
             foreach (var pair in sceneOf)
             {
@@ -4182,6 +4314,13 @@ namespace PurrNet.Cheetah.Unity
                 return;
             }
             if (dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
+            // No machine runs a Consensus match, so no one can end it for everyone: said, not done silently
+            if (kind == PurrRequest.End && network is IConsensusNetwork)
+            {
+                Debug.LogWarning(
+                    "Purr: Session.End() does nothing in Consensus: no machine runs the match. To end it for everyone, call Match.Finish() from simulated code; to leave on this machine only, call Session.Leave().", this);
+                return;
+            }
             sessionAsked.Add(new Asked { kind = kind, member = member, text = text, number = number });
         }
 

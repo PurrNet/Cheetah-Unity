@@ -22,6 +22,7 @@ namespace PurrNet.Cheetah.Unity
         public int[] components = Array.Empty<int>(); // Match components, by type index
         public int[] singletons = Array.Empty<int>(); // Match singletons, by type index
         public PurrSchemaCommand[] commands = Array.Empty<PurrSchemaCommand>();
+        public PurrSchemaWorker[] workers = Array.Empty<PurrSchemaWorker>(); // What another program starts ([Embed] local worker)
         public string[] prefabs = Array.Empty<string>();
         public string[] scenes = Array.Empty<string>();
 
@@ -127,6 +128,15 @@ namespace PurrNet.Cheetah.Unity
         public string name;
         public string[] members = Array.Empty<string>();
         public int[] values = Array.Empty<int>();
+    }
+
+    // A worker another program starts (purr_embed_work): its place here is its number
+    [Serializable]
+    public sealed class PurrSchemaWorker
+    {
+        public string name;
+        public int inputs = -1; // Its inputs' type index (its parameters side by side, by their names): -1 for none
+        public int result = -1; // Its result's (one field, `value`): -1 for one that returns nothing
     }
 
     [Serializable]

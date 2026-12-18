@@ -58,6 +58,11 @@ namespace PurrNet.Cheetah.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte> localValueFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte> localFieldFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint*, byte*> readLocalFieldFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint, void*, uint, ulong> workFn;
+        delegate* unmanaged[Cdecl]<IntPtr, ulong, byte**, uint*, int> workResultFn;
+        delegate* unmanaged[Cdecl]<IntPtr, ulong> workNextFn;
+        delegate* unmanaged[Cdecl]<IntPtr, ulong, void> workEndFn;
+        delegate* unmanaged[Cdecl]<IntPtr, ulong, uint, void> workPriorityFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> inspectFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte> matchFieldFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void> networkSupplyFn;
@@ -84,7 +89,7 @@ namespace PurrNet.Cheetah.Unity
         delegate* unmanaged[Cdecl]<IntPtr, byte, void> desyncCheckFn;
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 56;
+        public const uint Abi = 57;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -307,6 +312,11 @@ namespace PurrNet.Cheetah.Unity
             localValueFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_local_value");
             localFieldFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_local_field");
             readLocalFieldFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, uint*, byte*>)Find("purr_embed_read_local_field");
+            workFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, void*, uint, ulong>)Find("purr_embed_work");
+            workResultFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong, byte**, uint*, int>)Find("purr_embed_work_result");
+            workNextFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong>)Find("purr_embed_work_next");
+            workEndFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong, void>)Find("purr_embed_work_end");
+            workPriorityFn = (delegate* unmanaged[Cdecl]<IntPtr, ulong, uint, void>)Find("purr_embed_work_priority");
             inspectFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_inspect");
             matchFieldFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_match_field");
             networkSupplyFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void>)Find("purr_embed_network_supply");
@@ -334,7 +344,8 @@ namespace PurrNet.Cheetah.Unity
                 || viewFn == null || schemaFn == null || commandFn == null
                 || travelFn == null || travelKeepFn == null || pauseFn == null || stepFn == null || showFn == null
                 || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null || lateViewsFn == null || viewPassFn == null || viewVerifiedFn == null
-                || localObjectFn == null || localValueFn == null || localFieldFn == null || readLocalFieldFn == null || inspectFn == null || matchFieldFn == null || checkpointSaveFn == null || checkpointGoFn == null
+                || localObjectFn == null || localValueFn == null || localFieldFn == null || readLocalFieldFn == null
+                || workFn == null || workResultFn == null || workNextFn == null || workEndFn == null || workPriorityFn == null || inspectFn == null || matchFieldFn == null || checkpointSaveFn == null || checkpointGoFn == null
                 || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
                 || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null
                 || authenticatesFn == null || proofWantedFn == null || proveFn == null || proveFailedFn == null
@@ -460,6 +471,22 @@ namespace PurrNet.Cheetah.Unity
             (byte)PurrWebLocalField(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
         public byte* ReadLocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size) =>
             PurrWebReadLocalField(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), size);
+        // A work's number in two halves, as the page's numbers are 32 bits (Purr.jslib)
+        public ulong Work(IntPtr embed, uint worker, uint priority, void* value, uint size)
+        {
+            uint high = 0;
+            var low = PurrWebWork(worker, priority, value, size, &high);
+            return low | (ulong)high << 32;
+        }
+        public int WorkResult(IntPtr embed, ulong work, byte** result, uint* size) => PurrWebWorkResult((uint)work, (uint)(work >> 32), result, size);
+        public ulong WorkNext(IntPtr embed)
+        {
+            uint high = 0;
+            var low = PurrWebWorkNext(&high);
+            return low | (ulong)high << 32;
+        }
+        public void WorkEnd(IntPtr embed, ulong work) => PurrWebWorkEnd((uint)work, (uint)(work >> 32));
+        public void WorkPriority(IntPtr embed, ulong work, uint priority) => PurrWebWorkPriority((uint)work, (uint)(work >> 32), priority);
         // The state inspected and a debugger's change of the match are the editor's (PurrInspect): a page has neither
         public byte* Inspect(IntPtr embed, uint* size)
         {
@@ -524,6 +551,11 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebLocalValue(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern int PurrWebLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern byte* PurrWebReadLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint* size);
+        [DllImport("__Internal")] static extern uint PurrWebWork(uint worker, uint priority, void* value, uint size, uint* high);
+        [DllImport("__Internal")] static extern int PurrWebWorkResult(uint low, uint high, byte** result, uint* size);
+        [DllImport("__Internal")] static extern uint PurrWebWorkNext(uint* high);
+        [DllImport("__Internal")] static extern void PurrWebWorkEnd(uint low, uint high);
+        [DllImport("__Internal")] static extern void PurrWebWorkPriority(uint low, uint high, uint priority);
         [DllImport("__Internal")] static extern void PurrWebNetworkSupply(byte supplied, uint datagram);
         [DllImport("__Internal")] static extern void PurrWebNetwork(PurrEmbedNetwork* state, int size);
         [DllImport("__Internal")] static extern void PurrWebNetworkAddress(uint serial, byte* text);
@@ -593,6 +625,11 @@ namespace PurrNet.Cheetah.Unity
             purr_embed_local_field(embed, type, offset, birth, lineage, value, size);
         public byte* ReadLocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size) =>
             purr_embed_read_local_field(embed, type, offset, birth, lineage, size);
+        public ulong Work(IntPtr embed, uint worker, uint priority, void* value, uint size) => purr_embed_work(embed, worker, priority, value, size);
+        public int WorkResult(IntPtr embed, ulong work, byte** result, uint* size) => purr_embed_work_result(embed, work, result, size);
+        public ulong WorkNext(IntPtr embed) => purr_embed_work_next(embed);
+        public void WorkEnd(IntPtr embed, ulong work) => purr_embed_work_end(embed, work);
+        public void WorkPriority(IntPtr embed, ulong work, uint priority) => purr_embed_work_priority(embed, work, priority);
         public byte* Inspect(IntPtr embed, uint* size) => purr_embed_inspect(embed, size);
         public byte MatchField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) =>
             purr_embed_match_field(embed, type, offset, birth, lineage, value, size);
@@ -648,6 +685,11 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern byte purr_embed_local_value(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size);
         [DllImport("__Internal")] static extern byte purr_embed_local_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size);
         [DllImport("__Internal")] static extern byte* purr_embed_read_local_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size);
+        [DllImport("__Internal")] static extern ulong purr_embed_work(IntPtr embed, uint worker, uint priority, void* value, uint size);
+        [DllImport("__Internal")] static extern int purr_embed_work_result(IntPtr embed, ulong work, byte** result, uint* size);
+        [DllImport("__Internal")] static extern ulong purr_embed_work_next(IntPtr embed);
+        [DllImport("__Internal")] static extern void purr_embed_work_end(IntPtr embed, ulong work);
+        [DllImport("__Internal")] static extern void purr_embed_work_priority(IntPtr embed, ulong work, uint priority);
         [DllImport("__Internal")] static extern byte* purr_embed_inspect(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern byte purr_embed_match_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size);
         [DllImport("__Internal")] static extern void purr_embed_network_supply(IntPtr embed, byte supplied, uint datagram);
@@ -757,6 +799,14 @@ namespace PurrNet.Cheetah.Unity
         // purr_embed_read_local_field: reads a single flat field or plain list back from the game's local state
         public byte* ReadLocalField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint* size) =>
             readLocalFieldFn(embed, type, offset, birth, lineage, size);
+        // Long work on the game's worker threads (purr/embed.h, purr_embed_work): started with its inputs as
+        // purr_embed_local_value takes a value, its state and result asked for, the next that stopped being pending,
+        // one ended, and one given another priority
+        public ulong Work(IntPtr embed, uint worker, uint priority, void* value, uint size) => workFn(embed, worker, priority, value, size);
+        public int WorkResult(IntPtr embed, ulong work, byte** result, uint* size) => workResultFn(embed, work, result, size);
+        public ulong WorkNext(IntPtr embed) => workNextFn(embed);
+        public void WorkEnd(IntPtr embed, ulong work) => workEndFn(embed, work);
+        public void WorkPriority(IntPtr embed, ulong work, uint priority) => workPriorityFn(embed, work, priority);
         // The whole state the last frame showed, as a packet of its own (purr_embed_inspect), and a debugger's change of
         // a field of the match (purr_embed_match_field): the editor's inspector (PurrRunner.Inspect)
         public byte* Inspect(IntPtr embed, uint* size) => inspectFn(embed, size);

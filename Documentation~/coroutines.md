@@ -1,20 +1,13 @@
-# Coroutines in a simulated game
+<!-- Written by the framework's docs tool from its shared page coroutines.md: edit that page and write it again, not this file. -->
 
-A coroutine in your simulated code is written as in any Unity script: an `IEnumerator` method, started with
-`StartCoroutine`, that waits with `yield return`. The simulation runs it in the match's time, the same on every
-machine: it is rolled back and replayed with the match, and what it changes is checked every tick. A tick is one
-step of the match (`tickRate` in your game's settings, or Unity's Fixed Timestep).
+# Waiting in the match's time
 
-This page says what is taken, what is refused and what to write instead, and where the simulation behaves differently
-from Unity. It grows as more is carried.
-
-## `async PurrTask` and `Wait.Seconds`
-
-In addition to Unity's `IEnumerator` coroutines, simulated `[On<T>]` handlers and helper methods can use `async PurrTask` with `PurrNet.Cheetah.Wait`:
+Simulated code can wait: a mine that arms itself after a moment, a reload, a door that closes three seconds after it
+opened. A wait runs in the match's time, the same on every machine. It is rolled back and replayed with the match,
+and what the code changes after it is checked every tick like the rest. A wait in seconds counts whole ticks; it holds
+while the match is paused and slows with it ([The match clock](time-scale.md)).
 
 ```csharp
-using PurrNet.Cheetah;
-
 public class TimedMine : SimulatedIdentity
 {
     public bool armed;
@@ -30,21 +23,29 @@ public class TimedMine : SimulatedIdentity
 }
 ```
 
-`Wait.Seconds(float seconds)` and `Wait.Ticks(int ticks)` run in the match's deterministic clock (respecting `Match.timeScale` and rollback).
+An `async PurrTask` method waits with `await`: an `[On<T>]` handler, or a helper your simulated code calls.
+`Wait.Seconds(seconds)` waits in the match's time, and `Wait.Ticks(ticks)` a number of ticks.
 
-## Starting one
+## Coroutines
+
+A coroutine in your simulated code is written as in any Unity script: an `IEnumerator` method, started with
+`StartCoroutine`, that waits with `yield return`. It runs in the match's time too. A tick is one step of the match
+(`tickRate` in your game's settings, or Unity's Fixed Timestep).
 
 ```csharp
+using System.Collections;
+
 public class Gun : SimulatedIdentity
 {
-    public int ammo, reloads;
+    public int ammo = 6, reloads;
     Coroutine reloading;
 
-    [Simulate]
-    void OnTick()
+    [Command, WithOwnership]
+    public void Fire()
     {
-        if (ammo == 0 && reloading == null)
-            reloading = StartCoroutine(Reload(0.3f));
+        if (ammo == 0 || reloading != null) return;
+        ammo -= 1;
+        if (ammo == 0) reloading = StartCoroutine(Reload(0.3f));
     }
 
     IEnumerator Reload(float seconds)
@@ -67,7 +68,7 @@ the match's time (whole ticks, and at least one, as Unity waits a frame at least
 when it ends; `yield return routine;` waits for one started before (what `StartCoroutine` returned); `yield break`
 ends it. Refused, each with what to write: `WaitForSecondsRealtime` (this machine's clock, which no two machines
 agree on) and `WaitForEndOfFrame` (the simulation draws nothing). In a game whose code sets `Match.timeScale`
-([Pausing and slow motion](time-scale.md)), `WaitForSeconds` waits the match's scaled time, and
+([The match clock](time-scale.md)), `WaitForSeconds` waits the match's scaled time, and
 `WaitForSecondsRealtime` is taken: it waits the ticks' own time, through a pause.
 
 **A method that starts one** is an ordinary method, and may return a value:
@@ -76,8 +77,8 @@ agree on) and `WaitForEndOfFrame` (the simulation draws nothing). In a game whos
 **By its name**, as in Unity: `StartCoroutine(nameof(Flash))`, `StartCoroutine("Flash")`, and
 `StartCoroutine(nameof(Blink), 2f)` with one value. The value is handed as Unity hands it, turned into the type the
 coroutine takes as C#'s cast turns it: `2` or `2.0` where it takes a `float` is `2f`, and `2.7f` where it takes an
-`int` is `2` (toward zero, `-2.7f` is `-2`). A value for a coroutine that takes none is left out, as Unity leaves it
-out, and the build says so (hint PCS0919). The name is one written in the code; one worked out while the game runs
+`int` is `2` (toward zero, `-2.7f` is `-2`). A value for a coroutine that takes none, which Unity leaves out, is
+refused: start it by its name alone, or give the coroutine a parameter for the value. The name is one written in the code; one worked out while the game runs
 (`StartCoroutine(hurt ? "Flash" : "Blink")`) is refused, with the call to write. So are the starts Unity would fail
 while the game runs, here when the game is built: a name of no coroutine of the class, and no value for a coroutine
 that takes one. A value of another type (a `long` where it takes an `int`, text where it takes a number) is refused
@@ -94,9 +95,8 @@ too: hand it the value you mean.
 | `CancelInvoke()`, `CancelInvoke(nameof(Ring))` | the later calls `Invoke` and `InvokeRepeating` asked for, and no coroutine |
 
 A stop by a name doesn't find a `Flash` started by its call, `StartCoroutine(Flash())`, nor one run in another's frame
-(`yield return Flash();`): in Unity that stop does nothing, and here too. Where your class starts `Flash` only by its
-call, the build says so (hint PCS0919), with what to write: keep what `StartCoroutine` returned and stop that, or
-start it by its name. Unity starts `IEnumerator Start()` by its name, so `StopCoroutine("Start")` ends it, here too.
+(`yield return Flash();`): in Unity that stop does nothing. Where your class starts `Flash` only by its call, the build
+refuses the stop, with what to write: keep what `StartCoroutine` returned and stop that, or start it by its name. Unity starts `IEnumerator Start()` by its name, so `StopCoroutine("Start")` ends it, here too.
 
 A coroutine stopped while it waits for another in its frame (`yield return Inner();`) ends with that one; one started
 with a `StartCoroutine` of its own goes on when the coroutine that started it is stopped; and a coroutine that waits
@@ -112,14 +112,17 @@ started only by its call).
 ## On another object
 
 ```csharp
+using PurrNet;
+
 public class Striker : SimulatedIdentity
 {
     public Target target;
     Coroutine flashing;
 
-    [Simulate]
-    void OnTick()
+    [Command]
+    public void Strike([Sender] PlayerID sender = default)
     {
+        if (target == null) return;
         target.TakeDamage(3);                                 // a method of Target's that starts a coroutine
         flashing = target.StartCoroutine(target.Flash());     // Target's own coroutine
         if (target.hp < 10) target.StopCoroutine(flashing);
@@ -147,8 +150,8 @@ another object is a statement of its own. **Refused, each with what to write:**
 
 A `[Simulate]` method that starts a coroutine runs for one object after another, on one thread, since coroutines start
 in order: right where few objects start one in a tick. Where many do, send the object an event and make the
-coroutine the `[On<T>]` method that hears it (`[On<FlashAsked>] IEnumerator Flash(FlashAsked asked)`); the build's hint PCS0915 says
-where.
+coroutine the `[On<T>]` method that hears it (`[On<FlashAsked>] IEnumerator Flash(FlashAsked asked)`); the build's
+hint PCS0915 says where.
 
 A coroutine that searches (`FindObjectsOfType<Enemy>()`, `GameObject.FindGameObjectsWithTag("Enemy")`) makes the
 method that starts it read what it searches, since its first step runs inside `StartCoroutine`: that method then waits

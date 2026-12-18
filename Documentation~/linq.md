@@ -1,11 +1,41 @@
+<!-- Written by the framework's docs tool from its shared page linq.md: edit that page and write it again, not this file. -->
+
 # LINQ in a simulated game
 
-Your simulated code uses LINQ on its collections as you write it in Unity: `Where`, `Select`, `OrderBy`, `First`,
+Your simulated code uses LINQ on its collections as you write it in C#: `Where`, `Select`, `OrderBy`, `First`,
 `Count`, `Sum` and the rest. Each chain becomes one loop, the one you would write by hand, and no list is made unless
 your code asks for one. `enemies.OrderBy(e => e.distance).First()` is a search for the nearest, not a sort.
 
-This page says what is taken, where it behaves differently from .NET, and what is refused. [Collections](collections.md)
-has the collections themselves.
+```csharp
+using System.Collections.Generic;
+using System.Linq;
+
+public struct Unit
+{
+    public int team, hp;
+    public float distance;
+}
+
+public class Squad : SimulatedIdentity
+{
+    public List<Unit> units = new List<Unit>();
+    public List<string> names = new List<string>();
+    public int alive, health, nearestTeam;
+    public string first = "";
+
+    [Simulate]
+    void Tally()
+    {
+        alive = units.Count(u => u.hp > 0);                                   // one loop that counts
+        health = units.Where(u => u.team == 1).Sum(u => u.hp);                // one loop that adds
+        nearestTeam = units.OrderBy(u => u.distance).FirstOrDefault().team;   // the nearest: no list, no sort
+        first = names.OrderBy(n => n).FirstOrDefault() ?? "";                 // "Banana" before "apple", everywhere
+    }
+}
+```
+
+This page says what is taken, where it behaves differently from .NET, and what is refused.
+[Collections](collections.md) has the collections themselves.
 
 ## What you can use
 
@@ -47,10 +77,12 @@ finds. A list's own `Find`, `FindLast`, `FindAll`, `FindIndex`, `Exists` and `Tr
 | `items.Chunk(3)` | a list of three filled in the loop and handed on when it is full; the last, shorter, after the loop |
 | `ids.Append(9)`, `Prepend(0)`, `DefaultIfEmpty(-1)` | the loop, and what comes after the step run once more for that one value: after the loop (before it, for `Prepend`; only where nothing came, for `DefaultIfEmpty`) |
 | `a.Union(b)`, `a.Except(b)`, `a.Intersect(b)` | `Concat`'s two loops with a set of what has been met; a set of `b` made before the loop, and each of `a` once where it is not in it (where it is) |
-| `units.OfType<Unit>()`, `Cast<Unit>()` of a `List<Unit>`, `objects.OfType<GameObject>()` | the list as it is: `OfType` passes over a missing one, as .NET's does |
+| `units.OfType<Unit>()`, `Cast<Unit>()` of a `List<Unit>` | the list as it is: `OfType` passes over a missing one, as .NET's does |
 | `a.SequenceEqual(b)` | one loop that compares by place, and the counts |
 | `items.GroupBy(i => i.kind)` | the loop puts each row in its key's list, the keys in the order they first come; then a loop over the groups, where `g.Key`, `g.Count()` and `g.Sum(...)` read that group's list, and a chain over `g` is a loop over it |
 | `orders.Join(units, o => o.unit, u => u.id, (o, u) => ...)` | a dictionary of `units`' rows by key made before the loop over `orders`, and for each order a loop over the units with its key |
+
+`objects.OfType<GameObject>()` is the list as it is too.
 
 ## Where it differs from .NET
 
@@ -73,8 +105,10 @@ stable, as .NET's is: of equal keys, `First` takes the one that came first and `
 its groups in the order their first rows come, each with its rows in the order they came; `Join` gives each row of the
 first with its matches in the second's order; `SelectMany` each row's items after the row; `Union`, `Except`,
 `Intersect` and `Distinct` each value once, the first of it, in the first's order (then the second's, for `Union`);
-`Zip` stops at the shorter; `Chunk`'s last part is the shorter. What `FindAll<T>()` finds comes in the simulation's order, the same on every machine; Unity's `FindObjectsByType` promises no
-order either.
+`Zip` stops at the shorter; `Chunk`'s last part is the shorter. What `FindAll<T>()` finds comes in the simulation's
+order, the same on every machine.
+
+Unity's `FindObjectsByType` promises no order either.
 
 ## Text in order
 
@@ -122,19 +156,18 @@ agree.
 | `units.OrderBy(u => u.team).MinBy(u => u.hp)` | the first of the least in the sort's order | one sort read for its first, `MinBy`'s key first: `.OrderBy(u => u.hp).ThenBy(u => u.team).First()` |
 | `OrderBy(...)` before `Sum`, `Count`, `ToHashSet`, `ToDictionary` | they don't need the order | take the sort off |
 | `FindAll<T>().OrderBy(...)` before `Take`, `Skip`, `ElementAt`, `Aggregate` | the sorted order of what `FindAll` finds is in a list alone | `.OrderBy(...).ToList()`, and read it by place |
-| `reaches.Distinct()`, a `ToHashSet()` or `ToDictionary(...)` keyed by a float, a bool or a struct | sets and dictionaries are keyed by whole numbers, chars, enums, text, entities, `PlayerID`s and `Vector2Int`/`Vector3Int` | `.Select(x => (int)(x * 100))`, or key by a field |
+| `reaches.Distinct()`, a `ToHashSet()` or `ToDictionary(...)` keyed by a float, a bool or a struct | sets and dictionaries are keyed by whole numbers, chars, enums, text, entities, `PlayerID`s and whole-number vectors | `.Select(x => (int)(x * 100))`, or key by a field |
 | `set.Reverse()`, `FindAll<T>().Reverse()` | they come in no order to turn round | `.ToList()`, and loop from its end |
 | `a.Where(...).Concat(b)`, `a.Concat(b.Where(...))` | `Concat` is written first, over two sources the loop is written for | make that part a list in a local, and join the local |
 | a lambda that changes something, a block `{ ... }` lambda, a method by its name | the chain is one loop written before its line | write the loop; an expression; `x => Method(x)` |
 | a comparer (`Distinct(comparer)`, `ToHashSet(comparer)`, `GroupBy`, `Join`, `Except`, `SequenceEqual`) | a comparer is .NET's own | take it off: values are compared as they are. For text, `StringComparer.Ordinal` and `StringComparer.OrdinalIgnoreCase` are taken |
 | `OrderBy(u => u, new ByHealth())`, `OrderBy(u => u.hp, Comparer<int>.Create(...))` | a sort step orders its keys by their own order | sort a copy in that order: `var sorted = units.ToList(); sorted.Sort(new ByHealth());` (or `sorted.Sort((a, b) => ...)`) |
-| `OrderBy(u => Random.value)` | a shuffle: the simulation's sort works a key out at each comparison, so it would roll again each time | shuffle in a loop: `var shuffled = units.ToList(); for (int i = shuffled.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (shuffled[i], shuffled[j]) = (shuffled[j], shuffled[i]); }` |
+| `OrderBy(u => Random.Range(0f, 1f))` | a shuffle: the simulation's sort works a key out at each comparison, so it would roll again each time | shuffle in a loop: `var shuffled = units.ToList(); for (int i = shuffled.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (shuffled[i], shuffled[j]) = (shuffled[j], shuffled[i]); }` |
 | `Comparison<Unit> by = ...; units.Sort(by);`, a comparer kept in a field or a local, .NET's own (`Comparer<Unit>.Default` of a struct) | the order is written into the sort where the sort is | the comparison in the call, `units.Sort((a, b) => ...)`, or `new ByHealth()` there |
 | `units.Sort(Weigh)`, where `Weigh` is no `static` method | the sort is handed an order of two elements alone | make it `static`, or `units.Sort((a, b) => Weigh(a, b))` |
 | `units.Sort(new ByHealth())`, where `ByHealth` keeps a field, is made from arguments, comes from another class, or its `Compare` calls its own methods | its `Compare` is written into the sort with no object | the order in the call, `(a, b) => ...`, with what `Compare` works out |
 | `units.Sort(new ByHealth())`, where a local of `Compare` has a name the method has too | its `Compare` is written into the sort, where both names would be seen | rename the local in `Compare` |
 | `units.Sort(0, 5, ...)`, `Array.Sort(a, 0, 5)`, `Array.Sort(keys, items)` | the simulation sorts a whole list, one list | sort the whole list, or copy the part into a list of its own; a list of pairs, sorted by the key |
-| `Array.Sort(lanes)` of a `[Length(n)]` array | it is kept at its length | take `[Length]` off: it is then a list, set in the Inspector as before |
 | `OrderBy(u => u.alive)`, a key that is a bool or a struct | the simulation orders numbers, enums, chars and text | `OrderBy(u => u.alive ? 1 : 0)`, or by one of its numbers |
 | `string.Compare(a, b, ignore)`, `string.Compare(a, b, culture, options)`, `string.Compare(a, i, b, j, n)` | how to compare is a constant; a culture is .NET's own; pieces are written | `ignore ? string.Compare(a, b, true) : string.Compare(a, b)`; take the culture off; `a.Substring(i, n).CompareTo(b.Substring(j, n))` |
 | a query that sorts after its second `from` | the sorted order of what a query gives is in a list alone | `var found = (from ... select ...).ToList();` and sort that list, or read the query's `.First()` |
@@ -147,9 +180,13 @@ agree.
 | `a.Zip(b, c)` | three are two `Zip`s | `a.Zip(b, (x, y) => (x, y)).Zip(c, (xy, z) => ...)` |
 | `a.Zip(set)`, `a.Except(b.Where(...))` | `Zip` reads the other by place, and the sets take the other before the loop | make it a list or a set in a local first, and use the local |
 | `a.Append(1).Prepend(0)`, two of `Append`, `Prepend`, `DefaultIfEmpty` and `Chunk`, or one with `SelectMany`, `Join`, `Concat` or `Union` | each runs the rest of the chain once more | make the part up to one of them a list (`.ToList()`), and write the rest on it |
-| `objects.OfType<Enemy>()`, `Cast<Enemy>()` of GameObjects or Transforms | an object is never a component, so .NET gives none (`Cast` throws) | `objects.Select(o => o.GetComponent<Enemy>()).Where(e => e != null)` |
 | `scores.Cast<long>()`, `OfType<T>()` of another type | a list holds one type | `.Select(x => (long)x)` |
 | `ToLookup(...)`, `GroupJoin(...)`, `TakeLast(n)`, `SkipLast(n)` | no loop is written for them | `foreach (var g in items.GroupBy(...))`, or a `Dictionary<key, List<T>>` filled in a loop; the two loops; `.ToList()` and a `for` by place |
 | `Enumerable.Repeat(...)`, `Enumerable.Empty<T>()` | each is a list made whole, where a chain is a loop | make the list (`new List<T>()`, with a `for` that adds), or loop where it is gone through |
+
+| You write | Why | Write instead |
+|---|---|---|
+| `Array.Sort(lanes)` of a `[Length(n)]` array | it is kept at its length | take `[Length]` off: it is then a list, set in the Inspector as before |
+| `objects.OfType<Enemy>()`, `Cast<Enemy>()` of GameObjects or Transforms | an object is never a component, so .NET gives none (`Cast` throws) | `objects.Select(o => o.GetComponent<Enemy>()).Where(e => e != null)` |
 
 Every message names the line and says what to write.

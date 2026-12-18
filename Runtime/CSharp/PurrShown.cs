@@ -7,7 +7,9 @@
 //    number, the values it reads). A machine that hears one plays the line on the GameObject showing that entity
 //    (IShownOnce.PurrPlay): for the predicted hearing alone, which the engine gives once whatever the rollbacks,
 //    also where a correction changed a value the line is handed. An entity gone by the frame that hears its event
-//    (a death's effect) has its line played before its GameObject is let go.
+//    (a death's effect) has its line played before its GameObject is let go. A call of a [ViewCall] method is such
+//    an event too: an object's is played on the object as a View's is, and a static one's, which names no entity,
+//    by its class's generated `Purr__Called` (IdentityWeave.ViewCalls), at the frame's end with the others.
 //  - a line kept true has no event. It runs the first time its object's fields are stored for an entity
 //    (IShownKept.PurrShow(true)), and after each frame's fill for the objects whose fields it follows changed.
 //  - a listener the Inspector wires to a UnityEvent of the class, which the build compiled into the simulation, is
@@ -80,6 +82,9 @@ namespace PurrNet.Cheetah.Unity
         // By the frame's heard event: the GameObject showing its entity, where its lines are played at the frame's end.
         // Looked up once a frame, before the gone are let go
         static PurrEntity[] heardBy = Array.Empty<PurrEntity>();
+        // ...or, a static [ViewCall]'s, what plays it (no entity, so no GameObject): by the frame's heard event too
+        static IdentityViewCalls[] heardCall = Array.Empty<IdentityViewCalls>();
+        static bool calls; // A class here has static [ViewCall]s
         static int heardCount;
         internal static int Played, Dropped; // Lines shown once played, and events whose entity no GameObject showed
 
@@ -118,6 +123,8 @@ namespace PurrNet.Cheetah.Unity
             fresh.Clear();
             pending.Clear();
             Array.Clear(heardBy, 0, heardBy.Length);
+            Array.Clear(heardCall, 0, heardCall.Length);
+            calls = false;
             heardCount = 0;
             Played = Dropped = 0;
         }
@@ -130,6 +137,7 @@ namespace PurrNet.Cheetah.Unity
             running = runner;
             made = Array.Empty<Made>();
             hears = false;
+            calls = false;
             kept.Clear();
             pending.Clear();
             if (!Plays) return;
@@ -147,7 +155,8 @@ namespace PurrNet.Cheetah.Unity
                 scanned[k] = -1;
                 scans[k] = 0;
             }
-            var once = false;
+            calls = IdentityWeave.ViewCalls.Count > 0;
+            var once = calls;
             foreach (var c in IdentityWeave.All) once |= typeof(IShownOnce).IsAssignableFrom(c.Type);
             var schema = runner.Schema;
             if (!once || schema == null) return;
@@ -371,17 +380,29 @@ namespace PurrNet.Cheetah.Unity
             // The frame's events as it first heard them, taken again after each line (PurrRunner.HeardPacket): one whose
             // code has the packet written again leaves them, and their places here, where they were
             var count = runner.HeardPacket.HeardCount;
-            if (heardBy.Length < count) heardBy = new PurrEntity[count > heardBy.Length * 2 ? count : heardBy.Length * 2];
+            if (heardBy.Length < count)
+            {
+                heardBy = new PurrEntity[count > heardBy.Length * 2 ? count : heardBy.Length * 2];
+                heardCall = new IdentityViewCalls[heardBy.Length];
+            }
             heardCount = count;
             for (var i = 0; i < count; i++)
             {
                 heardBy[i] = null;
+                heardCall[i] = null;
                 var record = runner.HeardPacket.Heard(i);
                 if (record.Type >= (uint)made.Length) continue;
                 var sent = made[record.Type];
                 if (sent == null || record.Verified != sent.Verified) continue;
                 var bytes = runner.HeardPacket.HeardValue(record, sent.Size);
                 if (bytes == null) continue;
+                // A static [ViewCall]'s names no entity: its class plays it, at the frame's end. (An object's line
+                // whose entity is none, a call on a reference that held nothing, is no class's call and is dropped below.)
+                if (calls && (*(ulong*)bytes | *(ulong*)(bytes + 8)) == 0 && IdentityWeave.ViewCalls.TryGetValue(*(int*)(bytes + 16), out var call))
+                {
+                    heardCall[i] = call;
+                    continue;
+                }
                 var view = runner.ViewFor(*(ulong*)bytes, *(ulong*)(bytes + 8));
                 if (ReferenceEquals(view, null))
                 {
@@ -454,16 +475,39 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < count; i++)
             {
                 var view = heardBy[i];
-                if (ReferenceEquals(view, null)) continue;
+                var call = heardCall[i];
+                if (ReferenceEquals(view, null) && call == null) continue;
                 heardBy[i] = null;
+                heardCall[i] = null;
                 // (A line's own code may have ended the game: nothing of it is played then)
                 var record = runner.HeardPacket.Heard(i);
                 if (record.Type >= (uint)made.Length) return;
                 var sent = made[record.Type];
                 if (sent == null) return;
                 var bytes = runner.HeardPacket.HeardValue(record, sent.Size);
-                if (bytes != null) One(view, sent, bytes);
+                if (bytes == null) continue;
+                if (call != null) Static(call, sent, bytes);
+                else One(view, sent, bytes);
             }
+        }
+
+        // A made event's text, by the place the event has for it: read from the frame's events as they were sent
+        // (PurrRunner.HeardPacket), whose strings the event's fields name. One delegate for every line played
+        static readonly Func<int, string> HeardText = handle => running != null ? running.HeardPacket.Text((uint)handle) : string.Empty;
+
+        // A static [ViewCall]: its class's own `Purr__Called` runs the method with the values the call sent
+        static void Static(IdentityViewCalls call, Made sent, byte* bytes)
+        {
+            var values = new ShownValues((IntPtr)bytes, sent.At, HeardText);
+            try
+            {
+                call(*(int*)(bytes + 16), ref values);
+            }
+            catch (Exception thrown)
+            {
+                global::UnityEngine.Debug.LogException(thrown);
+            }
+            Played++;
         }
 
         static void One(PurrEntity view, Made sent, byte* bytes)
@@ -471,7 +515,7 @@ namespace PurrNet.Cheetah.Unity
             var beside = view.Identities as SimulatedIdentity[];
             if (beside == null || view == null) return; // No simulated class on it, or destroyed by a script
             var line = *(int*)(bytes + 16);
-            var values = new ShownValues((IntPtr)bytes, sent.At);
+            var values = new ShownValues((IntPtr)bytes, sent.At, HeardText);
             var played = false;
             for (var b = 0; b < beside.Length && !played; b++)
             {

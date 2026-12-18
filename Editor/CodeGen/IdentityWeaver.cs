@@ -34,6 +34,7 @@ namespace PurrNet.Cheetah.CodeGen
     public sealed class WeaveMessage
     {
         public bool Error;
+        public string Code = IdentityWeaver.Codes.Failed; // PCS0600 to PCS0699, the post-processor's (notes/unity/post-processor.md)
         public string Text;
         public string File;
         public int Line, Column;
@@ -48,9 +49,9 @@ namespace PurrNet.Cheetah.CodeGen
         const string Space = "PurrNet.Cheetah";
         const string Base = Space + ".SimulatedIdentity";
         // IdentityWeave's: how a value is laid out against C#'s
-        const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsList = 16, InLocal = 32;
+        const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsFields = 7, AsList = 16, InLocal = 32;
         const string ListName = "System.Collections.Generic.List`1";
-        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, simulated class references, ScriptableObject assets, lists of those except text, and structs of them";
+        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, simulated class references, ScriptableObject assets, structs of them, and lists of those except text";
 
         // A field of a simulated class that is the simulation's: the match's state, or this machine's ([Local])
         sealed class State
@@ -81,6 +82,11 @@ namespace PurrNet.Cheetah.CodeGen
             public MetadataType Whole;        // An enum's own number
             public TypeReference Type;        // The value's type: a list's, each element's
             public GenericInstanceType List;  // The List<T> it is, where it is one
+            // A list of structs of the game's own (Kind AsFields): the values of each element, after it among the
+            // class's values, each named `posts[].x` and found by the running game inside the element; and the list a
+            // value of an element is of, whose Path starts at the element's own field
+            public readonly List<Leaf> Subs = new List<Leaf>();
+            public Leaf In;
 
             public int Kinds => Kind | (List != null ? AsList : 0) | (Of.Local ? InLocal : 0);
             public int Bytes => Kind == AsBytes ? Size : Kind == AsWhole ? Number(Whole) : Kind == AsReference ? 16 : 0;
@@ -117,7 +123,7 @@ namespace PurrNet.Cheetah.CodeGen
         readonly List<TypeReference> written = new List<TypeReference>();
         readonly HashSet<string> writtenSeen = new HashSet<string>();
         ModuleDefinition api;
-        TypeDefinition weave, commandType, fillType, putType;
+        TypeDefinition weave, commandType, workerType, fillType, putType;
         bool changed;
 
         IdentityWeaver(ModuleDefinition module, IdentityFacts facts, List<WeaveMessage> said, IdentityFacts others)
@@ -150,6 +156,7 @@ namespace PurrNet.Cheetah.CodeGen
             api = Resolve(reference)?.MainModule;
             weave = api?.GetType(Space + ".IdentityWeave");
             commandType = api?.GetType(Space + ".IdentityCommand");
+            workerType = api?.GetType(Space + ".IdentityWorker");
             fillType = api?.GetType(Space + ".IdentityFill`1");
             putType = api?.GetType(Space + ".IdentityPut`1");
             // An API from before the post-processor, or from before it wrote this: nothing to call
@@ -185,7 +192,7 @@ namespace PurrNet.Cheetah.CodeGen
                 }
             }
             if (ordered.Count > 0 && facts == null)
-                Say(false, null, null, $"{module.Assembly.Name.Name} compiled without Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json, so its simulated classes get no [RequireComponent]. Reimport one of its scripts to compile it again");
+                Say(Codes.NoFacts, false, null, null, $"{module.Assembly.Name.Name} compiled without Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json, so its simulated classes get no [RequireComponent]. Reimport one of its scripts to compile it again");
             foreach (var identity in ordered)
             {
                 if (identity.Facts != null) Halves(identity);
@@ -197,12 +204,13 @@ namespace PurrNet.Cheetah.CodeGen
                 foreach (var method in type.Methods.ToList())
                 {
                     if (method.HasBody && Marked(method, "CommandAttribute")) Command(method);
+                    if (method.HasBody && Marked(method, "WorkerAttribute")) Worker(method);
                 }
             }
             foreach (var identity in ordered) Stamp(identity);
             foreach (var identity in ordered) Save(identity);
             Views();
-            if (ordered.Count > 0 || readElsewhere.Count > 0 || asked.Count > 0 || written.Count > 0 || StaticsSaid || subscribedEvents.Count > 0 || staticViewCalls.Count > 0 || (facts != null && facts.NativePasses > 0)) Registration();
+            if (ordered.Count > 0 || readElsewhere.Count > 0 || asked.Count > 0 || written.Count > 0 || StaticsSaid || subscribedEvents.Count > 0 || staticViewCalls.Count > 0 || viewCallsPlayed.Count > 0 || (facts != null && facts.NativePasses > 0)) Registration();
             // Last, so all of the above knew each method by the name its source has: Unity is left none of the
             // simulation's methods to send a message to (IdentityMessages.cs)
             // (A [View] or [On<T>, Local] that is plain C# keeps its name: plain C# may call it)
@@ -339,7 +347,7 @@ namespace PurrNet.Cheetah.CodeGen
             var name = module.Assembly.Name.Name;
             // Said at the method the line is written in, where the assembly says where that is
             var at = method == null ? null : identity.Type.Methods.FirstOrDefault(m => m.Name == method && m.DebugInformation.HasSequencePoints);
-            Say(true, at, null, $"{identity.Type.Name}'s Views and raises don't match Library/Purr/csharp/{name}.identities.json: {what}. Reimport a script of {name} to compile it again. If this stays, delete Library/Purr/csharp and Library/Bee, reopen the project and report it");
+            Say(Codes.Mismatched, true, at, null, $"{identity.Type.Name}'s Views and raises don't match Library/Purr/csharp/{name}.identities.json: {what}. Reimport a script of {name} to compile it again. If this stays, delete Library/Purr/csharp and Library/Bee, reopen the project and report it");
         }
 
         static TypeDefinition Outermost(TypeDefinition type)
@@ -407,15 +415,16 @@ namespace PurrNet.Cheetah.CodeGen
         // an asset of a ScriptableObject of the game's), a list of such values but text, or each field of a struct of
         // the game's own, however deep. Where one of a struct's isn't shown, none of the field is: a struct half this
         // frame's would be no value of the match's.
-        bool Lay(State state, TypeReference type, List<FieldDefinition> path, string name, int depth)
+        bool Lay(State state, TypeReference type, List<FieldDefinition> path, string name, int depth, Leaf within = null)
         {
-            var leaf = new Leaf { Of = state, Path = path.ToArray(), Name = name, Type = type };
+            var leaf = new Leaf { Of = state, Path = path.ToArray(), Name = name, Type = type, In = within };
             leaf.Kind = Laid(type, out leaf.Size, out leaf.Whole);
             if (leaf.Kind == AsNone && IsIdentity(type)) leaf.Kind = AsReference;
             if (leaf.Kind == AsNone && IsRow(type)) leaf.Kind = AsRow;
             if (leaf.Kind != AsNone)
             {
                 state.Leaves.Add(leaf);
+                within?.Subs.Add(leaf);
                 return true;
             }
             if (type.IsArray)
@@ -431,9 +440,32 @@ namespace PurrNet.Cheetah.CodeGen
                     return false;
                 }
                 var element = generic.GenericArguments[0];
+                if (within != null)
+                {
+                    state.Lacks = "lists inside the structs of a list (" + within.Type.Name + "." + Named(path[path.Count - 1]) + ")";
+                    return false;
+                }
                 leaf.Kind = Laid(element, out leaf.Size, out leaf.Whole);
                 if (leaf.Kind == AsNone && IsIdentity(element)) leaf.Kind = AsReference;
                 if (leaf.Kind == AsNone && IsRow(element)) leaf.Kind = AsRow;
+                // A list of structs of the game's own: each element's values, found inside the game's element
+                var own = leaf.Kind == AsNone && element.IsValueType && !element.IsGenericParameter && !element.IsGenericInstance ? Resolve(element) : null;
+                if (own != null && !own.IsEnum && !own.HasGenericParameters && Own(own) && depth < 6)
+                {
+                    leaf.Kind = AsFields;
+                    leaf.Type = element;
+                    leaf.List = generic;
+                    state.Leaves.Add(leaf);
+                    var held = false;
+                    foreach (var field in own.Fields)
+                    {
+                        if (field.IsStatic) continue;
+                        held = true;
+                        if (!Lay(state, field.FieldType, new List<FieldDefinition> { field }, name + "[]." + Named(field), depth + 1, leaf)) return false;
+                    }
+                    if (!held) state.Lacks = "lists of empty structs (" + element.Name + ")";
+                    return held;
+                }
                 if (leaf.Kind == AsText || leaf.Kind == AsNone)
                 {
                     state.Lacks = leaf.Kind == AsText ? "lists of text" : element.IsArray || element.Name.StartsWith("List`", StringComparison.Ordinal) ? "lists of lists"
@@ -457,19 +489,21 @@ namespace PurrNet.Cheetah.CodeGen
                 if (field.IsStatic) continue;
                 any = true;
                 path.Add(field);
-                if (!Lay(state, field.FieldType, path, name + "." + Named(field), depth + 1)) return false;
+                if (!Lay(state, field.FieldType, path, name + "." + Named(field), depth + 1, within)) return false;
                 path.RemoveAt(path.Count - 1);
             }
             if (!any) state.Lacks = "empty structs (" + type.Name + ")";
             return any;
         }
 
-        // Whether a struct is the game's own: none of Unity's, Unity.Mathematics' or the API's, whose values are
-        // shown where they hold numbers alone (Laid) and not at all otherwise
+        // Whether a struct is laid out by its fields, each found by its name in the game's struct: the game's own, and
+        // the API's that hold more than numbers (Navigation.NavMesh, Geometry.Mesh), whose fields are the game's by
+        // name. Not Unity's or Unity.Mathematics', whose values are shown where they hold numbers alone (Laid) and not
+        // at all otherwise: their fields are Unity's own names.
         static bool Own(TypeDefinition type)
         {
             var from = type.Module.Assembly.Name.Name;
-            return from != ApiAssembly && from != "Unity.Mathematics" && !from.StartsWith("UnityEngine", StringComparison.Ordinal);
+            return from != "Unity.Mathematics" && !from.StartsWith("UnityEngine", StringComparison.Ordinal);
         }
 
         // A field of a simulated class as plain code names it: this assembly's, or another assembly's [Local] one,
@@ -698,17 +732,29 @@ namespace PurrNet.Cheetah.CodeGen
             }
             foreach (var t in module.Types) CollectTypes(t);
 
+            // A coroutine's or an async method's steps are what the compiler made of it (`<Run>d__3.MoveNext`): they
+            // run for the method that starts them, simulated or plain, and are no way in of their own
+            var steps = new Dictionary<TypeDefinition, MethodDefinition>();
+            foreach (var m in allMethods)
+                if (StepsOf(m) is TypeDefinition machine && machine.DeclaringType == m.DeclaringType)
+                    steps[machine] = m;
+
             // Seed: methods directly called by lowered methods vs methods directly called by plain-C# entry points.
             bool IsPlainRoot(MethodDefinition m)
             {
-                if (lowered.Contains(m) || OfLowered(m)) return false;
+                if (lowered.Contains(m) || OfLowered(m) || steps.ContainsKey(m.DeclaringType)) return false;
                 var t = m.DeclaringType;
                 if (t == null || !t.IsClass || !Simulated(t)) return true;
                 if (m.IsConstructor || m.IsGetter || m.IsSetter || m.Name == "Reset" || m.Name == "OnValidate") return false;
                 if (Marked(m, "ViewAttribute") || (Marked(m, "OnAttribute`1") && Marked(m, "LocalAttribute")) || Marked(m, "LocalAttribute")) return true;
+                // A [ViewCall] is this machine's plain C#, though the simulation's code names it at each call: the
+                // lowering made the call an event, and the generated part is what runs the method
+                if (Marked(m, "ViewCallAttribute")) return true;
+                // A View's lines and a raise kept true, as the generated part runs them (`Purr__Once<n>`, `Purr__Kept<n>`):
+                // what they call is this machine's plain C#, though the simulated method's own lambda names it too
+                if (m.Name.StartsWith(OncePrefix, StringComparison.Ordinal) || m.Name.StartsWith(KeptPrefix, StringComparison.Ordinal)) return true;
                 return m.Name == "Awake" || m.Name == "Start" || m.Name == "Update" || m.Name == "LateUpdate" || m.Name == "FixedUpdate"
-                    || m.Name == "OnEnable" || m.Name == "OnDisable" || m.Name == "OnDestroy" || m.Name == "OnGUI"
-                    || m.Name.StartsWith("PurrPlay", StringComparison.Ordinal) || m.Name.StartsWith("PurrShow", StringComparison.Ordinal);
+                    || m.Name == "OnEnable" || m.Name == "OnDisable" || m.Name == "OnDestroy" || m.Name == "OnGUI";
             }
 
             void Walk(MethodDefinition root, HashSet<MethodDefinition> into, bool allowNested = false)
@@ -719,6 +765,10 @@ namespace PurrNet.Cheetah.CodeGen
                 {
                     var cur = stack.Pop();
                     if (!cur.HasBody) continue;
+                    // ...a coroutine's or an async method's steps, where they are
+                    if (StepsOf(cur) is TypeDefinition machine)
+                        foreach (var step in machine.Methods)
+                            if (step.HasBody && into.Add(step)) stack.Push(step);
                     foreach (var ins in cur.Body.Instructions)
                     {
                         if ((ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt || ins.OpCode.Code == Code.Ldftn)
@@ -750,6 +800,21 @@ namespace PurrNet.Cheetah.CodeGen
             foreach (var m in simCalled)
                 if (!plainCalled.Contains(m) && !IsPlainRoot(m) && m.DeclaringType != null && Simulated(m.DeclaringType))
                     lowered.Add(m);
+        }
+
+        // The class the compiler made of a coroutine or an async method (`<Run>d__3`), from the attribute it marks the
+        // method with (AsyncStateMachine, IteratorStateMachine, AsyncIteratorStateMachine); null for any other method
+        static TypeDefinition StepsOf(MethodDefinition method)
+        {
+            if (!method.HasCustomAttributes) return null;
+            foreach (var attribute in method.CustomAttributes)
+            {
+                var name = attribute.AttributeType;
+                if (name.Namespace != "System.Runtime.CompilerServices" || !name.Name.EndsWith("StateMachineAttribute", StringComparison.Ordinal)) continue;
+                if (attribute.ConstructorArguments.Count == 1 && attribute.ConstructorArguments[0].Value is TypeReference machine)
+                    return machine.Resolve();
+            }
+            return null;
         }
 
         // Whether Unity runs a method as C#: one the simulation doesn't call. Of a simulated class, not what the
@@ -868,7 +933,7 @@ namespace PurrNet.Cheetah.CodeGen
             state.WarnedWrite = true;
             var why = state.Bit >= 64 ? "only a class's first 64 [Local] fields do. Remove [Local] fields or split the class"
                 : $"{(state.Leaves.Count == 0 ? state.Lacks : "lists")} can't be passed yet. Use numbers, bools, enums, text, vectors, Entity, simulated class references or structs of them";
-            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is set here in plain C#, but the value doesn't reach simulated code: {why}");
+            Say(Codes.Unsent, false, method, at, $"{field.DeclaringType.Name}.{state.Name} is set here in plain C#, but the value doesn't reach simulated code: {why}");
             return false;
         }
 
@@ -880,7 +945,7 @@ namespace PurrNet.Cheetah.CodeGen
         {
             if (state.WarnedWrite || method.IsSetter && Marked(method, "CompilerGeneratedAttribute", "System.Runtime.CompilerServices")) return;
             state.WarnedWrite = true;
-            Say(false, method, at, $"{field.DeclaringType.Name}.{state.Name} is set here in plain C#, but view code overwrites it and never reads it. "
+            Say(Codes.Overwritten, false, method, at, $"{field.DeclaringType.Name}.{state.Name} is set here in plain C#, but view code overwrites it and never reads it. "
                 + "To change the match, call a [Command]. To tell a view something, set a [Local] field the view reads");
         }
 
@@ -961,17 +1026,29 @@ namespace PurrNet.Cheetah.CodeGen
             }
             if (type.Module != module)
             {
+                // What is no value of the match's is plain C#'s own to read, as in its own assembly (Found): a field
+                // the facts don't keep (an Image, an Animator, a UnityEvent the Inspector set), or with none, one of
+                // Unity's objects; and an AnimationCurve, a Gradient or a PhysicsMaterial2D, which the match never changes
+                var theirs = type.Fields.FirstOrDefault(f => f.Name == fieldName && !f.IsStatic);
+                var known = elsewhere?.Of(type.FullName.Replace('/', '+'));
+                var fact = known?.Fields.FirstOrDefault(f => f.Key == fieldName);
+                if (theirs != null && (Unchanged(theirs.FieldType) || (known != null
+                    ? fact == null || (fact.Kind != "state" && fact.Kind != "local")
+                    : UnityObject(theirs.FieldType) && !IsIdentity(theirs.FieldType) && !IsRow(theirs.FieldType)))) return;
                 var name = Named(new FieldReference(fieldName, module.TypeSystem.Object, declaring));
                 if (!readElsewhereSeen.Add(declaring.FullName + "::" + name)) return;
                 readElsewhere.Add(new KeyValuePair<TypeReference, string>(declaring, name));
                 // What it refers to other entities by, as its own assembly's fill hands them over
-                var theirs = type.Fields.FirstOrDefault(f => f.Name == fieldName && !f.IsStatic);
                 if (theirs == null) return;
                 var read = new State { Field = theirs, Name = name, Stored = true };
                 if (Local(type, theirs)) Uses(read, elsewhere?.Lowered(type.FullName.Replace('/', '+'), theirs.Name));
                 if (!read.Stored) return;
-                Lay(read);
+                if (fact != null && fact.Tag) read.Lacks = "the text of tag fields";
+                else Lay(read);
                 Refers(read);
+                // ...and what it can't be shown, said as at its own assembly's reading
+                if (read.Leaves.Count == 0 && read.Lacks != null)
+                    Say(Codes.Unread, false, method, at, $"{type.Name}.{name} is read here in plain C#, which can't see the match's {read.Lacks} yet and only gets the starting value. Keep what plain C# needs in a field of a supported type: {ShownKinds}");
                 return;
             }
             var field = type.Fields.FirstOrDefault(f => f.Name == fieldName);
@@ -986,7 +1063,7 @@ namespace PurrNet.Cheetah.CodeGen
             }
             if (state.Warned) return;
             state.Warned = true;
-            Say(false, method, at, $"{type.Name}.{state.Name} is read here in plain C#, which can't see the match's {state.Lacks} yet and only gets the starting value. Keep what plain C# needs in a field of a supported type: {ShownKinds}");
+            Say(Codes.Unread, false, method, at, $"{type.Name}.{state.Name} is read here in plain C#, which can't see the match's {state.Lacks} yet and only gets the starting value. Keep what plain C# needs in a field of a supported type: {ShownKinds}");
         }
 
         // The classes a field refers to other entities by (itself, a list's elements, a struct's fields): plain code
@@ -1126,15 +1203,12 @@ namespace PurrNet.Cheetah.CodeGen
                 for (var f = 0; f < values; f++)
                 {
                     var leaf = identity.Shown[f];
-                    if (leaf.Of.Local != (local == 1)) continue;
+                    // An element's value is stored with its list's element
+                    if (leaf.Of.Local != (local == 1) || leaf.In != null) continue;
                     var after = Instruction.Create(OpCodes.Nop);
-                    if (guarded)
-                    {
-                        il.Emit(OpCodes.Ldloc, places[f]);
-                        il.Emit(OpCodes.Ldc_I4_0);
-                        il.Emit(OpCodes.Blt, after);
-                    }
-                    if (leaf.List != null) StoreList(il, lists ??= new ListLocals(body, module), leaf, one, row, places[f]);
+                    if (guarded) None(il, places[f], leaf, after);
+                    var shown = identity.Shown;
+                    if (leaf.List != null) StoreList(il, lists ??= new ListLocals(body, module), leaf, one, row, places[f], sub => il.Emit(OpCodes.Ldloc, places[shown.IndexOf(sub)]));
                     else
                     {
                         Owner(il, one, leaf);
@@ -1185,6 +1259,15 @@ namespace PurrNet.Cheetah.CodeGen
             return fill;
         }
 
+        // if (place is none) goto after: -1 for a list, whose place holds its element's bytes in its top byte (which
+        // may be 128 or more), and anything below zero for the others
+        static void None(ILProcessor il, VariableDefinition place, Leaf leaf, Instruction after)
+        {
+            il.Emit(OpCodes.Ldloc, place);
+            il.Emit(OpCodes.Ldc_I4_M1);
+            il.Emit(leaf.List != null ? OpCodes.Beq : OpCodes.Ble, after);
+        }
+
         // What holds a value: the object, or the struct in it the value is a field of, by its address
         void Owner(ILProcessor il, VariableDefinition one, Leaf leaf)
         {
@@ -1214,6 +1297,7 @@ namespace PurrNet.Cheetah.CodeGen
             public readonly MethodBody Body;
             public readonly VariableDefinition Elements, Element, Count, Stride, Had, Index;
             public readonly Dictionary<string, VariableDefinition> Lists = new Dictionary<string, VariableDefinition>();
+            public readonly Dictionary<string, VariableDefinition> Values = new Dictionary<string, VariableDefinition>(); // A list of structs' element being made
 
             public ListLocals(MethodBody body, ModuleDefinition module)
             {
@@ -1232,7 +1316,9 @@ namespace PurrNet.Cheetah.CodeGen
         // the ones past the frame's count taken off. A list of plain values (the same bytes in C# and in the game) is
         // first offered whole (IdentityWeave.Stored): the runtime leaves one that holds the frame's elements already
         // as it is and copies one that doesn't in one move, and each element is stored here only where it can't.
-        void StoreList(ILProcessor il, ListLocals locals, Leaf leaf, VariableDefinition one, VariableDefinition row, VariableDefinition place)
+        // A list of structs of the game's own is made element by element, each of its values from its place inside the
+        // game's element (`placeOf` loads a value's place), over what the list had there.
+        void StoreList(ILProcessor il, ListLocals locals, Leaf leaf, VariableDefinition one, VariableDefinition row, VariableDefinition place, Action<Leaf> placeOf)
         {
             var type = leaf.List.Module == module ? leaf.List : (GenericInstanceType)module.ImportReference(leaf.List);
             if (!locals.Lists.TryGetValue(type.FullName, out var list)) locals.Lists[type.FullName] = list = Variable(locals.Body, type);
@@ -1301,11 +1387,11 @@ namespace PurrNet.Cheetah.CodeGen
                 il.Emit(OpCodes.Ldloc, list);
                 il.Emit(OpCodes.Ldloc, locals.Index);
                 il.Emit(OpCodes.Callvirt, OfList(type, "get_Item", t, int32));
-            });
+            }, placeOf);
             il.Emit(OpCodes.Callvirt, OfList(type, "set_Item", module.TypeSystem.Void, int32, t));
             il.Emit(OpCodes.Br, next);
             il.Append(add);
-            Element(il, locals, leaf, element, () => il.Emit(OpCodes.Ldnull));
+            Element(il, locals, leaf, element, null, placeOf);
             il.Emit(OpCodes.Callvirt, OfList(type, "Add", module.TypeSystem.Void, t));
             il.Append(next);
             il.Emit(OpCodes.Ldc_I4_1);
@@ -1327,10 +1413,28 @@ namespace PurrNet.Cheetah.CodeGen
             il.Append(done);
         }
 
-        // One element of a list, from where locals.Element says: `had` loads what the list has there now, which a
-        // reference that names the same entity still is
-        void Element(ILProcessor il, ListLocals locals, Leaf leaf, TypeReference type, Action had)
+        // One element of a list, from where locals.Element says: `had` loads what the list has there now (null: none),
+        // which a reference that names the same entity still is
+        void Element(ILProcessor il, ListLocals locals, Leaf leaf, TypeReference type, Action had, Action<Leaf> placeOf)
         {
+            if (leaf.Kind == AsFields)
+            {
+                // value = had or default; each of its values stored into it; value
+                if (!locals.Values.TryGetValue(type.FullName, out var value)) locals.Values[type.FullName] = value = Variable(locals.Body, type);
+                if (had != null)
+                {
+                    had();
+                    il.Emit(OpCodes.Stloc, value);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldloca, value);
+                    il.Emit(OpCodes.Initobj, type);
+                }
+                foreach (var sub in leaf.Subs) Inside(il, locals, sub, value, placeOf);
+                il.Emit(OpCodes.Ldloc, value);
+                return;
+            }
             il.Emit(OpCodes.Ldloc, locals.Element);
             switch (leaf.Kind)
             {
@@ -1362,10 +1466,56 @@ namespace PurrNet.Cheetah.CodeGen
                 break;
             default:
                 il.Emit(OpCodes.Ldc_I4_0);
-                had();
+                if (had != null) had();
+                else il.Emit(OpCodes.Ldnull);
                 il.Emit(OpCodes.Call, Generic(IsThrough(leaf.Type) ? "ReferThrough" : "Refer", 3, type));
                 break;
             }
+        }
+
+        // One value of a list's element stored into `value`, the element being made, from its place inside the game's
+        // element (locals.Element): value.path = what the game has there
+        void Inside(ILProcessor il, ListLocals locals, Leaf sub, VariableDefinition value, Action<Leaf> placeOf)
+        {
+            void Holder()
+            {
+                il.Emit(OpCodes.Ldloca, value);
+                for (var k = 0; k + 1 < sub.Path.Length; k++) il.Emit(OpCodes.Ldflda, Field(sub.Path[k]));
+            }
+            var last = Last(sub);
+            Holder();
+            il.Emit(OpCodes.Ldloc, locals.Element);
+            placeOf(sub);
+            var of = module.ImportReference(sub.Type);
+            switch (sub.Kind)
+            {
+            case AsBytes:
+                il.Emit(OpCodes.Add);
+                il.Emit(OpCodes.Unaligned, (byte)1);
+                il.Emit(OpCodes.Ldobj, of);
+                break;
+            case AsWhole:
+                il.Emit(OpCodes.Call, Api("Integer", 2));
+                Narrow(il, sub.Whole);
+                break;
+            case AsReference:
+                Holder();
+                il.Emit(OpCodes.Ldfld, last);
+                il.Emit(OpCodes.Call, Generic(IsThrough(sub.Type) ? "ReferThrough" : "Refer", 3, of));
+                break;
+            case AsRow:
+                il.Emit(OpCodes.Call, Generic("Row", 2, of));
+                break;
+            case AsPlayer:
+                il.Emit(OpCodes.Call, Api("Player", 2));
+                break;
+            default:
+                Holder();
+                il.Emit(OpCodes.Ldfld, last);
+                il.Emit(OpCodes.Call, Api("Text", 3));
+                break;
+            }
+            il.Emit(OpCodes.Stfld, last);
         }
 
         // A method of List<T>, named on the field's own List<T> as the assembly has it: nothing is referenced that
@@ -1497,6 +1647,89 @@ namespace PurrNet.Cheetah.CodeGen
         string ClassInNames(TypeDefinition type) =>
             type.DeclaringType == null || identities.ContainsKey(type) ? type.Name : ClassInNames(type.DeclaringType) + "_" + type.Name;
 
+        // As the lowering names a static method: its namespace's, its class's and its own, `Game.Mortars_Shoot` (the
+        // generated game's namespace is no part of a name)
+        string StaticName(MethodDefinition method)
+        {
+            var space = Outermost(method.DeclaringType).Namespace ?? "";
+            const string game = Space + ".Game";
+            if (space == game) space = "";
+            else if (space.StartsWith(game + ".", StringComparison.Ordinal)) space = space.Substring(game.Length + 1);
+            return (space.Length == 0 ? "" : space + ".") + ClassInNames(method.DeclaringType) + "_" + method.Name;
+        }
+
+        // ---- Workers ----
+
+        // A [Worker] method, given a start. Where a game runs that has the worker, its call begins the game's (found
+        // by the name its code has there the first time: IdentityWorker, kept in a static field of the class), gives
+        // it each value the call passes, and returns the task its result finishes. The method's own code stays after
+        // it, for a call with no game running.
+        //
+        //   static PurrTask<ChunkMesh> BuildMesh(ChunkInput input)
+        //   {
+        //       var worker = <Purr>BuildMesh ?? (<Purr>BuildMesh = new IdentityWorker("Chunk_BuildMesh", "Chunk.BuildMesh", 0, new[] { "input" }));
+        //       if (IdentityWeave.Works(worker))
+        //       {
+        //           IdentityWeave.Give(worker, 0, input);
+        //           if (IdentityWeave.Started<ChunkMesh>(worker, out var task)) return task;
+        //       }
+        //       ...
+        //   }
+        void Worker(MethodDefinition method)
+        {
+            var type = method.DeclaringType;
+            // What the lowering refuses is left as it is: C# runs it
+            if (workerType == null || !method.IsStatic || method.HasGenericParameters || type.HasGenericParameters) return;
+            if (!(method.ReturnType is GenericInstanceType task) || task.ElementType.Name != "PurrTask`1" || task.ElementType.Namespace != Space) return;
+            if (method.Parameters.Any(p => p.ParameterType.IsByReference) || method.Body.Instructions.Count == 0) return;
+            var kept = new FieldDefinition(CommandPrefix + method.Name, FieldAttributes.Private | FieldAttributes.Static, module.ImportReference(workerType));
+            if (type.Fields.Any(f => f.Name == kept.Name)) return; // Two methods of a name: the lowering refuses them
+            type.Fields.Add(kept);
+            var marked = method.CustomAttributes.First(a => a.AttributeType.Name == "WorkerAttribute" && a.AttributeType.Namespace == Space);
+            var priority = marked.ConstructorArguments.Count == 1 ? Convert.ToInt32(marked.ConstructorArguments[0].Value) : 0;
+
+            var body = method.Body;
+            var worker = Variable(body, kept.FieldType);
+            var il = body.GetILProcessor();
+            var first = body.Instructions[0];
+            var made = new List<Instruction>();
+            var prologue = new MethodBody(method).GetILProcessor(); // Only to write the instructions with
+            var have = Instruction.Create(OpCodes.Stloc, worker);
+            prologue.Emit(OpCodes.Ldsfld, kept);
+            prologue.Emit(OpCodes.Dup);
+            prologue.Emit(OpCodes.Brtrue, have);
+            prologue.Emit(OpCodes.Pop);
+            prologue.Emit(OpCodes.Ldstr, StaticName(method));
+            prologue.Emit(OpCodes.Ldstr, type.Name + "." + method.Name);
+            prologue.Emit(OpCodes.Ldc_I4, priority);
+            Strings(prologue, method.Parameters.Select(p => p.Name).ToList());
+            prologue.Emit(OpCodes.Newobj, module.ImportReference(workerType.Methods.First(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 4)));
+            prologue.Emit(OpCodes.Dup);
+            prologue.Emit(OpCodes.Stsfld, kept);
+            prologue.Append(have);
+            prologue.Emit(OpCodes.Ldloc, worker);
+            prologue.Emit(OpCodes.Call, Api("Works", 1));
+            prologue.Emit(OpCodes.Brfalse, first);
+            for (var k = 0; k < method.Parameters.Count; k++)
+            {
+                prologue.Emit(OpCodes.Ldloc, worker);
+                prologue.Emit(OpCodes.Ldc_I4, k);
+                prologue.Emit(OpCodes.Ldarg, method.Parameters[k]);
+                prologue.Emit(OpCodes.Call, Generic("Give", 3, method.Parameters[k].ParameterType));
+            }
+            var started = Variable(body, method.ReturnType);
+            prologue.Emit(OpCodes.Ldloc, worker);
+            prologue.Emit(OpCodes.Ldloca, started);
+            prologue.Emit(OpCodes.Call, Generic("Started", 2, task.GenericArguments[0]));
+            prologue.Emit(OpCodes.Brfalse, first);
+            prologue.Emit(OpCodes.Ldloc, started);
+            prologue.Emit(OpCodes.Ret);
+            made.AddRange(prologue.Body.Instructions);
+            prologue.Body.Instructions.Clear();
+            foreach (var one in made) il.InsertBefore(first, one);
+            changed = true;
+        }
+
         // A [Command] method's body, replaced: the command is found in the running game the first time it is called
         // (IdentityCommand, kept in a static field of the class), each value the call passes is written where the
         // game has it, and it is sent: an identity's to the entity the object shows, a static one's to the entity its
@@ -1508,21 +1741,9 @@ namespace PurrNet.Cheetah.CodeGen
             identities.TryGetValue(type, out var identity);
             if (!method.IsStatic && identity == null) return;
             if (method.HasGenericParameters || type.HasGenericParameters) return;
-            string purr;
-            if (identity != null)
-            {
-                purr = identity.Facts?.Commands.FirstOrDefault(c => c.Method == method.Name)?.Purr ?? identity.Component + "_" + method.Name;
-            }
-            else
-            {
-                // As the lowering names a static command: its namespace's, its class's and its own, `Game.Mortars_Shoot`
-                // (the generated game's namespace is no part of a name)
-                var space = Outermost(type).Namespace ?? "";
-                const string game = Space + ".Game";
-                if (space == game) space = "";
-                else if (space.StartsWith(game + ".", StringComparison.Ordinal)) space = space.Substring(game.Length + 1);
-                purr = (space.Length == 0 ? "" : space + ".") + ClassInNames(type) + "_" + method.Name;
-            }
+            var purr = identity != null
+                ? identity.Facts?.Commands.FirstOrDefault(c => c.Method == method.Name)?.Purr ?? identity.Component + "_" + method.Name
+                : StaticName(method);
 
             var values = new List<Value>();
             ParameterDefinition target = null;
@@ -1539,18 +1760,22 @@ namespace PurrNet.Cheetah.CodeGen
                     if (method.IsStatic) target = parameter;
                     continue;
                 }
-                if (Handed(of)) continue;
                 var value = new Value { Parameter = parameter };
-                value.Kind = Laid(of, out value.Size, out value.Whole);
+                // An identity's command sends a simulated class (or an interface of them) it takes: the entity its
+                // object shows, as the lowering reads it (Lowerer.Identity.References.cs, UsedAsEntity); a static
+                // command is handed the component, as the match hands a system one
+                if (!method.IsStatic && IsIdentity(of)) value.Kind = AsReference;
+                else if (Handed(of)) continue;
+                else value.Kind = Laid(of, out value.Size, out value.Whole);
                 if (value.Kind == AsNone && IsRow(of)) value.Kind = AsRow;
                 if (value.Kind == AsNone)
-                    Say(false, method, null, $"{type.Name}.{method.Name} takes `{parameter.Name}`, but plain C# can't pass a {of.Name} to a command yet, so calls from plain C# send nothing. Pass numbers, bools, enums, text, vectors, Entity or ScriptableObject assets");
+                    Say(Codes.Unpassed, false, method, null, $"{type.Name}.{method.Name} takes `{parameter.Name}`, but plain C# can't pass a {of.Name} to a command yet, so calls from plain C# send nothing. Pass numbers, bools, enums, text, vectors, an Entity, a simulated class or ScriptableObject assets");
                 values.Add(value);
             }
             var fact = identity?.Facts?.Commands.FirstOrDefault(c => c.Method == method.Name);
             if (fact != null && fact.Payload != values.Count)
             {
-                Say(true, method, null, $"{type.Name}.{method.Name} sends {fact.Payload} values in the game but {values.Count} in the compiled class. Update the package, and report this if it stays");
+                Say(Codes.Miscounted, true, method, null, $"{type.Name}.{method.Name} sends {fact.Payload} values in the game but {values.Count} in the compiled class ({Listed(values)}), so plain C# can't call it. The lowering and the package's post-processor read one of these parameters differently: pass that value as an Entity, a number or an enum instead, and report this with the method's signature");
                 return;
             }
 
@@ -1582,7 +1807,7 @@ namespace PurrNet.Cheetah.CodeGen
             il.Emit(OpCodes.Ldstr, purr);
             il.Emit(OpCodes.Ldstr, type.Name + "." + method.Name);
             Strings(il, values.Select(v => v.Parameter.Name).ToList());
-            Ints(il, values.Select(v => v.Kind == AsBytes ? v.Size : v.Kind == AsWhole ? Number(v.Whole) : 0).ToList(), values.Select(v => v.Kind == AsBytes && v.Size < 0 ? v.Parameter.ParameterType : null).ToList());
+            Ints(il, values.Select(v => v.Kind == AsBytes ? v.Size : v.Kind == AsWhole ? Number(v.Whole) : v.Kind == AsReference ? 16 : 0).ToList(), values.Select(v => v.Kind == AsBytes && v.Size < 0 ? v.Parameter.ParameterType : null).ToList());
             Ints(il, values.Select(v => v.Kind).ToList(), null);
             il.Emit(OpCodes.Newobj, module.ImportReference(commandType.Methods.First(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 5)));
             il.Emit(OpCodes.Dup);
@@ -1637,6 +1862,16 @@ namespace PurrNet.Cheetah.CodeGen
                     il.Emit(OpCodes.Call, Generic("RowOf", 1, value.Parameter.ParameterType));
                     il.Emit(OpCodes.Call, Api("Put", 3, "System.Int64"));
                     break;
+                case AsReference:
+                    // IdentityWeave.Name(bytes, at[k], value): the entity the object shows, none for null
+                    il.Emit(OpCodes.Ldloc, bytes);
+                    il.Emit(OpCodes.Ldloc, at);
+                    il.Emit(OpCodes.Ldc_I4, k);
+                    il.Emit(OpCodes.Ldelem_I4);
+                    il.Emit(OpCodes.Ldarg, value.Parameter);
+                    if (IsThrough(value.Parameter.ParameterType)) il.Emit(OpCodes.Castclass, module.ImportReference(api.GetType(Base)));
+                    il.Emit(OpCodes.Call, Api("Name", 3));
+                    break;
                 case AsPlayer:
                     // IdentityWeave.Put(command, k, IdentityWeave.PlaceOf(value)): the player's place in the match
                     il.Emit(OpCodes.Ldloc, command);
@@ -1671,6 +1906,10 @@ namespace PurrNet.Cheetah.CodeGen
             il.Emit(OpCodes.Ret);
             changed = true;
         }
+
+        // The values a command's call sends, as C# has them, for what is said of a count that differs
+        static string Listed(List<Value> values) =>
+            values.Count == 0 ? "none" : string.Join(", ", values.Select(v => v.Parameter.ParameterType.Name + " " + v.Parameter.Name));
 
         // Whether a parameter is what the match hands a command's code, as the lowering reads it: the World, a query,
         // a component, a singleton, an input or a scene, and the API's own values but an Entity (a PlayerID is
@@ -1734,7 +1973,7 @@ namespace PurrNet.Cheetah.CodeGen
             if (disallow == null || require == null)
             {
                 if (!stampsMissed)
-                    Say(true, null, null, "UnityEngine.DisallowMultipleComponent or RequireComponent wasn't found, so the editor won't enforce what simulated classes need. This Unity version may be unsupported. Update the package or report this");
+                    Say(Codes.NoUnity, true, null, null, "UnityEngine.DisallowMultipleComponent or RequireComponent wasn't found, so the editor won't enforce what simulated classes need. This Unity version may be unsupported. Update the package or report this");
                 stampsMissed = true;
                 return;
             }
@@ -1768,7 +2007,7 @@ namespace PurrNet.Cheetah.CodeGen
                 var found = ClassNamed(name);
                 if (found == null)
                 {
-                    Say(false, null, null, $"{type.Name} needs `{needed}`, but its assembly doesn't reference {name}, so the editor won't add it with {type.Name}. Reference the assembly that has it, or add it yourself");
+                    Say(Codes.Unreferenced, false, null, null, $"{type.Name} needs `{needed}`, but its assembly doesn't reference {name}, so the editor won't add it with {type.Name}. Reference the assembly that has it, or add it yourself");
                     continue;
                 }
                 // A class's own, and one above it, whose component its entity has with it: the object's one script
@@ -1813,7 +2052,7 @@ namespace PurrNet.Cheetah.CodeGen
                 if (serialize == null || formerly == null || through == null)
                 {
                     if (!savesMissed)
-                        Say(true, null, null, "UnityEngine.SerializeField, FormerlySerializedAsAttribute or PurrNet.Cheetah.IdentityThroughAttribute wasn't found, so interface fields won't show in the Inspector. This Unity version may be unsupported. Update the package or report this");
+                        Say(Codes.NoUnity, true, null, null, "UnityEngine.SerializeField, FormerlySerializedAsAttribute or PurrNet.Cheetah.IdentityThroughAttribute wasn't found, so interface fields won't show in the Inspector. This Unity version may be unsupported. Update the package or report this");
                     savesMissed = true;
                     return;
                 }
@@ -1947,7 +2186,7 @@ namespace PurrNet.Cheetah.CodeGen
             var when = UnityType("RuntimeInitializeLoadType")?.Fields.FirstOrDefault(f => f.Name == "SubsystemRegistration");
             if (onLoad == null || when == null || !when.HasConstant)
             {
-                Say(true, null, null, "UnityEngine.RuntimeInitializeOnLoadMethodAttribute wasn't found, so this assembly's simulated classes won't run. This Unity version may be unsupported. Update the package or report this");
+                Say(Codes.NoUnity, true, null, null, "UnityEngine.RuntimeInitializeOnLoadMethodAttribute wasn't found, so this assembly's simulated classes won't run. This Unity version may be unsupported. Update the package or report this");
                 return;
             }
             var imported = module.ImportReference(onLoad);
@@ -2036,9 +2275,26 @@ namespace PurrNet.Cheetah.CodeGen
 
         // ---- What is said ----
 
-        void Say(bool error, MethodDefinition method, Instruction at, string text)
+        // The codes of what the post-processor says, PCS0600 to PCS0699 (the lowering's analyzer has none of them), so a
+        // tool that reads diagnostics by their code finds them: `Assets/Hud.cs(12,9): warning PCS0601: ...`
+        public static class Codes
         {
-            var message = new WeaveMessage { Error = error, Text = text };
+            public const string Failed = "PCS0600";       // Post-processing an assembly failed: the package's bug
+            public const string Unread = "PCS0601";       // A field plain C# reads, of a kind it isn't shown
+            public const string UnreadStatic = "PCS0602"; // ...a static
+            public const string Unsent = "PCS0603";       // A [Local] field plain C# writes, of a kind a write can't pass
+            public const string Overwritten = "PCS0604";  // ...that the simulation's code only writes
+            public const string Unpassed = "PCS0605";     // A command's parameter plain C# can't pass
+            public const string Miscounted = "PCS0606";   // A command the lowering counts otherwise
+            public const string NoFacts = "PCS0607";      // The lowering's facts file missing or unreadable
+            public const string Unreferenced = "PCS0608"; // A class a simulated class needs, in no referenced assembly
+            public const string Mismatched = "PCS0609";   // A class's Views, raises or shown lines otherwise than its facts
+            public const string NoUnity = "PCS0610";      // One of Unity's types the package needs, not found
+        }
+
+        void Say(string code, bool error, MethodDefinition method, Instruction at, string text)
+        {
+            var message = new WeaveMessage { Error = error, Code = code, Text = text };
             if (method != null && method.DebugInformation.HasSequencePoints)
             {
                 SequencePoint best = null;

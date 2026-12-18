@@ -1,4 +1,6 @@
-# Turning objects off in a simulated game
+<!-- Written by the framework's docs tool from its shared page active.md: edit that page and write it again, not this file. -->
+
+# Turning objects off
 
 `gameObject.SetActive(false)` in your simulated code turns the object off as Unity does, on every machine: the
 object stays, with every value it has, and none of its `[Simulate]` or `[View]` methods run until it is on
@@ -8,8 +10,8 @@ tick is one step of the match (Unity's Fixed Timestep, or `[assembly: Settings(t
 
 A script can be turned off on its own too, with `enabled = false`, as in Unity (see "Turning a script off").
 
-This page says what is taken, what is refused and what to write instead, and where the simulation behaves differently
-from Unity. It grows as more is carried (see "Not yet").
+This page says what is taken, what is refused and what to write instead, where the simulation behaves differently
+from Unity, and what isn't carried yet (see "Not yet").
 
 ## Turning one off and on
 
@@ -54,6 +56,8 @@ as its `OnDestroy`.
 - **Destroyed**: `Disabled` comes only if the object was on, and `Destroyed` only if it was ever woken.
 
 ```csharp
+using System.Collections;
+
 public class Torch : SimulatedIdentity
 {
     public int lit, doused, flickers;
@@ -171,7 +175,7 @@ same. A turn and a move in one tick apply in the order your code ran them, as Un
 
 An object you saved off in a scene or a prefab is in the match, off, with every value the Inspector gave it, and comes
 on when your code turns it on. (In a game whose code never turns objects off or asks whether they are, an object
-saved off is left out of the match, as before.)
+saved off is left out of the match.)
 
 ## Physics
 

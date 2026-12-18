@@ -44,6 +44,12 @@ public partial class Knight : SimulatedIdentity
   bar, a panel shown while something is true, a model's wobble.
 - **A `[Local]` field** is this machine's: never sent, rolled back or checked. Only this machine's code reads and
   writes it.
+- **One GameObject shows several entities over a match.** When an entity goes, its object goes to sleep in a pool,
+  and the next entity of that prefab wakes it again: `Awake` runs once, `OnEnable` and `OnDisable` each time, and
+  `OnDestroy` not at all until the match stops. A `[Local]` field is the entity's, so the next entity starts with
+  its default. A plain `MonoBehaviour` beside it on the object keeps what the last entity left: reset it in
+  `OnEnable`, and let go of what it made (a material, a mesh, a subscription) in `OnDisable`, which still knows the
+  entity that went.
 - A class with a `View(...)` is `partial`: each lambda becomes a method of a part of the class made for you. Your IDE
   offers to add the word.
 
@@ -113,6 +119,37 @@ public partial class Forge : SimulatedIdentity
 
 A field-change handler accepts `()`, `(newValue)`, or `(oldValue, newValue)` matching the watched field's type (numbers, booleans, enums, vectors, rotations, colors, entities, or plain structs).
 
+The analyzer checks the field's name and the handler's signature as you type.
+
+### Watching a static field
+
+A static field of a simulated class is one value for the whole match. A static `[OnChanged]` method watches it, with
+the same three signatures:
+
+```csharp
+public class Convoy : SimulatedIdentity
+{
+    public static int scrap;          // the match's: every machine has the same
+    [Local] public static int shown;  // this machine's own
+
+    [OnChanged(nameof(scrap))]
+    static void ScrapMatch(int now)
+    {
+        if (now >= 10) scrap = 0;
+    }
+
+    [OnChanged(nameof(scrap)), Local]
+    static void ScrapHere(int now) => shown = now;
+}
+```
+
+- The method is static exactly where the field is: a mix is an error that says which to change (PCS0555).
+- **An instance `[OnChanged, Local]` method is this machine's C#**, on the object that shows the entity: it reaches
+  Unity's objects or plain C# (an `Animator`, an `AudioSource`, a UI panel, a plain script).
+- **A static `[OnChanged, Local]` method has no object**, so it is compiled with the simulation's code and reaches none
+  of them (PCS0510). It changes `[Local]` static fields, as above. For a sound, a HUD or a log, read the static field in
+  a `[View]` method.
+
 ## A line left in the match
 
 In the match's code, a line that reaches Unity's objects or plain C# (an `Animator`, an `AudioSource`, a UI panel, a plain script) is refused at its line.
@@ -131,6 +168,58 @@ Your IDE's fix wraps it where it stands, and **Make Simulated** wraps such lines
 [Making your scripts simulated](porting.md)). An effect, an `Instantiate` of particles or a sound, is written the
 same way (see [Effects](effects.md)).
 
+## A View with a name
+
+A method marked `[ViewCall]` is a View you call: where the match's code calls it, the call is a `View(() => ...)` around that
+call. Write it for an effect several places start, or one with more than a line to it.
+
+- Its body is this machine's, as a View's lambda is: it reaches Unity's objects or plain C# (an `Animator`, an `AudioSource`, a UI panel, a plain script) and changes nothing of the match.
+- Its arguments are worked out in the match, at the call, and handed to it: numbers, bools, text, enums and vectors.
+  A parameter's default is sent where the call leaves it out.
+- Called on another class that derives from `SimulatedIdentity`'s object, it runs on that object, on each machine that shows it.
+- A static one needs no object: call it from any of the match's code.
+- `[ViewCall, Verified]` waits until the server has confirmed the tick, at every call.
+- Called from this machine's own code (a `[View]` method, a method marked `[On<T>, Local]`, a View's lambda), it is a plain call.
+- It returns nothing.
+
+Its class is `partial`, and a class of static ones `static partial`. A class that derives from `SimulatedIdentity`'s object isn't an argument
+it takes: call the method on that object (`rival.Cheer(0.5f)`), or pass the values of it the method needs.
+
+```csharp
+public struct Damage : IEvent
+{
+    public int amount;
+}
+
+public partial class Knight : SimulatedIdentity
+{
+    public int hp = 10;
+    public string title = "Knight";
+    public Knight rival;
+    public Animator animator;
+    public AudioSource cheer;
+    public DeathScreen deathScreen;
+
+    [ViewCall] void PlayHit(int amount) => animator.SetTrigger(amount > 3 ? "Stagger" : "Hit");
+    [ViewCall] public void Cheer(float loud) => cheer.PlayOneShot(cheer.clip, loud);
+    [ViewCall, Verified] void PlayDeath() => deathScreen.Open();      // once the server confirmed the tick
+
+    [On<Damage>] void Hurt(Damage d)                                  // the match
+    {
+        hp -= d.amount;
+        PlayHit(d.amount);                          // a View: this knight's object, on each machine
+        if (rival != null) rival.Cheer(0.5f);       // ...the other knight's object
+        Scoreboard.Flash(title, hp);                // ...no object
+        if (hp <= 0) PlayDeath();
+    }
+}
+
+public static partial class Scoreboard
+{
+    [ViewCall] public static void Flash(string who, int hp) => Debug.Log(who + " at " + hp);
+}
+```
+
 ## Static views
 
 A static view runs once per matching entity each frame. All its component parameters come from the same
@@ -146,8 +235,9 @@ What the lambda reads of the match is handed to it: numbers, bools, enums, vecto
 entity. A line inside the lambda that changes the match is an error; one that calls the match's code says to work its
 value out on the line before.
 
-Your `ScriptableObject` assets are handed too. Text isn't yet: hand the View what the text is made from (a number, an
-enum) and make the text inside it, or show it from a `[View]`, which reads the fields itself.
+Text is handed too, as the line had it.
+
+Your `ScriptableObject` assets are handed too.
 
 ## Native views and parallel `[Local]` loops (`[View, Native]`)
 

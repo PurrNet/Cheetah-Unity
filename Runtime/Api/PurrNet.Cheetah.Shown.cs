@@ -84,11 +84,16 @@ namespace PurrNet.Cheetah
     {
         readonly IntPtr bytes;
         readonly int[] at;
+        readonly Func<int, string> texts;
 
-        public ShownValues(IntPtr bytes, int[] at)
+        public ShownValues(IntPtr bytes, int[] at) : this(bytes, at, null) { }
+
+        /// <summary><paramref name="texts"/> reads a text by the place the event has for it in the frame's packet.</summary>
+        public ShownValues(IntPtr bytes, int[] at, Func<int, string> texts)
         {
             this.bytes = bytes;
             this.at = at;
+            this.texts = texts;
         }
 
         [StructLayout(LayoutKind.Explicit)]
@@ -122,6 +127,9 @@ namespace PurrNet.Cheetah
 
         /// <summary>Reads an enum value.</summary>
         public long Whole(int value) => IdentityWeave.Integer(bytes, at[value]);
+
+        /// <summary>Reads text, as the line that sent it had it. Empty text for none.</summary>
+        public string Text(int value) => texts == null ? string.Empty : texts(Marshal.ReadInt32(bytes, at[value])) ?? string.Empty;
 
         /// <summary>Reads a reference to a simulated object.</summary>
         public T Identity<T>(int value) where T : SimulatedIdentity

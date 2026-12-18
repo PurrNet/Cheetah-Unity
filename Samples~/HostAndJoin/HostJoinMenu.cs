@@ -2,9 +2,9 @@
 // The button methods are plain C#. Session calls run at the start of the next frame and return nothing:
 // read PurrRunner's State, Room and Message to see what happened, or add a handler to Session.Disconnected.
 //
-// Drag this scene into your own scene's Hierarchy, or add it to the Scene List and load it with
-// SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive). A scene you load this way isn't part of
-// the match, so the menu stays when you join or leave one.
+// Copy this scene's Menu object into your own scene (a player starts with that scene alone), or add this scene to the
+// Scene List and load it with SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive). A scene you load this
+// way isn't part of the match, so the menu stays when you join or leave one.
 
 using PurrNet.Cheetah.Unity;
 using UnityEngine;

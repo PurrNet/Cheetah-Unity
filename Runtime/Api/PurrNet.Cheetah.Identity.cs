@@ -217,7 +217,7 @@ namespace PurrNet.Cheetah
     // A reference to another entity, by one of its identities (a field `public Health target;`, a local, a row of
     // FindAll), and an `Entity` as what a GameObject is to Unity: the lowering reads these as it reads Unity's own
     // GetComponent<T>() on a reference.
-    public static class Identities
+    public static partial class Identities
     {
         /// <summary>
         /// This reference as it was at the start of the tick. Reading it doesn't wait for other methods of the tick.

@@ -1,7 +1,7 @@
 {
   "name": "dev.purrnet.cheetah",
   "displayName": "PurrNet Cheetah",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "unity": "6000.0",
   "author": {
     "name": "PurrNet Team",
@@ -17,7 +17,7 @@
   "samples": [
     {
       "displayName": "Consensus Sprint",
-      "description": "Race a friend to ten steps. Open ConsensusSprint.unity, create a room and join with the same code. Use a fresh project because the sample sets 60 Hz and two players for the whole game. Requires a linked PurrServices project, Unity UI and PurrNet 1.27.0-beta.12 or newer.",
+      "description": "Race a friend to ten steps. Open ConsensusSprint.unity, create a room and join with the same code. Use a fresh project because the sample sets 60 Hz and two players for the whole game. Requires a linked PurrServices project, Unity UI and PurrNet 1.27.0-beta.13 or newer.",
       "path": "Samples~/ConsensusSprint"
     },
     {
@@ -27,7 +27,7 @@
     },
     {
       "displayName": "Arena",
-      "description": "A small arena shooter for up to four players: WASD or the arrows to move, Space to shoot, three hits score a point. Open Arena.unity and press Play; Host gives a room code another machine joins with. Its simulated scripts (Player, Projectile, Spawner) and its plain ones (PlayerLook, Hud) are commented as a first game to read.",
+      "description": "Requires Unity UI (com.unity.ugui 2.0.0). A small arena shooter for up to four players: WASD or the arrows to move, Space to shoot, three hits score a point. Open Arena.unity and press Play; Host gives a room code another machine joins with. Its simulated scripts (Player, Projectile, Spawner) and its plain ones (PlayerLook, Hud) are commented as a first game to read.",
       "path": "Samples~/Arena"
     }
   ]

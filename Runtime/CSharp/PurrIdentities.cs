@@ -656,6 +656,7 @@ namespace PurrNet.Cheetah.Unity
         static void Stopped(PurrRunner runner)
         {
             if (host.Runner != runner) return;
+            host.WorkStopped(); // What waits for a [Worker] waits for nothing now (PurrIdentities.Workers.cs)
             host.Runner = null;
             host.Generation++;
             IdentityHost.Current = null;

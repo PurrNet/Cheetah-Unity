@@ -31,6 +31,13 @@ namespace PurrNet.Cheetah
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityStaticView();
 
+    /// <summary>
+    /// Plays a class's static <c>[ViewCall]</c> methods by the number a call sends. False for a number the class
+    /// hasn't. Generated code only.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public delegate bool IdentityViewCalls(int line, ref ShownValues values);
+
     /// <summary>Calls a static <c>[View]</c> for each matching entity. Generated code only.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public delegate void IdentityStaticEach(IdentityEntities each);
@@ -219,6 +226,20 @@ namespace PurrNet.Cheetah
         internal static readonly List<IdentityViewing> Views = new List<IdentityViewing>();
         internal static readonly List<IdentityHearing> Hearings = new List<IdentityHearing>();
         internal static readonly List<IdentityStaticViewing> StaticViews = new List<IdentityStaticViewing>();
+
+        // The static [ViewCall]s, by the number a call of one sends: the class's generated `Purr__Called`, which
+        // plays it (PurrShown, a made event that names no entity)
+        internal static readonly Dictionary<int, IdentityViewCalls> ViewCalls = new Dictionary<int, IdentityViewCalls>();
+
+        /// <summary>
+        /// Registers a static <c>[ViewCall]</c> method: the number its calls send, and what plays it.
+        /// </summary>
+        public static void ViewCall(Type type, int line, IdentityViewCalls plays)
+        {
+            if (ViewCalls.TryGetValue(line, out var said) && said.Method == plays.Method) return; // Said again
+            ViewCalls[line] = plays;
+            Version++;
+        }
 
         /// <summary>Registers a static <c>[View]</c> that runs once per frame, after the objects' views.</summary>
         public static void StaticView(Type type, string method, IdentityStaticView view)

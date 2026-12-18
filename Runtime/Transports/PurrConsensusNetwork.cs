@@ -58,7 +58,7 @@ namespace PurrNet.Cheetah.Unity
         // runner has refreshed its views. At most one update per closed tick.
         ushort[] rosters = new ushort[8];
         int rosterCount;
-        bool detached;
+        bool detached, farewell;
         string start;
 
         // The game and runner can be rebuilt between attempts. Keep credentials
@@ -219,9 +219,11 @@ namespace PurrNet.Cheetah.Unity
                 }
                 else
                 {
-                    // The native session answers a ready request in one packet.
-                    // Only this adapter may construct a batch (0x17).
-                    if (data[0] == 0x18 ? !socket.OffersReady : data[0] < 0x10 || data[0] > 0x16) return false;
+                    // The native session answers a ready request in one packet
+                    // and says farewell (0x19) in one byte when its player
+                    // leaves on purpose. Only this adapter may construct a batch (0x17).
+                    if (data[0] == 0x19 ? length != 1 :
+                        data[0] == 0x18 ? !socket.OffersReady : data[0] < 0x10 || data[0] > 0x16) return false;
                     if (socket.Batches && size - at >= ((length + 3u) & ~3u) + 16u &&
                         (data[0] == 0x10 || data[0] == 0x13))
                     {
@@ -237,6 +239,7 @@ namespace PurrNet.Cheetah.Unity
                     }
                     fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
                     if (!socket.Send(packet, 0, (int)length)) return false;
+                    if (packet[0] == 0x19) farewell = true;
                 }
                 at += (length + 3u) & ~3u;
             }
@@ -281,8 +284,12 @@ namespace PurrNet.Cheetah.Unity
             int id = attempt;
             if (reason == DisconnectReason.ServerRequest && manager != null && seat != null)
                 seats.GetOrCreateValue(manager).Remove(seat);
+            // The close is queued behind the farewell. Creating this room
+            // again straight away waits for the relay to free its name.
+            if (farewell && socket != null && seat != null) PurrConsensusSocket.Departed(seat.reservation, seat.room);
             socket?.Dispose();
             socket = null;
+            farewell = false;
             reported = false;
             seat = null;
             rosterCount = 0;
@@ -293,6 +300,12 @@ namespace PurrNet.Cheetah.Unity
             if (manager != null && id != 0) close(id, reason);
         }
 
-        public void Stop(PurrRunner runner) => Finish(DisconnectReason.ClientRequest);
+        // The runner asked the match to leave just before this. Its farewell
+        // is in NetworkOut and has to reach the socket before the close.
+        public void Stop(PurrRunner runner)
+        {
+            if (socket != null) Flush(runner, 0);
+            Finish(DisconnectReason.ClientRequest);
+        }
     }
 }

@@ -1,27 +1,27 @@
-# Behavior trees (`BehaviorTree<T>`)
+<!-- Written by the framework's docs tool from its shared page behavior-trees.md: edit that page and write it again, not this file. -->
 
-Deterministic AI behavior trees compile down to `packages/behaviortrees`, with each entity's running node and wait counters stored in the match world (rolled back and hashed every tick).
+# Behavior trees
 
-## Declaring and running a tree
-
-Declare a `static readonly BehaviorTree<T>` field on a `SimulatedIdentity` class and call `Tree.Run(this)` inside a `[Simulate]` method. `purr unity` links `packages/behaviortrees` and attaches `BehaviorTrees.Agent` to the entity automatically.
+A behavior tree decides what an AI does each tick: try this, else that, in this order. You declare the tree once, as a
+static field of the class, and run it for each entity in a tick. The steps (the tree's leaves) are your own methods,
+with the entity's fields at hand. Each entity's place in the tree (the step still running, its waits and cooldowns) is
+part of the match: rolled back and replayed with it, and checked every tick.
 
 ```csharp
-using PurrNet.Cheetah;
-
-public class SentinelGuard : SimulatedIdentity
+public class Guard : SimulatedIdentity
 {
     public float stunTimer;
+    public bool seesPlayer;
     public int alertLevel;
 
-    static readonly BehaviorTree<SentinelGuard> Brain = BehaviorTree<SentinelGuard>.Selector(
+    static readonly BehaviorTree<Guard> Brain = BehaviorTree<Guard>.Selector(
         g => g.HandleStunned(),
-        g => g.ChasePlayer(),
-        g => g.Patrol()
+        BehaviorTree<Guard>.Sequence(g => g.See(), g => g.Chase()),
+        BehaviorTree<Guard>.Cooldown(10, g => g.Patrol())
     );
 
     [Simulate]
-    void TickAI()
+    void Think()
     {
         Brain.Run(this);
     }
@@ -29,42 +29,55 @@ public class SentinelGuard : SimulatedIdentity
     BehaviorStatus HandleStunned()
     {
         if (stunTimer <= 0f) return BehaviorStatus.Failure;
-        return BehaviorStatus.Success; // returns control to top of Selector next tick
+        stunTimer -= Match.deltaTime;
+        return BehaviorStatus.Success;
     }
 
-    BehaviorStatus ChasePlayer()
+    BehaviorStatus See() => seesPlayer ? BehaviorStatus.Success : BehaviorStatus.Failure;
+
+    BehaviorStatus Chase()
     {
-        // Leaf methods can use FindAll<T>() and Physics.Raycast as normal
-        foreach (var player in FindAll<HeistPlayer>())
-        {
-            if (UnityEngine.Vector3.Distance(transform.position, player.transform.position) < 8f)
-            {
-                alertLevel++;
-                return BehaviorStatus.Success;
-            }
-        }
-        return BehaviorStatus.Failure;
+        alertLevel++;
+        return BehaviorStatus.Success;
     }
 
     BehaviorStatus Patrol()
     {
-        // Move along waypoints...
+        // walk along the waypoints...
         return BehaviorStatus.Success;
     }
 }
 ```
 
-## Available nodes
+A step returns one of three answers: **success**, **failure**, or **running** (not done yet: ask me again next tick).
+A step can read and write the entity's fields, find other entities and cast rays, as any simulated code does.
 
-- `Selector(children...)` tries children in order until one succeeds or returns `Running`.
-- `Sequence(children...)` runs children in order until one fails or returns `Running`.
-- `Inverter(child)` / `Succeeder(child)` flips or forces `Success`.
-- `Repeat(count, child)` / `Cooldown(ticks, child)` / `Wait(ticks)` take constant whole numbers.
-- Leaves: write `g => g.Method()` (parameterless instance method returning `BehaviorStatus`) or `BehaviorTree<T>.Leaf(StaticMethod)` (`static BehaviorStatus StaticMethod(T agent)`).
+## The nodes
+
+| Node | What it does |
+|---|---|
+| `Selector(children...)` | Tries the children in order until one succeeds or is running |
+| `Sequence(children...)` | Runs the children in order until one fails or is running |
+| `Inverter(child)` | Turns the child's success into failure and failure into success |
+| `Succeeder(child)` | Succeeds whatever the child answered (running stays running) |
+| `Repeat(count, child)` | Runs the child `count` times, once a tick at most (`0`: for ever), and fails at its first failure |
+| `Cooldown(ticks, child)` | Runs the child; once it has finished, fails without running it for `ticks` ticks |
+| `Wait(ticks)` | Is running for `ticks` ticks, then succeeds |
+| `g => g.Method()` | A step: an instance method with no parameters that returns `BehaviorStatus` |
+| `BehaviorTree<T>.Leaf(Method)` | A step that is a static method: `static BehaviorStatus Method(T agent)` |
+
+They are static methods of `BehaviorTree<T>`. `Repeat`, `Cooldown` and `Wait` take whole numbers written as constants.
 
 ## Important: `Selector` is stateful (`Running` vs `Success`)
 
-When a leaf returns `BehaviorStatus.Running`, `Selector` and `Sequence` **resume that same leaf directly on the next tick** without re-evaluating earlier siblings (for example, a multi-tick wind-up or attack animation).
+When a step answers running, its selector and sequence **go straight back to that step on the next tick**, without
+asking the steps before it again. That is what a wind-up or an attack that lasts several ticks needs.
 
-- For **priority selectors** where higher-priority branches (like `HandleStunned` or `ChasePlayer`) must interrupt `Patrol` on every tick, return `BehaviorStatus.Success` from per-tick movement leaves so the tree starts from the root on the next tick.
-- Call `Brain.Reset(this)` if you need to cancel a `Running` branch immediately (for example, when stunned).
+A priority list is different: being stunned must interrupt a chase, and a chase a patrol, on any tick. There, return
+success from the steps that run every tick (moving one tick along the patrol is a success), so the tree starts from
+the top on the next tick. To cancel a running step at once, when the guard is stunned for example, reset the entity's
+place in the tree:
+
+```csharp
+Brain.Reset(this);
+```

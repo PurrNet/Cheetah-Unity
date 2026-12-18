@@ -30,7 +30,7 @@ namespace PurrNet.Cheetah.CodeGen
 {
     public sealed partial class IdentityWeaver
     {
-        const string ViewPrefix = "<Purr>View", HeardPrefix = "<Purr>Heard", StaticViewPrefix = "<Purr>StaticView";
+        const string ViewPrefix = "<Purr>View", HeardPrefix = "<Purr>Heard", StaticViewPrefix = "<Purr>StaticView", WaitsPrefix = "<Purr>Waits", StaticWaitsPrefix = "<Purr>StaticWaits";
 
         // The methods the facts say are plain C# the runtime calls, which keep their names...
         readonly HashSet<MethodDefinition> moved = new HashSet<MethodDefinition>();
@@ -107,6 +107,76 @@ namespace PurrNet.Cheetah.CodeGen
 
         readonly List<StaticViewCall> staticViewCalls = new List<StaticViewCall>();
 
+        // ---- Static [ViewCall]s ----
+
+        // A static [ViewCall] is written twice by one compile, as a View is (the two halves of a class's shown lines):
+        // the lowering makes each call of it a made event with the method's number and records it (the facts'
+        // `viewCalls`), and the generator writes, in a part of its class, that number as a constant
+        // (`Purr__CallLine<n>`) and what plays it (`Purr__Called`). A build in which they disagree would play another
+        // method, or none: it is refused here. What agrees is said as the assembly loads:
+        //   IdentityWeave.ViewCall(typeof(Banner), 554991816, Banner.Purr__Called)
+        const string CalledName = "Purr__Called", CallLinePrefix = "Purr__CallLine";
+
+        sealed class ViewCallPlayed
+        {
+            public TypeDefinition Class;
+            public MethodDefinition Plays;
+            public int Id;
+        }
+
+        readonly List<ViewCallPlayed> viewCallsPlayed = new List<ViewCallPlayed>();
+
+        void ViewCalls()
+        {
+            if (facts == null) return;
+            var name = module.Assembly.Name.Name;
+            void Disagree(TypeDefinition type, IdentityFacts.ViewCall call, string what) =>
+                Say(Codes.Mismatched, true, type?.Methods.FirstOrDefault(m => m.Name == call.Method && m.IsStatic && m.DebugInformation.HasSequencePoints), null,
+                    $"The [ViewCall] {(type != null ? type.Name : call.Class)}.{call.Method} doesn't match Library/Purr/csharp/{name}.identities.json: {what}. Reimport a script of {name} to compile it again. If this stays, delete Library/Purr/csharp and Library/Bee, reopen the project and report it");
+            var said = new HashSet<string>();
+            foreach (var call in facts.ViewCalls)
+            {
+                var type = module.GetType(call.Class.Replace('+', '/'));
+                said.Add(call.Class.Replace('+', '/') + "::" + call.Constant);
+                if (type == null)
+                {
+                    Disagree(null, call, $"the compiled assembly has no class `{call.Class}`");
+                    continue;
+                }
+                var plays = type.Methods.FirstOrDefault(m => m.Name == CalledName && m.IsStatic && m.Parameters.Count == 2);
+                var number = type.Fields.FirstOrDefault(f => f.Name == call.Constant);
+                string differs = null;
+                if (!type.Methods.Any(m => m.Name == call.Method && m.IsStatic && m.Parameters.Count == call.Values)) differs = $"the compiled class has no static `{call.Method}` taking {Count(call.Values, "value")}";
+                else if (plays == null) differs = $"the compiled class has no `{CalledName}` to play it";
+                else if (number == null || !number.HasConstant || !(number.Constant is int)) differs = $"the compiled class has no number `{call.Constant}`";
+                else if ((int)number.Constant != call.Id) differs = $"the game sends {call.Id} for it, but the compiled class plays {(int)number.Constant}";
+                if (differs != null)
+                {
+                    Disagree(type, call, differs);
+                    continue;
+                }
+                viewCallsPlayed.Add(new ViewCallPlayed { Class = type, Plays = plays, Id = call.Id });
+            }
+            // ...and by the classes: a number the file hasn't
+            foreach (var type in module.Types.SelectMany(Nested))
+            {
+                foreach (var field in type.Fields)
+                {
+                    if (!field.Name.StartsWith(CallLinePrefix, StringComparison.Ordinal) || said.Contains(type.FullName + "::" + field.Name)) continue;
+                    Say(Codes.Mismatched, true, null, null, $"{type.Name}'s [ViewCall]s don't match Library/Purr/csharp/{name}.identities.json: the compiled class has `{field.Name}`, which isn't in the file. Reimport a script of {name} to compile it again. If this stays, delete Library/Purr/csharp and Library/Bee, reopen the project and report it");
+                    break;
+                }
+            }
+        }
+
+        static IEnumerable<TypeDefinition> Nested(TypeDefinition type)
+        {
+            yield return type;
+            foreach (var inner in type.NestedTypes)
+                foreach (var found in Nested(inner))
+                    yield return found;
+        }
+
         // The static [View]s' calls, `<Purr>StaticView<n>` in the view's class
         void StaticViews()
         {
@@ -121,7 +191,7 @@ namespace PurrNet.Cheetah.CodeGen
                     : UnlikeStatic(method, view);
                 if (why != null)
                 {
-                    Say(true, method ?? type?.Methods.FirstOrDefault(m => m.Name == view.Method), null,
+                    Say(Codes.Mismatched, true, method ?? type?.Methods.FirstOrDefault(m => m.Name == view.Method), null,
                         $"{(type != null ? type.Name : view.Class)}.{view.Method} doesn't match Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json: {why}. Reimport a script of {module.Assembly.Name.Name} to compile it again");
                     continue;
                 }
@@ -147,7 +217,7 @@ namespace PurrNet.Cheetah.CodeGen
                             ?? (own >= 0 ? Bare(method.Parameters[own].ParameterType) : null);
                     if (over == null)
                     {
-                        Say(true, method, null, $"{type.Name}.{view.Method} runs for each entity but names no component, simulated class or [With]. Reimport a script of {module.Assembly.Name.Name} to compile it again");
+                        Say(Codes.Mismatched, true, method, null, $"{type.Name}.{view.Method} runs for each entity but names no component, simulated class or [With]. Reimport a script of {module.Assembly.Name.Name} to compile it again");
                         continue;
                     }
                     made.Over = module.ImportReference(over);
@@ -183,7 +253,7 @@ namespace PurrNet.Cheetah.CodeGen
         // What makes the compiled static method another than the one the facts say: null where it is the same
         string UnlikeStatic(MethodDefinition method, IdentityFacts.StaticView view)
         {
-            if (method.ReturnType.MetadataType != MetadataType.Void) return "it returns a value";
+            if (method.ReturnType.MetadataType != MetadataType.Void && !IsPurrTask(method.ReturnType)) return "it returns a value";
             for (var i = 0; i < view.Takes.Count; i++)
             {
                 var takes = view.Takes[i];
@@ -251,6 +321,29 @@ namespace PurrNet.Cheetah.CodeGen
             string What(int i) => Taken(view.Takes[i]).What;
             bool By(int i) => Taken(view.Takes[i]).By != "";
             bool Confirmed(int i) => Taken(view.Takes[i]).Verified;
+            // One that waits isn't run again until it is done: the class keeps its task, or each entity's
+            //   if (IdentityWeave.Waits(<Purr>StaticWaits0)) return; ... <Purr>StaticWaits0 = C.Show(a0);
+            //   IdentityWeave.Waiting(ref <Purr>StaticWaits1); ... if (IdentityWeave.Waits(<Purr>StaticWaits1, entity)) continue;
+            //   ... IdentityWeave.Began(<Purr>StaticWaits1, entity, C.Glow(a0, a1));
+            var done = Instruction.Create(OpCodes.Ret);
+            FieldDefinition waited = null;
+            if (IsPurrTask(method.ReturnType))
+            {
+                waited = new FieldDefinition(StaticWaitsPrefix + n, FieldAttributes.Private | FieldAttributes.Static,
+                    module.ImportReference(view.Each ? (TypeReference)api.GetType(Space + ".IdentityWaits") : method.ReturnType));
+                type.Fields.Add(waited);
+                if (view.Each)
+                {
+                    il.Emit(OpCodes.Ldsflda, waited);
+                    il.Emit(OpCodes.Call, Api("Waiting", 1));
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldsfld, waited);
+                    il.Emit(OpCodes.Call, Api("Waits", 1));
+                    il.Emit(OpCodes.Brtrue, done);
+                }
+            }
             // The singletons, once
             for (var i = 0; i < view.Takes.Count; i++)
             {
@@ -290,6 +383,13 @@ namespace PurrNet.Cheetah.CodeGen
                     il.Emit(OpCodes.Ldloc, entity);
                     il.Emit(OpCodes.Call, Api("Owns", 1));
                     il.Emit(view.Owned == true ? OpCodes.Brfalse : OpCodes.Brtrue, loop);
+                }
+                if (waited != null)
+                {
+                    il.Emit(OpCodes.Ldsfld, waited);
+                    il.Emit(OpCodes.Ldloc, entity);
+                    il.Emit(OpCodes.Call, Api("Waits", 2, Space + ".Entity"));
+                    il.Emit(OpCodes.Brtrue, loop);
                 }
                 for (var i = 0; i < view.Takes.Count; i++)
                 {
@@ -334,12 +434,19 @@ namespace PurrNet.Cheetah.CodeGen
             // The call, each argument as it is taken; in a loop, what it throws is said and the next entity goes on
             var first = Instruction.Create(OpCodes.Nop);
             il.Append(first);
+            if (waited != null && view.Each)
+            {
+                il.Emit(OpCodes.Ldsfld, waited);
+                il.Emit(OpCodes.Ldloc, entity);
+            }
             for (var i = 0; i < view.Takes.Count; i++)
             {
                 if (What(i) == "entity") il.Emit(By(i) ? OpCodes.Ldloca : OpCodes.Ldloc, entity);
                 else il.Emit(By(i) ? OpCodes.Ldloca : OpCodes.Ldloc, handed[i]);
             }
             il.Emit(OpCodes.Call, method);
+            if (waited != null && view.Each) il.Emit(OpCodes.Call, Api("Began", 3));
+            else if (waited != null) il.Emit(OpCodes.Stsfld, waited);
             if (view.Each)
             {
                 il.Emit(OpCodes.Leave, loop);
@@ -360,7 +467,7 @@ namespace PurrNet.Cheetah.CodeGen
                 il.Emit(OpCodes.Ldloc, handed[i]);
                 il.Emit(OpCodes.Call, Generic("SetSingle", 1, handed[i].VariableType));
             }
-            il.Emit(OpCodes.Ret);
+            il.Append(done);
             type.Methods.Add(call);
             return call;
         }
@@ -378,6 +485,7 @@ namespace PurrNet.Cheetah.CodeGen
         void Views()
         {
             StaticViews();
+            ViewCalls();
             foreach (var identity in ordered)
             {
                 if (identity.Facts == null || identity.Facts.Views.Count == 0) continue;
@@ -388,14 +496,14 @@ namespace PurrNet.Cheetah.CodeGen
                     var why = method == null ? $"the compiled class has no `{view.Method}` taking {Count(view.Takes.Count, "parameter")}" : Unlike(method, view);
                     if (why != null)
                     {
-                        Say(true, method ?? identity.Type.Methods.FirstOrDefault(m => m.Name == view.Method), null,
+                        Say(Codes.Mismatched, true, method ?? identity.Type.Methods.FirstOrDefault(m => m.Name == view.Method), null,
                             $"{identity.Type.Name}.{view.Method} doesn't match Library/Purr/csharp/{module.Assembly.Name.Name}.identities.json: {why}. Reimport a script of {module.Assembly.Name.Name} to compile it again");
                         continue;
                     }
                     var heardEvent = view.Heard ? HeardEventType(method) : null;
                     if (view.Heard && heardEvent == null)
                     {
-                        Say(true, method, null, $"{identity.Type.Name}.{view.Method} has no `[On<T>]` event type");
+                        Say(Codes.Mismatched, true, method, null, $"{identity.Type.Name}.{view.Method} has no `[On<T>]` event type");
                         continue;
                     }
                     var made = new ViewCall { Class = identity.Type, Said = view, Method = method, Event = heardEvent != null ? module.ImportReference(heardEvent) : null };
@@ -418,10 +526,13 @@ namespace PurrNet.Cheetah.CodeGen
         static bool TakesEventParam(IdentityFacts.View view) =>
             view.Heard && view.Takes.Count > 0 && (view.Takes[0] == "event" || view.Takes[0] == "in event");
 
+        // What a method that waits returns: `async PurrTask Show()`
+        static bool IsPurrTask(TypeReference type) => type.Namespace == Space && type.Name == "PurrTask" && !(type is GenericInstanceType);
+
         // What makes the compiled method another than the one the facts say: null where it is the same
         string Unlike(MethodDefinition method, IdentityFacts.View view)
         {
-            if (method.ReturnType.MetadataType != MetadataType.Void) return "it returns a value";
+            if (method.ReturnType.MetadataType != MetadataType.Void && !IsPurrTask(method.ReturnType)) return "it returns a value";
             if (view.Heard)
             {
                 var attrEvent = HeardEventType(method);
@@ -500,6 +611,22 @@ namespace PurrNet.Cheetah.CodeGen
             var entity = module.ImportReference(api.GetType(Base).Properties.First(p => p.Name == "entity").GetMethod);
             var handed = new List<VariableDefinition>();
             var takesEvent = TakesEventParam(view.Said);
+            // A [View] that waits isn't run again until it is done: the object keeps its task, for the entity it shows.
+            // An [On<T>, Local] that waits is run for each event it hears, and its task is nobody's.
+            var waits = IsPurrTask(view.Method.ReturnType);
+            FieldDefinition waited = null;
+            if (waits && !view.Said.Heard && !view.Said.Changed)
+            {
+                waited = new FieldDefinition(WaitsPrefix + n, FieldAttributes.Private | FieldAttributes.NotSerialized, module.ImportReference(view.Method.ReturnType));
+                type.Fields.Add(waited);
+                // if (IdentityWeave.Waits(((C)one).<Purr>Waits0, one)) return;
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Castclass, type);
+                il.Emit(OpCodes.Ldfld, waited);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, Api("Waits", 2, Base));
+                il.Emit(OpCodes.Brtrue, end);
+            }
             for (var i = takesEvent ? 1 : 0; i < view.Said.Takes.Count; i++)
             {
                 var (_, verified, what) = Taken(view.Said.Takes[i]);
@@ -549,6 +676,11 @@ namespace PurrNet.Cheetah.CodeGen
                     break;
                 }
             }
+            if (waited != null)
+            {
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Castclass, type);
+            }
             il.Emit(OpCodes.Ldarg_0);
             il.Emit(OpCodes.Castclass, type);
             var next = 0;
@@ -563,6 +695,14 @@ namespace PurrNet.Cheetah.CodeGen
                 else il.Emit(by ? OpCodes.Ldloca : OpCodes.Ldloc, handed[next++]);
             }
             il.Emit(OpCodes.Callvirt, view.Method);
+            if (waited != null)
+            {
+                // ((C)one).<Purr>Waits0 = IdentityWeave.Began(one.Show(...), one);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, Api("Began", 2));
+                il.Emit(OpCodes.Stfld, waited);
+            }
+            else if (waits) il.Emit(OpCodes.Pop);
             il.Append(end);
             type.Methods.Add(call);
             return call;
@@ -740,6 +880,24 @@ namespace PurrNet.Cheetah.CodeGen
                     il.Emit(OpCodes.Newobj, view.Said.Each ? each : once);
                     il.Emit(OpCodes.Call, view.Said.Each ? Generic(view.OverClass ? "StaticViewOn" : view.OverVerified ? "StaticViewOverVerified" : "StaticViewOver", 3, view.Over) : Api("StaticView", 3));
                     SayOrder(il, typeOf, view.Class, view.Said.Method, view.Said.Pass, view.Said.After);
+                }
+            }
+            if (viewCallsPlayed.Count > 0)
+            {
+                // IdentityWeave.ViewCall(typeof(Banner), 554991816, Banner.Purr__Called): a static [ViewCall]'s number
+                // and what plays it
+                var plays = new MethodReference(".ctor", module.TypeSystem.Void, module.ImportReference(api.GetType(Space + ".IdentityViewCalls"))) { HasThis = true };
+                plays.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
+                plays.Parameters.Add(new ParameterDefinition(module.TypeSystem.IntPtr));
+                foreach (var call in viewCallsPlayed)
+                {
+                    il.Emit(OpCodes.Ldtoken, call.Class);
+                    il.Emit(OpCodes.Call, typeOf);
+                    il.Emit(OpCodes.Ldc_I4, call.Id);
+                    il.Emit(OpCodes.Ldnull);
+                    il.Emit(OpCodes.Ldftn, call.Plays);
+                    il.Emit(OpCodes.Newobj, plays);
+                    il.Emit(OpCodes.Call, Api("ViewCall", 3));
                 }
             }
             // IdentityWeave.Passes(2): the native passes past the frame's own, which the runtime asks for between plain ones

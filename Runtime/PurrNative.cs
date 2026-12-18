@@ -254,5 +254,6 @@ namespace PurrNet.Cheetah.Unity
         public IntPtr libraryDir;  // const char *: the folder purr writes game-<n> libraries to
         public IntPtr projectKey;  // const char *: PurrLay's project key when standalone PurrRunner opens rooms (NULL for $PURR_PROJECT_KEY or shared test relay)
         public byte startHeld;     // bool: Main's match waits for the first frame, for its opening (purr_embed_opening)
+        public IntPtr buildHint;   // const char *: what makes a build where libraryDir has none, in this editor's words
     }
 }

@@ -1,41 +1,48 @@
-# Deterministic random numbers
+<!-- Written by the framework's docs tool from its shared page random.md: edit that page and write it again, not this file. -->
 
-Standard `UnityEngine.Random` calls inside `[Simulate]`, `[On<T>]`, and `[Command]` methods are lowered automatically to the match's deterministic PRNG: every machine rolls the exact same sequence, and rollback replays the exact same values.
+# Random numbers
+
+In simulated code, the engine's own random calls give the match's numbers: every machine rolls the same ones, and a
+rollback replays the same values. Write them as you always do. The server seeds each match as it starts, so two
+matches roll differently.
 
 ```csharp
-using PurrNet.Cheetah;
-using UnityEngine;
-
-public class CoinSpawner : SimulatedIdentity
+public class Wanderer : SimulatedIdentity
 {
-    public GameObject coinPrefab;
     public float arenaHalfSize = 8f;
+    public Vector3 target;
+    public int kind;
+    public bool bonus;
 
     [Simulate]
-    void SpawnCheck()
+    void Pick()
     {
-        float x = Random.Range(-arenaHalfSize, arenaHalfSize);
-        float z = Random.Range(-arenaHalfSize, arenaHalfSize);
-        int kind = Random.Range(0, 3); // int overload is [min, max), same as Unity
-        if (Random.value < 0.05f)
-            Instantiate(coinPrefab, new Vector3(x, 0.5f, z), Quaternion.identity);
+        target = new Vector3(Random.Range(-arenaHalfSize, arenaHalfSize), 0, Random.Range(-arenaHalfSize, arenaHalfSize));
+        kind = Random.Range(0, 3);        // 0, 1 or 2: the int form leaves out its max, as Unity's does
+        bonus = Random.value < 0.05f;
     }
 }
 ```
 
-## What lowers from `UnityEngine.Random`
+These `UnityEngine.Random` members roll the match's numbers: `Random.Range(float min, float max)`,
+`Random.Range(int min, int max)`, `Random.value` (from 0 to 1), `Random.insideUnitCircle`, `Random.insideUnitSphere`,
+`Random.onUnitSphere`, `Random.rotation` and `Random.rotationUniform`. Nothing of `PurrNet.Cheetah` is named
+`Random`, so write `Random` as in any Unity script.
 
-- `Random.Range(float min, float max)` and `Random.Range(int min, int max)`
-- `Random.value` (`[0, 1]`), `Random.insideUnitCircle`, `Random.insideUnitSphere`, `Random.onUnitSphere`, `Random.rotation`, `Random.rotationUniform`
-- There is no name collision with `PurrNet.Cheetah`. Use `UnityEngine.Random` directly.
+## What only this machine shows
 
-## Independent per-entity stream (`PurrNet.Cheetah.Builtins.Random`)
+In this machine's code, a `[View]` method, a method marked `[On<T>, Local]` or a View, the same calls are the engine's own: each
+machine rolls its own numbers. Use them for what only shows, such as a particle's jitter or which of three hit
+sounds plays.
 
-When you want an independent deterministic generator stored as a field (for example, procedural loot or AI that shouldn't shift when other entities roll), use `PurrNet.Cheetah.Builtins.Random`:
+Never call `System.Random` in simulated code: its seed and its state are outside the match.
+
+## A generator of an object's own
+
+Where an object should roll a sequence of its own, kept in a field (loot, or an AI whose rolls shouldn't change when
+other code rolls), use `PurrNet.Cheetah.Builtins.Random`:
 
 ```csharp
-using PurrNet.Cheetah;
-using UnityEngine;
 using SimRandom = PurrNet.Cheetah.Builtins.Random;
 
 public class LootChest : SimulatedIdentity
@@ -59,9 +66,11 @@ public class LootChest : SimulatedIdentity
 }
 ```
 
-**Seed it in `[On<Events.EarlySpawned>]`, never in the field's initializer.** Unity runs a field's initializer as plain C# while it makes the component, outside the match, where a generator can't be made: `public SimRandom rng = new SimRandom(1);` throws an `InvalidOperationException`. `[On<Events.EarlySpawned>]` runs in the match, once, before the object's first tick. Generators with the same seed roll the same numbers: seed each from the match's own `Random.Range`, as above, or with a number you chose where the rolls should be the same every match.
-
-What it rolls:
+**Seed it in `[On<Events.EarlySpawned>]`, never in the field's initializer.** Unity runs a field's initializer as
+plain C# while it makes the component, outside the match, where a generator can't be made:
+`public SimRandom rng = new SimRandom(1);` throws an `InvalidOperationException`. `[On<Events.EarlySpawned>]` runs in
+the match, once, before the object's first tick. Generators with the same seed roll the same numbers: seed each from
+the match's own `Random.Range`, as above, or with a number you chose where the rolls should be the same every match.
 
 | Call | Gives |
 |---|---|
@@ -74,7 +83,5 @@ What it rolls:
 | `rng.NextFloat2Direction()`, `rng.NextFloat3Direction()` | a direction, of length 1 |
 | `rng.NextQuaternionRotation()` | a rotation |
 
-Each call moves the generator on, so call it on the field (`rng.NextInt(6)`). A copy (`var r = rng;`) rolls the same numbers again, and the field stays where it was.
-
-- Never call `System.Random` in simulated code (its seed and state are outside the match).
-- Calls to `UnityEngine.Random` inside `[View]`, `[On<T>, Local]`, or `View(() => ...)` stay on this machine only (visual randomness such as particle jitter).
+Each call moves the generator on, so call it on the field (`rng.NextInt(6)`). A copy (`var r = rng;`) rolls the same
+numbers again, and the field stays where it was.

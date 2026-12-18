@@ -1,22 +1,168 @@
-# C# events between simulated scripts
+<!-- Written by the framework's docs tool from its shared page events.md: edit that page and write it again, not this file. -->
+
+# Events
+
+An event is something that happens in the match: a hit, a round that ends. Simulated code sends it, to one entity or
+to the whole match, with the values it carries. Its handlers hear it in the match, on every machine, at the end of the
+tick it was sent in.
+
+```csharp
+public struct Hit : IEvent
+{
+    public int damage;
+    public Vector3 from;
+}
+
+public class Player : SimulatedIdentity
+{
+    public int hp = 3;
+    public Vector3 home;
+
+    [On<Events.Spawned>]
+    void Placed() => home = transform.position;
+
+    [On<Hit>]                                        // in the match: every machine agrees on the health
+    void Hurt(Hit hit)
+    {
+        hp -= hit.damage;
+        if (hp > 0) return;
+        hp = 3;
+        transform.position = home;
+    }
+}
+```
+
+Something sends it to the entity it happens to:
+
+```csharp
+public class Spikes : SimulatedIdentity
+{
+    public float reach = 1;
+
+    [Simulate]
+    void Prick()
+    {
+        foreach (var player in FindAll<Player>())
+            if (Vector3.Distance(player.transform.position, transform.position) < reach)
+                player.Send(new Hit { damage = 1, from = transform.position });     // to that player
+    }
+}
+```
+
+- **An event** carries what a field holds: numbers, bools, enums, vectors, text, a reference to an entity.
+- **Sent to an entity**, it is heard by the handlers of that entity's scripts.
+- **Heard at the end of the tick**, after every per-tick method ran, on every machine alike. What a handler changes is
+  the match's, rolled back and checked as any field.
+
+A handler takes the event, or nothing where it reads none of it (`[On<Events.Spawned>] void Placed()`).
+
+## To the whole match
+
+An event sent to the whole match reaches every script that has a handler for it.
+
+```csharp
+public struct RoundOver : IEvent
+{
+    public int number;
+}
+
+public class Arena : SimulatedIdentity
+{
+    public int rounds;
+    public float timeLeft = 60;
+
+    [Simulate]
+    void Count()
+    {
+        timeLeft -= Match.deltaTime;
+        if (timeLeft > 0) return;
+        timeLeft = 60;
+        Match.Send(new RoundOver { number = rounds + 1 });                  // to the whole match
+    }
+
+    [On<RoundOver>]
+    void Begin(RoundOver round) => rounds = round.number;
+}
+```
+
+A handler of an event sent to the whole match runs for each entity of its class; a `static` one runs once.
+
+## Built-in events
+
+The match sends its own events: an entity made and destroyed, shown and hidden on this machine, a player joining and
+leaving, bodies touching.
+
+| Event | When |
+|---|---|
+| `Events.EarlySpawned` | The entity is made, before its first tick |
+| `Events.Spawned` | Then, once every `EarlySpawned` of what was made with it has run |
+| `Events.Destroyed` | The entity is destroyed |
+| `Events.Shown`, `Events.Hidden` | This machine starts showing it (made, or there as it joined) / stops without its destruction (a rollback took it back). `[On<T>, Local]` only |
+| `Events.PlayerJoined`, `Events.PlayerLeft` | A player (`e.player`) joined or left |
+| `Events.Enabled`, `Events.Disabled` | The object is turned on or off (see [Turning objects off](active.md)) |
+| `Events.Touched`, `Events.Parted`, `Events.Hit`; `Events.Touched2D`, `Events.Parted2D`, `Events.Hit2D` | Bodies start touching, stop, meet fast (see [Physics](physics.md), [2D physics](physics2d.md)) |
+| `Events.JointBroke` | A joint broke |
+| `Events.Disconnected` | This machine left a match or couldn't join it. `[On<T>, Local]` only (see [When a join is refused](refused-join.md)) |
+
+Unity's own `Awake`, `Start`, `OnEnable`, `OnDisable` and `OnDestroy` stay Unity's, on this machine: the match's are
+`[On<Events.EarlySpawned>]`, `Spawned`, `Enabled`, `Disabled` and `Destroyed`, on a method of your own name
+(`PCS0584` says so, with a quick fix).
+
+## On this machine
+
+The same event can start an effect on this machine: a method marked `[On<T>, Local]` hears it as this machine predicted the tick,
+and a method marked `[On<T>, Local, Verified]` once the server confirmed it. A field that changes has handlers of its own. Both are in
+[What only this machine shows](views.md), with its "Reacting when a field changes".
+
+| Handler | Runs | For |
+|---|---|---|
+| In the match | On every machine, in the match | Rules: health, score, spawning |
+| method marked `[On<T>, Local]` | On this machine, at once | Effects that should feel instant |
+| method marked `[On<T>, Local, Verified]` | On this machine, once the server confirmed it | What must never be wrong: a "you won" screen, an achievement |
+
+Plain code, a HUD or a sound player, hears the match's events too, as predicted or once confirmed:
+
+```csharp
+public class Hud : MonoBehaviour
+{
+    public Player target;
+
+    void OnEnable()
+    {
+        PurrEvents.Subscribe<RoundOver>(ShowBanner, verified: true);         // the whole match's
+        target.Subscribe<Hit>(Flash);                                        // what is sent to target
+    }
+
+    void OnDisable()
+    {
+        PurrEvents.Unsubscribe<RoundOver>(ShowBanner, verified: true);
+        target.Unsubscribe<Hit>(Flash);
+    }
+
+    void ShowBanner(RoundOver round) { }
+    void Flash(Hit hit) { }
+}
+```
+
+## C# events between simulated scripts
 
 A C# event or a `UnityEvent` that one simulated script raises and another subscribes to works as you write it in
 Unity: subscribe a method or a lambda with `+=` or `AddListener`, take it off with `-=` or `RemoveListener`, raise the
-event with `?.Invoke(...)`. When your simulated code subscribes, the
-subscription is part of the match: it is the same on every machine, rolled back and replayed with the match, kept in a
-snapshot and checked every tick, like any field. A raise calls the methods subscribed right there, inside the match, in
-the order they were subscribed. A tick is one step of the match (`tickRate` in your game's settings).
+event with `?.Invoke(...)`. When your simulated code subscribes, the subscription is part of the match: it is the same
+on every machine, rolled back and replayed with the match, kept in a snapshot and checked every tick, like any field. A
+raise calls the methods subscribed right there, inside the match, in the order they were subscribed. A tick is one step
+of the match (`tickRate` in your game's settings).
 
 Plain C# scripts (a HUD, a sound player) can subscribe to the same event, and they hear each raise as before, on each
 machine once the tick has run there, as a View runs (see [What only this machine shows](views.md)).
 
-This page says what runs in the match and what is shown, what is refused and what to write instead, and where it
-differs from C# and Unity. Listeners you set in the Inspector are called in the match too (see "Listeners set in
-the Inspector").
+Listeners you set in the Inspector are called in the match too (see "Listeners set in the Inspector").
 
-## Subscribing and raising
+### Subscribing and raising
 
 ```csharp
+using System;
+
 public partial class Enemy : SimulatedIdentity
 {
     public int hp = 10;
@@ -28,7 +174,11 @@ public partial class Enemy : SimulatedIdentity
         if (hp <= 0) Died?.Invoke(this);   // calls Tally, then the Spawner's Respawn, inside the match
     }
 }
+```
 
+A manager subscribes to it:
+
+```csharp
 public class TurnManager : SimulatedIdentity
 {
     public Enemy enemy;
@@ -38,11 +188,29 @@ public class TurnManager : SimulatedIdentity
     [On<Events.Spawned>]
     void OnSpawned()
     {
+        if (enemy == null) return;
         enemy.Died += Tally;               // this object's method
         enemy.Died += spawner.Respawn;     // another simulated object's method
     }
 
+    [Simulate]
+    void Strike()
+    {
+        if (enemy != null) enemy.TakeDamage(1);   // a hit a tick, as a sword would
+    }
+
     void Tally(Enemy dead) => kills++;
+}
+```
+
+And the spawner whose method it subscribes:
+
+```csharp
+public class Spawner : SimulatedIdentity
+{
+    public int respawns;
+
+    public void Respawn(Enemy dead) => respawns++;
 }
 ```
 
@@ -52,18 +220,20 @@ What you can subscribe:
 - a static method of a simulated script (`Enemy.AnyDied += Record;`);
 - a lambda written there (`enemy.Died += e => kills++;`), see "Lambdas" below.
 
-Where you can subscribe: in a `[Simulate]` method, an `[On<T>]` method (`OnSpawned`, ...) or a
-`[Command]`, and in what they call. You can subscribe to the script's own event (`Died += OnDied;`), to another
-object's through a field that references it (`enemy.Died += Tally;`), and to a `static event`.
+Where you can subscribe: in a `[Simulate]` method, an `[On<T>]` method (`OnSpawned`, ...) or a `[Command]`, and in
+what they call. You can subscribe to the script's own event (`Died += OnDied;`), to another object's through a field
+that references it (`enemy.Died += Tally;`), and to a `static event`.
 
 A raise is `Died?.Invoke(x)`, `Died.Invoke(x)` or `Died(x)`. `Died != null` and `Died == null` ask whether anything
 is subscribed, and `Died = null;` (in the event's own script) takes every subscription off.
 
-## UnityEvents
+### UnityEvents
 
 A `UnityEvent` or `UnityEvent<T>` field of a simulated script works the same way, with Unity's names:
 
 ```csharp
+using UnityEngine.Events;
+
 public partial class Health : SimulatedIdentity
 {
     public int hp = 3;
@@ -78,26 +248,45 @@ public partial class Health : SimulatedIdentity
         if (hp == 0) onDeath.Invoke();      // calls OnDied and GameOver, inside the match
     }
 }
+```
 
+An enemy adds a listener to its own `Health`:
+
+```csharp
 public class EnemyChaser : SimulatedIdentity
 {
     [On<Events.Spawned>] void OnSpawned() { GetComponent<Health>().onDeath.AddListener(OnDied); }
-    void OnDied() { transform.position += Vector3.up; }
+    void OnDied() { transform.localPosition += Vector3.up; }
 }
+```
 
+And a manager to the player's, which takes `onDeath`'s listeners off when the game is over:
+
+```csharp
 public class GameManager : SimulatedIdentity
 {
     public Health playerHealth;
-    [On<Events.Spawned>] void OnSpawned() { playerHealth.onDeath.AddListener(GameOver); }
-    void GameOver() { playerHealth.onHit.RemoveAllListeners(); }
+
+    [On<Events.Spawned>]
+    void OnSpawned()
+    {
+        if (playerHealth == null) return;
+        playerHealth.onDeath.AddListener(GameOver);
+    }
+
+    void GameOver() { playerHealth.onDeath.RemoveAllListeners(); }
 }
 ```
 
 - `AddListener` is `+=`: at the end, and twice is twice.
 - `RemoveListener` takes off **every** place the method has for that object, as Unity's does (C#'s `-=` takes off the
   last one).
-- `RemoveAllListeners()` takes off what your code added and leaves the listeners set in the Inspector, as Unity's does;
-  `onDeath = new UnityEvent();` drops those too.
+- `RemoveAllListeners()` takes off what your simulated code added and leaves the listeners set in the Inspector, as
+  Unity's does, and those plain scripts added. `onDeath = new UnityEvent();` drops the Inspector's too.
+- A line that would take nothing off is an error that says where to take listeners off instead: `RemoveAllListeners()`
+  or `RemoveListener(M)` of an event your simulated code adds no listener to (or never adds `M` to), and `-=` or
+  `RemoveListener` of a lambda (a lambda is a delegate of its own, so in C# too it takes nothing off). Take plain
+  scripts' listeners off where they were added, such as an unmarked `void OnDisable()`.
 - `onDeath != null` is always true: Unity makes a `UnityEvent` for each field it saves.
 - Plain scripts that add listeners (a health bar) hear each `Invoke` as before, once the tick has run, as a View runs.
 
@@ -105,7 +294,7 @@ A `UnityEvent` of one of Unity's own objects, such as a Button's `onClick`, is U
 Add its listeners in plain C# (a message with no `[On<T>]`, such as `void OnEnable()`, or a script that isn't simulated);
 a `[Command]` the listener calls is sent to the match from there (PCS0108).
 
-## Listeners set in the Inspector
+### Listeners set in the Inspector
 
 Wire `Health.onDeath` to `GameManager.GameOver` in the Inspector, as you would in any Unity project, and save the scene
 or the prefab. That's all: the match calls `GameOver` when the simulation raises `onDeath`, once, on every machine
@@ -135,8 +324,8 @@ OnClick or from plain C#, it would be plain C#, whose changes are that machine's
 `[Command]` instead.
 
 **What stays Unity's**: a listener on one of Unity's own objects (a GameObject's `SetActive`, an AudioSource's `Play`),
-or on a plain script's method, is called by Unity on each machine once the tick has run, as before. The
-runner switches Unity's own call of a listener the match calls off, so it never runs twice.
+or on a plain script's method, is called by Unity on each machine once the tick has run, as before. The runner
+switches Unity's own call of a listener the match calls off, so it never runs twice.
 
 **What the build says and doesn't compile** (a warning at the object, and the game still builds):
 
@@ -150,10 +339,13 @@ runner switches Unity's own call of a listener the match calls off, so it never 
   Move the script into the publisher's assembly, or raise an event of the other assembly's own and listen there.
 - **A UnityEvent the simulation never raises** (only plain C# does): its listeners stay Unity's.
 
-The script whose UnityEvent the Inspector wires needs to be `partial` where it has no View of its own (PCS0540):
-the part made for you is what switches Unity's own call off.
+The script whose UnityEvent the Inspector wires needs to be `partial` where it has no View of its own (PCS0540): the
+part made for you is what switches Unity's own call off.
 
-## Lambdas
+Not yet: an Inspector's listener on a method of a base class of the script's, which the Inspector may name by that
+base class; a `static` `UnityEvent` field.
+
+### Lambdas
 
 ```csharp
 [On<Events.Spawned>]
@@ -184,14 +376,17 @@ so a lambda can take it.
 `-=` of a lambda takes nothing off, as in C#: each lambda you write is a delegate of its own. To take one off later,
 subscribe a method instead.
 
-## Code kept in a field: `Action`, `Func`
+### Code kept in a field: `Action`, `Func`
 
 ```csharp
+using System;
+
 public partial class Door : SimulatedIdentity
 {
     public Action onDone;
     public Func<int, int> scale;
     public Func<int> Bonus { get; set; }
+    public int ticks, done;
 
     [On<Events.Spawned>]
     void OnSpawned()
@@ -214,6 +409,8 @@ public partial class Door : SimulatedIdentity
 
     void Later(Action then) { then(); }
     Action Pick() => ticks % 2 == 0 ? (Action)Finish : Count;
+    void Finish() { done += 10; }
+    void Count() { ticks++; }
 }
 ```
 
@@ -244,7 +441,7 @@ of your game. Refused, each with what to write (PCS0583):
 
 Unity doesn't save delegates, so these fields are never set in the Inspector: every object starts with them empty.
 
-## Order, twice, and taking off
+### Order, twice, and taking off
 
 As in C#:
 
@@ -255,7 +452,7 @@ As in C#:
   raise, and one put on is called from the next raise;
 - the lines after the raise see what the methods it called changed.
 
-## Objects that are destroyed, off or disabled
+### Objects that are destroyed, off or disabled
 
 - **A destroyed subscriber is not called, and its subscription goes.** This differs from C#, where a destroyed
   object's method would still be called (Unity's object is gone, the C# object isn't). Its subscription is taken off at
@@ -271,12 +468,12 @@ As in C#:
 [On<Events.Disabled>] void OnDisabled() { bell.Rang -= Count; }
 ```
 
-## What a method subscribed can do
+### What a method subscribed can do
 
 A raise calls the method from the code that raises it, for the object it was subscribed for. It can change its own
 script's fields, move its own `transform`, use its object's other components (`GetComponent<...>()`) and its own
-`PurrRigidbody` or `PurrRigidbody2D`, read what it is handed, use statics, call other methods and raise other events. Refused, each with what to write instead (PCS0581,
-said at the `+=`):
+`PurrRigidbody` or `PurrRigidbody2D`, read what it is handed, use statics, call other methods and raise other events.
+Refused, each with what to write instead (PCS0581, said at the `+=`):
 
 - **A coroutine, or a method that starts one.** Have the method send its object an event
   (`Send(new DiedHeard())`) and start the coroutine in that object's `[On<DiedHeard>]` method for it.
@@ -286,7 +483,7 @@ said at the `+=`):
   (`dead.Hit(...)`), which changes the object itself.
 - **A method with another count of values than the event hands.**
 
-## Raises that can't end
+### Raises that can't end
 
 A method that raises the event it was subscribed to again works as in C#, as long as something ends it (a test, a
 raise of another object's). One that can't end is refused (PCS0582): a method of the publisher's own script that only
@@ -294,7 +491,7 @@ the publisher subscribes, or a method subscribed to a `static event`, that raise
 Raise it again only under a test that ends (`if (chain < 3)`), or send an event that the script's `[On<T>]` method hears
 once the raise is done.
 
-## What it costs
+### What it costs
 
 A raise is a call of each method subscribed, made right there. A method subscribed that changes its object's fields
 changes another object in the middle of the raiser's code, so the method that raises the event runs on one thread: each
@@ -303,7 +500,7 @@ the methods'. That is right where few objects raise it in a tick; where many do,
 object an event and change the fields in that object's `[On<T>]` method, which runs at the end of the tick and keeps the
 threads.
 
-## Also refused
+### Also refused
 
 - **A `+=` that hands no method or lambda** (a local that holds an `Action`): subscribe a method or write the lambda
   there (PCS0580).
@@ -312,8 +509,8 @@ threads.
   (PCS0580).
 - **An event whose methods return a value** (`event Func<int>`): have the methods set what they give where the raiser
   reads it, or make it a method the publisher calls (PCS0581).
-- **A `+=` or a raise in a `[View]` method or an `[On<T>, Local]` handler**: a view shows the match and changes nothing of it. Subscribe and raise in a
-  `[Simulate]` method, an `[On<T>]` method or a `[Command]` (PCS0580, PCS0581).
+- **A `+=` or a raise in a `[View]` method or an `[On<T>, Local]` handler**: a view shows the match and changes nothing
+  of it. Subscribe and raise in a `[Simulate]` method, an `[On<T>]` method or a `[Command]` (PCS0580, PCS0581).
 - **A raise in plain C#** (a method nothing in the match calls, or one of Unity's messages such as `OnMouseDown`): it
   calls plain C#'s listeners alone, on this machine, and none of the methods your simulated code subscribed. Make the
   method that raises it a `[Command]` (your IDE offers it), or call it from a `[Simulate]` or `[On<T>]` method (PCS0506).
@@ -391,9 +588,3 @@ foreach (var health in GetComponentsInParent<Health>()) health.Heal(5);     // S
   going down, what is under it), and as Unity leaves it out. (`SendMessage` to the object alone still reaches it,
   above.)
 - **Refused** as `SendMessage` is, with the loop to write in place of the `TryGetComponent`.
-
-## Not yet
-
-- An Inspector's listener on a method of a base class of the script's, which the Inspector may name by that base class.
-- A `static` `UnityEvent` field.
-

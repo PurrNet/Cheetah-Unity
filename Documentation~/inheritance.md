@@ -1,53 +1,103 @@
-# Simulated class inheritance
+<!-- Written by the framework's docs tool from its shared page inheritance.md: edit that page and write it again, not this file. -->
 
-A simulated class can derive from another simulated class (including `abstract` base classes):
+# Simulated classes under other classes
+
+A class that derives from `SimulatedIdentity` can derive from another simulated class, abstract ones included. Override its methods, call the
+base's body, find every object of the base and test which class one is, as you would anywhere else.
+
+Here the base, `Pickup`, is abstract. It has a method each class under it gives a body, and a tick method a class may
+override. A coin gives its own points; a jump boost gives one point, and overrides the tick: it calls the base's body
+first, then bobs.
 
 ```csharp
-using PurrNet.Cheetah;
-using UnityEngine;
-
-public abstract partial class Pickup : SimulatedIdentity
+public abstract class Pickup : SimulatedIdentity
 {
-    public abstract void ApplyEffect(PlatformPlayer player);
+    public abstract int Points();
 
-    void OnTriggerEnter2D(Collider2D other)
+    [Simulate]
+    protected virtual void Spin()
     {
-        if (other.TryGetComponent(out PlatformPlayer player))
-        {
-            ApplyEffect(player);
-            Destroy(gameObject);
-        }
-    }
-}
-
-public partial class Coin : Pickup
-{
-    public int bonusPoints = 5;
-
-    public override void ApplyEffect(PlatformPlayer player)
-    {
-        player.AddScore(bonusPoints);
-    }
-}
-
-public partial class JumpBoost : Pickup
-{
-    public float duration = 5f;
-
-    public override void ApplyEffect(PlatformPlayer player)
-    {
-        player.ApplyJumpBoost(duration);
+        transform.Rotate(0, 90 * Match.deltaTime, 0);
     }
 }
 ```
 
-## How inheritance works in the match
+The coin, in a file of its own:
 
-- **Components**: Each class in the hierarchy becomes a component holding the fields it declares. An entity of a subclass
-  (`Coin`) holds both `Pickup` and `Coin`.
-- **Queries (`FindAll<Base>()`)**: `Match.FindAll<Pickup>()` (in simulated code and plain C#) finds all active `Coin` and
-  `JumpBoost` entities. You can test subclasses with `if (pickup is Coin coin)`.
-- **Overrides**: `virtual` and `abstract` methods dispatch to the entity's concrete subclass body, both when called on
-  `this` (inside a base class method like `Pickup.OnTriggerEnter2D`) and when called through a base-type reference.
-- **No hiding (`new`)**: Hiding a base member without `override` is refused (`PCS0501`). Mark the base `virtual` and use
-  `override`, or give the member its own name.
+```csharp
+public class Coin : Pickup
+{
+    public int bonusPoints = 5;
+
+    public override int Points() => bonusPoints;
+}
+```
+
+The jump boost, in a file of its own:
+
+```csharp
+public class JumpBoost : Pickup
+{
+    public float duration = 5f;
+
+    public override int Points() => 1;
+
+    [Simulate]
+    protected override void Spin()
+    {
+        base.Spin();                                   // Pickup's turn, then a bob of its own
+        transform.localPosition += Vector3.up * Mathf.Sin(Match.time * 3) * 0.01f;
+    }
+}
+```
+
+A collector finds every pickup near it, whichever class it is:
+
+```csharp
+public class Collector : SimulatedIdentity
+{
+    public int score;
+    public float boosted;
+
+    [Simulate]
+    void Collect()
+    {
+        foreach (var pickup in FindAll<Pickup>())     // every Coin and every JumpBoost
+        {
+            if (Vector3.Distance(pickup.transform.position, transform.position) > 1) continue;
+            score += pickup.Points();                  // the Coin's or the JumpBoost's
+            if (pickup is JumpBoost boost) boosted = boost.duration;
+            Destroy(pickup.gameObject);
+        }
+    }
+}
+```
+
+## How it works in the match
+
+- **Each class holds the fields it declares.** A `Coin` holds its own fields and `Pickup`'s, and is found as both.
+- **Finding the base finds every class under it**: a search for `Pickup`, in simulated code and in this machine's code,
+  gives every `Coin` and every `JumpBoost`. Test which one it is as your language does, and read the class's own
+  fields after the test.
+- **An override runs for the objects of its class**, both where the base's own code calls the method and where it is
+  called through a reference of the base's type. Which body runs is known when the game is built, so a call costs what
+  a plain call does; only a call through a reference tests the object's class.
+- **An override calls the base's body** where it wants it, before its own lines, after them, or not at all.
+- **This machine's code is inherited too**: the base's views and local handlers run for the classes under it, an
+  override in its place.
+
+`Match.FindAll<Pickup>()` in plain C# gives the same objects as `FindAll<Pickup>()` in simulated code. A scene's field
+typed by the base (`public Pickup next;`) takes an object of any class under it.
+
+## Refused
+
+- **Hiding a member of the base** (`new`, or the same name without `override`), and an override marked as another
+  kind (PCS0501): mark the base's `virtual` and write `override`, or give the member its own name.
+- **An abstract method called where no class the code runs for gives it a body** (PCS0501): give it a body under that
+  class, or make it `virtual` with a body in the base.
+- **A `[Command]` overridden, or one that calls what a class under overrides** (PCS0501): a command is one for every
+  class. Send an event in it and hear it in a `virtual` `[On<T>]` method each class overrides.
+- **A generic simulated class** (PCS0500): write a class for each type, with what they share in a base class.
+- **`is` or `as` on the method's own object** (PCS0534): write a virtual method each class overrides.
+
+- **A base class in another assembly** (PCS0501): keep both classes in one assembly.

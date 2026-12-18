@@ -1,14 +1,47 @@
-# .NET's collections in a simulated game
+<!-- Written by the framework's docs tool from its shared page collections.md: edit that page and write it again, not this file. -->
 
-Your simulated code keeps its state in the collections you already use: `List<T>`, `Dictionary<K, V>`, `HashSet<T>`,
-`Queue<T>` and `Stack<T>`, and arrays. They are the match's state like any other field: sent, rolled back, replayed
-and hashed every tick, the same on every machine. You call the methods you know; the few that can't mean the same
-thing in a simulation are refused on the line, with what to write instead.
+# Lists, maps and sets in match state
 
-This page says what is taken, where it behaves differently from .NET, and what is refused. [LINQ](linq.md) has LINQ on
-them, each chain one loop.
+Your simulated code keeps its state in the lists, maps and sets you already use. They are the match's state like any
+other field: sent, rolled back, replayed and checked every tick, the same on every machine. You call the methods you
+know. The few that can't mean the same thing in a match are refused on the line, with what to write instead.
+
+```csharp
+using System.Collections.Generic;
+using PurrNet;
+
+public class Scoreboard : SimulatedIdentity
+{
+    public List<int> recent = new List<int>();
+    public List<string> names = new List<string> { "zeta", "Alpha", "beta" };
+    public Dictionary<PlayerID, int> scores = new Dictionary<PlayerID, int>();
+    public HashSet<int> opened = new HashSet<int>();
+    public int total;
+
+    [Command]
+    public void Score([Sender] PlayerID sender = default)
+    {
+        scores[sender] = scores.GetValueOrDefault(sender) + 1;
+        recent.Add(Match.tick);
+        if (recent.Count > 5) recent.RemoveAt(0);
+        opened.Add(scores[sender]);
+    }
+
+    [Simulate]
+    void Tally()
+    {
+        names.Sort();                             // "Alpha", "beta", "zeta" on every machine
+        total = 0;
+        foreach (var pair in scores) total += pair.Value;   // in the order the keys were added
+        if (opened.Contains(3) && !names.Contains("three")) names.Add("three");
+    }
+}
+```
 
 ## What you can call
+
+`List<T>`, `Dictionary<K, V>`, `HashSet<T>`, `Queue<T>` and `Stack<T>`, and arrays. [LINQ](linq.md) has LINQ on
+them, each chain one loop.
 
 | Collection | What works |
 |---|---|
@@ -44,10 +77,13 @@ It works for a `List`, a `Dictionary` (`IReadOnlyDictionary<K, V>`), a `HashSet`
 that only returns the field. A property whose code does more (`=> full ? slots : spare`) is refused where it's used,
 with that said.
 
-## Where it differs from .NET
+## Where it differs
 
-Nothing a simulated game does can stop a tick with an exception, and nothing touches memory it shouldn't. Where .NET
-throws, the simulation goes on by one rule, and where that can matter the compiler shows a hint on the line:
+Nothing a simulated game does can stop a tick with an exception, and nothing touches memory it shouldn't. Where the
+language would throw or fail, the match goes on by one rule: a read past the end of a list, or of a key that isn't
+there, gives the type's zero, and a write past the end does nothing.
+
+Where that can matter the compiler shows a hint on the line:
 
 | You write | .NET | The simulation |
 |---|---|---|
@@ -61,18 +97,23 @@ throws, the simulation goes on by one rule, and where that can matter the compil
 No hint appears where your code asks first (`Count`, `ContainsKey`, `TryGetValue` on the same collection before the
 line).
 
-**Order.** A `Dictionary` and a `HashSet` go through their keys in the order they were added, always. .NET does the same
-until something is removed, and then promises no order. If your code reads a dictionary's keys in order, sort them:
+**Order.** A map and a set go through their keys in the order they were added, always, on every machine.
+
+.NET does the same until something is removed, and then promises no order. If your code reads a dictionary's keys in
+order, sort them:
 
 ```csharp
 var keys = new List<int>(prices.Keys);
 keys.Sort();
 ```
 
-**Sorting** is stable: equal elements keep their order. .NET's `List.Sort` isn't, so a sort that was right in .NET is
-right here. Text is sorted ordinally, the same on every machine, where .NET's `Sort()` of strings follows the language
-the machine is set to: every capital before every small letter, `"Banana"` before `"apple"` ([LINQ](linq.md),
-Text in order). `BinarySearch` finds the same element .NET's does among equal ones.
+**Sorting** is stable: equal elements keep their order. Text is sorted ordinally, by each character's number in
+Unicode, the same on every machine: every capital comes before every small letter, so `"Banana"` comes before
+`"apple"`.
+
+.NET's `List.Sort` isn't stable, so a sort that was right in .NET is right here. .NET's `Sort()` of strings follows
+the language the machine is set to; the simulation's is ordinal ([LINQ](linq.md), Text in order). `BinarySearch` finds
+the same element .NET's does among equal ones.
 
 ## What is refused, and what to write
 
@@ -91,9 +132,9 @@ Every message names the line and says what to write.
 
 ## Reading collections from plain C# (HUD / views)
 
-Plain C# (`MonoBehaviour` HUDs, `[View]` methods) can read simulated lists of numbers, booleans, enums, vectors, `Entity`,
-simulated class references, `ScriptableObject` assets, and structs of them. `List<string>`, `Dictionary<K, V>`, and
-`HashSet<T>` are kept, rolled back, and hashed deterministically by the simulation, but do not live-sync directly to plain
-C# yet. If a HUD or test needs to display their contents (such as an event log, resource counts, or discovered IDs),
-mirror them into a synced `List<int>` or `public string` field (for example building the string with a `StringBuilder` loop) whenever the
-simulation updates them.
+Plain C# (`MonoBehaviour` HUDs, `[View]` methods) can read simulated lists of numbers, booleans, enums, vectors,
+`Entity`, simulated class references, `ScriptableObject` assets, and structs of them. `List<string>`,
+`Dictionary<K, V>`, and `HashSet<T>` are kept, rolled back, and hashed deterministically by the simulation, but do
+not live-sync directly to plain C# yet. If a HUD or test needs to display their contents (such as an event log,
+resource counts, or discovered IDs), mirror them into a synced `List<int>` or `public string` field (for example
+building the string with a `StringBuilder` loop) whenever the simulation updates them.

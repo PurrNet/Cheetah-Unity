@@ -1,7 +1,11 @@
+<!-- Written by the framework's docs tool from its shared page scenes.md: edit that page and write it again, not this file. -->
+
 # Which scenes a match plays
 
-A scene with simulated objects in it is one of the match's scenes: every machine has the same ones loaded, and
-their objects are the match's. Which those are:
+A scene with simulated objects in it is one of the match's scenes: every machine has the same ones loaded, and their
+simulated objects are the match's, placed as the scene places them, with the values you gave them in the Inspector.
+
+Which those are:
 
 - **A built player** starts the match in the first enabled scene of the build's list (File > Build Profiles).
 - **Play in the editor** plays the scenes you have open that hold simulated objects, so you can press Play in any
@@ -20,20 +24,74 @@ their objects are the match's. Which those are:
 - **A machine that joins** gets the match's scenes: the scene its own match had goes, and the host's are loaded.
   The objects of a scene that goes are destroyed and those of the new one made, plain scripts in it too: a menu
   script there starts again, and what it read from the command line (or a field) it reads again.
+- **A scene simulated code loads** (`SceneManager.LoadScene`, `LoadSceneAsync`, `UnloadSceneAsync`) is the match's:
+  loaded on every machine at one tick ([Restarting, the next level, and scenes beside each other](scene-loads.md)).
 - **A scene you load yourself** (`SceneManager.LoadScene` from plain C#, a menu's scene) is this machine's alone:
-  the match doesn't have it and doesn't load it on other machines. In simulated code `SceneManager` is refused.
+  the match doesn't have it and doesn't load it on other machines. Where it is one of the match's scenes, the Console
+  says once that this copy is this machine's and shows nothing of the match.
 - **Every scene the match loads** is in the build's list, or a player can't load it.
+
+## A menu over the match
+
+A menu only this machine sees is a scene of its own, loaded by plain C# over the match's scene; going from one level
+to the next for everyone is a load in simulated code ([scene-loads.md](scene-loads.md)). The menu:
+
+- **The match's scene comes first** in File > Build Profiles > Scene List (`Race`), so a player build starts its
+  match there, a match of this machine's own until it hosts or joins.
+- **The menu is a scene with no simulated objects** (`Lobby`: a password, Host, a code, Join), after it in the list.
+  A plain script loads it over the match's scene with `LoadSceneMode.Additive`, and unloads it when this machine
+  hosts or joins. It is this machine's alone, and the match's scene stays under it.
+- **A machine that joins gets the host's match scene**, as above.
+- **The waiting room is in the match**: players who joined wait on the grid, and a round starts with a load of the
+  race's scene from a `[Command]`, or in place with an event every object hears ([Starting over](#starting-over)).
+
+```csharp
+using UnityEngine.SceneManagement;
+
+public class Lobby : MonoBehaviour
+{
+    const string Menu = "Lobby";
+
+    // After the match's scene has loaded, on every start of the game
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Show()
+    {
+        if (!SceneManager.GetSceneByName(Menu).isLoaded) SceneManager.LoadScene(Menu, LoadSceneMode.Additive);
+    }
+
+    public void Host()
+    {
+        Session.Open();
+        Hide();
+    }
+
+    public void Join(string code)
+    {
+        Session.Join(code);
+        Hide();
+    }
+
+    static void Hide() => SceneManager.UnloadSceneAsync(Menu);
+}
+```
 
 ## A player's setup and the scene it is in
 
-`Events.PlayerJoined` is heard by the objects in the match as someone joins, once. An object made later (a new
-scene's spawner) doesn't hear it for those already there. Keep what spawns and tracks players in a scene the match
-keeps, and find players with `FindAll<Player>()` rather than a list filled only as they joined.
+`Events.PlayerJoined` is heard by the objects in the match as someone joins. A scene simulated code loads alone hears
+it again for every player in the match, so its spawner gives each a body (see [scene-loads.md](scene-loads.md)). A
+scene loaded beside the others doesn't: its objects find the players already there with `FindAll<Player>()`.
 
 ## Starting over
 
-A round or a restart puts objects back rather than loading the scene again: an event every object hears, and each
-one puts itself back.
+A restart loads the level again, as the engine does: every object of the scene is made again where the scene has it,
+what was spawned in it goes, and each player joins the new scene, whose spawner gives them a body. The whole of it,
+and the next level: [Restarting, the next level, and scenes beside each other](scene-loads.md).
+
+`SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex)` in a `[Command]` or any simulated method. An
+object kept with `DontDestroyOnLoad` stays.
+
+A round that puts only some objects back can still do it in place: an event every object hears, and each one puts
+itself back.
 
 ```csharp
 public struct Restarted : IEvent { }
@@ -50,12 +108,16 @@ public class Crate : SimulatedIdentity
         entity.Snap(); // shown there at once
     }
 }
+```
 
-// Whoever ends the round:
+Whoever ends the round sends it to each one:
+
+```csharp
 foreach (var crate in FindAll<Crate>()) crate.entity.Send(new Restarted());
 ```
 
-For an object with a dynamic `PurrRigidbody`, clear its velocities and move `rb.position` before calling `entity.Snap()`:
+For an object with a dynamic `PurrRigidbody`, clear its velocities and move `rb.position` before calling
+`entity.Snap()`:
 
 ```csharp
 [On<Restarted>] void Respawn()
@@ -73,9 +135,9 @@ physics next steps, so an object moved without a `Snap` glides there.
 
 ## Putting an object under another
 
-`transform.SetParent` works in simulated code as it does in Unity, for an object of the scene, a part of a prefab or
-one the match spawned. Unity's hierarchy follows: the GameObject is under the new parent's on every machine, moves
-with it, and is off while it is off.
+Changing an object's parent works in simulated code as it does in the engine, for an object of the scene, a part of
+one, or one the match spawned. The engine's hierarchy follows on every machine: the object is under its new parent,
+moves with it, and is off while it is off.
 
 ```csharp
 public class Hand : SimulatedIdentity
@@ -103,10 +165,13 @@ public class Hand : SimulatedIdentity
 
 - **`SetParent(parent)` keeps the object's place in the world**, and **`SetParent(parent, false)` keeps its local
   place**, as in Unity. `transform.parent = parent` is the first.
+
 - **The parent changes as the tick ends.** Code later in the same tick still finds the object under its old parent.
-- **To set a local place with the parent, write `SetParent(parent, false)` first.** After `SetParent(parent)` the
-  local place is worked out from the world's as the tick ends, which would undo a `localPosition` or `localRotation`
-  written after it, so that is an error (PCS0589) at the `SetParent`.
+- **To set a local place with the parent, change the parent keeping the local place first.** Otherwise the local
+  place is worked out from the world's as the tick ends, which would undo a local position or rotation written after
+  it.
+
+- Writing `localPosition` or `localRotation` after `SetParent(parent)` is an error (PCS0589) at the `SetParent`.
 - **Put back under the parent it had in the scene or the prefab**, the object is back where it was in Unity's
   hierarchy, under the same plain GameObjects and among the same siblings. So is one the match lets go of.
 - **Destroying a parent destroys what is under it.** Call `SetParent(null)` first for what should stay.

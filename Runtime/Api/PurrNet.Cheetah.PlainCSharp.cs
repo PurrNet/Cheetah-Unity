@@ -65,6 +65,13 @@ namespace PurrNet.Cheetah
         /// <summary>The exception for a member that only works in simulated code.</summary>
         public static Exception Simulated(string member)
         {
+            // A [Worker]'s own C#, run where no game did its work (IdentityWeave.Works), reached what only the game has
+            if (WorkerRunning() is string worker)
+            {
+                return new InvalidOperationException(
+                    $"{worker} is a [Worker], and no running game has it, so its code ran as plain C#, where {member} doesn't work. " +
+                    $"Await {worker} while a match runs, or build the game again if one does.");
+            }
             var dot = member.IndexOf('.');
             var type = dot < 0 ? member : member.Substring(0, dot);
             var angle = type.IndexOf('<');
@@ -93,6 +100,27 @@ namespace PurrNet.Cheetah
             }
             return new InvalidOperationException(
                 $"{member} only works in simulated code: a [Simulate], [On<T>], [View] or [Command] method, or a method one of those calls." + instead);
+        }
+
+        // The [Worker] method this was called in, by the stack: asked only as an exception is made
+        static string WorkerRunning()
+        {
+            try
+            {
+                var frames = new System.Diagnostics.StackTrace(2, false).GetFrames();
+                if (frames == null) return null;
+                foreach (var frame in frames)
+                {
+                    var method = frame.GetMethod();
+                    if (method != null && method.IsDefined(typeof(WorkerAttribute), false))
+                        return (method.DeclaringType != null ? method.DeclaringType.Name + "." : "") + method.Name;
+                }
+            }
+            catch (Exception)
+            {
+                // A platform that keeps no stack to read: the plain sentence is said
+            }
+            return null;
         }
     }
 }

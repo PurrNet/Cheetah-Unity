@@ -374,7 +374,7 @@ namespace PurrNet.Cheetah.Editor
             if (start == null || Array.IndexOf(game, start) < 0)
             {
                 var has = start == null ? "the Scene List has no enabled scene" : $"{start}, first in the Scene List, has no simulated objects";
-                Debug.LogWarning($"Purr: the player's match starts without a scene, because {has}. Put a simulated scene first in File > Build Profiles > Scene List ({string.Join(", ", game)}), or load one from code.",
+                Debug.LogWarning($"Purr: the player's match starts without a scene, because {has}. Put a simulated scene first in File > Build Profiles > Scene List ({string.Join(", ", game)}). A menu scene goes after it, loaded over the match's with SceneManager.LoadScene(name, LoadSceneMode.Additive): a scene loaded from code is that machine's alone, never the match's (Documentation~/scenes.md).",
                     AssetDatabase.LoadMainAssetAtPath(start ?? game[0]));
             }
             else if (first != start)

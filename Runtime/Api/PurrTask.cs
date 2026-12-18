@@ -1,32 +1,38 @@
-// PurrTask: what an `async` method of the game's returns. In simulated code Purr runs the task, and what is here is
-// only what the C# compiler needs to accept it. In plain C# (a [Local] async method, which a [View] or an
-// [On<T>, Local] starts) it is run by what is here: until its first `await` as it is called, and on from there on
-// Unity's thread, as its SynchronizationContext runs what is posted to it each frame. `PurrTask.Run(BuildMesh, source)`
-// does a [Worker] method's work on a thread of .NET's pool. notes/csharp/workers.md.
+// PurrTask: what an `async` method of the game's returns, and what a [Worker] gives. In simulated code Purr runs the
+// task, and what is here is only what the C# compiler needs to accept it. In plain C# (a [View] or an [On<T>, Local]
+// that waits, a MonoBehaviour) it is run by what is here: until its first `await` as it is called, and on from there
+// on Unity's thread. A [Worker]'s call starts the game's native worker (IdentityWeave.Works, which the package writes
+// at the top of the method), and its task is done in the frame the result comes back in. notes/csharp/workers.md.
 //
-// Everything of a task but the worker's own work happens on Unity's thread, so nothing here is locked.
+// Everything of a task happens on Unity's thread, so nothing here is locked.
 
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
-using System.Threading;
 
 namespace PurrNet.Cheetah
 {
     /// <summary>
-    /// Marks a static method that does long work away from Unity's thread, such as building a chunk's mesh. Start it
-    /// with <c>await PurrTask.Run(BuildMesh, source)</c> in a <c>[Local] async PurrTask</c> method. It gets its own copy
-    /// of what it takes, so it can't use Unity's objects, the match or static fields that change.
+    /// Marks a static method that does long work on a worker thread, such as building a chunk's mesh:
+    /// <c>[Worker] static PurrTask&lt;ChunkMesh&gt; BuildMesh(ChunkInput input)</c>. Its call starts it, and
+    /// <c>await BuildMesh(input)</c> in a <c>[View]</c> or an <c>[On&lt;T&gt;, Local]</c> method gives its result. It gets
+    /// its own copy of what it is passed and has nothing else: no Unity objects, nothing of the match.
     /// </summary>
-    [AttributeUsage(AttributeTargets.Method)] public sealed class WorkerAttribute : Attribute { }
+    [AttributeUsage(AttributeTargets.Method)]
+    public sealed class WorkerAttribute : Attribute
+    {
+        /// <summary>The priority of its calls that say none.</summary>
+        public WorkerPriority Priority { get; }
+        public WorkerAttribute() { }
+        /// <summary>Its calls start before, or after, other waiting calls, unless one says its own with <c>.With(...)</c>.</summary>
+        public WorkerAttribute(WorkerPriority priority) => Priority = priority;
+    }
 
     /// <summary>What an <c>async</c> method returns when it gives no value.</summary>
     [AsyncMethodBuilder(typeof(PurrTaskBuilder))]
-    public struct PurrTask
+    public readonly struct PurrTask
     {
         internal readonly TaskState state;
         internal PurrTask(TaskState state) => this.state = state;
@@ -34,69 +40,68 @@ namespace PurrNet.Cheetah
         [EditorBrowsable(EditorBrowsableState.Never)]
         public PurrTaskAwaiter GetAwaiter() => new PurrTaskAwaiter(state);
 
-        /// <summary>
-        /// Runs a <c>[Worker]</c> method on another thread, with its own copy of what you pass it. Await it in a
-        /// <c>[Local] async PurrTask</c> method: <c>mesh = await PurrTask.Run(BuildMesh, source);</c>. If the object
-        /// shows another entity or is destroyed before it is done, the result is dropped.
-        /// </summary>
-        public static PurrTask<R> Run<R>(Func<R> worker) => Workers.Start(worker);
-
-        /// <inheritdoc cref="Run{R}(Func{R})"/>
-        public static PurrTask<R> Run<A, R>(Func<A, R> worker, A a)
-        {
-            a = WorkerCopy.Of(a);
-            return Workers.Start(() => worker(a));
-        }
-
-        /// <inheritdoc cref="Run{R}(Func{R})"/>
-        public static PurrTask<R> Run<A, B, R>(Func<A, B, R> worker, A a, B b)
-        {
-            a = WorkerCopy.Of(a);
-            b = WorkerCopy.Of(b);
-            return Workers.Start(() => worker(a, b));
-        }
-
-        /// <inheritdoc cref="Run{R}(Func{R})"/>
-        public static PurrTask<R> Run<A, B, C, R>(Func<A, B, C, R> worker, A a, B b, C c)
-        {
-            a = WorkerCopy.Of(a);
-            b = WorkerCopy.Of(b);
-            c = WorkerCopy.Of(c);
-            return Workers.Start(() => worker(a, b, c));
-        }
-
-        /// <inheritdoc cref="Run{R}(Func{R})"/>
-        public static PurrTask<R> Run<A, B, C, D, R>(Func<A, B, C, D, R> worker, A a, B b, C c, D d)
-        {
-            a = WorkerCopy.Of(a);
-            b = WorkerCopy.Of(b);
-            c = WorkerCopy.Of(c);
-            d = WorkerCopy.Of(d);
-            return Workers.Start(() => worker(a, b, c, d));
-        }
+        /// <summary>Stops it: the method doesn't go on after the <c>await</c> it waits at, and what awaits it never goes on.</summary>
+        public void Cancel() => state?.Abandon();
     }
 
-    /// <summary>What an <c>async</c> method returns when it gives a value.</summary>
+    /// <summary>What an <c>async</c> method returns when it gives a value, and what a <c>[Worker]</c> method returns.</summary>
     [AsyncMethodBuilder(typeof(PurrTaskBuilder<>))]
-    public struct PurrTask<T>
+    public readonly struct PurrTask<T>
     {
-        internal readonly TaskState<T> state;
-        internal PurrTask(TaskState<T> state) => this.state = state;
+        internal readonly TaskState<T> state; // None: done, with `value`
+        internal readonly T value;
+        internal PurrTask(TaskState<T> state)
+        {
+            this.state = state;
+            value = default;
+        }
+        PurrTask(T value)
+        {
+            state = null;
+            this.value = value;
+        }
+
+        /// <summary>A task that is done, with its value: what a <c>[Worker]</c> method's <c>return mesh;</c> gives.</summary>
+        public static implicit operator PurrTask<T>(T value) => new PurrTask<T>(value);
 
         [EditorBrowsable(EditorBrowsableState.Never)]
-        public PurrTaskAwaiter<T> GetAwaiter() => new PurrTaskAwaiter<T>(state);
+        public PurrTaskAwaiter<T> GetAwaiter() => new PurrTaskAwaiter<T>(state, value);
+
+        /// <summary>
+        /// Gives a worker's call another priority than its <c>[Worker(...)]</c> says: <c>BuildMesh(input).With(WorkerPriority.Urgent)</c>.
+        /// One that waits for a thread joins the end of that priority's queue.
+        /// </summary>
+        public PurrTask<T> With(WorkerPriority priority)
+        {
+            if (state != null && state.work != 0 && !state.done && !state.gone)
+                state.host?.WorkPriority(state.work, priority);
+            return this;
+        }
+
+        /// <summary>
+        /// Stops it. A worker that waits for a thread never starts, and one that runs stops at its next safe point; what
+        /// awaits the task never goes on.
+        /// </summary>
+        public void Cancel() => state?.Abandon();
     }
 
-    // Where a task is: null in a `default` one, which is done.
+    // Where a task is: none in a `default` one, which is done.
     internal class TaskState
     {
         internal bool done;
+        internal bool gone;   // Cancelled, or what it waited for was: it is never done
         internal ExceptionDispatchInfo error;
         internal Action next; // What awaits it
         internal Action run;  // What goes on with the async method whose task it is
+        // A worker's task: the game's number of its work, and the game it is of
+        internal ulong work;
+        internal IdentityHost host;
+        internal Entity began; // A [View]'s that waits: the entity its object showed as it was run (IdentityWeave.Began)
 
         internal void Finish()
         {
+            if (gone)
+                return;
             done = true;
             var waiting = next;
             next = null;
@@ -106,10 +111,37 @@ namespace PurrNet.Cheetah
         // An async method threw. With nothing awaiting it nobody would hear of it, so Unity's Console says it.
         internal void Fail(Exception exception)
         {
+            if (gone)
+                return;
             error = ExceptionDispatchInfo.Capture(exception);
             if (next == null)
                 global::UnityEngine.Debug.LogException(exception);
             Finish();
+        }
+
+        // It will never be done. Its worker is ended; the methods that await it are abandoned with it, so a [View]
+        // that waited in one is run again (IdentityWeave.Waits); and what its own method waits for is abandoned too
+        // where nothing else awaits that, so a destroyed object's queued work never starts.
+        internal void Abandon()
+        {
+            if (done || gone)
+                return;
+            gone = true;
+            if (work != 0)
+                host?.WorkEnd(work);
+            if (run?.Target is AsyncMethod own && own.awaits is TaskState inner)
+            {
+                own.awaits = null;
+                inner.next -= run;
+                if (inner.next == null)
+                    inner.Abandon();
+            }
+            var waiting = next;
+            next = null;
+            if (waiting == null)
+                return;
+            foreach (var one in waiting.GetInvocationList())
+                (one.Target as AsyncMethod)?.state.Abandon();
         }
     }
 
@@ -125,66 +157,85 @@ namespace PurrNet.Cheetah
         internal PurrTaskAwaiter(TaskState state) => this.state = state;
         public bool IsCompleted => state == null || state.done;
         public void GetResult() => state?.error?.Throw();
-        public void OnCompleted(Action continuation) => Workers.After(state, continuation);
+        public void OnCompleted(Action continuation) => Tasks.After(state, continuation);
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public readonly struct PurrTaskAwaiter<T> : INotifyCompletion
     {
         readonly TaskState<T> state;
-        internal PurrTaskAwaiter(TaskState<T> state) => this.state = state;
+        readonly T value;
+        internal PurrTaskAwaiter(TaskState<T> state, T value)
+        {
+            this.state = state;
+            this.value = value;
+        }
         public bool IsCompleted => state == null || state.done;
         public T GetResult()
         {
             if (state == null)
-                return default;
+                return value;
             state.error?.Throw();
             return state.value;
         }
-        public void OnCompleted(Action continuation) => Workers.After(state, continuation);
+        public void OnCompleted(Action continuation) => Tasks.After(state, continuation);
     }
 
-    // What the C# compiler writes an `async PurrTask` method with
+    // What the C# compiler writes an `async PurrTask` method with. A call that returns before it waits for anything
+    // (a [View] with nothing to do this frame) makes no task: its `default` one is done.
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct PurrTaskBuilder
     {
         TaskState state;
-        public static PurrTaskBuilder Create() => new PurrTaskBuilder { state = new TaskState() };
+        public static PurrTaskBuilder Create() => default;
         public PurrTask Task => new PurrTask(state);
         public void Start<TStateMachine>(ref TStateMachine stateMachine) where TStateMachine : IAsyncStateMachine => stateMachine.MoveNext();
         public void SetStateMachine(IAsyncStateMachine stateMachine) { }
-        public void SetResult() => state.Finish();
-        public void SetException(Exception exception) => state.Fail(exception);
+        public void SetResult() => state?.Finish();
+        public void SetException(Exception exception) => (state ??= new TaskState()).Fail(exception);
         public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
-            where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.OnCompleted(AsyncMethod<TStateMachine>.Next(state, ref stateMachine));
+            where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.OnCompleted(AsyncMethod<TStateMachine>.Next(state ??= new TaskState(), ref stateMachine));
         public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
-            where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.UnsafeOnCompleted(AsyncMethod<TStateMachine>.Next(state, ref stateMachine));
+            where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.UnsafeOnCompleted(AsyncMethod<TStateMachine>.Next(state ??= new TaskState(), ref stateMachine));
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct PurrTaskBuilder<T>
     {
         TaskState<T> state;
-        public static PurrTaskBuilder<T> Create() => new PurrTaskBuilder<T> { state = new TaskState<T>() };
-        public PurrTask<T> Task => new PurrTask<T>(state);
+        T result; // Of a call that returned before it waited for anything
+        public static PurrTaskBuilder<T> Create() => default;
+        public PurrTask<T> Task => state != null ? new PurrTask<T>(state) : result;
         public void Start<TStateMachine>(ref TStateMachine stateMachine) where TStateMachine : IAsyncStateMachine => stateMachine.MoveNext();
         public void SetStateMachine(IAsyncStateMachine stateMachine) { }
         public void SetResult(T result)
         {
+            if (state == null)
+            {
+                this.result = result;
+                return;
+            }
             state.value = result;
             state.Finish();
         }
-        public void SetException(Exception exception) => state.Fail(exception);
+        public void SetException(Exception exception) => (state ??= new TaskState<T>()).Fail(exception);
         public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
-            where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.OnCompleted(AsyncMethod<TStateMachine>.Next(state, ref stateMachine));
+            where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.OnCompleted(AsyncMethod<TStateMachine>.Next(state ??= new TaskState<T>(), ref stateMachine));
         public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)
-            where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.UnsafeOnCompleted(AsyncMethod<TStateMachine>.Next(state, ref stateMachine));
+            where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine => awaiter.UnsafeOnCompleted(AsyncMethod<TStateMachine>.Next(state ??= new TaskState<T>(), ref stateMachine));
     }
 
-    // An async method that waits: its locals, kept between one `await` and the next, and the object it is of. The
-    // runner shows one entity after another through an object, so a method that began for one entity doesn't go on once
-    // the object shows another, or none, or is destroyed: what it awaited is dropped, and what awaits it never goes on.
-    internal sealed class AsyncMethod<TStateMachine> where TStateMachine : IAsyncStateMachine
+    // An async method that waits, and the task it is: what a task that is abandoned finds of the methods awaiting it
+    internal abstract class AsyncMethod
+    {
+        internal TaskState state;
+        internal TaskState awaits; // The task it waits for now, where that is one of these
+    }
+
+    // ...with its locals, kept between one `await` and the next, and the object it is of. The runner shows one entity
+    // after another through an object, so a method that began for one entity doesn't go on once the object shows
+    // another, or none, or is destroyed: its task is abandoned, and so is what awaits it.
+    internal sealed class AsyncMethod<TStateMachine> : AsyncMethod where TStateMachine : IAsyncStateMachine
     {
         // `this` of the method, as the C# compiler keeps it: none for a static one
         static readonly FieldInfo Of = typeof(TStateMachine).GetField("<>4__this", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -198,7 +249,7 @@ namespace PurrNet.Cheetah
         {
             if (state.run != null)
                 return state.run;
-            var kept = new AsyncMethod<TStateMachine> { of = Of?.GetValue(stateMachine) as global::UnityEngine.Object };
+            var kept = new AsyncMethod<TStateMachine> { state = state, of = Of?.GetValue(stateMachine) as global::UnityEngine.Object };
             kept.identity = kept.of as SimulatedIdentity;
             if (kept.identity is object)
                 kept.entity = kept.identity.shown;
@@ -209,156 +260,32 @@ namespace PurrNet.Cheetah
 
         void GoOn()
         {
-            if (of is object && (of == null || identity is object && !identity.shown.Equals(entity)))
+            awaits = null;
+            if (state.gone)
                 return;
+            if (of is object && (of == null || identity is object && !identity.shown.Equals(entity)))
+            {
+                state.Abandon();
+                return;
+            }
             stateMachine.MoveNext();
         }
     }
 
-    internal static class Workers
+    internal static class Tasks
     {
         internal static void After(TaskState state, Action continuation)
         {
             if (state == null || state.done)
                 continuation();
+            else if (state.gone)
+                (continuation.Target as AsyncMethod)?.state.Abandon(); // What it waits for will never come
             else
+            {
+                if (continuation.Target is AsyncMethod waiting)
+                    waiting.awaits = state;
                 state.next += continuation;
-        }
-
-        // Does `work` on a thread of the pool, and finishes its task on this one. Where there is no thread to come back
-        // to (no SynchronizationContext: a worker's own), or no threads (the web), it is done here and now.
-        internal static PurrTask<R> Start<R>(Func<R> work)
-        {
-            var state = new TaskState<R>();
-            var here = SynchronizationContext.Current;
-#if UNITY_WEBGL && !UNITY_EDITOR
-            here = null;
-#endif
-            if (here == null)
-            {
-                Do(state, work);
-                state.done = true;
             }
-            else
-            {
-                ThreadPool.UnsafeQueueUserWorkItem(_ =>
-                {
-                    Do(state, work);
-                    here.Post(done => ((TaskState)done).Finish(), state);
-                }, null);
-            }
-            return new PurrTask<R>(state);
-        }
-
-        static void Do<R>(TaskState<R> state, Func<R> work)
-        {
-            try
-            {
-                state.value = work();
-            }
-            catch (Exception exception)
-            {
-                state.error = ExceptionDispatchInfo.Capture(exception); // Thrown at the `await`
-            }
-        }
-    }
-
-    // A worker's own copy of what it is handed, made as it is started: its arrays, lists, maps and sets, at any depth, in
-    // the structs that hold them too. Text never changes, and a value that holds none of these is its own copy. The
-    // lowering refuses a worker that takes anything else (PCS0597).
-    internal static class WorkerCopy
-    {
-        // What is found by reflection below, named here so that a player's managed code stripping keeps it
-        static readonly object[] Kept =
-        {
-            new List<object>(new List<object>()),
-            new Dictionary<object, object>(new Dictionary<object, object>(), new Dictionary<object, object>().Comparer),
-            new HashSet<object>(new HashSet<object>(), new HashSet<object>().Comparer),
-        };
-
-        internal static T Of<T>(T value) =>
-            RuntimeHelpers.IsReferenceOrContainsReferences<T>() ? (T)Deep(value) : value;
-
-        static object Deep(object value)
-        {
-            if (value == null || value is string)
-                return value;
-            var type = value.GetType();
-            if (type.IsPrimitive || type.IsEnum)
-                return value;
-            if (value is Array array)
-            {
-                var copy = (Array)array.Clone();
-                if (Holds(type.GetElementType()))
-                    CopyElements(copy);
-                return copy;
-            }
-            if (type.IsGenericType && type.IsClass)
-            {
-                var of = type.GetGenericTypeDefinition();
-                var arguments = type.GetGenericArguments();
-                if (of == typeof(List<>))
-                {
-                    var copy = (IList)Activator.CreateInstance(type, value);
-                    if (Holds(arguments[0]))
-                        for (int i = 0; i < copy.Count; i++)
-                            copy[i] = Deep(copy[i]);
-                    return copy;
-                }
-                if (of == typeof(Dictionary<,>))
-                {
-                    // With the comparer it has; its keys are values or text, which the lowering holds it to
-                    var copy = (IDictionary)Activator.CreateInstance(type, value, type.GetProperty("Comparer").GetValue(value));
-                    if (Holds(arguments[1]))
-                        foreach (DictionaryEntry pair in (IDictionary)value)
-                            copy[pair.Key] = Deep(pair.Value);
-                    return copy;
-                }
-                if (of == typeof(HashSet<>))
-                    return Activator.CreateInstance(type, value, type.GetProperty("Comparer").GetValue(value));
-            }
-            if (type.IsValueType)
-            {
-                // (`value` is a box of this call's own: GetValue and the callers' boxing made it)
-                foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-                    if (Holds(field.FieldType))
-                        field.SetValue(value, Deep(field.GetValue(value)));
-                return value;
-            }
-            throw new InvalidOperationException($"A worker can't take `{type.Name}`. Pass it the values it needs: numbers, text, structs, arrays and lists.");
-        }
-
-        static void CopyElements(Array array)
-        {
-            var at = new int[array.Rank];
-            for (int i = 0; i < array.Rank; i++)
-            {
-                if (array.GetLength(i) == 0)
-                    return;
-                at[i] = array.GetLowerBound(i);
-            }
-            for (;;)
-            {
-                array.SetValue(Deep(array.GetValue(at)), at);
-                int last = array.Rank - 1;
-                while (last >= 0 && ++at[last] > array.GetUpperBound(last))
-                    at[last] = array.GetLowerBound(last--);
-                if (last < 0)
-                    return;
-            }
-        }
-
-        // Whether a value of the type can hold what has to be copied
-        static bool Holds(Type type)
-        {
-            if (type.IsPrimitive || type.IsEnum || type.IsPointer || type == typeof(string))
-                return false;
-            if (!type.IsValueType)
-                return true;
-            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-                if (field.FieldType != type && Holds(field.FieldType))
-                    return true;
-            return false;
         }
     }
 }

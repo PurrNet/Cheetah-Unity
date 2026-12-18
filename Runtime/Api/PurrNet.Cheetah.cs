@@ -35,6 +35,16 @@ namespace PurrNet.Cheetah
     [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class ViewAttribute : Attribute { }
 
     /// <summary>
+    /// Makes a call of this method from simulated code a view: <c>PlayHit(amount);</c> means <c>View(() =>
+    /// PlayHit(amount));</c>. The arguments are worked out at the call, and the method runs once on each machine after
+    /// the tick, as plain C# that can use Unity's objects but can't change the match. It runs as predicted and isn't
+    /// undone; add <see cref="VerifiedAttribute"/> to wait until the server confirms the tick. Called on another
+    /// simulated object (<c>enemy.PlayHit(5)</c>) it runs on that object. A static one runs once on each machine.
+    /// From a <c>[View]</c>, an <c>[On&lt;T&gt;, Local]</c> method or plain C#, it is an ordinary call.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)] public sealed class ViewCallAttribute : Attribute { }
+
+    /// <summary>
     /// Compiles a <c>[View]</c> to native code that runs before the frame's other views. It can read the match and
     /// write <c>[Local]</c> fields, but can't use Unity's objects.
     /// </summary>
@@ -196,6 +206,12 @@ namespace PurrNet.Cheetah
 
         /// <summary>Seconds since the match started, scaled by <c>Match.timeScale</c>.</summary>
         public static float time => throw PlainCSharp.Simulated("Match.time");
+
+        /// <summary>
+        /// Seconds since the match last loaded a scene alone (<c>SceneManager.LoadScene</c>), scaled by
+        /// <c>Match.timeScale</c>: Unity's <c>Time.timeSinceLevelLoad</c>, in the match's time.
+        /// </summary>
+        public static float timeSinceLevelLoad => throw PlainCSharp.Simulated("Match.timeSinceLevelLoad");
 
         /// <summary>The match's time at the last fixed step, in seconds.</summary>
         public static float fixedTime => throw PlainCSharp.Simulated("Match.fixedTime");

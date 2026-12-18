@@ -180,5 +180,14 @@ namespace PurrNet.Cheetah
         [EditorBrowsable(EditorBrowsableState.Never)] public RaycastHit[] SweepTestAll(Vector3 direction, float maxDistance) => Array.Empty<RaycastHit>();
         [EditorBrowsable(EditorBrowsableState.Never)] public void PublishTransform() { }
     }
+
+    public static partial class Identities
+    {
+        /// <summary>
+        /// This body as it was at the start of the tick: <c>weight = target.Previous().mass;</c>. Reading it doesn't wait
+        /// for the methods of the tick that change the body, and it can't be changed.
+        /// </summary>
+        public static PurrRigidbody Previous(this PurrRigidbody body) => throw SimulatedIdentity.Simulated("Previous");
+    }
 }
 #endif
