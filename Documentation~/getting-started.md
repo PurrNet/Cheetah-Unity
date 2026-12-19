@@ -15,11 +15,16 @@ In Window > Package Manager, press **+** > **Install package from git URL...** a
 https://github.com/PurrNet/Cheetah-Unity.git
 ```
 
-If the project has no [PurrNet](https://github.com/PurrNet/PurrNet), Cheetah adds **1.27.0-beta.13** for Consensus.
-Existing projects keep their installed version. Player Hosted works with 1.26 or newer.
-PurrNet has to be the package: a copy from the Asset Store (its files in `Assets/`) keeps Cheetah from compiling.
-Delete that folder first, and Cheetah adds the package.
-For Consensus in an existing project, follow the [upgrade instructions](consensus.md).
+**With PurrNet** — Keep your [NetworkManager](network.md#a-player-hosted-game-with-networkmanager),
+transport and lobby. Cheetah detects the PurrNet package (1.26 or newer) and uses the manager's connection.
+If you're starting a new PurrNet project, install PurrNet through the same Package Manager menu.
+One version that also supports [Consensus](consensus.md) is
+`https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
+Use the package version of PurrNet. A copy under `Assets/` can cause duplicate player types.
+
+**Standalone** — Install just Cheetah. Leave the manager and transport out of the scene for solo play,
+[relay rooms](network.md#rooms-on-purrnets-relay), [direct UDP](network.md#your-own-network-no-relay)
+or [dedicated servers](network.md#dedicated-servers). Cheetah never installs or updates PurrNet for you.
 
 To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
 
@@ -91,11 +96,28 @@ Fields are the match's state. They are the same on every machine, rolled back wi
 2. Make an empty GameObject, add `Spawner`, and set its **Player Prefab** to the cube's prefab.
 3. Save the scene.
 
-The scene doesn't need anything else. Play starts a match for any scene that has a simulated script.
+### With PurrNet
+
+If your scene already has a configured `NetworkManager`, keep it and go to step 4.
+For a new project, set up two players on one computer with PurrNet's UDP transport.
+
+1. Create an empty GameObject. Add **UDP Transport** first, then **Network Manager**.
+2. In the Project window, choose **Create > PurrNet > Network Rules**. Drag the new asset into
+   **Network Rules** on the manager to reveal its other settings.
+3. Assign the UDP Transport component to the manager's **Transport** field. Keep the address
+   `127.0.0.1` and port `5000` on the transport. Save the scene.
+
+### Standalone
+
+The spawner and prefab are enough. Leave the manager and transport out of the scene.
 
 ## 4. Press Play
 
-Press Play. Your cube is in the middle, and the arrow keys move it. You are playing a match on your own, as host.
+Press **Play**. With PurrNet, the match waits for the manager to connect. The standard editor start flags
+start a host automatically. If your lobby controls startup, use its **Host** button or call
+`networkManager.StartHost()` for a player-hosted match. Standalone play starts a local match immediately.
+
+Once you join, your cube appears in the middle. Move it with the arrow keys.
 
 The editor builds the game each time you save a script, a prefab or a scene. A build error shows in the Console, at
 the line that caused it. Until a prefab has a simulated script on it, a field that names one (`playerPrefab`) is an
@@ -103,13 +125,25 @@ error that says so: make the prefab, and the next build has it.
 
 ## 5. Play with someone
 
+### Join through PurrNet
+
+1. In **File > Build Profiles**, add the scene to the scene list and make a **Development Build**.
+2. Start the host in the editor as in step 4, then launch the built player on the same computer.
+3. With the UDP setup above and the standard start flags, the player connects automatically. If your game
+   controls startup, join from your lobby or call `networkManager.StartClient()` in the built player.
+   A second cube appears. Each player controls their own cube.
+
+The [NetworkManager guide](network.md#a-player-hosted-game-with-networkmanager) covers connections and player IDs. If your PurrTransport uses **Consensus**, follow the [Consensus room setup](consensus.md).
+
+### Join a standalone match
+
 The Host and Join sample uses Unity UI. In a minimal Unity 6 project, install **Unity UI** (`com.unity.ugui` 2.0.0) by
 package name before importing the sample. In the Package Manager, select **PurrNet Cheetah**, open **Samples** and
 import **Host and Join**. Put its menu in your scene: open the sample's `HostAndJoin` scene, select its `Menu` object
 and copy it (Ctrl+C), open your own scene again, paste it (Ctrl+V) and save. The menu has to be in your scene, since
 a player starts with that scene alone.
 
-1. Build a player: **File > Build Profiles**, add your scene to the scene list, then **Build**.
+1. In **File > Build Profiles**, add your scene to the scene list and make a **Development Build**.
 2. Press Play in the editor and press **Host**. The menu shows the code others join with: a room on PurrNet's relay.
 3. Start the player, type that code and press **Join**. A second cube joins.
 
@@ -118,8 +152,10 @@ which is not for a released game. In code, `Session.Open()` opens the match to o
 room, and `Session.Connect("192.168.1.5")` joins a machine on your network directly. [Where a match is
 played](network.md) has the rest, your own network without the relay among it.
 
-The editor and the player have to be built from the same scripts and scenes. After you change a script or a scene,
-build the player again, or its Join is refused with a sentence that says so.
+### Both setups
+
+Rebuild the player after changing a script or scene so the editor and player run the same game.
+You can also [build a native dedicated server](network.md#dedicated-servers) and connect to it directly.
 
 ## Before you write more
 

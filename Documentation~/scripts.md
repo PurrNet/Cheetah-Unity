@@ -36,6 +36,24 @@ usual. Your colliders are the match's as you made them; a body the match moves i
 `PurrRigidbody2D`) beside your script, in place of Unity's `Rigidbody` (see [Physics](physics.md),
 [2D physics](physics2d.md)).
 
+### When C# reports an ambiguous name (CS0104)
+
+In a test, editor script or HUD, put aliases above the class for the names you use. For example, to read
+a log with `System.IO` and regular expressions while finding players, use these imports.
+
+```csharp
+using PurrNet.Cheetah;
+using Directory = System.IO.Directory;
+using File = System.IO.File;
+using Path = System.IO.Path;
+using Match = PurrNet.Cheetah.Match;
+using Regex = System.Text.RegularExpressions.Regex;
+```
+
+Now `Match.FindAll<Player>()` finds the match's players. Use `var hit = Regex.Match(line, pattern);` for a regex result
+or spell its type `System.Text.RegularExpressions.Match`. The same approach works for
+`using Button = UnityEngine.UI.Button;` and `using Scene = UnityEngine.SceneManagement.Scene;`.
+
 ## The match's and this machine's
 
 - **The match's fields** are sent, rolled back and checked every tick, and are the same on every machine. Only the
@@ -124,7 +142,7 @@ A method nothing in the match calls is plain C#, this machine's.
 - Numbers (`int`, `float`, ...), `bool`, `string` (see [Text](text.md)) and enums, `[Flags]` ones too.
 - `Vector2`, `Vector3`, `Vector4`, `Quaternion`, `Color` and Unity's other values, with their usual methods, as
   `Mathf`'s functions.
-- `PlayerID`, PurrNet's player (see [Spawning](spawning.md)).
+- `PlayerID`, a player of the match (see [Spawning](spawning.md)).
 - Another simulated object: a field of a simulated script's type, a `GameObject` or a `Transform`; a prefab (see
   [Spawning](spawning.md)); a `ScriptableObject` asset (see [ScriptableObjects](scriptable-objects.md)).
 - `List<T>`, arrays, `Dictionary<K, V>`, `HashSet<T>`, `Queue<T>` and `Stack<T>` of those (see

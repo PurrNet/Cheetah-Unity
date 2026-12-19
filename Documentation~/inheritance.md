@@ -86,7 +86,8 @@ public class Collector : SimulatedIdentity
 - **This machine's code is inherited too**: the base's views and local handlers run for the classes under it, an
   override in its place.
 
-`Match.FindAll<Pickup>()` in plain C# gives the same objects as `FindAll<Pickup>()` in simulated code. A scene's field
+In plain C#, `UnityEngine.Object.FindObjectsByType<Pickup>(FindObjectsSortMode.None)` finds active Unity objects
+of the base class and its subclasses. In simulated code use `FindAll<Pickup>()`. A scene's field
 typed by the base (`public Pickup next;`) takes an object of any class under it.
 
 ## Refused

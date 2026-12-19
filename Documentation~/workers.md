@@ -82,8 +82,9 @@ public class Chunk : SimulatedIdentity
 - **With no game running**, as in the editor, the worker's code runs at once where it is called.
 
 - **An object shows another entity after its own goes** (the pool). `built` above is `[Local]`, so it is the new
-  entity's, and its `[View]` builds the mesh again; what the object holds (`filter.mesh`) is the last entity's until
-  then. `OnDestroy` doesn't run when an entity goes: let go of what an entity made in `OnDisable`
+  entity's. It starts at zero even if both entities need version 1. The view builds once for that version and
+  keeps the marker across frames. A late result from the old view cannot set the new entity's marker.
+  The GameObject still holds the old `filter.mesh` until you replace it. Release it in `OnDisable`
   ([What only this machine shows](views.md)).
 
 ## Where you can await one

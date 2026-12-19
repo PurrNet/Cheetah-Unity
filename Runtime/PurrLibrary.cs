@@ -3,6 +3,12 @@
 #if (UNITY_IOS || UNITY_TVOS || PURR_LINKED_GAME) && !UNITY_EDITOR
 #define PURR_LINKED
 #endif
+// Only development players link the console export. Managed debug settings do not control the native library.
+#pragma warning disable UAC0009
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#define PURR_HAS_DEV_CONSOLE
+#endif
+#pragma warning restore UAC0009
 
 using System;
 using System.IO;
@@ -33,6 +39,32 @@ namespace PurrNet.Cheetah.Unity
         delegate* unmanaged[Cdecl]<IntPtr, byte, void> backgroundFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> viewFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> schemaFn;
+#if PURR_HAS_DEV_CONSOLE
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern byte* PurrWebConsole(byte* line, uint mode);
+#elif PURR_LINKED
+        [DllImport("__Internal")] static extern byte* purr_embed_console(IntPtr embed, byte* line, uint mode);
+#else
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte*> consoleFn;
+#endif
+        internal string ConsoleLine(IntPtr embed, string line, uint mode)
+        {
+            fixed (byte* text = System.Text.Encoding.UTF8.GetBytes(line + "\0"))
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                byte* answer = PurrWebConsole(text, mode);
+#elif PURR_LINKED
+                byte* answer = purr_embed_console(embed, text, mode);
+#else
+                byte* answer = consoleFn == null ? null : consoleFn(embed, text, mode);
+#endif
+                if (answer == null) return mode == 0 ? "Build the game with development tools to use the console." : "";
+                int n = 0;
+                while (answer[n] != 0) n++;
+                return System.Text.Encoding.UTF8.GetString(answer, n);
+            }
+        }
+#endif
         delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte> commandFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, void*, uint, byte> openingFn;
         delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void> travelFn;
@@ -287,6 +319,9 @@ namespace PurrNet.Cheetah.Unity
             backgroundFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_background");
             viewFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_view");
             schemaFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_schema");
+#if PURR_HAS_DEV_CONSOLE && !PURR_LINKED && (!UNITY_WEBGL || UNITY_EDITOR)
+            consoleFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte*>)Find("purr_embed_console");
+#endif
             commandFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_command");
             openingFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, void*, uint, byte>)Find("purr_embed_opening");
             travelFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void>)Find("purr_embed_travel_of");

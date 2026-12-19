@@ -41,6 +41,64 @@ public class WorldStreamer : SimulatedIdentity
 }
 ```
 
+## Streaming around a player prefab
+
+For prefabs, keep one `WorldStreamer` in the scene. Keep its `Configure` and `Empty` methods above. Replace
+`Join` and `Fill` with the fields and methods below. Make two prefabs and drag their root components into
+the corresponding fields on the streamer.
+
+1. Put `Ship` and `PurrChunkViewer` on the first root. Set **Radius** to (2, 0, 2) for one horizontal
+   layer. Save the script below as `Ship.cs`.
+2. Put `Island` on the second root. Give that class a `public string chunkKey;` field so `Empty` can find it.
+
+```csharp
+using PurrNet;
+using PurrNet.Cheetah;
+
+public class Ship : SimulatedIdentity
+{
+    public PlayerID player;
+
+    [On<Events.EarlySpawned>]
+    void Watch()
+    {
+        GetComponent<PurrChunkViewer>().player = player;
+    }
+}
+```
+
+Add the prefab references and handlers to your streamer.
+
+```csharp
+// Inside WorldStreamer
+public Ship shipPrefab;
+public Island islandPrefab;
+
+[On<Events.PlayerJoined>]
+void Join(Events.PlayerJoined e)
+{
+    var ship = Instantiate(shipPrefab, Vector3.zero, Quaternion.identity);
+    ship.player = e.player;
+    ship.GiveOwnership(e.player);
+}
+
+[On<Chunks.Loading>]
+void Fill(Chunk chunk)
+{
+    if (chunk.At.y != 0) return;
+    string key = chunk.Key;
+    var island = Instantiate(islandPrefab, chunk.Center, Quaternion.identity);
+    island.chunkKey = key;
+    Chunks.Attach(island, chunk);
+}
+```
+
+`GiveOwnership` chooses whose input drives the ship. `Watch` reads the player set by `Join` and tells
+the viewer who receives nearby chunks. To keep edits across unloads, store each island's changed fields
+in a simulated dictionary on the streamer under `island.chunkKey` before destroying it. In `Fill`, look up
+`chunk.Key` before `Instantiate`, then assign the restored values alongside `chunkKey` before attaching.
+To keep the match across launches, [save a checkpoint](saved.md).
+
 ## What a chunk has
 
 | Member | What it is |

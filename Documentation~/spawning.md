@@ -31,7 +31,96 @@ right after it that set the new object's fields and its transform are what it is
 between them is an error that says so. Its `[On<Events.EarlySpawned>]` and `[On<Events.Spawned>]` methods run at the
 end of the tick, after those lines (Unity runs `Awake` inside `Instantiate`, before them).
 
+You can read a saved struct field here (`island.stock = saved.stock;`). If a value needs a helper you wrote,
+compute it before `Instantiate` and assign the local afterwards. A call such as `island.seed = MakeSeed(x, z);`
+ends the initializer sequence, so PCS0524 can also appear on the field assignments that follow.
+
 An object of the match can't be copied: `Instantiate` of one is refused (PCS0523). Instantiate a prefab asset.
+
+### Reusing a fixed number of projectiles
+
+For a gallery with eight balls, place eight `Shot` objects in the scene and assign them to the gun's
+`pool` in the Inspector. Give each a dynamic `PurrRigidbody2D` with **Simulated** off, gravity scale zero,
+and a circle collider with a bouncy material. Give the gun to its player with `GiveOwnership`.
+The gun checks the current state before reusing a shot. This read and write through a reference runs on
+one thread (PCS0902), so a shot already taken this tick cannot be handed out twice.
+
+```csharp
+public class GalleryGun : SimulatedIdentity
+{
+    public Shot[] pool;
+    public int ammo = 12;
+    public int cooldown;
+
+    void Fire(Vector2 origin, Vector2 velocity)
+    {
+        if (ammo <= 0 || cooldown > 0) return;
+        for (int i = 0; i < pool.Length; i++)
+        {
+            var shot = pool[i];
+            if (shot == null) continue;
+            if (shot.active) continue;
+            shot.Launch(origin, velocity);
+            ammo--;
+            cooldown = 6;
+            return;
+        }
+        // All eight are busy. Leave ammo and cooldown alone.
+    }
+
+    [Simulate, With(typeof(Owner))]
+    void TickGun()
+    {
+        if (cooldown > 0) cooldown--;
+        if (Input.GetKeyDown(KeyCode.Space)) Fire(Vector2.zero, Vector2.up * 10f);
+    }
+}
+```
+
+Each pooled shot tracks its own flight and hit count.
+
+```csharp
+public class Shot : SimulatedIdentity
+{
+    public bool active;
+    public int hits;
+
+    public void Launch(Vector2 origin, Vector2 velocity)
+    {
+        var body = GetComponent<PurrRigidbody2D>();
+        body.simulated = true;
+        body.position = origin;
+        body.linearVelocity = velocity;
+        hits = 0;
+        active = true;
+    }
+
+    [On<Events.Touched2D>]
+    void OnCollisionEnter2D(Collision2D collision)
+    {
+        if (!active) return;
+        hits++;
+        if (hits >= 4) Recycle();
+    }
+
+    public void Recycle()
+    {
+        active = false;
+        var body = GetComponent<PurrRigidbody2D>();
+        body.linearVelocity = Vector2.zero;
+        body.angularVelocity = 0f;
+        body.simulated = false;
+    }
+}
+```
+
+Call `Recycle()` when a target scores or the shot expires, and on every shot at round reset. In a
+`[View]` method, set the sprite's visibility from `active`. Disabling physics alone leaves the sprite visible.
+
+To check a rebound, fire left at a vertical rail with room for the ball to bounce back. First wait for
+`hits` to increase. Then allow further ticks for the body's `linearVelocity.x` to become positive before
+recycling it. Give each wait a deadline. The [collision message](physics2d.md#touches) can be visible
+before the new velocity, and its `relativeVelocity` describes the approach.
 
 ## Removing it when they leave
 
@@ -91,8 +180,9 @@ public class Round : SimulatedIdentity
   it during the match, in the match's code.
 - `isOwner` says whether this machine's player owns it: read it in a `[View]`, an `[On<T>, Local]` or plain C#. In the
   match's code it is refused (PCS0587), since every machine runs that code: compare `owner` with a player there.
-- `PlayerID` is PurrNet's: a file that names the type has `using PurrNet;`. In the match's code, compare players and
-  keep them; `sender.id` is refused (PCS0586). For a number to count with (a seat, a color), keep a field of your own.
+- Write `using PurrNet;` for `PlayerID` in both setups. Cheetah supplies the type in standalone projects and
+  uses PurrNet's own type when installed. Match code can store and compare players. Read `sender.id` only in
+  a view or plain C# (PCS0586). For a seat or a color, keep a field of your own.
 - `[Simulate, With(typeof(Owner))]` runs a method only for objects a player owns.
 
 A player takes or hands back an object by sending a command: see [Commands](commands.md).
@@ -126,8 +216,14 @@ public class Turret : SimulatedIdentity
 
 This machine's code finds them too, to show them:
 
-`Match.FindAll<Target>()` in plain C#. `GameObject.FindWithTag`, `FindObjectsOfType` and Unity's other searches work
-in the match's code as well.
+In plain C#, find active Unity objects by their simulated class:
+
+```csharp
+var targets = UnityEngine.Object.FindObjectsByType<Target>(FindObjectsSortMode.None);
+```
+
+This searches the objects on this machine. In plain C#, `Match.FindAll<T>()` reads component structs such as
+`struct Bullet : IComponent`. Use `FindAll<Target>()` in simulated code to query the match.
 
 A reference to an object that is gone names nothing: a read through it gives zeros and a change through it does
 nothing, where Unity would throw.

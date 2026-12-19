@@ -1,3 +1,10 @@
+// Follow the same Development Build switch as PurrPostProcessor, including when managed checks are enabled separately.
+#pragma warning disable UAC0009
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#define PURR_HAS_DEV_CONSOLE
+#endif
+#pragma warning restore UAC0009
+
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -592,6 +599,9 @@ namespace PurrNet.Cheetah.Unity
                 return;
             }
             LoadSchema();
+#if PURR_HAS_DEV_CONSOLE
+            LoadShortcuts();
+#endif
             OpenWithEditorScenes();
             KeepTicks();
             if (Application.isPlaying) Started?.Invoke(this);
@@ -1025,6 +1035,9 @@ namespace PurrNet.Cheetah.Unity
 
         void OnDisable()
         {
+#if PURR_HAS_DEV_CONSOLE
+            DestroyConsole();
+#endif
             if (waiting)
             {
                 // No game began: nothing to end but the network's own hold on what it hears
@@ -1056,6 +1069,13 @@ namespace PurrNet.Cheetah.Unity
                     {
                         Home(view);
                         Spawner.Release(view.MadeFrom, view.gameObject);
+                    }
+                    else if (PersistentSceneView(view))
+                    {
+                        view.Runner = null;
+                        ViewDestroyed?.Invoke(view);
+                        Destroy(view.gameObject);
+                        continue;
                     }
                     else if (!view.Authored)
                     {
@@ -1405,6 +1425,10 @@ namespace PurrNet.Cheetah.Unity
             if (sessionAsked.Count > 0) TakeAsked(); // What plain C# asked of the session since the last frame began
             PurrInputReader.Read(ref input, 1f);
             EditInput?.Invoke(ref input);
+#if PURR_HAS_DEV_CONSOLE
+            if (ConsoleCapturesInput()) input = default;
+            else if (boundKeys != 0) ConsoleShortcuts(ref input);
+#endif
             float width = Screen.width, height = Screen.height; // The screen the game's views are told of
             if (Schema != null)
             {
@@ -2391,6 +2415,9 @@ namespace PurrNet.Cheetah.Unity
             return asset == view.SourceAsset && node == view.SourceNode;
         }
 
+        bool PersistentSceneView(PurrEntity view) =>
+            view.KeptAcross || view.Authored && view.gameObject.scene.name == "DontDestroyOnLoad" && Map?.Of(view.SourceAsset) is { scene: true };
+
         // Lets go of an entity's GameObject: a scene's, or one in a prefab's instance, hidden till its entity's back;
         // one made from a prefab, to the spawner, the pool or destroyed.
         void Release(PurrEntity view)
@@ -2412,7 +2439,7 @@ namespace PurrNet.Cheetah.Unity
             // Kept from a scene that went (KeepStaying), or by plain C#'s DontDestroyOnLoad as it woke: no copy of its
             // scene is its home now. A scene's object alone: one inside a prefab's instance is in DontDestroyOnLoad
             // where its instance is (the runner's own scene, say), and goes with its instance to the pool
-            if (view.KeptAcross || view.Authored && view.gameObject.scene.name == "DontDestroyOnLoad" && Map?.Of(view.SourceAsset) is { scene: true })
+            if (PersistentSceneView(view))
             {
                 strays.Remove(view);
                 ViewDestroyed?.Invoke(view);
@@ -3060,7 +3087,9 @@ namespace PurrNet.Cheetah.Unity
                     var path = Map.Of(pair.Value).path;
                     // What the last match left, for a match this machine started (a joined one's are its own)
                     var open = pair.Key.local || status.server != 0 ? TakeLeft(path, pair.Key.local) : default;
-                    if (!open.IsValid()) open = Unclaimed(path);
+                    // A plain menu already open belongs to this machine. A simulated load of
+                    // that asset gets its own copy, just as when the menu opened after startup.
+                    if (!open.IsValid() && (loads != null || HasSceneObjects(Map, pair.Value))) open = Unclaimed(path);
                     if (open.IsValid())
                     {
                         sceneOf[pair.Key] = open;
@@ -3288,6 +3317,9 @@ namespace PurrNet.Cheetah.Unity
             foreach (var scene in scenesStarted)
             {
                 if (!scene.IsValid() || !scene.isLoaded || scene.path != path || sceneUnloads.Contains(scene)) continue;
+                // A restart can replace a root with another of the same path while verification lags.
+                // Only HeldRestore may return the old copy, and only to its original root.
+                if (scenesHeld.Contains(scene)) continue;
                 var claimed = false;
                 foreach (var had in sceneOf.Values) claimed |= had == scene;
                 if (!claimed) return scene;
@@ -3480,17 +3512,22 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // The editor's scenes by `map`'s numbers, into openingScenes: false for none to open with
-        bool OpeningScenes(PurrUnityMap map)
+        bool OpeningScenes(PurrUnityMap map) => OpeningScenes(map, editorScenes, StartScenePath(), openingScenes);
+
+        // Node zero is the bake's container. A Build Settings scene with just that node
+        // is loadable by the match, but opening it in plain Unity code doesn't enlist it.
+        static bool HasSceneObjects(PurrUnityMap map, int asset) => map.Of(asset)?.nodes is { Length: > 1 };
+
+        internal static bool OpeningScenes(PurrUnityMap map, List<string> editorScenes, string first, List<int> openingScenes)
         {
             openingScenes.Clear();
             if (editorScenes == null || editorScenes.Count == 0 || map == null) return false;
             // The first scene open alone, as a player build starts: nothing to read for it
-            var first = StartScenePath();
             if (editorScenes.Count == 1 && editorScenes[0] == first) return false;
             foreach (var path in editorScenes)
             {
                 var asset = AssetOfScene(map, path);
-                if (asset >= 0 && !openingScenes.Contains(asset)) openingScenes.Add(asset);
+                if (HasSceneObjects(map, asset) && !openingScenes.Contains(asset)) openingScenes.Add(asset);
             }
             if (openingScenes.Count == 1 && openingScenes[0] == AssetOfScene(map, first)) openingScenes.Clear();
             return openingScenes.Count > 0;
@@ -4559,7 +4596,7 @@ namespace PurrNet.Cheetah.Unity
         PurrCommandWriter writer; // Written again by each command sent
 
         // A command whose value is written in place, as the schema lays it out (the post-processor's code, through
-        // PurrIdentities): begun, its texts held one at a time (each one's handle is what its field holds), and sent
+        // PurrIdentities): begun, its texts and lists held (each one's handle is what its field holds), and sent
         // from the `size` bytes at `value`, to the entity or with zeros to the match. Nothing is made for one.
         internal void CommandBegin()
         {
@@ -4568,6 +4605,8 @@ namespace PurrNet.Cheetah.Unity
         }
 
         internal uint CommandHold(string text) => writer.Text(text).handle;
+
+        internal byte[] CommandItems(int bytes, out int start, out int handle) => writer.CommandItems(bytes, out start, out handle);
 
         internal bool CommandSend(int type, ulong birth, ulong lineage, byte* value, int size)
         {

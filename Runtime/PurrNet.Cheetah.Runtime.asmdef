@@ -11,9 +11,7 @@
     "overrideReferences": false,
     "precompiledReferences": [],
     "autoReferenced": true,
-    "defineConstraints": [
-        "PURR_PURRNET"
-    ],
+    "defineConstraints": [],
     "versionDefines": [
         {
             "name": "com.unity.inputsystem",
@@ -34,6 +32,11 @@
             "name": "dev.purrnet.purrnet",
             "expression": "1.26.0",
             "define": "PURR_PURRNET"
+        },
+        {
+            "name": "dev.purrnet.purrnet",
+            "expression": "",
+            "define": "PURR_HAS_PLAYER_ID"
         }
     ],
     "noEngineReferences": false

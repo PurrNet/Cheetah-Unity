@@ -8,8 +8,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if PURR_PURRNET
 using PurrNet.Transports;
 using PurrNet.Utils;
+#endif
 using UnityEditor;
 using UnityEngine;
 
@@ -20,6 +22,7 @@ namespace PurrNet.Cheetah.Unity
     internal sealed class PurrConsensusRegistration
     {
         internal const string PublisherVariable = "PURR_CONSENSUS_PUBLISHER_TOKEN";
+#if PURR_PURRNET
         const string Website = "https://purrnet.dev";
         const string PublisherSetup = "Set PURR_CONSENSUS_PUBLISHER_TOKEN to an active CI publisher credential for the Player Builds project.";
         const string SignIn = "Sign in under Tools > PurrNet > PurrBackend as a member of this project and try again.";
@@ -303,6 +306,7 @@ namespace PurrNet.Cheetah.Unity
             return response.StatusCode == HttpStatusCode.Created &&
                 await response.Content.ReadAsStringAsync().ConfigureAwait(false) == digest;
         }
+#endif
     }
 }
 #endif

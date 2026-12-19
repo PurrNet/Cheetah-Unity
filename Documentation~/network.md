@@ -2,6 +2,35 @@
 
 # Where a match is played
 
+## A player-hosted game with NetworkManager
+
+Keep your PurrNet lobby and transport. Cheetah uses the connection of the scene's `NetworkManager`.
+If your menu starts and stops the connection, each button calls the corresponding method below.
+For a new project, follow the [two-player setup](getting-started.md#3-set-up-the-scene).
+
+```csharp
+networkManager.StartHost();    // Host button on the first machine
+networkManager.StartClient();  // Join button on the second machine
+networkManager.StopClient();   // Leave button on the client
+```
+
+- **The match waits for the connection.** The server starts the match, and each client joins once PurrNet
+  assigns its player ID. With the standard editor start flags, pressing Play starts the host automatically.
+- **Leave with `StopClient()`.** Calling `Session.Leave()` while PurrNet is connected makes the client join again.
+- **Players keep their PurrNet IDs.** You can compare a simulated object's `owner` directly with
+  `networkManager.localPlayer` in a view. Your `NetworkIdentity` objects, RPCs and SyncVars share the connection.
+
+## Consensus on PurrTransport
+
+With **Hosting Mode → Consensus**, `NetworkManager.StartHost()` creates the room and joins as a client.
+Everyone plays as a client, and the creator can leave. [Run the two-player race](consensus.md)
+to try the setup, join and reconnect. Hosted Consensus requires a linked project.
+
+## Standalone with Session
+
+With no manager or transport in the scene, Cheetah handles the connection. For a
+[native dedicated server](#dedicated-servers), connect directly with `Session.Connect`.
+
 Pressing Play starts a match on this machine, with this machine as its host. `Session` opens that match to others,
 joins theirs and leaves. These are plain calls, made from a menu's buttons:
 
@@ -34,9 +63,6 @@ The room is empty until the match is open: show it every frame, not on the line 
 `Session.room`. The package's **Host and Join** sample (Package Manager > PurrNet Cheetah > Samples) is a menu of
 these calls.
 
-A scene with PurrNet's `NetworkManager` uses the manager instead of these calls: see
-[A player-hosted game with NetworkManager](#a-player-hosted-game-with-networkmanager).
-
 The host also decides who stays:
 
 | C# | GDScript | TypeScript | What it does |
@@ -60,8 +86,9 @@ Every machine in a match needs a build with the same number. The game's other se
 
 ## Rooms on PurrNet's relay
 
-`Session.Open()` with nothing else set up opens a room on PurrNet's relay, and the room is its code. A player anywhere
-joins with that code, and nobody opens a port.
+Call `Session.Open()` with the default transport to open a room on PurrNet's relay.
+
+A player anywhere can join with the room code. Nobody needs to forward a port.
 
 Until you link your PurrNet project, rooms are on PurrNet's shared test relay, which is not for a released game.
 
@@ -70,32 +97,12 @@ Link it in **Project Settings > PurrNet Cheetah**.
 `Session.Open()` also listens on port 7777 (except on the web): a machine on the same network, or a player on this one,
 joins it directly with `Session.Connect("192.168.1.20")` (`"127.0.0.1"`), with no relay between them.
 
-## Consensus on PurrTransport
-
-With **Hosting Mode → Consensus**, `NetworkManager.StartHost()` creates the room and joins as a client.
-Everyone plays as a client, and the creator can leave. [Run the two-player race](consensus.md)
-to try the setup, join and reconnect. Hosted Consensus requires a linked project.
-
-## A player-hosted game with NetworkManager
-
-With a `NetworkManager` in the scene, start and stop it as any PurrNet game does. The match follows:
-
-```csharp
-networkManager.StartHost();    // the game starts, and its match takes players
-networkManager.StartClient();  // once PurrNet lets this player in, the game starts in the server's match
-networkManager.StopClient();   // leaves: the match ends here, and the server's sees the player go
-```
-
-- **Nothing simulated runs before that.** Until the manager is a server or a client, the scene's simulated objects show
-  nothing. With the manager's own start flags (PurrNet's default in the editor), pressing Play is enough.
-- **Leave with `StopClient()`**, not `Session.Leave()`: while PurrNet is connected, a match that was left is joined again.
-- **Players are PurrNet's**: the match's `PlayerID` is the one PurrNet gave. Your `NetworkIdentity` objects, RPCs and
-  SyncVars go on beside the match on the same connection.
-- **The transport is the manager's own**, with nothing more to set up for the match.
-
 ## Your own network, no relay
 
-PurrNet's **UDP Transport** carries the match, with no `NetworkManager`:
+With no transport in the scene, call `Session.Open(9000)` on the host and
+`Session.Connect("192.168.1.20", 9000)` on the client, using the host's address. This works with Cheetah alone.
+
+If you have PurrNet installed, you can also use its **UDP Transport** without a `NetworkManager`.
 
 1. Add the **UDP Transport** component to a GameObject of the scene.
 2. The same calls: `Session.Open()` listens on the transport's **Server Port** (5000 as PurrNet ships it;
@@ -129,8 +136,10 @@ on their machine, so draw what lasts (an open door) from a field, not from an ev
 
 ## Returning players and level changes
 
-Keep inventory and the current level in simulated state. To change level within a match, advance the level there and
-let each view rebuild its scenery from that value: changing a scene on one machine doesn't change it on the others.
+Keep inventory and the current level in simulated state. A local scene change affects only that machine.
+
+For example, `SceneManager.LoadScene` in a plain Unity menu loads a local scene. The same call in a simulated
+command changes the match's scene on every machine at the end of the tick. See [changing levels](scene-loads.md).
 
 A player who comes back is a new claim on what they had. Have the host check who they are before it gives it back: a
 name or a seat number the client sends could be anyone's. An authenticator does that, and makes one account one player
@@ -152,6 +161,9 @@ No player holds the whole world in a game that hides state from players, so host
 ## Dedicated servers
 
 A dedicated server runs the match with no engine and no player in it, where players reach it.
+
+The server runs without Unity or PurrNet. Clients connect directly with `Session.Connect` even if their
+project has a `NetworkManager` waiting to start.
 
 Build it with **Tools > PurrNet Cheetah > Build Dedicated Server...**. Choose whether **Built players (release)** or
 **The editor's Play (debug)** join it: the other is refused. "Runs on" Linux builds a Linux server on any system. Or

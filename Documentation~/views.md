@@ -46,8 +46,9 @@ public partial class Knight : SimulatedIdentity
   writes it.
 - **One GameObject shows several entities over a match.** When an entity goes, its object goes to sleep in a pool,
   and the next entity of that prefab wakes it again: `Awake` runs once, `OnEnable` and `OnDisable` each time, and
-  `OnDestroy` not at all until the match stops. A `[Local]` field is the entity's, so the next entity starts with
-  its default. A plain `MonoBehaviour` beside it on the object keeps what the last entity left: reset it in
+  `OnDestroy` not at all until the match stops. An instance `[Local]` field keeps its value across frames, even
+  when only a `[View]` uses it. After `OnDisable` sees the departing entity, the pool clears the field to its
+  type's default before the next entity wakes. A plain `MonoBehaviour` beside it on the object keeps what the last entity left: reset it in
   `OnEnable`, and let go of what it made (a material, a mesh, a subscription) in `OnDisable`, which still knows the
   entity that went.
 - A class with a `View(...)` is `partial`: each lambda becomes a method of a part of the class made for you. Your IDE

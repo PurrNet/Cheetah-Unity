@@ -82,6 +82,14 @@ namespace PurrNet.Cheetah.Editor
                 File.WriteAllText(Path.Combine(Folder, pair + ".txt"), $"{from}\nclips {string.Join(" ", clips)}\n");
                 File.WriteAllText(Path.Combine(Folder, pair + ".deps"), string.Join("\n", depFiles) + "\n");
             }
+            catch (UnboundClipException e)
+            {
+                // Without the manifest the bake cannot reuse an earlier export of this pair.
+                File.Delete(Path.Combine(Folder, pair + ".txt"));
+                Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}",
+                    $"purr: can't export {controller.name} ({controllerPath}). {e.Message}");
+                return false;
+            }
             catch (Exception e)
             {
                 Cant($"{controller.name} ({controllerPath})", e.Message, "Fix the reported problem and save.");
@@ -108,6 +116,7 @@ namespace PurrNet.Cheetah.Editor
         static string HashFiles(IEnumerable<string> files)
         {
             var hash = new Hash128();
+            hash.Append("validate-all-transform-paths"); // Revalidate previously accepted partial bindings.
             foreach (var file in files)
             {
                 if (string.IsNullOrEmpty(file)) continue;
@@ -364,7 +373,9 @@ namespace PurrNet.Cheetah.Editor
                 var name = ClipName(clip, avatarGuid, avatarId);
                 rows[clip] = name;
                 if (!clipNames.Contains(name)) clipNames.Add(name);
-                if (done.Add(name)) WriteClip(clip, name, skeleton);
+                if (done.Contains(name)) continue;
+                WriteClip(clip, name, skeleton);
+                done.Add(name);
             }
             for (var i = 0; i < t.motions.Count; i++)
             {
@@ -583,6 +594,7 @@ namespace PurrNet.Cheetah.Editor
         sealed class Skeleton
         {
             internal readonly List<string> paths = new List<string>();
+            internal readonly HashSet<string> pathSet = new HashSet<string>(StringComparer.Ordinal);
             internal readonly List<int> parents = new List<int>();
             internal readonly List<Vector3> positions = new List<Vector3>(), scales = new List<Vector3>();
             internal readonly List<Quaternion> rotations = new List<Quaternion>();
@@ -624,6 +636,7 @@ namespace PurrNet.Cheetah.Editor
                     var at = s.paths.Count;
                     var p = path.Length == 0 ? c.name : path + "/" + c.name;
                     s.paths.Add(p);
+                    s.pathSet.Add(p);
                     s.parents.Add(parent);
                     s.positions.Add(c.localPosition);
                     s.rotations.Add(c.localRotation);
@@ -783,11 +796,35 @@ namespace PurrNet.Cheetah.Editor
             rate = (float)(steps / (double)length);
         }
 
+        sealed class UnboundClipException : Exception
+        {
+            internal UnboundClipException(string message) : base(message) { }
+        }
+
+        // A clip at rest can have no tracks even when every curve binds. The empty path is the model itself.
+        static void CheckTransformPaths(AnimationClip clip, Skeleton skeleton)
+        {
+            SortedSet<string> missing = null;
+            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+            {
+                if (binding.type != typeof(Transform) || string.IsNullOrEmpty(binding.path)) continue;
+                if (skeleton.pathSet.Contains(binding.path)) continue;
+                missing ??= new SortedSet<string>(StringComparer.Ordinal);
+                missing.Add(binding.path);
+            }
+            if (missing == null) return;
+            throw new UnboundClipException(
+                $"Clip '{clip.name}' ({AssetDatabase.GetAssetPath(clip)}) can't bind Transform paths " +
+                $"'{string.Join("', '", missing)}' under imported root '{skeleton.model.name}' ({AssetDatabase.GetAssetPath(skeleton.model)}). " +
+                $"Use the Avatar of the model the clip was authored for, or adjust the hierarchy or clip paths to match that root.");
+        }
+
         // The clip played on an instance of the avatar's model, sampled each frame by Unity's own Animator (a
         // PlayableGraph of the clip): each bone's local pose, and the root's way from where it started as Unity moves
         // it by root motion. Written as `<name>.clip` and its row `<name>.purr`
         static void WriteClip(AnimationClip clip, string name, Skeleton skeleton)
         {
+            if (!clip.humanMotion) CheckTransformPaths(clip, skeleton);
             Frames(clip, out var frames, out var rate);
             var bones = skeleton.paths.Count;
             var poses = new (Vector3 p, Quaternion r, Vector3 s)[frames, bones];

@@ -913,7 +913,23 @@ namespace PurrNet.Cheetah.Unity
                     *(PurrText*)at = writer.Text((string)value);
                     return null;
                 }
-                if (field.kind == "list") return "is a list, which commands from C# can't send yet";
+                if (field.kind == "list")
+                {
+                    // A List<T> or a T[] of the list's items, and none for an empty one
+                    if (value == null)
+                    {
+                        *(PurrList*)at = default;
+                        return null;
+                    }
+                    var type = value.GetType();
+                    var item = type.IsArray ? type.GetElementType()
+                        : type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) ? type.GetGenericArguments()[0] : null;
+                    if (item == null) return $"is a {field.type}, but got a {type.Name}";
+                    var element = field.type.StartsWith("List<") && field.type.EndsWith(">") ? field.type.Substring(5, field.type.Length - 6) : "";
+                    if (!ItemFits(item, element, field.element)) return $"is a {field.type}, but got a list of {item.Name}";
+                    *(PurrList*)at = writer.Items((System.Collections.IList)value, (int)field.element);
+                    return null;
+                }
                 if (value == null) return "needs a value";
                 if (value is IConvertible number && !(value is string))
                 {
@@ -961,6 +977,25 @@ namespace PurrNet.Cheetah.Unity
                 System.Runtime.InteropServices.Marshal.StructureToPtr(value, (IntPtr)at, false);
                 return null;
             }
+        }
+
+        // Whether a C# list's items are the command's list's (`element`, its Purr type, of `size` bytes): a number
+        // or a player as itself, a struct (a vector, an Entity, an enum) laid out in as many bytes. Text isn't sent yet.
+        static bool ItemFits(Type item, string element, uint size)
+        {
+            switch (element)
+            {
+                case "int": return item == typeof(int);
+                case "float": return item == typeof(float);
+                case "double": return item == typeof(double);
+                case "long": return item == typeof(long);
+                case "bool": return item == typeof(bool);
+                case "byte": return item == typeof(byte);
+                case "PlayerID": return item == typeof(PlayerID);
+                case "string": return false;
+            }
+            if (item.IsPrimitive || !item.IsValueType || item == typeof(PlayerID)) return false;
+            return System.Runtime.InteropServices.Marshal.SizeOf(item.IsEnum ? Enum.GetUnderlyingType(item) : item) == size;
         }
     }
 

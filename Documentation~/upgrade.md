@@ -18,8 +18,8 @@ https://github.com/PurrNet/Cheetah-Unity.git
 To pin a specific release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such
 as `v0.8.0`).
 
-Nothing else is needed: the editor fetches the matching `purr` the first time it is needed (progress appears in Unity's
-Background Tasks), and pressing Play waits until it finishes.
+Cheetah uses your existing PurrNet package or runs standalone. [Choose your setup](getting-started.md#1-install).
+The editor fetches the matching `purr` on first use and shows progress in Background Tasks. Play waits for it.
 
 ## Another purr
 

@@ -239,8 +239,8 @@ namespace PurrNet.Cheetah
         public static void For<T>(List<T> items, Action<int> step, int by = 1, int offset = 0) { }
 
         // `parallel (var at in cells by int2(1, 2) offset int2(0, 1)) { ... }`: a cell's place
-        public static void For<T>(Grid2<T> cells, Action<Unity.Mathematics.int2> step, Unity.Mathematics.int2 by = default, Unity.Mathematics.int2 offset = default) where T : struct { }
-        public static void For<T>(Grid3<T> cells, Action<Unity.Mathematics.int3> step, Unity.Mathematics.int3 by = default, Unity.Mathematics.int3 offset = default) where T : struct { }
+        public static void For<T>(Grid2<T> cells, Action<global::Unity.Mathematics.int2> step, global::Unity.Mathematics.int2 by = default, global::Unity.Mathematics.int2 offset = default) where T : struct { }
+        public static void For<T>(Grid3<T> cells, Action<global::Unity.Mathematics.int3> step, global::Unity.Mathematics.int3 by = default, global::Unity.Mathematics.int3 offset = default) where T : struct { }
     }
 
     // Parallel loops as a foreach, whose body can change `ref` parameters as a lambda's can't
@@ -251,8 +251,8 @@ namespace PurrNet.Cheetah
         // `foreach (var i in items.Parallel(by: 2, offset: o))`: an element's index
         public static IEnumerable<int> Parallel<T>(this List<T> items, int by = 1, int offset = 0) => throw PlainCSharp.Simulated("List<T>.Parallel");
         // `foreach (var at in cells.Parallel(by: new int2(1, 2)))`: a cell's place
-        public static IEnumerable<Unity.Mathematics.int2> Parallel<T>(this Grid2<T> cells, Unity.Mathematics.int2 by = default, Unity.Mathematics.int2 offset = default) where T : struct => throw PlainCSharp.Simulated("Grid2<T>.Parallel");
-        public static IEnumerable<Unity.Mathematics.int3> Parallel<T>(this Grid3<T> cells, Unity.Mathematics.int3 by = default, Unity.Mathematics.int3 offset = default) where T : struct => throw PlainCSharp.Simulated("Grid3<T>.Parallel");
+        public static IEnumerable<global::Unity.Mathematics.int2> Parallel<T>(this Grid2<T> cells, global::Unity.Mathematics.int2 by = default, global::Unity.Mathematics.int2 offset = default) where T : struct => throw PlainCSharp.Simulated("Grid2<T>.Parallel");
+        public static IEnumerable<global::Unity.Mathematics.int3> Parallel<T>(this Grid3<T> cells, global::Unity.Mathematics.int3 by = default, global::Unity.Mathematics.int3 offset = default) where T : struct => throw PlainCSharp.Simulated("Grid3<T>.Parallel");
         // `indexed foreach` over a list
         public static List<T> Indexed<T>(this List<T> items) => items;
     }
@@ -285,7 +285,7 @@ namespace PurrNet.Cheetah
     // Purr's Color(float3 rgb, float a), which UnityEngine's Color has no constructor for: `Colors.Of(rgb, 1)`
     public static class Colors
     {
-        public static UnityEngine.Color Of(Unity.Mathematics.float3 rgb, float a) => new UnityEngine.Color(rgb.x, rgb.y, rgb.z, a);
+        public static UnityEngine.Color Of(global::Unity.Mathematics.float3 rgb, float a) => new UnityEngine.Color(rgb.x, rgb.y, rgb.z, a);
     }
 
     // ---- Results: `fails`, `try`, `??`, `is`, `!` ----

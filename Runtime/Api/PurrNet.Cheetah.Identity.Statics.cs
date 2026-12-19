@@ -98,7 +98,7 @@ namespace PurrNet.Cheetah
                 }
                 stored = true;
                 local |= (Kinds[i] & IdentityWeave.InLocal) != 0;
-                held |= (Kinds[i] & IdentityWeave.AsList) != 0 || (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsText;
+                held |= IdentityWeave.HoldsEntries(Kinds[i]);
                 others |= (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsReference;
             }
             if (!stored) return;

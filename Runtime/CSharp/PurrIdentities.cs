@@ -222,6 +222,22 @@ namespace PurrNet.Cheetah.Unity
                 return Runner != null ? Runner.Packet.Text((uint)handle, had) : had;
             }
 
+            internal readonly List<(int Offset, PurrCodec Codec)> Collections = new List<(int, PurrCodec)>();
+
+            internal override int BindCollection(Type type, string purr, int offset, int size, int element)
+            {
+                var codec = PurrCodecs.Make(type, purr, Runner.Schema, (uint)element) as PurrCodec;
+                if (codec == null || codec.Size != size) return -1;
+                Collections.Add((offset, codec));
+                return Collections.Count - 1;
+            }
+
+            internal override T ReadCollection<T>(IntPtr row, int slot, T had)
+            {
+                var field = Collections[slot];
+                return ((PurrCodec<T>)field.Codec).Read((byte*)row + field.Offset, Runner.Packet, Runner, had);
+            }
+
             internal override IntPtr List(int handle, int size, out int count)
             {
                 count = 0;
@@ -284,6 +300,9 @@ namespace PurrNet.Cheetah.Unity
             {
                 return Runner != null ? (int)Runner.CommandHold(text) : 0;
             }
+
+            internal override byte[] CommandItems(int bytes, out int start, out int handle) =>
+                Runner.CommandItems(bytes, out start, out handle);
 
             internal override bool Send(int type, Entity target, int size)
             {
@@ -631,6 +650,7 @@ namespace PurrNet.Cheetah.Unity
         // class the post-processor said is found in this game
         static void Numbered(PurrRunner runner)
         {
+            host.Collections.Clear();
             host.Runner = runner;
             host.Generation++;
             host.MapSeen = runner.Map;
@@ -656,6 +676,7 @@ namespace PurrNet.Cheetah.Unity
         static void Stopped(PurrRunner runner)
         {
             if (host.Runner != runner) return;
+            host.Collections.Clear();
             host.WorkStopped(); // What waits for a [Worker] waits for nothing now (PurrIdentities.Workers.cs)
             host.Runner = null;
             host.Generation++;
@@ -870,11 +891,16 @@ namespace PurrNet.Cheetah.Unity
             {
                 var one = found[i];
                 if (one.listed != null) Unlist(one.listed, one.slot, true);
-                if (one.above != null && IdentityWeave.Classes.TryGetValue(one.GetType(), out var own))
+                // After OnDisable, before reuse. Tell can repeat for the same entity as it gains
+                // components, and a class with only view-local fields need never have been listed.
+                if (IdentityWeave.Classes.TryGetValue(one.GetType(), out var own))
                 {
-                    for (var k = 0; k < own.Above.Length && k < one.above.Length; k++)
+                    own.ClearLocals?.Invoke(one);
+                    for (var k = 0; k < own.Above.Length; k++)
                     {
-                        if (one.above[k] >= 0) Unlist(own.Above[k], one.above[k], true);
+                        var above = own.Above[k];
+                        if (one.above != null && k < one.above.Length && one.above[k] >= 0) Unlist(above, one.above[k], true);
+                        above.ClearLocals?.Invoke(one);
                     }
                 }
                 one.shown = default;

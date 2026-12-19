@@ -9,6 +9,9 @@ class that derives from `SimulatedIdentity` is part of the match, and the rest o
 New here? Make [your first game](getting-started.md): install, a first simulated script, Play, and a second machine
 joining. Then read [Simulated scripts](scripts.md).
 
+Already using PurrNet? [Keep your NetworkManager and lobby](network.md#a-player-hosted-game-with-networkmanager).
+For a standalone game, [use Session](network.md#standalone-with-session) to host or join.
+
 - The **Arena** sample (Package Manager > PurrNet Cheetah > Samples) is a shooter for up to four players to open and
   play, with walls, a host and join menu, and each script commented.
 - [Consensus Sprint](consensus.md) is a two-player race through the relay with no player server.
@@ -40,6 +43,7 @@ joining. Then read [Simulated scripts](scripts.md).
 | [The match clock, pausing and slow motion](time-scale.md) | The match's time, and pausing it on every machine |
 | [Waiting in the match's time](coroutines.md) | Waits and timers that agree on every machine |
 | [Random numbers](random.md) | Random numbers every machine draws alike |
+| [Cheats and developer tools](dev.md) | Inspect a match and send development commands from the console |
 | [Lists, maps and sets in match state](collections.md) | Collections in the match, and what each engine takes |
 | [Text and numbers](text.md) | Text and numbers written the same on every machine |
 | [What this machine saved](saved.md) | A high score or a setting, this machine's and out of the match |
@@ -48,7 +52,6 @@ joining. Then read [Simulated scripts](scripts.md).
 |---|---|
 | [Turning objects off](active.md) | `SetActive(false)` and `enabled = false` in the match, pools and physics |
 | [Long work on another thread](workers.md) | A `[Worker]` method, and `await PurrTask.Run` bringing its result back |
-| [Cheats and developer tools](dev.md) | `[Dev]` code in the editor and Development Builds only |
 | [Read-only data assets](scriptable-objects.md) | `ScriptableObject` assets read in simulated code |
 
 | Page | What it answers |

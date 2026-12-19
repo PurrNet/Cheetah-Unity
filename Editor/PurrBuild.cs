@@ -1125,7 +1125,7 @@ namespace PurrNet.Cheetah.Editor
         // A line may come without its column (the bake's of an Input Manager's name: the facts give no column). A place
         // in the game's C# comes as a C# compiler's does, `Assets/Spawner.cs(6,18): error: ...`: purr says what it
         // finds in Purr lowered from C# at the C# line, by the lowering's map
-        static readonly Regex located = new Regex(@"^(?<path>.+?)(\((?<line>\d+)(,(?<column>\d+))?\)|:(?<line>\d+)(:(?<column>\d+))?)?: (error|warning|note)");
+        static readonly Regex located = new Regex(@"^(?<path>.+?)(\((?<line>\d+)(,(?<column>\d+))?\)|:(?<line>\d+)(:(?<column>\d+))?)?(?<diagnostic>: (error|warning|note))");
 
         // What no file's path in a project has, whatever the runtime says of paths: what a name purr makes up for a text
         // of its own has (`<purr-embed-events>`), and what Windows refuses in a name
@@ -1157,7 +1157,8 @@ namespace PurrNet.Cheetah.Editor
             {
                 source = source.Replace('\\', '/');
                 if (source.StartsWith(project, StringComparison.OrdinalIgnoreCase)) source = source.Substring(project.Length);
-                message += $"\n(in {source}({sourceLine},{sourceColumn}), compiled to line {line} of {path})";
+                // Batch summaries keep only the first line. Use the same location as the Console link.
+                message = $"{source}({sourceLine},{sourceColumn})" + message.Substring(match.Groups["diagnostic"].Index);
                 file = source;
                 line = sourceLine;
                 column = sourceColumn;

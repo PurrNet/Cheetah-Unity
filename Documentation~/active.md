@@ -206,8 +206,23 @@ pool.Add(shot);
 
 Each object hears `EarlySpawned` and `Enabled` as it is made and `Disabled` as it is turned off, and its `Spawned` waits
 until you first turn it on. What the lines after the `Instantiate` set (here `speed`) is what it is made with, the
-`SetActive(false)` among them or not. Turn one on with `shot.gameObject.SetActive(true)` and ask whether it is free with
-`shot.gameObject.activeSelf`.
+`SetActive(false)` among them or not.
+
+**`activeSelf` changes at the end of the tick.** Two requests in the same tick can
+both pick the same inactive shot. Give `Shot` a simulated field `public bool reserved;` and claim it before turning it on:
+
+```csharp
+foreach (var shot in pool)
+{
+    if (shot.reserved || shot.gameObject.activeSelf) continue;
+    shot.reserved = true;
+    shot.gameObject.SetActive(true);
+    break;
+}
+```
+
+When returning the shot, set `shot.reserved = false;` alongside `shot.gameObject.SetActive(false);`. An active
+shot still reads as active for the rest of that tick.
 
 A method that takes the object back works too:
 

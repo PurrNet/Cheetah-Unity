@@ -12,9 +12,8 @@ Use a **fresh Unity 6 project** with Unity UI installed. The sample sets the who
 to 60 Hz and player limit to two.
 
 1. In **Window → Package Manager → + → Install package from git URL**, install
-   `https://github.com/PurrNet/Cheetah-Unity.git`. If PurrNet is missing, Cheetah adds
-   **PurrNet 1.27.0-beta.13**. Existing projects keep their version. If you have an older
-   PurrNet, use the same menu to install
+   `https://github.com/PurrNet/Cheetah-Unity.git`. Consensus uses PurrNet's transport. If you don't have
+   **PurrNet 1.27.0-beta.13** or newer, use the same menu to install
    `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
    Use a Cheetah release that includes **Consensus Sprint**.
 2. In Package Manager, select **PurrNet Cheetah → Samples → Consensus Sprint → Import**.

@@ -40,7 +40,7 @@ You join matches the same way as before. The proof is sent for you, and a player
 accepts them.
 
 - **The account is who the player is.** It must be unique to the player and never change, like a Steam ID. Someone who
-  leaves and joins again with the same account gets their place back.
+  returns with the same account gets the same player ID while the match still holds their slot.
 - **Don't trust the proof** until you've checked it. Anyone can send anything.
 - **Each half may take its time**, up to 30 seconds. The proof is up to 4,096 bytes, and travels encrypted.
 - If the check throws, the player is refused and the error is in the host's log.
@@ -48,6 +48,21 @@ accepts them.
 
 On a `NetworkManager` it's PurrNet that asks, before it gives the player a `PlayerID`. The package gives the manager this
 check by itself, unless you put an authenticator of your own on it. There the host's own player is asked too.
+
+## When the same account joins twice
+
+In a match hosted by Cheetah, the host checks the proof **before checking for a free player slot**. A new account
+can pass your check and still hear `Full`. Build the roster from player join and leave events, keyed by player ID.
+The order in which proofs pass doesn't tell you which player ID each account will get.
+
+If you accept the same account on a second connection while the first is playing, the second takes over the same
+player, even in a full match. The match sees no leave or join event for that switch. The host sends the old
+connection a kick with the message “Your account joined this match from another connection.” If that packet
+doesn't arrive, the old connection can still time out.
+
+To keep the first connection instead, have your login service enforce one active login and deny a second one
+in your check. Allow the original login to reconnect. Avoid marking an account as playing just because its
+proof passed.
 
 ## What the host can see
 
@@ -90,9 +105,9 @@ public class RoomPassword : MatchAuthenticator<Entry>
 }
 ```
 
-- The id is whatever the joining machine says, so a player who learns another's id can take their place. Among friends
-  with a password, that's fine. Where it isn't, check an account a service vouches for, as Steam's above.
-- Nobody else learns the password from the join: it travels encrypted, to the host alone.
+- The password travels encrypted to the host alone.
+- The password proves only that someone knows the password. Anyone who also knows another player's id can
+  take over that player's live connection. For verified identity, use the account returned by a trusted login service.
 
 On a player host, `ValidateClientPayload` runs on the game's main thread, between frames, as a coroutine would. It may
 read the game's objects and call Unity, but a check that waits for something should `await` it, as a blocking call

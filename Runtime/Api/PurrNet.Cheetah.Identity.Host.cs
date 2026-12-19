@@ -150,6 +150,9 @@ namespace PurrNet.Cheetah
         // doesn't change makes no string
         internal abstract string Text(int handle, string had);
 
+        internal virtual int BindCollection(Type type, string purr, int offset, int size, int element) => -1;
+        internal virtual T ReadCollection<T>(IntPtr row, int slot, T had) => had;
+
         // The frame's list of the packet's handle `handle`, its elements `size` bytes each: where they are, and how
         // many. Zero and none for an empty one.
         internal abstract IntPtr List(int handle, int size, out int count);
@@ -166,6 +169,9 @@ namespace PurrNet.Cheetah
 
         // A text of the command begun: what its field holds
         internal abstract int Hold(string text);
+
+        // An entry of the command writer. The woven loop pins the array while it fills the entry.
+        internal abstract byte[] CommandItems(int bytes, out int start, out int handle);
 
         // Sends the command begun, of the schema's type `type`, to `target` (none: the match). False where the game
         // didn't take it.
@@ -443,6 +449,7 @@ namespace PurrNet.Cheetah
 
         // The values of its [Local] fields plain C# can send to the simulation (IdentityWeave.Locals): null for a
         // class with none. Which of them a call sends is the class's own code's to know (`wrote`'s bits).
+        internal Action<SimulatedIdentity> ClearLocals;
         internal string[] Sent;
         internal int[] SentSizes, SentKinds;
 
@@ -597,7 +604,7 @@ namespace PurrNet.Cheetah
                 stored = true;
                 more |= elsewhere;
                 local |= (Kinds[i] & IdentityWeave.InLocal) != 0;
-                held |= (Kinds[i] & IdentityWeave.AsList) != 0 || (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsText;
+                held |= IdentityWeave.HoldsEntries(Kinds[i]);
                 others |= (Kinds[i] & IdentityWeave.Value) == IdentityWeave.AsReference;
             }
             // With a field that couldn't be placed, the fill that tests each place runs
@@ -631,11 +638,14 @@ namespace PurrNet.Cheetah
         // kind `kinds` in C#: `at`, and null; or why it can't be read or written there
         internal string Place(IdentityHost host, string name, int bytes, int kinds, out int at)
         {
-            at = -1;
             var local = (kinds & IdentityWeave.InLocal) != 0;
-            var type = local ? Local : Schema;
-            var whole = local ? LocalSize : Size;
-            if (type < 0) return $"is [Local] in C#, but the running game's `{Component}` has no local fields";
+            return Place(host, Component, local ? Local : Schema, local ? LocalSize : Size, name, bytes, kinds, out at);
+        }
+
+        internal static string Place(IdentityHost host, string component, int type, int whole, string name, int bytes, int kinds, out int at)
+        {
+            at = -1;
+            if (type < 0) return $"is [Local] in C#, but the running game's `{component}` has no local fields";
             int from = 0, start = 0, offset, size, element;
             string kind, purr;
             while (true)
@@ -646,8 +656,8 @@ namespace PurrNet.Cheetah
                 var inList = dot >= 0 && part.EndsWith("[]", StringComparison.Ordinal);
                 if (inList) part = part.Substring(0, part.Length - 2);
                 if (!host.Field(type, part, out offset, out size, out kind, out var of, out element, out purr))
-                    return start == 0 ? $"isn't a field of the running game's `{Component}`" : $"has no `{part}` in the running game";
-                if (offset < 0 || size <= 0 || from + offset + size > whole || from + offset >= 1 << 24) return $"is outside the running game's `{Component}` ({size} bytes at {from + offset}, of {whole})";
+                    return start == 0 ? $"isn't a field of the running game's `{component}`" : $"has no `{part}` in the running game";
+                if (offset < 0 || size <= 0 || size > whole - from || offset > whole - from - size || from + offset >= 1 << 24) return $"is outside the running game's `{component}` ({size} bytes at {from + offset}, of {whole})";
                 from += offset;
                 if (dot < 0) break;
                 if (inList)
@@ -666,6 +676,13 @@ namespace PurrNet.Cheetah
                 start = dot + 1;
             }
             var value = kinds & IdentityWeave.Value;
+            if (value == IdentityWeave.AsCollection)
+            {
+                // The registration's size slot names the closed C# type. The fill's place names
+                // its offset and codec together, so no schema or type lookup runs per row.
+                at = host.BindCollection(IdentityWeave.Collections[bytes], purr, from, size, element);
+                return at < 0 ? $"can't be read as {IdentityWeave.Collections[bytes].Name} from {purr}" : null;
+            }
             if ((kinds & IdentityWeave.AsList) != 0 && value == IdentityWeave.AsFields)
             {
                 // A list of structs of the game's own: its element's bytes, which each element's values are found in
@@ -1037,6 +1054,25 @@ namespace PurrNet.Cheetah
         public const int AsRow = 5;       // A row of a data type, of the schema's own width: the ScriptableObject asset the build baked it from
         public const int AsPlayer = 6;    // A player's place in the match: the PlayerID PurrNet has for it
         public const int AsFields = 7;    // A struct of the game's own, a list's element: its values follow, each `list[].field`
+        internal const int AsCollection = 8;
+        internal static bool HoldsEntries(int kind) => (kind & AsList) != 0 || (kind & Value) == AsText || (kind & Value) == AsCollection;
+        internal static readonly List<Type> Collections = new List<Type>();
+
+        /// <summary>Registers a woven field's closed collection type when its assembly loads.</summary>
+        public static int CollectionType<T>()
+        {
+            var index = Collections.IndexOf(typeof(T));
+            if (index >= 0) return index;
+            Collections.Add(typeof(T));
+            return Collections.Count - 1;
+        }
+
+        /// <summary>Fills an existing collection from this frame's packet.</summary>
+        public static T Collection<T>(IntPtr row, int slot, T had)
+        {
+            var host = IdentityHost.Current;
+            return host == null ? had : host.ReadCollection(row, slot, had);
+        }
         public const int Value = 15;      // ...those, in a kind
         public const int AsList = 16;     // With one of them: a List<T> of such values
         public const int InLocal = 32;    // The field is [Local]: among the component's local fields
@@ -1068,7 +1104,14 @@ namespace PurrNet.Cheetah
         /// <summary>Registers the <c>[Local]</c> fields plain C# can write.</summary>
         public static void Locals<C>(string[] fields, int[] sizes, int[] kinds, IdentityPut<C> put) where C : SimulatedIdentity
         {
-            if (!Classes.TryGetValue(typeof(C), out var found) || found.Sent != null) return;
+            if (!Classes.TryGetValue(typeof(C), out var found)) return;
+            // A null layout supplies only the release callback. Keep it independent of the send path.
+            if (fields == null)
+            {
+                found.ClearLocals ??= one => put((C)one, IntPtr.Zero, null, 0);
+                return;
+            }
+            if (found.Sent != null) return;
             var said = (IdentityClass<C>)found;
             said.Sent = fields;
             said.SentSizes = sizes;
@@ -1422,9 +1465,15 @@ namespace PurrNet.Cheetah
             if (type < 0 || what != "command") why = $"the running game has no command `{command.Name}`";
             for (var i = 0; why == null && i < command.Fields.Length; i++)
             {
+                if ((command.Kinds[i] & AsList) != 0 || command.Fields[i].IndexOf('.') >= 0)
+                {
+                    var mismatch = IdentityClass.Place(host, command.Name, type, command.Size, command.Fields[i], command.Sizes[i], command.Kinds[i], out command.At[i]);
+                    if (mismatch != null) why = $"`{command.Fields[i]}` {mismatch}";
+                    continue;
+                }
                 if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out var purr)) why = $"the running game's `{command.Name}` has no `{command.Fields[i]}`";
                 else if (offset < 0 || size <= 0 || offset + size > command.Size) why = $"`{command.Fields[i]}` doesn't fit in the running game's command";
-                else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a type plain C# can't pass yet (use numbers, bools, enums, text, vectors, an Entity, a simulated class or ScriptableObject assets)";
+                else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a type plain C# can't pass yet (use plain values, text, structs with accessible fields or lists of plain values and structs without text or nested lists)";
                 else if (command.Kinds[i] == AsText ? kind != "text" || size != 8
                          : command.Kinds[i] == AsWhole ? (kind != "enum" && kind != "int") || (size != 1 && size != 2 && size != 4 && size != 8)
                          : command.Kinds[i] == AsRow ? kind != "enum" || (size != 1 && size != 2 && size != 4)
@@ -1441,13 +1490,23 @@ namespace PurrNet.Cheetah
             host.Say($"Purr: {command.Method} can't be sent: {why}. Build the game again (see the Console if it fails).", null);
         }
 
-        /// <summary>Writes an enum into the command.</summary>
-        public static void Put(IdentityCommand command, int value, long number) => Whole(command.Bytes, command.At[value], number);
-
         /// <summary>Writes text into the command.</summary>
         public static void Put(IdentityCommand command, int value, string text)
         {
             Marshal.WriteInt32(command.Bytes, command.At[value], command.Host.Hold(text));
+        }
+
+        /// <summary>Reserves one list in the command's payload. Called only for a non-empty list.</summary>
+        public static byte[] CommandItems(IdentityCommand command, int value, int count, out int start, out int stride)
+        {
+            var at = command.At[value];
+            stride = (int)((uint)at >> 24);
+            var size = checked(count * stride);
+            var bytes = command.Host.CommandItems(size, out start, out var handle);
+            // Only a struct written field by field can leave padding from the previous command.
+            if ((command.Kinds[value] & Value) == AsFields) Array.Clear(bytes, start, size);
+            Marshal.WriteInt32(command.Bytes, at & 0xFFFFFF, handle);
+            return bytes;
         }
 
         /// <summary>Sends the command to the entity that <paramref name="to"/> shows.</summary>

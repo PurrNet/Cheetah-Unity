@@ -18,6 +18,14 @@ namespace PurrNet.Cheetah.Unity
         // A root that went in a predicted tick, `tick`, whose scene is still loaded: kept till the server has it
         public void Hold(TRoot root, Scene scene, uint tick) => held.Add((root, scene, tick));
 
+        // A held instance still belongs to its old root, even though it has left sceneOf.
+        public bool Contains(Scene scene)
+        {
+            foreach (var entry in held)
+                if (entry.scene == scene) return true;
+            return false;
+        }
+
         // Each held scene, settled: one unloaded by another (a scene loaded alone) is forgotten; one whose root came back
         // (`back`: the match has the root again, and no scene shows it) is given to it again (`restore`); one whose tick
         // the server has (`verified`), or whose match ended, goes (`going`). The others wait.

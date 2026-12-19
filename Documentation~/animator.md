@@ -16,6 +16,17 @@ back and replayed with the match, it follows the match's time scale, and the bon
 2. Set its `runtimeAnimatorController` to your Animator Controller (`.controller`).
 3. The build takes the controller's states, parameters, transitions, clip events and bone poses with it.
 
+The Avatar must live in an asset whose main object is the model, such as an imported FBX or a prefab with an
+embedded Avatar. A standalone Avatar asset has no model for the exporter to sample. The build uses the hierarchy
+in that asset, so adding a parent in the scene won't change which bones a clip can reach.
+
+For Generic clips, read each Transform path from the imported model root. For example, `Pelvis/Hand` needs a
+child named `Pelvis` with a child named `Hand`. If the importer made `Pelvis` the root, the path is now `Hand`.
+Every Transform path must exist, even if other bones move correctly. The empty path targets the root.
+Rigs can share a clip when each has all the paths the clip animates. If a path is missing, choose the matching
+Avatar, preserve the original hierarchy on import, or update the clip paths. Humanoid muscle animation uses
+Unity's Avatar mapping.
+
 ## Driving it from simulated code
 
 Set its parameters and read its state in the match, as you would with the engine's own animator:

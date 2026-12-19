@@ -9,6 +9,7 @@ know. The few that can't mean the same thing in a match are refused on the line,
 ```csharp
 using System.Collections.Generic;
 using PurrNet;
+using PurrNet.Cheetah;
 
 public class Scoreboard : SimulatedIdentity
 {
@@ -132,9 +133,13 @@ Every message names the line and says what to write.
 
 ## Reading collections from plain C# (HUD / views)
 
+A simulated array such as `int[] switches` works inside the simulation. Plain C# sees only its starting value
+(`PCS0601`), including in a PlayMode test. Use `public List<int> switches = new List<int>();` for live reads,
+or expose just the count or value the HUD needs in a simulated field.
+
 Plain C# (`MonoBehaviour` HUDs, `[View]` methods) can read simulated lists of numbers, booleans, enums, vectors,
-`Entity`, simulated class references, `ScriptableObject` assets, and structs of them. `List<string>`,
-`Dictionary<K, V>`, and `HashSet<T>` are kept, rolled back, and hashed deterministically by the simulation, but do
-not live-sync directly to plain C# yet. If a HUD or test needs to display their contents (such as an event log,
-resource counts, or discovered IDs), mirror them into a synced `List<int>` or `public string` field (for example
-building the string with a `StringBuilder` loop) whenever the simulation updates them.
+`Entity`, simulated class references, `ScriptableObject` assets, and structs of them. A HUD can also read a
+`List<string>` event log, `Dictionary<int, int>` resource counts or `HashSet<int>` of discovered IDs directly.
+The same collection object is filled from the frame, so a HUD that keeps a reference sees changes and clears.
+To change the match from the HUD, send a [command](commands.md). Editing a displayed collection only changes
+this machine's copy.

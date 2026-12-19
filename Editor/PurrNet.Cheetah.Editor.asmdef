@@ -12,9 +12,7 @@
     "overrideReferences": false,
     "precompiledReferences": [],
     "autoReferenced": true,
-    "defineConstraints": [
-        "PURR_PURRNET"
-    ],
+    "defineConstraints": [],
     "versionDefines": [
         {
             "name": "com.unity.modules.terrain",

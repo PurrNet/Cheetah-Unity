@@ -1,3 +1,10 @@
+// Match the Development Build switch that PurrPlayerBuild uses to include the panel asset.
+#pragma warning disable UAC0009
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#define PURR_HAS_DEV_CONSOLE
+#endif
+#pragma warning restore UAC0009
+
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -21,6 +28,15 @@ namespace PurrNet.Cheetah.Unity
         public List<PurrAssetLink> assets = new List<PurrAssetLink>();
         [HideInInspector] public string map = "";
         [HideInInspector] public string projectKey = "";
+        [SerializeField, HideInInspector] internal Object consolePanel;
+
+#if UNITY_EDITOR
+        internal static UnityEngine.UIElements.PanelSettings ConsolePanel =>
+            UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.PanelSettings>(
+                "Packages/dev.purrnet.cheetah/Runtime/CheetahConsole.asset");
+#elif PURR_HAS_DEV_CONSOLE
+        internal static UnityEngine.UIElements.PanelSettings ConsolePanel;
+#endif
 
         // What the running player's build said: null in the editor, and in a player built without the package's
         // build processor
@@ -37,6 +53,9 @@ namespace PurrNet.Cheetah.Unity
             assetByKey = null;
             Map = map;
             ProjectKey = projectKey;
+#if PURR_HAS_DEV_CONSOLE && !UNITY_EDITOR
+            ConsolePanel = consolePanel as UnityEngine.UIElements.PanelSettings;
+#endif
         }
 
         // The asset of `guid` and `file` (its ID in its file) a data row was baked from: among those the player's

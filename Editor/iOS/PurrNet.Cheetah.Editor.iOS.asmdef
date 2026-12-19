@@ -14,15 +14,8 @@
     "precompiledReferences": [],
     "autoReferenced": false,
     "defineConstraints": [
-        "UNITY_IOS",
-        "PURR_PURRNET"
+        "UNITY_IOS"
     ],
-    "versionDefines": [
-        {
-            "name": "dev.purrnet.purrnet",
-            "expression": "1.26.0",
-            "define": "PURR_PURRNET"
-        }
-    ],
+    "versionDefines": [],
     "noEngineReferences": false
 }

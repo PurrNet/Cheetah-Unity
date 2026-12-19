@@ -180,6 +180,19 @@ var PurrWebLibrary = {
         if (x) x.purr_page_background(hidden);
     },
 
+    PurrWebConsole__deps: ['$PurrWeb'],
+    PurrWebConsole: function (line, mode) {
+        var x = PurrWeb.program();
+        if (!x || !x.purr_page_console) return 0;
+        var n = 0;
+        while (HEAPU8[line + n]) n++;
+        var at = PurrWeb.copyIn(x, line, n + 1);
+        var ptr = at && x.purr_page_console(at, mode);
+        if (!ptr) return 0;
+        var bytes = PurrWeb.memory();
+        return PurrWeb.copyOut('console', ptr, bytes.indexOf(0, ptr) - ptr + 1);
+    },
+
     PurrWebCommand__deps: ['$PurrWeb'],
     PurrWebCommand: function (type, birthLow, birthHigh, lineageLow, lineageHigh, value, size) {
         var x = PurrWeb.program();

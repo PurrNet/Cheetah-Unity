@@ -261,13 +261,22 @@ namespace PurrNet.Cheetah.Unity
         // `size` more bytes of `held`, as an entry: where they start.
         int Entry(int size)
         {
-            if (held.Length < heldSize + size) Array.Resize(ref held, Math.Max(heldSize + size, held.Length * 2));
+            var end = checked(heldSize + size);
+            if (held.Length < end) Array.Resize(ref held, Math.Max(end, held.Length * 2));
             if (entries.Length < (entryCount + 1) * 2) Array.Resize(ref entries, entries.Length * 2);
             entries[entryCount * 2] = heldSize;
             entries[entryCount * 2 + 1] = size;
             entryCount++;
             heldSize += size;
             return heldSize - size;
+        }
+
+        // Woven commands write directly into the entry.
+        internal byte[] CommandItems(int bytes, out int start, out int handle)
+        {
+            start = Entry(bytes);
+            handle = entryCount;
+            return held;
         }
 
         public PurrText Text(string text)
@@ -286,6 +295,40 @@ namespace PurrNet.Cheetah.Unity
             fixed (byte* to = &held[at])
             {
                 for (var i = 0; i < items.Count; i++) ((T*)to)[i] = items[i];
+            }
+            return new PurrList { handle = (uint)entryCount };
+        }
+
+        // A command's list from C# (PurrCommandValues.Pack, which checked its items' type): each item `size` bytes, a
+        // player as its place in the match, an enum as its number, a struct as it's laid out
+        internal PurrList Items(System.Collections.IList items, int size)
+        {
+            if (items.Count == 0) return default;
+            var at = Entry(items.Count * size);
+            fixed (byte* to = &held[at])
+            {
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var into = to + i * size;
+                    switch (items[i])
+                    {
+                        case int n: *(int*)into = n; break;
+                        case float f: *(float*)into = f; break;
+                        case double d: *(double*)into = d; break;
+                        case long l: *(long*)into = l; break;
+                        case bool b: *into = b ? (byte)1 : (byte)0; break;
+                        case byte u: *into = u; break;
+                        case PurrNet.PlayerID player: *(uint*)into = PurrRunner.PlaceAt(player); break;
+                        case Enum e:
+                            var number = Convert.ToInt64(e);
+                            if (size == 1) *into = (byte)number;
+                            else if (size == 2) *(ushort*)into = (ushort)number;
+                            else if (size == 8) *(long*)into = number;
+                            else *(int*)into = (int)number;
+                            break;
+                        default: System.Runtime.InteropServices.Marshal.StructureToPtr(items[i], (IntPtr)into, false); break;
+                    }
+                }
             }
             return new PurrList { handle = (uint)entryCount };
         }

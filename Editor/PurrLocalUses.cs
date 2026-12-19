@@ -19,7 +19,7 @@ namespace PurrNet.Cheetah.Editor
     // thing of a field than the scripts were compiled by leaves them woven for the game before it. Each assembly's
     // weave leaves what it went by (Library/Purr/woven/<assembly>.uses), and here that is held to the build's file
     // after each build that built, and as the scripts load: where one of them is another now, the scripts are
-    // compiled again, once, and the Console says which field and why. A game whose `.purr` files use no field of a
+    // woven again, once. A deferred weave says which field and why. A game whose `.purr` files use no field of a
     // C# class never is.
     //
     // Never under a match that plays. A build is taken in while the game plays (PurrBuild, PurrLive), and a compile
@@ -191,6 +191,28 @@ namespace PurrNet.Cheetah.Editor
         /// with <paramref name="compile"/>, has the scripts compiled again. Whether it asked for that.</summary>
         internal static bool Ask(bool compile) => Ask(compile ? Then.Compile : Then.NextEditor);
 
+        // Bee has no edge from local-uses.json to ILPostProcess. Even a clean request during startup can
+        // reuse that step. Drop only its stale editor outputs, leaving Csc, player graphs and the loaded
+        // ScriptAssemblies alone. A batch build does this before quitting so the next import already sees it.
+        internal static bool InvalidateWeaves(string artifacts, IEnumerable<Stale> stale)
+        {
+            if (!Directory.Exists(artifacts)) return false;
+            var graphs = Directory.GetDirectories(artifacts, "*E.dag");
+            var found = false;
+            foreach (var name in stale.Select(one => one.assembly).Distinct())
+            {
+                foreach (var graph in graphs)
+                {
+                    var path = Path.Combine(graph, "post-processed", name + ".dll");
+                    if (File.Exists(path)) File.Delete(path);
+                    // Already absent after a batch build is also ready for an incremental request.
+                    else if (!File.Exists(Path.Combine(graph, name + ".dll"))) continue;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
         internal static bool Ask(Then then)
         {
             if (EditorApplication.isCompiling || EditorUtility.scriptCompilationFailed) return false;
@@ -199,12 +221,26 @@ namespace PurrNet.Cheetah.Editor
             {
                 heldAt = Written(); // (before the read: a file written during it is held again by the build that wrote it)
                 stale = Check(Folder);
+                if (stale.Count > 0)
+                {
+                    // A removed assembly can leave a record that no future weave will update.
+                    var scripts = Path.Combine(PurrSettings.ProjectFolder, "Library", "ScriptAssemblies");
+                    var gone = new HashSet<string>(stale.Select(one => one.assembly).Distinct()
+                        .Where(name => !File.Exists(Path.Combine(scripts, name + ".dll"))));
+                    stale.RemoveAll(one => gone.Contains(one.assembly));
+                }
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 return false;
             }
-            if (stale.Count == 0) return false;
+            if (stale.Count == 0)
+            {
+                SessionState.EraseString(AskedKey);
+                SessionState.EraseString(ToldKey);
+                SessionState.EraseString(PlayingKey);
+                return false;
+            }
             // Once for each set of them in a session: a compile that could not change what is recorded (a record
             // that can't be written) is not asked for again and again
             var all = string.Join("\n", stale.Select(one => $"{one.assembly}|{one.component}|{one.field}|{one.woven}|{one.now}").OrderBy(text => text, StringComparer.Ordinal));
@@ -225,13 +261,24 @@ namespace PurrNet.Cheetah.Editor
                     "purr: " + said + ".\nThe scripts compile again when Play ends.");
                 return false;
             }
+            bool invalidated;
+            try
+            {
+                invalidated = InvalidateWeaves(Path.Combine(PurrSettings.ProjectFolder, "Library", "Bee", "artifacts"), stale);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"purr: couldn't invalidate the cached [Local] weave ({e.Message}). If stale, close Unity, remove Library/Bee and reopen the project.");
+                invalidated = false;
+            }
             if (then == Then.NextEditor)
             {
                 Debug.LogWarning("purr: " + said + ".\nThe next editor that opens the project compiles the scripts again.");
                 return false;
             }
             // The scripts are compiled again for it, once: nothing of the user's to fix, so nothing is said
-            CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
+            if (invalidated) CompilationPipeline.RequestScriptCompilation();
+            else CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
             return true;
         }
     }

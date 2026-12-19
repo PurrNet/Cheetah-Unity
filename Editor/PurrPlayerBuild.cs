@@ -50,7 +50,9 @@ namespace PurrNet.Cheetah.Editor
             public string firstScene; // The build's first scene, or null where the build didn't say its scenes
             public string[] scenes;
             public string placedFor;  // The build (its report's GUID) whose first scene has its PurrBuilt
+#if PURR_PURRNET
             public bool hostedConsensus;
+#endif
         }
 
         static Going going;
@@ -446,9 +448,11 @@ namespace PurrNet.Cheetah.Editor
                 build = going = new Going { kind = KindOf(target), folder = FolderOf(target) };
             }
             var id = report.summary.guid.ToString();
+#if PURR_PURRNET
             bool hosted = scene.GetRootGameObjects().Any(PurrConsensusRegistration.Hosted);
             PurrConsensusBuild.RecordScene(build.folder, scene.path, hosted);
             build.hostedConsensus |= hosted;
+#endif
             if (build.placedFor == id) return;
             if (build.firstScene != null && scene.path.Replace('\\', '/') != build.firstScene) return;
             build.placedFor = id;
@@ -459,6 +463,7 @@ namespace PurrNet.Cheetah.Editor
             SceneManager.MoveGameObjectToScene(held, scene);
             var built = held.AddComponent<PurrBuilt>();
             built.map = text;
+            if ((report.summary.options & BuildOptions.Development) != 0) built.consolePanel = PurrBuilt.ConsolePanel;
             built.projectKey = PurrProjectKey.ResolveForBuild(PurrProjectSettings.instance.projectKey) ?? "";
             var map = PurrUnityMap.Parse(text.Length > 0 ? text : "{}");
             foreach (var asset in map.assets)
@@ -488,14 +493,17 @@ namespace PurrNet.Cheetah.Editor
             if (build == null) return;
             var watch = Stopwatch.StartNew();
             if (build.kind == Kind.Web) PlaceWeb(build.folder, report.summary.outputPath);
+#if PURR_PURRNET
             // Unity still reports Unknown during successful postprocessing.
             if (build.hostedConsensus || PurrConsensusBuild.ReusedScene(build.folder, build.scenes))
                 RegisterConsensus(build.folder, report.summary.platform, (report.summary.options & BuildOptions.Development) != 0);
+#endif
             LastSeconds += watch.Elapsed.TotalSeconds;
             // In the editor's log, not the Console, which is for what needs fixing
             Console.WriteLine($"[PurrNet Cheetah] the player's game: {LastSeconds:0.00} s of this build ({LastPurrSeconds:0.00} s of them purr's own)");
         }
 
+#if PURR_PURRNET
         static void RegisterConsensus(string folder, BuildTarget target, bool development)
         {
             var project = PurrConsensusRegistration.BuildProject;
@@ -587,6 +595,7 @@ namespace PurrNet.Cheetah.Editor
             pack?.CopyTo(output);
             return path;
         }
+#endif
 
         // A WebGL player's page gets Purr's program (purr-game.js: purr.js, the game's WebAssembly and its pack),
         // loaded before Unity's. Its threads need the page cross-origin isolated, as any Purr page's do: served with

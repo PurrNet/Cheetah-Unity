@@ -154,8 +154,8 @@ namespace PurrNet.Cheetah
         public override int GetHashCode() => unchecked(birth.GetHashCode() * 397 ^ lineage.GetHashCode());
     }
 
-    // A player of a match is PurrNet's own PlayerID (`using PurrNet;`): there is no type for one here. Simulated
-    // code holds, compares and keys by one; what it reads of one in plain C# is the player PurrNet has
+    // A player of a match is a PlayerID (`using PurrNet;`). Plain C# sees the match place on Cheetah's own
+    // network and the corresponding PurrNet player on a NetworkManager
     // (notes/csharp/players.md).
 
     // What match code does to the world: `using static PurrNet.Cheetah.Match;`. A component is a struct that implements

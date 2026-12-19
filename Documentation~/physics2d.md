@@ -44,6 +44,19 @@ the same way, Purr before Unity's name, each with the fields of Unity's: `PurrHi
 `PurrDistanceJoint2D`, `PurrSpringJoint2D`, `PurrSliderJoint2D`, `PurrWheelJoint2D`, `PurrFrictionJoint2D` (Joints,
 below).
 
+In an editor script, add the simulated script and collider first. A required component may already have
+appeared on the object. Reuse it before setting its fields, and do the same for any joint you configure.
+
+```csharp
+// go is the GameObject being prepared for the scene or prefab.
+var body = go.GetComponent<PurrRigidbody2D>();
+if (body == null) body = go.AddComponent<PurrRigidbody2D>();
+body.gravityScale = 0f;
+```
+
+If setup fails with a null reference after `AddComponent`, look for Unity's preceding “already added”
+message. A second attempt to add the same body can return null.
+
 **Objects made with Unity's own** are made the package's by a right-click: on the object in the Hierarchy, PurrNet
 Cheetah > Make Bodies Simulated (the objects selected and everything under them), or on the `Rigidbody2D` or the
 joint itself in the Inspector, Make Simulated (PurrRigidbody2D), (PurrHingeJoint2D) and so on (that object alone).

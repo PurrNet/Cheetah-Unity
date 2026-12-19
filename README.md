@@ -26,21 +26,16 @@ In Window > Package Manager, press **+** > **Install package from git URL...** a
 https://github.com/PurrNet/Cheetah-Unity.git
 ```
 
-If the project has no [PurrNet](https://github.com/PurrNet/PurrNet), Cheetah adds **1.27.0-beta.13** for Consensus.
-Existing projects keep their installed version. Player Hosted works with 1.26 or newer.
-PurrNet has to be the package: a copy from the Asset Store (its files in `Assets/`) keeps Cheetah from compiling.
-Delete that folder first, and Cheetah adds the package.
-For Consensus in an existing project, follow the [upgrade instructions](Documentation~/consensus.md).
-
-**A project that already has scripts using Cheetah** (written before you added the package, or cloned) doesn't compile
-until PurrNet is there, so the first compile shows `CS0246: The type or namespace name 'PurrNet' could not be found`
-for them, with one line that explains it: `error PCS1200: PurrNet Cheetah needs PurrNet, and this project had none: it
-added PurrNet (...) to Packages/manifest.json`. The editor downloads PurrNet at once and compiles again, and the errors
-go. A batch run (`-batchmode`) downloads it when the project next opens: run it again. If they stay, open Window >
-Package Manager to see why PurrNet didn't come (git must be installed and GitHub reachable). The same holds for scripts
-in assemblies of your own `.asmdef` files. If PurrNet still doesn't come, add it by hand with **+** > **Install package
-from git URL...**:
+**With PurrNet** — Keep your [NetworkManager](Documentation~/network.md#a-player-hosted-game-with-networkmanager),
+transport and lobby. Cheetah detects the PurrNet package (1.26 or newer) and uses the manager's connection.
+If you're starting a new PurrNet project, install PurrNet through the same Package Manager menu.
+One version that also supports [Consensus](Documentation~/consensus.md) is
 `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
+Use the package version of PurrNet. A copy under `Assets/` can cause duplicate player types.
+
+**Standalone** — Install just Cheetah. Leave the manager and transport out of the scene for solo play,
+[relay rooms](Documentation~/network.md#rooms-on-purrnets-relay), [direct UDP](Documentation~/network.md#your-own-network-no-relay)
+or [dedicated servers](Documentation~/network.md#dedicated-servers). Cheetah never installs or updates PurrNet for you.
 
 To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
 

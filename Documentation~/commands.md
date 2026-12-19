@@ -3,7 +3,9 @@
 # Commands and ownership
 
 A button, a menu, a chat box or a test is this machine's code: it can't change the match by itself. It sends a
-**command**. The command goes to the match, and every machine runs it on the same tick, with the player who sent it.
+**command**. The server chooses the tick and supplies the player who sent it. In a full-world match the clients
+run the same command on that tick. With [visibility](visibility.md), only the server runs it. Each client receives
+the results it may see.
 
 Every command says who may send it:
 
@@ -16,6 +18,7 @@ A command with neither is refused.
 
 ```csharp
 using PurrNet;
+using PurrNet.Cheetah;
 
 public partial class Racer : SimulatedIdentity
 {
@@ -53,9 +56,8 @@ public partial class Racer : SimulatedIdentity
 
 ## Sending a command from this machine's code
 
-Call the command from plain code, as a method of the object. The call doesn't run the command's code there and then:
-it sends the command, and the match runs it on every machine at a tick. A field the command changes has its new value
-from that tick on, not right after the call. The sender isn't passed: the match fills it in.
+Call the command from plain code as a method of the object. Leave out the sender. The call queues a request.
+Read the result when the match applies it. Even a successful send can reach a handler whose game rules refuse it.
 
 ```csharp
 public class Hud : MonoBehaviour
@@ -77,10 +79,29 @@ match puts in the player who sent the command.
 
 ## What a command can carry
 
-Numbers, bools, enums, text, vectors, an entity, and your game's `ScriptableObject` assets. A list or a struct of your
-own can't be sent from plain C# yet: that is a warning when it compiles, and such a call sends nothing.
+Numbers, bools, enums, text, vectors, an entity, and your game's `ScriptableObject` assets. From plain C# you can
+also send a struct, a list or an array. For example, send several orders as a `List<Order>` with a public item ID
+and quantity per order. Keep the elements plain. They can't contain text or another list. Maps and sets can't be sent.
 
 Held input (moving, a trigger held down) isn't a command: it is [input](input.md), sent every tick.
+
+## Acting on a predicted turn
+
+A client can show tick 90, when the stone stops, while the server is still on tick 87. A launch sent now can
+run on tick 88 and fail the server's “still moving” check. The request carries no instruction to wait for tick 90.
+It can also run later if delivery takes time or an earlier ordered command is missing.
+
+For a one-shot action, enable the button on a [verified event](events.md) announcing the turn. Still check the
+sender, turn and phase in the handler. Two players can act on the same confirmed state.
+
+For example, give a shared machine each job's round, ticket and step. Send all three with a request. Reject a
+stale ticket or step, report a busy arm separately, and advance the step on success. A second request for the
+same step then can't operate the arm twice. Retry a busy request only while that same step is current, with a
+deadline. A fixed delay alone can't tell you whether the first request succeeded.
+
+To diagnose a refusal, record the requested step and the client's predicted and verified ticks at send time.
+Compare them with the server's execution tick, sender, current step and reason for refusal. A rejection count
+alone can't distinguish a busy arm from a step another player already took.
 
 A command may also change who sees what: a hand of cards shown to everyone when its player folds, the table's cards
 for the players who sat down. [Hiding state from players](visibility.md#audiences-of-several-players) has a

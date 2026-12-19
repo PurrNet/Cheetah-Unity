@@ -59,3 +59,39 @@ public partial class GameManager : SimulatedIdentity
   `View(() => shown = Score);` runs on each machine once the tick has run there.
 - Setting a field from `PlayerPrefs` on a line the simulation runs is refused, and the message names the lines to
   write: `[Local] int highScore;` and `void OnEnable() { highScore = PlayerPrefs.GetInt("HighScore", 0); }`.
+
+## Saving the match to disk
+
+For a **Continue** button, save a checkpoint on the host (including solo). It contains the server's world,
+tick and the saving machine's player. Local fields and preferences stay on each machine. Use plain Unity
+code with a reference to `PurrNet.Cheetah.Runtime` and a running `PurrNet.Cheetah.Unity.PurrRunner`.
+
+```csharp
+// In a menu method taking a PurrRunner runner and a bool load.
+var path = System.IO.Path.Combine(Application.persistentDataPath, "islands.checkpoint");
+try
+{
+    if (load)
+    {
+        if (!System.IO.File.Exists(path)) return;
+        var bytes = System.IO.File.ReadAllBytes(path);
+        if (!runner.LoadCheckpoint(bytes, out var reason)) Debug.LogError(reason);
+    }
+    else
+    {
+        var bytes = runner.SaveCheckpoint(out var reason);
+        if (bytes == null) { Debug.LogError(reason); return; }
+        System.IO.File.WriteAllBytes(path, bytes);
+    }
+}
+catch (System.IO.IOException error) { Debug.LogError(error.Message); }
+catch (System.UnauthorizedAccessException error) { Debug.LogError(error.Message); }
+```
+
+On the next launch, start locally, wait for `runner.Running`, then load once from the menu. Loading
+replaces the local match and clears its time travel history. A launch set up to join another machine
+cannot load a checkpoint. Only the host can save, so keep the file on the machine that will resume play.
+
+Both operations need a build with the game’s data layout. Check the return value even when the status
+message has text. After a code change, fields are matched by name and some may reset. Keep a backup
+before overwriting a save, and try a fresh launch with the player build you plan to ship.

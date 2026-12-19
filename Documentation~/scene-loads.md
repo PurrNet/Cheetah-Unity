@@ -9,6 +9,7 @@ anything else simulated code does.
 
 ```csharp
 using PurrNet;
+using PurrNet.Cheetah;
 using UnityEngine.SceneManagement;
 
 public class Arena : SimulatedIdentity
@@ -47,6 +48,8 @@ leaves its scene, and its GameObject moves to Unity's DontDestroyOnLoad. The cop
 itself:
 
 ```csharp
+using PurrNet.Cheetah;
+
 public class Score : SimulatedIdentity
 {
     public int points;
@@ -69,7 +72,8 @@ public class Score : SimulatedIdentity
 }
 ```
 
-Only an object at the top of its scene is kept, as in Unity, and what is under it is kept with it. `DontDestroyOnLoad`
+Put Score on a root GameObject. You can call `DontDestroyOnLoad(gameObject)` in either `EarlySpawned` or
+`Spawned`. The root and its children stay together. `DontDestroyOnLoad`
 of an object under another stops the build, naming the object and the one at the top it is under: call it on that
 one, or move the object to the top of its scene. Where the build can't know (an object made under another as the
 game runs), the Console shows the same words as an error, and the object stays in its scene.
@@ -81,6 +85,7 @@ joins again for these.
 
 ```csharp
 using PurrNet;
+using PurrNet.Cheetah;
 using UnityEngine.SceneManagement;
 
 public class Shop : SimulatedIdentity
@@ -101,6 +106,7 @@ tick that asked, so the coroutine goes on in the next tick.
 ```csharp
 using System.Collections;
 using PurrNet;
+using PurrNet.Cheetah;
 using UnityEngine.SceneManagement;
 
 public class Door : SimulatedIdentity
@@ -132,6 +138,7 @@ build's first scene). `Match.timeSinceLevelLoad` is the match's time since then,
 
 ```csharp
 using PurrNet;
+using PurrNet.Cheetah;
 using UnityEngine.SceneManagement;
 
 public class Waves : SimulatedIdentity
@@ -168,5 +175,11 @@ Each of these is an error that says what to write instead:
   and `rootCount`: these are Unity's scenes as this machine holds them. Find a scene's objects with `FindAll<T>()`.
 - **`Time.timeSinceLevelLoad`**: write `Match.timeSinceLevelLoad`, as for the rest of `Time`.
 
-A scene you load from plain C# (a menu) is this machine's alone, as before. Where it is one of the match's scenes,
-the Console says once that the copy is this machine's and shows nothing of the match.
+A menu with no simulated objects that plain C# loads additively stays open when the match changes levels.
+This works before or after the runner starts, even if the menu is in Build Settings. If simulated code loads
+that same scene, the match owns its own copy. A scene with simulated objects open when the editor starts the
+runner joins the match. Loading one by hand during a match gives this machine a separate copy and a warning.
+
+A lobby that calls `Instantiate` in `PlayerJoined` owns the cars it makes, even if the handler only reads
+the lobby's fields. Loading the race alone destroys those cars. Let the race's `PlayerJoined` create the new
+cars. A spawner kept across loads belongs to no scene, so its cars stay until destroyed.

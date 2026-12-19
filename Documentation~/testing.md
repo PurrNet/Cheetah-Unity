@@ -3,8 +3,8 @@
 # Testing your game
 
 A test plays the match as a player would: it starts the match, presses keys, lets ticks run and reads what the match
-did. The match runs the same way in a test as in Play, so what a test reads is what a player gets. The tests below
-play [the arena shooter](shooter.md).
+did. The match runs the same way in a test as in Play, so what a test reads is what a player gets.
+The web examples use the starter's `Runner`. The other examples play [the arena shooter](shooter.md).
 
 A PlayMode test (Unity Test Framework) loads your scene, starts the match, presses keys and reads what happened.
 
@@ -43,7 +43,9 @@ file, in the same run. A `csc.rsp` of yours that names another `-langversion:` i
 
 `PurrNet.Cheetah.Api` is what simulated scripts use; `PurrNet.Cheetah.Runtime` has the `PurrRunner`, which a
 test starts the match with, and which a plain script of the game reads too (`PurrRunner.Current.Room`, a menu's room
-code). `PurrNet.Runtime` is PurrNet's, for `PlayerID`. The scenes a test loads are in the
+code). Standalone projects get `PlayerID` from `PurrNet.Cheetah.Runtime`. In a standalone game you can omit
+`PurrNet.Runtime` from both lists. Include it when PurrNet supplies `PlayerID`. Omit `UnityEngine.UI` if neither
+assembly uses it. The scenes a test loads are in the
 build's scene list (File > Build Profiles).
 
 ## The tests
@@ -178,6 +180,11 @@ On the machine that runs the match, the runner can record every tick, show an ea
 recording while it checks that each tick comes out the same: the world after each replayed tick has the hash it had
 when it was played.
 
+Compare hashes across machines only for the same verified tick of the same full world. With visibility filtering,
+the server holds private state and each player can have a different world. Compare the public fields that should
+agree and check separately that private data stays hidden. A zero live hash is insufficient evidence of agreement.
+Pause and select a tick kept by both machines before reading the hash.
+
 The editor's window for it is **Tools > PurrNet Cheetah > Time Travel**; a test does the same through `PurrRunner`:
 
 ```csharp
@@ -219,7 +226,8 @@ public class ReplayTests
         ulong played = runner.Travel.hash;                   // the world after the last tick
 
         Assert.IsTrue(runner.Replay(recording), runner.Travel.Refused);
-        Assert.IsTrue(runner.ShowTick(runner.Travel.last));  // every tick up to it is made again and checked
+        yield return null;
+        Assert.IsTrue(runner.ShowTick(last), $"Replay stopped at {runner.Travel.checkedTo}, unreadable {runner.Travel.unreadable}");
         yield return null;
         Assert.AreEqual(0u, runner.Travel.differs, "the first tick that came out otherwise");
         Assert.AreEqual(0u, runner.Travel.unreadable, "the first tick this build couldn't replay");
@@ -261,7 +269,7 @@ pause, and `Travel.Refused` why the last recording wasn't taken.
 | `state` | `Off` (nothing is kept), `None` (no match it can pause), `Live`, `Paused` or `Replay` |
 | `first`, `last`, `shown` | the first and last tick that show, and the one shown |
 | `kept` | the first tick that shows at once |
-| `hash` | the hash of the world shown: the same on every machine for the same tick |
+| `hash` | the hash of the selected snapshot |
 | `checkedTo` | replaying: how many ticks were made again and checked |
 | `differs` | ...the first tick whose world wasn't the recording's, 0 for none. `expected` and `got` are its two hashes |
 | `unreadable` | ...the first tick this build couldn't replay, 0 for none |
@@ -289,7 +297,9 @@ the tests. `PurrBuild.Batch` ends with 1 where the game has errors, and prints t
 ## Two machines, headless
 
 The editor's test hosts, and a built player of the same project, started from the test with `-batchmode -nographics`,
-joins it on this machine. The player joins from a plain script in the game's scene that reads its command line:
+joins it on this machine. Put this plain script in the game's first scene. Read the command line once per player
+launch. A restart creates a fresh scene whose `Start` runs again. Calling `Session.Connect` there would leave the
+current match and join again, which can load another copy of the scene and repeat the join.
 
 ```csharp
 using System;
@@ -299,8 +309,13 @@ using UnityEngine;
 // A player started with `-join <port>` joins the match this machine hosts on that port
 public class CommandLineJoin : MonoBehaviour
 {
+    // Joining can reload this scene. Connect once per player process.
+    static bool attempted;
+
     void Start()
     {
+        if (attempted) return;
+        attempted = true;
         var args = Environment.GetCommandLineArgs();
         var at = Array.IndexOf(args, "-join");
         if (at >= 0 && at + 1 < args.Length) Session.Connect("127.0.0.1", int.Parse(args[at + 1]));
@@ -338,7 +353,12 @@ public class TwoMachineTests
     [UnityTearDown]
     public IEnumerator Close()
     {
-        if (player != null && !player.HasExited) player.Kill();
+        if (player != null)
+        {
+            if (!player.HasExited) player.Kill();
+            player.Dispose();
+            player = null;
+        }
         Object.Destroy(runner.gameObject);
         yield return null;
     }
@@ -374,4 +394,11 @@ public class TwoMachineTests
   transport's port instead ([Where a match is played](network.md)); an editor script that adds one names its type
   `PurrNet.Transports.UDPTransport`.
 - **What the other machine did** is read on the host as any match is: its player's object and fields. Its own log
-  (`-logFile`) has what it said.
+  (`-logFile`) has what it said. Use a fresh path for each run. On Windows, open it with
+  `FileAccess.Read` and `FileShare.ReadWrite | FileShare.Delete` in case a writer still holds the file.
+- For a stronger check, have each peer wait with a deadline until `runner.Status.verifiedTick` reaches
+  an agreed tick. With time travel enabled on both, call `runner.Pause()`, yield a frame and call
+  `runner.ShowTick(agreed)`. Require both calls to succeed and `runner.Travel.shown == agreed` before
+  comparing `runner.Travel.hash` for full worlds. After `runner.Step()`, yield a frame before reading views.
+- In teardown, clean up any persistent objects the test created outside the runner. A surviving object
+  can still hold the previous match's values.
