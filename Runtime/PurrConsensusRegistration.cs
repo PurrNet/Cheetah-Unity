@@ -309,8 +309,8 @@ namespace PurrNet.Cheetah.Unity
             if (ci && platform is not ("windows" or "macos" or "linux" or "web" or "android" or "ios"))
                 return "Use a CI publisher credential only for a supported Unity player build.";
             if (editor.sessions.Length == 0) return SignIn;
-            if (maxPlayers > 32)
-                return "Consensus takes up to 32 players. Set the player limit to 32 or fewer and rebuild the game, or use a game server.";
+            if (maxPlayers > 64)
+                return "Consensus takes up to 64 players. Set the player limit to 64 or fewer and rebuild the game, or use a game server.";
             if (!Key(build, "") || maxPlayers < 2)
                 return "Rebuild the simulation with room for at least two players.";
             try

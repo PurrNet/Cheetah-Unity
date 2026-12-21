@@ -148,7 +148,7 @@ namespace PurrNet.Cheetah.Editor
             if (!nonzero) throw new BuildFailedException(update);
             if (players < 2)
                 throw new BuildFailedException("Purr: set maxPlayers to at least 2 for hosted consensus and rebuild the player.");
-            return (lines[0], Math.Min(players, 32));
+            return (lines[0], Math.Min(players, 64));
         }
     }
 }

@@ -106,7 +106,7 @@ namespace PurrNet.Cheetah.Unity
             var address = string.IsNullOrEmpty(relay) ? Environment.GetEnvironmentVariable("PURR_RELAY") : relay;
             var local = address != null && address.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
             var editor = PurrConsensusRegistration.Capture(effectiveProjectKey, local);
-            return PurrConsensusRegistration.Register(editor, build.ToString(), (int)Math.Min(players, 32u), token);
+            return PurrConsensusRegistration.Register(editor, build.ToString(), (int)Math.Min(players, 64u), token);
         }
 #else
         void ConsensusStart() { }

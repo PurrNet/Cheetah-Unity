@@ -19,6 +19,10 @@ namespace PurrNet.Cheetah.Unity
         delegate bool BindWide(NetworkManager manager, out Func<(int serial, bool create, string room, int port)> request,
             out Action<int, uint, uint, uint> applied, out Action<int, DisconnectReason> close,
             out Func<(Uri balancer, string project, string region)> route);
+        // A bit each in 64 bits: rooms of up to 64 players
+        delegate bool BindSeats(NetworkManager manager, out Func<(int serial, bool create, string room, int port)> request,
+            out Action<int, uint, ulong, ulong> applied, out Action<int, DisconnectReason> close,
+            out Func<(Uri balancer, string project, string region)> route);
 
         // Older PurrNet packages have no mode selector. Discover the optional
         // hook once and use typed delegates for the lifetime of the manager.
@@ -33,19 +37,27 @@ namespace PurrNet.Cheetah.Unity
             .GetMethod("BindConsensusRouted", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindRouted));
         static readonly BindWide wide = (BindWide)typeof(NetworkManager)
             .GetMethod("BindConsensusWide", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindWide));
+        static readonly BindSeats sixtyFour = (BindSeats)typeof(NetworkManager)
+            .GetMethod("BindConsensusSeats", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindSeats));
         // How many players the installed PurrNet can be told of
-        static readonly uint seatsMost = wide != null ? 32u : extended != null || routed != null ? 8u : 2u;
+        static readonly uint seatsMost = sixtyFour != null ? 64u : wide != null ? 32u : extended != null || routed != null ? 8u : 2u;
 
         internal static bool TryBind(NetworkManager manager, out IPurrNetwork network)
         {
             network = null;
             Func<(Uri, string, string)> route = null;
             Func<(int, bool, string, int)> request;
-            Action<int, uint, uint, uint> applied;
+            Action<int, uint, ulong, ulong> applied;
             Action<int, DisconnectReason> close;
-            if (wide != null)
+            if (sixtyFour != null)
             {
-                if (!wide(manager, out request, out applied, out close, out route)) return false;
+                if (!sixtyFour(manager, out request, out applied, out close, out route)) return false;
+            }
+            else if (wide != null)
+            {
+                // Its rooms are of 32 players at most (seatsMost): the high bits are never set
+                if (!wide(manager, out request, out var told, out close, out route)) return false;
+                applied = (attempt, player, roster, returning) => told(attempt, player, (uint)roster, (uint)returning);
             }
             else
             {
@@ -55,7 +67,7 @@ namespace PurrNet.Cheetah.Unity
                     if (!routed(manager, out request, out narrow, out close, out route)) return false;
                 }
                 else if (bind == null || !bind(manager, out request, out narrow, out close)) return false;
-                applied = (attempt, player, roster, returning) => narrow(attempt, player, roster | returning << 8);
+                applied = (attempt, player, roster, returning) => narrow(attempt, player, (uint)(roster | returning << 8));
             }
             network = new PurrConsensusNetwork(manager, request, applied, close, route);
             return true;
@@ -63,7 +75,7 @@ namespace PurrNet.Cheetah.Unity
 
         readonly NetworkManager manager;
         readonly Func<(int serial, bool create, string room, int port)> request;
-        readonly Action<int, uint, uint, uint> applied;
+        readonly Action<int, uint, ulong, ulong> applied;
         readonly Action<int, DisconnectReason> close;
         readonly Func<(Uri balancer, string project, string region)> route;
         readonly byte[] packet = new byte[1208];
@@ -73,7 +85,7 @@ namespace PurrNet.Cheetah.Unity
         uint serial;
         // Even when several changes arrive together, deliver each after the
         // runner has refreshed its views. At most one update per closed tick.
-        (uint active, uint returning)[] rosters = new (uint, uint)[8];
+        (ulong active, ulong returning)[] rosters = new (ulong, ulong)[8];
         int rosterCount;
         bool detached, farewell;
         string start;
@@ -122,7 +134,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         PurrConsensusNetwork(NetworkManager manager, Func<(int, bool, string, int)> request,
-            Action<int, uint, uint, uint> applied, Action<int, DisconnectReason> close, Func<(Uri, string, string)> route)
+            Action<int, uint, ulong, ulong> applied, Action<int, DisconnectReason> close, Func<(Uri, string, string)> route)
         {
             this.manager = manager;
             this.request = request;
@@ -211,6 +223,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         static uint Word(byte* at) => at[0] | (uint)at[1] << 8 | (uint)at[2] << 16 | (uint)at[3] << 24;
+        static ulong Words(byte* at) => Word(at) | (ulong)Word(at + 4) << 32;
 
         bool Flush(PurrRunner runner, uint capacity)
         {
@@ -230,11 +243,13 @@ namespace PurrNet.Cheetah.Unity
                     fixed (byte* dest = simulation) Buffer.MemoryCopy(data + 1, dest, 32, 32);
                     if (!Open(runner, simulation, capacity)) return false;
                 }
-                else if (data[0] == 2 && (length == 9 || length == 2 || length == 3))
+                else if (data[0] == 2 && (length == 17 || length == 9 || length == 2 || length == 3))
                 {
-                    // This local notification never goes over the socket. A game built before it had 32 bits says 8.
+                    // This local notification never goes over the socket: 64 bits each. A game built before that says
+                    // 32, and one before that 8.
                     if (rosterCount == rosters.Length) Array.Resize(ref rosters, rosters.Length * 2);
-                    rosters[rosterCount++] = length == 9 ? (Word(data + 1), Word(data + 5)) : (data[1], length == 3 ? data[2] : 0u);
+                    rosters[rosterCount++] = length == 17 ? (Words(data + 1), Words(data + 9))
+                        : length == 9 ? (Word(data + 1), Word(data + 5)) : (data[1], length == 3 ? data[2] : 0ul);
                 }
                 else if (data[0] == 0x1a)
                 {
