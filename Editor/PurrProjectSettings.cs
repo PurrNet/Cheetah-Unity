@@ -20,6 +20,8 @@ namespace PurrNet.Cheetah.Editor
 
         // Not decided (ProjectDefault) in a project from before the setting: its matches stay Player Hosted
         [SerializeField] PurrHostingMode hostingMode;
+        // ...and a new project, while nobody picked a mode
+        [SerializeField] bool consensusOnceLinked;
 
         [Tooltip("PurrLay region for new Consensus rooms, such as france. Leave empty for the region that answers first.")]
         public string region = "";
@@ -29,18 +31,23 @@ namespace PurrNet.Cheetah.Editor
         {
             get
             {
-                if (hostingMode == PurrHostingMode.ProjectDefault && IsNew())
+                if (hostingMode == PurrHostingMode.ProjectDefault && !consensusOnceLinked && IsNew())
                 {
-                    hostingMode = PurrHostingMode.Consensus;
+                    consensusOnceLinked = true;
                     Save();
                 }
-                return hostingMode == PurrHostingMode.Consensus ? hostingMode : PurrHostingMode.PlayerHosted;
+                if (hostingMode != PurrHostingMode.ProjectDefault) return hostingMode;
+                // Consensus takes only a linked project's public key
+                var linked = consensusOnceLinked && (PurrProjectKey.Clean(projectKey) ?? PurrProjectKey.FromPurrServices(false)) is string key
+                    && key.StartsWith("pk_pub_", StringComparison.Ordinal);
+                return linked ? PurrHostingMode.Consensus : PurrHostingMode.PlayerHosted;
             }
             set => hostingMode = value;
         }
 
-        // A project the package has just come to, with nothing simulated yet: it starts with Consensus. With scripts
-        // that don't compile its classes aren't known, and nothing is decided
+        // A project the package has just come to, with nothing simulated yet: Player Hosted until a project is linked, so
+        // its rooms open on the shared test relay, and Consensus from then on. With scripts that don't compile its
+        // classes aren't known, and nothing is decided
         static bool IsNew()
         {
             if (File.Exists(GetFilePath()) || EditorUtility.scriptCompilationFailed || EditorApplication.isCompiling) return false;

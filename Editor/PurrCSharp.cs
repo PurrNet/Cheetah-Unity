@@ -19,12 +19,16 @@ namespace PurrNet.Cheetah.Editor
     {
         internal const string Folder = "Library/Purr/csharp";
 
-        internal static bool HasLowered
+        // The analyzer lowers PlayerSpawner on every install. Its code belongs in a build,
+        // but only a scene or prefab using it is evidence that the project needs one.
+        internal const string BuiltInComponents = "PurrNet.Cheetah.Components";
+        internal static bool HasProjectCode
         {
             get
             {
                 var folder = Path.Combine(PurrSettings.ProjectFolder, Folder);
-                return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*.purr").Any();
+                return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*.purr")
+                    .Any(file => Path.GetFileName(file) != BuiltInComponents + ".purr");
             }
         }
         const string AskedKey = "PurrNet.Cheetah.CSharpCompiledAgain";
@@ -95,7 +99,7 @@ namespace PurrNet.Cheetah.Editor
         internal static readonly string[] PackageAssemblies =
         {
             "PurrNet.Cheetah.Api", "PurrNet.Cheetah.Game", "PurrNet.Cheetah.Runtime", "PurrNet.Cheetah.Runtime.CSharp",
-            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS",
+            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS", "PurrNet.Cheetah.Components.Editor",
             "Unity.PurrNet.Cheetah.CodeGen",
         };
 

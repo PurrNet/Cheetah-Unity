@@ -14,9 +14,39 @@ namespace PurrNet.Cheetah.Editor
     sealed class PurrRunnerEditor : UnityEditor.Editor
     {
         const string AdvancedKey = "PurrNet.Cheetah.RunnerAdvanced";
+        bool consensus;
+        PurrStatusGUI.Box status;
+        double drawnAt;
 
-        // GameObject > PurrNet Cheetah > Runner: a runner to set up, with the start flags for testing (the editor
-        // hosts, clones and built players join it). A scene without one gets a runner as Play starts, which starts alone.
+        void OnEnable() => EditorApplication.update += Watch;
+        void OnDisable() => EditorApplication.update -= Watch;
+
+        // The status changes by itself while the game plays: drawn again a few times a second
+        void Watch()
+        {
+            if (!Application.isPlaying || EditorApplication.timeSinceStartup - drawnAt < 0.25) return;
+            drawnAt = EditorApplication.timeSinceStartup;
+            Repaint();
+        }
+
+        // A runner added by hand (this menu, or Add Component) starts as a NetworkManager does: the editor hosts, and
+        // clones and built players join. One a script adds, and the one made for a scene with none, start alone.
+        [InitializeOnLoadMethod]
+        static void Hook()
+        {
+            ObjectFactory.componentWasAdded -= Added;
+            ObjectFactory.componentWasAdded += Added;
+        }
+
+        static void Added(Component added)
+        {
+            if (!(added is PurrRunner runner) || Application.isPlaying) return;
+            if (runner.startServerFlags != PurrStartFlags.None || runner.startClientFlags != PurrStartFlags.None) return;
+            runner.startServerFlags = PurrRunner.DefaultServerFlags;
+            runner.startClientFlags = PurrRunner.DefaultClientFlags;
+            EditorUtility.SetDirty(runner);
+        }
+
         [MenuItem("GameObject/PurrNet Cheetah/Runner", false, 10)]
         static void Add(MenuCommand command)
         {
@@ -29,8 +59,8 @@ namespace PurrNet.Cheetah.Editor
             }
             var made = new GameObject("Purr");
             var runner = made.AddComponent<PurrRunner>();
-            runner.startHostFlags = PurrRunner.TestingHostFlags;
-            runner.startClientFlags = PurrRunner.TestingClientFlags;
+            runner.startServerFlags = PurrRunner.DefaultServerFlags;
+            runner.startClientFlags = PurrRunner.DefaultClientFlags;
             GameObjectUtility.SetParentAndAlign(made, command.context as GameObject);
             Undo.RegisterCreatedObjectUndo(made, "Create Cheetah Runner");
             Selection.activeGameObject = made;
@@ -39,73 +69,65 @@ namespace PurrNet.Cheetah.Editor
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
-            var host = serializedObject.FindProperty(nameof(PurrRunner.startHostFlags));
+            var server = serializedObject.FindProperty(nameof(PurrRunner.startServerFlags));
             var client = serializedObject.FindProperty(nameof(PurrRunner.startClientFlags));
+            var room = serializedObject.FindProperty(nameof(PurrRunner.roomName));
             var address = serializedObject.FindProperty(nameof(PurrRunner.address));
             var port = serializedObject.FindProperty(nameof(PurrRunner.port));
             var mode = serializedObject.FindProperty(nameof(PurrRunner.hostingMode));
             var region = serializedObject.FindProperty(nameof(PurrRunner.region));
             var key = serializedObject.FindProperty(nameof(PurrRunner.projectKey));
+            var relay = serializedObject.FindProperty(nameof(PurrRunner.relay));
+            if (Application.isPlaying && targets.Length == 1 && target == PurrRunner.current) status.Draw((PurrRunner)target);
             var onNetwork = targets.Any(t => PurrHostingGUI.OnNetwork((PurrRunner)t));
 
             if (onNetwork)
             {
-                EditorGUILayout.HelpBox("PurrNet's NetworkManager in this scene carries the match: its start flags and transport say who hosts and who joins, and its PurrTransport the hosting mode. The settings below aren't used.", MessageType.Info);
+                EditorGUILayout.HelpBox("PurrNet's NetworkManager in this scene carries the match: its start flags and transport say who hosts and who joins. The start flags here aren't used.", MessageType.Info);
             }
 
-            // How the game starts, for testing: as a NetworkManager's start flags
-            EditorGUILayout.LabelField("Starting", EditorStyles.boldLabel);
+            // What shows by a value is decided as the layout is, and kept for the events after it: a field that came
+            // or went inside the event that set a flag changed the layout there, and the change was lost.
+            if (Event.current.type == EventType.Layout)
+            {
+                consensus = !onNetwork && !mode.hasMultipleDifferentValues && PurrRunner.HostingOf((PurrHostingMode)mode.intValue) == PurrHostingMode.Consensus;
+            }
+
+            // How the game starts: as a NetworkManager's start flags
             using (new EditorGUI.DisabledScope(onNetwork))
             {
-                EditorGUILayout.PropertyField(host, new GUIContent("Start Host Flags", host.tooltip));
+                EditorGUILayout.PropertyField(server, new GUIContent("Start Server Flags", server.tooltip));
                 EditorGUILayout.PropertyField(client, new GUIContent("Start Client Flags", client.tooltip));
-                if (host.hasMultipleDifferentValues || client.hasMultipleDifferentValues || host.intValue != 0 || client.intValue != 0)
-                {
-                    using (new EditorGUI.IndentLevelScope())
-                    {
-                        if (client.hasMultipleDifferentValues || client.intValue != 0) EditorGUILayout.PropertyField(address);
-                        EditorGUILayout.PropertyField(port);
-                    }
-                }
-                if (!onNetwork && targets.Length == 1) EditorGUILayout.HelpBox(Starts((PurrRunner)target), MessageType.None);
+                EditorGUILayout.PropertyField(room);
             }
 
-            // How Session.Open() lets others join, where the game opens its matches itself
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Rooms", EditorStyles.boldLabel);
-            using (new EditorGUI.DisabledScope(onNetwork))
+            // Consensus rooms: the project's region, as a list, and its linked project with what it still needs.
+            // Both are the project's own (Project Settings), shown here where a game is set up.
+            if (consensus)
             {
-                PurrHostingGUI.Mode(mode);
-                if (!mode.hasMultipleDifferentValues && PurrRunner.HostingOf((PurrHostingMode)mode.intValue) == PurrHostingMode.Consensus)
+                var project = PurrProjectSettings.instance;
+                EditorGUI.BeginChangeCheck();
+                var picked = PurrHostingGUI.Region(new GUIContent("Region", "PurrLay's region for new Consensus rooms, for the whole project. Fastest takes the one that answers first."), project.region);
+                if (EditorGUI.EndChangeCheck())
                 {
-                    EditorGUILayout.PropertyField(region);
-                    if (!key.hasMultipleDifferentValues && !onNetwork) PurrHostingGUI.Needs(key.stringValue);
+                    project.region = picked;
+                    project.Save();
                 }
+                if (!key.hasMultipleDifferentValues) PurrHostingGUI.Needs(key.stringValue);
             }
 
-            // The rest: what a game rarely changes
-            EditorGUILayout.Space();
+            // The rest, folded. The address and port the start flags use (this computer, 5000), hosting mode, arguments,
+            // relay and a key of the runner's own are set from code.
             var open = EditorGUILayout.Foldout(SessionState.GetBool(AdvancedKey, false), "Advanced", true);
             SessionState.SetBool(AdvancedKey, open);
             if (open)
             {
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    DrawPropertiesExcluding(serializedObject, "m_Script", host.name, client.name, address.name, port.name, mode.name, region.name);
+                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, room.name, address.name, port.name, mode.name, region.name, key.name, relay.name, nameof(PurrRunner.arguments));
                 }
             }
             serializedObject.ApplyModifiedProperties();
-        }
-
-        // What the start flags do in this editor and in a built player, in a sentence each
-        static string Starts(PurrRunner runner)
-        {
-            string In(bool hosts, bool joins) =>
-                hosts ? $"hosts on port {runner.port}" : joins ? $"joins {(string.IsNullOrWhiteSpace(runner.address) ? "127.0.0.1" : runner.address.Trim())}:{runner.port}" : "plays alone";
-            var here = PurrStartContext.IsClone ? PurrStartFlags.Clone : PurrStartFlags.Editor;
-            var editor = In((runner.startHostFlags & here) != 0, (runner.startClientFlags & here) != 0);
-            var player = In((runner.startHostFlags & PurrStartFlags.ClientBuild) != 0, (runner.startClientFlags & PurrStartFlags.ClientBuild) != 0);
-            return $"Play in this editor {editor}. A built player {player}. Session.Open, Join and Connect still work from code.";
         }
     }
 
@@ -130,6 +152,54 @@ namespace PurrNet.Cheetah.Editor
 
         internal static string Name(PurrHostingMode mode) => mode == PurrHostingMode.Consensus ? "Consensus" : "Player Hosted";
 
+        // PurrLay's regions, as its balancer lists them (what PurrNet's PurrTransport shows too): read once an editor
+        // session, in the background. Until they're there, and where they can't be read, the list has what is set.
+        const string RegionsKey = "PurrNet.Cheetah.Regions";
+        const string RegionsFrom = "https://purrtransport.purrservers.com/servers";
+        static bool regionsAsked;
+
+        static string[] Regions()
+        {
+            var kept = SessionState.GetString(RegionsKey, "");
+            if (kept.Length > 0) return kept.Split('|');
+            if (!regionsAsked)
+            {
+                regionsAsked = true;
+                System.Threading.Tasks.Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                        var text = await client.GetStringAsync(RegionsFrom);
+                        var found = System.Text.RegularExpressions.Regex.Matches(text, @"""region""\s*:\s*""([A-Za-z0-9_-]+)""")
+                            .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).Distinct().OrderBy(r => r, StringComparer.Ordinal).ToArray();
+                        if (found.Length == 0) return;
+                        EditorApplication.delayCall += () =>
+                        {
+                            SessionState.SetString(RegionsKey, string.Join("|", found));
+                            UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+                        };
+                    }
+                    catch (Exception)
+                    {
+                        // No network, or a balancer that doesn't answer: the list stays as it is
+                    }
+                });
+            }
+            return Array.Empty<string>();
+        }
+
+        // The region as a list: the one that answers first, PurrLay's own, and what is set where it isn't among them
+        internal static string Region(GUIContent label, string current)
+        {
+            current = (current ?? "").Trim();
+            var values = new System.Collections.Generic.List<string> { "" };
+            values.AddRange(Regions());
+            if (!values.Contains(current)) values.Add(current);
+            var names = values.Select(v => new GUIContent(v.Length == 0 ? "Fastest (automatic)" : char.ToUpperInvariant(v[0]) + v.Substring(1))).ToArray();
+            return values[EditorGUILayout.Popup(label, values.IndexOf(current), names)];
+        }
+
         // Whether PurrNet, and not the runner, carries the matches of the scene `runner` is in
         internal static bool OnNetwork(PurrRunner runner)
         {
@@ -137,13 +207,15 @@ namespace PurrNet.Cheetah.Editor
             return PurrConsensusBuild.HasNetwork(runner.gameObject.scene);
         }
 
-        // What a Consensus room still needs, each with what to do about it. `own` is the runner's key, "" for none
-        internal static void Needs(string own)
+        // The linked project, and what a Consensus room still needs, each with what to do about it. `own` is the runner's
+        // key, "" for none. Without `consensus` nothing needs one: rooms are on the shared test relay until it's linked
+        internal static void Needs(string own, bool consensus = true)
         {
             var key = PurrProjectKey.Resolve(own);
             if (key == null)
             {
-                EditorGUILayout.HelpBox("Consensus rooms need a PurrNet project. Until one is linked, Session.Open() is refused.", MessageType.Warning);
+                if (!consensus) EditorGUILayout.LabelField(new GUIContent("Project", "Rooms on PurrLay belong to a PurrNet project. Without one they're on the shared test relay, for testing."), new GUIContent("None (shared test relay)"));
+                else EditorGUILayout.HelpBox("No PurrNet project is linked. Testing works without one. Consensus rooms need one: Session.Open() is refused until you link it.", MessageType.Warning);
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     using (new EditorGUI.DisabledScope(PurrAccount.Busy != null))
@@ -156,7 +228,7 @@ namespace PurrNet.Cheetah.Editor
                 if (PurrAccount.Projects != null)
                 {
                     var names = PurrAccount.Projects.Select(p => new GUIContent(p.role == "member" ? p.name + " (member)" : p.name)).ToArray();
-                    var picked = EditorGUILayout.Popup(new GUIContent("Your projects", "The one this game's Consensus rooms belong to"), -1, names);
+                    var picked = EditorGUILayout.Popup(new GUIContent("Your projects", "The one this game's rooms belong to"), -1, names);
                     if (picked >= 0) Do(() => PurrAccount.Use(PurrAccount.Projects[picked]));
                 }
             }
@@ -170,7 +242,7 @@ namespace PurrNet.Cheetah.Editor
                 var linked = key == PurrProjectKey.Clean(settings.projectKey);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    EditorGUILayout.PrefixLabel(new GUIContent("Project", "Consensus rooms belong to this PurrNet project. " + key));
+                    EditorGUILayout.PrefixLabel(new GUIContent("Project", "Rooms on PurrLay belong to this PurrNet project. " + key));
                     GUILayout.Label(linked && !string.IsNullOrEmpty(settings.projectName) ? settings.projectName : key.Substring(0, Math.Min(key.Length, 15)) + "…", GUILayout.MinWidth(0));
                     if (linked)
                     {
@@ -181,7 +253,7 @@ namespace PurrNet.Cheetah.Editor
                         EditorApplication.ExecuteMenuItem(Services);
                     }
                 }
-                if (!PurrAccount.SignedIn)
+                if (consensus && !PurrAccount.SignedIn)
                 {
                     EditorGUILayout.HelpBox("Sign in to PurrNet as a member of this project. A Consensus room takes only registered builds, and this editor registers them with your account.", MessageType.Warning);
                     using (new EditorGUILayout.HorizontalScope())
@@ -193,7 +265,7 @@ namespace PurrNet.Cheetah.Editor
                 }
             }
             if (PurrAccount.Problem != null) EditorGUILayout.HelpBox(PurrAccount.Problem, MessageType.Error);
-            var refused = PurrRunner.ConsensusRefused;
+            var refused = consensus ? PurrRunner.ConsensusRefused : null;
             if (refused != null) EditorGUILayout.HelpBox("The last game played here can't use Consensus. " + refused, MessageType.Warning);
         }
 

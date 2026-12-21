@@ -49,6 +49,18 @@ If CS8652 persists, check the affected assembly's file. Cheetah preserves an exp
 Commit the generated files with your scripts or [create them before the first batch run](Documentation~/testing.md#the-assemblies)
 to avoid those messages.
 
+## Play online
+
+```csharp
+Session.Open();         // Opens a room. PurrRunner.current.room is its code, once it's open
+Session.Join(code);     // Joins it, from anywhere
+```
+
+This works in a new project with no account and no linked project, on PurrNet's shared test relay. Before you release,
+link a PurrNet project in Project Settings > PurrNet Cheetah. Ports and IP addresses (`Session.Open(7777)`,
+`Session.Connect(address)`) are for a local network or your own servers. More in
+[your first game](Documentation~/getting-started.md#online-with-a-room-code).
+
 ## Next
 
 [Your first game](Documentation~/getting-started.md): two scripts, a scene, Play, and a second player. Then

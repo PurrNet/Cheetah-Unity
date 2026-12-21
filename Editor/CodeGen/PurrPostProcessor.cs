@@ -25,7 +25,7 @@ namespace PurrNet.Cheetah.CodeGen
         static readonly string[] PackageAssemblies =
         {
             "PurrNet.Cheetah.Api", "PurrNet.Cheetah.Game", "PurrNet.Cheetah.Runtime", "PurrNet.Cheetah.Runtime.CSharp",
-            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS",
+            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS", "PurrNet.Cheetah.Components.Editor",
             "Unity.PurrNet.Cheetah.CodeGen",
         };
 

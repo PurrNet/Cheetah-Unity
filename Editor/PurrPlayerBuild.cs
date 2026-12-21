@@ -66,7 +66,7 @@ namespace PurrNet.Cheetah.Editor
         {
             get
             {
-                if (PurrCSharp.HasLowered) return true;
+                if (PurrCSharp.HasProjectCode || PurrBuild.HasSavedGame()) return true;
                 // A game written as Purr alone: looked for only where no C# was lowered, once a player build
                 return Directory.EnumerateFiles(Application.dataPath, "*.purr", SearchOption.AllDirectories).Any();
             }
@@ -505,7 +505,8 @@ namespace PurrNet.Cheetah.Editor
         // it once it's registered. A warning, not a failed build: the game may open no room at all.
         static void RegisterRunners(string folder, string[] scenes, BuildTarget target, bool development)
         {
-            foreach (var project in PurrConsensusBuild.RunnerProjects(folder, scenes))
+            var projects = PurrConsensusBuild.RunnerProjects(folder, scenes, out var unlinked);
+            foreach (var project in projects)
             {
                 string why = null;
                 try
@@ -519,8 +520,29 @@ namespace PurrNet.Cheetah.Editor
                 if (why == null) continue;
                 Debug.LogWarning("Purr: this build isn't registered for Consensus, so Session.Open() will be refused in it. " +
                                  (why.StartsWith("Purr: ", StringComparison.Ordinal) ? why.Substring(6) : why) +
-                                 " If the game doesn't use Consensus, set Hosting Mode to Player Hosted in Project Settings > PurrNet Cheetah and on its PurrRunner.");
+                                 " If the game doesn't use Consensus, set Hosting Mode to Player Hosted in Project Settings > PurrNet Cheetah.");
             }
+            if (unlinked) NoProject();
+        }
+
+        // A build whose hosting mode is Consensus, with no PurrNet project linked: it plays, and joins by address, but
+        // its Session.Open() is refused. Said in the Console each build, and once an editor session in a window that
+        // leads to the setting, since the Console's line is easy to miss in a build's own.
+        const string NoProjectSaid = "PurrNet.Cheetah.NoProjectSaid";
+
+        static void NoProject()
+        {
+            const string what = "This build's hosting mode is Consensus, but no PurrNet project is linked, so it can't open rooms online: Session.Open() will be refused in it. " +
+                                "Playing alone and joining by address still work.";
+            Debug.LogWarning("Purr: " + what + " Link a project in Project Settings > PurrNet Cheetah and build again, or set Hosting Mode to Player Hosted there.");
+            if (Application.isBatchMode || SessionState.GetBool(NoProjectSaid, false)) return;
+            SessionState.SetBool(NoProjectSaid, true);
+            // After the build, not inside it
+            EditorApplication.delayCall += () =>
+            {
+                if (EditorUtility.DisplayDialog("Link a PurrNet project to play online", what + " Linking a project is free and takes a moment. Then build again.", "Open Project Settings", "Not Now"))
+                    SettingsService.OpenProjectSettings("Project/PurrNet Cheetah");
+            };
         }
 
 #if PURR_PURRNET

@@ -108,6 +108,8 @@ namespace PurrNet.Cheetah.Editor
                 where = $"The purr command in Project Settings > PurrNet Cheetah, {named}, isn't a file. Set the right path, or clear it to use the package's own.";
                 return null;
             }
+            where = PurrInAssets.Problem;
+            if (where != null) return null;
             // The purr this package was released with, fetched by the package: before any purr that happens to be on
             // PATH, which is some other version's. A package that names none (a checkout) says nothing here.
             var own = PurrToolchain.Find(out var said);
@@ -216,32 +218,126 @@ namespace PurrNet.Cheetah.Editor
         [SettingsProvider]
         static SettingsProvider Create()
         {
-            return new PurrSettingsProvider { keywords = new[] { "Purr", "PurrNet", "simulation", "purr command", "netcode" } };
+            return new PurrSettingsProvider { keywords = new[] { "Purr", "PurrNet", "simulation", "purr command", "netcode", "Consensus", "hosting", "region", "desync" } };
         }
 
         public override void OnGUI(string searchContext)
         {
-            var settings = PurrSettings.instance;
+            var width = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = 220;
+            try // (a press that changes what's shown leaves by an exception: ExitGUI)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Space(8);
+                    using (new EditorGUILayout.VerticalScope())
+                    {
+                        if (PurrInAssets.Problem is string misplaced)
+                        {
+                            EditorGUILayout.HelpBox(misplaced, MessageType.Error);
+                            using (new EditorGUI.DisabledScope(PurrInAssets.Folder == "Assets"))
+                                if (GUILayout.Button("Move to Packages", GUILayout.ExpandWidth(false)) && PurrInAssets.Move()) GUIUtility.ExitGUI();
+                        }
+                        Online();
+                        Building();
+                        Playing();
+                        Debugging();
+                    }
+                    GUILayout.Space(4);
+                }
+            }
+            finally
+            {
+                EditorGUIUtility.labelWidth = width;
+            }
+        }
+
+        static void Title(string title)
+        {
+            EditorGUILayout.Space(10);
+            EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
+        }
+
+        // The project's own, in ProjectSettings and in player builds
+        static void Online()
+        {
+            Title("Online");
+            var project = PurrProjectSettings.instance;
+            var consensus = project.Hosting == PurrHostingMode.Consensus;
             EditorGUI.BeginChangeCheck();
-            settings.command = EditorGUILayout.DelayedTextField(new GUIContent("purr command", "Path of the purr command that builds the game. Leave empty to use the package's own. Saved for this machine only, in UserSettings."), settings.command);
+            var picked = EditorGUILayout.Popup(new GUIContent("Hosting mode", "How Session.Open() lets others join, for matches without a PurrNet transport. Consensus: no player hosts, so the match goes on when any of them leaves. Player Hosted: the player who opens the match runs it for everyone. A game changes it for one runner from code: PurrRunner.hostingMode."),
+                consensus ? 1 : 0, new[] { "Player Hosted", "Consensus" }) == 1;
+            if (EditorGUI.EndChangeCheck())
+            {
+                project.Hosting = picked ? PurrHostingMode.Consensus : PurrHostingMode.PlayerHosted;
+                project.Save();
+                GUIUtility.ExitGUI(); // What's shown below goes by it, and this event has no layout for that
+            }
+            if (consensus)
+            {
+                EditorGUI.BeginChangeCheck();
+                var region = PurrHostingGUI.Region(new GUIContent("Region", "PurrLay's region for new Consensus rooms. Fastest takes the one that answers first. Joining always uses the room's own region."), project.region);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    project.region = region;
+                    project.Save();
+                }
+            }
+            PurrHostingGUI.Needs("", consensus);
+            PurrHostingGUI.Account();
+        }
+
+        static void Building()
+        {
+            var settings = PurrSettings.instance;
+            Title("Building");
+            EditorGUI.BeginChangeCheck();
             settings.buildWhileEditing = EditorGUILayout.Toggle(new GUIContent("Build while editing", "Build the game when its scripts, prefabs and scenes change. When off, it builds before Play or with Build now."), settings.buildWhileEditing);
             settings.buildWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Build while playing", "Also build the game while it plays. The running match takes the new build and keeps its state. When off, changes build when Play ends."), settings.buildWhilePlaying);
-            settings.holdScriptsWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Hold script reloads while playing", "Load changed scripts only after Play ends, because loading them during Play ends the match. When off, Unity follows Preferences > General > Script Changes While Playing."), settings.holdScriptsWhilePlaying);
-            settings.lowerWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Simulated C# while playing", "Apply code changes in simulated methods to the running match. Changes to fields, types or commands wait until Play ends. When off, all C# changes wait for Unity's compile."), settings.lowerWhilePlaying);
+            settings.command = EditorGUILayout.DelayedTextField(new GUIContent("purr command", "Path of the purr command that builds the game. Leave empty to use the package's own. Saved for this machine only, in UserSettings."), settings.command);
+            if (EditorGUI.EndChangeCheck()) Changed(settings);
+            var purr = PurrSettings.Find(out var where);
+            if (purr != null) EditorGUILayout.LabelField(new GUIContent("Built with", purr), new GUIContent($"{purr} ({where})", purr), EditorStyles.wordWrappedMiniLabel);
+            else if (PurrInAssets.Problem == null) EditorGUILayout.HelpBox(where, MessageType.Warning);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("Build", PurrBuild.Describe());
+                if (GUILayout.Button("Build now", GUILayout.ExpandWidth(false))) PurrBuild.Now();
+            }
+        }
+
+        static void Playing()
+        {
+            var settings = PurrSettings.instance;
+            Title("While playing");
+            EditorGUI.BeginChangeCheck();
+            settings.holdScriptsWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Hold script reloads", "Load changed scripts only after Play ends, because loading them during Play ends the match. When off, Unity follows Preferences > General > Script Changes While Playing."), settings.holdScriptsWhilePlaying);
+            settings.lowerWhilePlaying = EditorGUILayout.Toggle(new GUIContent("Apply simulated C#", "Apply code changes in simulated methods to the running match. Changes to fields, types or commands wait until Play ends. When off, all C# changes wait for Unity's compile."), settings.lowerWhilePlaying);
             settings.takeHostEdits = EditorGUILayout.Toggle(new GUIContent("Take the host's edits", "Compile and run the host's code changes in your editor without asking. Turn it on only if you trust everyone you join. When off, you are asked once per match. Saved for this machine only, in UserSettings."), settings.takeHostEdits);
             settings.resumePlay = EditorGUILayout.Toggle(new GUIContent("Resume the match in the next Play", "The next Play resumes the match where the last one stopped. Works for matches only this machine plays, with the same scenes, prefabs and scene contents."), settings.resumePlay);
             if (EditorGUI.EndChangeCheck())
             {
-                settings.Save();
-                PurrBuild.Changed();
+                Changed(settings);
+                GUIUtility.ExitGUI(); // (the button below comes and goes with the last)
             }
-            if (settings.resumePlay && PurrResume.HasSaved && !EditorApplication.isPlayingOrWillChangePlaymode)
+            if (!settings.resumePlay || !PurrResume.HasSaved || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            using (new EditorGUILayout.HorizontalScope())
             {
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    EditorGUILayout.PrefixLabel(" ");
-                    if (GUILayout.Button(new GUIContent("Discard saved match", "The next Play starts from the beginning"), GUILayout.ExpandWidth(false))) PurrResume.Forget();
-                }
+                EditorGUILayout.PrefixLabel(" ");
+                if (GUILayout.Button(new GUIContent("Discard saved match", "The next Play starts from the beginning"), GUILayout.ExpandWidth(false))) PurrResume.Forget();
+            }
+        }
+
+        static void Debugging()
+        {
+            var settings = PurrSettings.instance;
+            Title("Debugging");
+            EditorGUI.BeginChangeCheck();
+            settings.desyncCheck = EditorGUILayout.Toggle(new GUIContent("Desync check", "Finds code that would desync players. Runs every tick twice in Play and reports fields that differ in the Console. The usual cause is code that reads a static or the clock. This slows Play, so turn it off when you're done."), settings.desyncCheck);
+            if (EditorGUI.EndChangeCheck())
+            {
+                settings.Save();
+                PurrNet.Cheetah.Unity.PurrRunner.current?.SetDesyncCheck(settings.desyncCheck);
             }
             EditorGUI.BeginChangeCheck(); // What the simulation takes of an object, which builds nothing (PurrObjectHintsGUI)
             settings.hintInInspector = EditorGUILayout.Toggle(new GUIContent("Hint in the Inspector", "A blue S marks simulated components. A gray S marks components left out."), settings.hintInInspector);
@@ -251,42 +347,12 @@ namespace PurrNet.Cheetah.Editor
                 settings.Save();
                 PurrObjectHintsGUI.Changed();
             }
-            EditorGUI.BeginChangeCheck();
-            settings.desyncCheck = EditorGUILayout.Toggle(new GUIContent("Desync check", "Finds code that would desync players. Runs every tick twice in Play and reports fields that differ in the Console. The usual cause is code that reads a static or the clock. This slows Play, so turn it off when you're done."), settings.desyncCheck);
-            if (EditorGUI.EndChangeCheck())
-            {
-                settings.Save();
-                PurrNet.Cheetah.Unity.PurrRunner.current?.SetDesyncCheck(settings.desyncCheck);
-            }
-            var project = PurrProjectSettings.instance;
-            EditorGUI.BeginChangeCheck();
-            var consensus = EditorGUILayout.Popup(new GUIContent("Hosting mode", "How Session.Open() lets others join, for matches without a PurrNet transport. Consensus: no player hosts, so the match goes on when any of them leaves. Player Hosted: the player who opens the match runs it for everyone. A PurrRunner can set its own."),
-                project.Hosting == PurrHostingMode.Consensus ? 1 : 0, new[] { "Player Hosted", "Consensus" }) == 1;
-            if (consensus)
-            {
-                project.region = EditorGUILayout.DelayedTextField(new GUIContent("Region", "PurrLay region for new Consensus rooms, such as france. Leave empty for the region that answers first."), project.region);
-                PurrHostingGUI.Needs(project.projectKey);
-                PurrHostingGUI.Account();
-            }
-            var key = EditorGUILayout.DelayedTextField(new GUIContent("PurrLay project key", "PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Saved in ProjectSettings and included in player builds. Leave empty to use PurrServices' linked key, or the shared test relay."), project.projectKey);
-            if (EditorGUI.EndChangeCheck())
-            {
-                project.Hosting = consensus ? PurrHostingMode.Consensus : PurrHostingMode.PlayerHosted;
-                if (key != project.projectKey) (project.projectKey, project.projectName) = (key, "");
-                project.Save();
-            }
-            if (string.IsNullOrWhiteSpace(project.projectKey))
-            {
-                var linked = PurrNet.Cheetah.Unity.PurrProjectKey.FromPurrServices(false);
-                if (!string.IsNullOrEmpty(linked))
-                {
-                    EditorGUILayout.HelpBox("PurrLay matches use the project key linked in PurrServices.", MessageType.Info);
-                }
-            }
-            var purr = PurrSettings.Find(out var where);
-            EditorGUILayout.HelpBox(purr != null ? $"purr: {purr} ({where})" : where, purr != null ? MessageType.Info : MessageType.Warning);
-            EditorGUILayout.LabelField("Build", PurrBuild.Describe());
-            if (GUILayout.Button("Build now")) PurrBuild.Now();
+        }
+
+        static void Changed(PurrSettings settings)
+        {
+            settings.Save();
+            PurrBuild.Changed();
         }
     }
 }

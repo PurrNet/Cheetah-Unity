@@ -119,7 +119,7 @@ namespace PurrNet.Cheetah.Editor
                 // instead of waiting until after the scripts finish loading.
                 if (!EditorApplication.isPlayingOrWillChangePlaymode && !BuildPipeline.isBuildingPlayer
                     && !compileFailed && !EditorUtility.scriptCompilationFailed
-                    && PurrSettings.instance.buildWhileEditing && !Building && PurrCSharp.HasLowered
+                    && PurrSettings.instance.buildWhileEditing && !Building && PurrCSharp.HasProjectCode
                     && !PurrToolchain.Coming() && Stale())
                 {
                     Start(exportAssets: false);
@@ -356,17 +356,29 @@ namespace PurrNet.Cheetah.Editor
             libraries.Clear();
         }
 
-        static bool LibrarySource(string path) => path != null &&
+        // A cold build creates Assets/.purr. Watchers can report the directory
+        // itself as a write, and a delete or rename has no attributes to inspect.
+        internal static bool BuildCache(string path)
+        {
+            path = path.Replace('\\', '/');
+            return path.Equals(".purr", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(".purr/", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith("/.purr", StringComparison.OrdinalIgnoreCase)
+                || path.IndexOf("/.purr/", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        internal static bool LibrarySource(string path) => path != null &&
             (path.EndsWith(".purr", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(Path.GetFileName(path), "purr.packages", StringComparison.OrdinalIgnoreCase));
+             string.Equals(Path.GetFileName(path), "purr.packages", StringComparison.OrdinalIgnoreCase)) && !BuildCache(path);
 
         static void LibraryChanged(object sender, FileSystemEventArgs change)
         {
             // A new .purr file saved from the IDE may not be in Unity's asset index yet.
-            if (change.ChangeType != WatcherChangeTypes.Deleted && LibrarySource(change.Name)
+            var source = LibrarySource(change.Name);
+            if (change.ChangeType != WatcherChangeTypes.Deleted && source
                 && change.FullPath.Replace('\\', '/').StartsWith(assetsRoot, StringComparison.OrdinalIgnoreCase))
                 savedSource = change.FullPath;
-            if (LibrarySource(change.Name) || (change is RenamedEventArgs moved && LibrarySource(moved.OldName)))
+            if (source || (change is RenamedEventArgs moved && LibrarySource(moved.OldName)))
                 System.Threading.Interlocked.CompareExchange(ref libraryChanged, 1, 0);
         }
 
@@ -577,19 +589,24 @@ namespace PurrNet.Cheetah.Editor
             return false;
         }
 
+        internal static bool HasSavedGame()
+        {
+            if (!savedGame.HasValue) savedGame = UsesCheetah(AssetDatabase.GetAllAssetPaths());
+            else if (!savedGame.Value && changedAssets.Count > 0) savedGame = UsesCheetah(changedAssets);
+            changedAssets.Clear();
+            return savedGame.Value;
+        }
+
         static bool AutomaticBuild()
         {
             PurrCSharp.RemoveGone();
-            if (PurrCSharp.HasLowered || PurrGenerated.Fails || PurrRunner.current != null || File.Exists(savedSource))
+            if (PurrCSharp.HasProjectCode || PurrGenerated.Fails || PurrRunner.current != null || File.Exists(savedSource))
             {
                 savedGame = null;
                 changedAssets.Clear();
                 return true;
             }
-            if (!savedGame.HasValue) savedGame = UsesCheetah(AssetDatabase.GetAllAssetPaths());
-            else if (!savedGame.Value && changedAssets.Count > 0) savedGame = UsesCheetah(changedAssets);
-            changedAssets.Clear();
-            if (savedGame.Value || PurrUnsaved.HasSimulation()) return true;
+            if (HasSavedGame() || PurrUnsaved.HasSimulation()) return true;
             // The last simulated source may have been deleted to fix a broken build.
             if (HasErrors || SessionState.GetString(SaidKey, "").Length != 0)
             {
@@ -666,7 +683,6 @@ namespace PurrNet.Cheetah.Editor
                     }
                 }
             }
-            text.Append(File.Exists(Path.Combine(PurrLibrary.BuildFolder, PurrLibrary.LibraryName)) ? "host" : "no host");
             return Hash128.Compute(text.ToString()).ToString();
         }
 
@@ -678,7 +694,11 @@ namespace PurrNet.Cheetah.Editor
 
         static bool NeedsBuild()
         {
-            return SessionState.GetBool(ChangedKey, false) || SessionState.GetString(BuiltKey, "") != Stamp();
+            // The first build creates its own host. It cannot be an input to Stamp or
+            // finishing that build would invalidate it. Still rebuild a lost output,
+            // and keep a failed build's diagnostics until its inputs change.
+            return SessionState.GetBool(ChangedKey, false) || SessionState.GetString(BuiltKey, "") != Stamp()
+                || (!HasErrors && !File.Exists(Path.Combine(PurrLibrary.BuildFolder, PurrLibrary.LibraryName)));
         }
 
         // The C# purr writes of the game, by its files' sizes and times: another after a build is Unity's to import.
@@ -1423,7 +1443,7 @@ namespace PurrNet.Cheetah.Editor
         {
             foreach (var path in paths)
             {
-                if (!path.StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                if (!path.StartsWith("Assets/", StringComparison.Ordinal) || PurrBuild.BuildCache(path)) continue;
                 var extension = Path.GetExtension(path).ToLowerInvariant();
                 if (Array.IndexOf(gameFiles, extension) >= 0) return true;
                 if (Array.IndexOf(packageFiles, extension) >= 0 && InPackage(path)) return true;

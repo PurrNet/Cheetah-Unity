@@ -12,12 +12,6 @@ namespace PurrNet.Cheetah.Unity
 {
     public sealed unsafe partial class PurrRunner
     {
-        // A component added in the editor. One a scene had before the field was there keeps the project's
-        void Reset()
-        {
-            hostingMode = PurrHostingMode.Consensus;
-        }
-
         // What this runner's game starts with: its own, the player build's, or the project's settings
         internal static PurrHostingMode HostingOf(PurrHostingMode own)
         {
@@ -25,6 +19,20 @@ namespace PurrNet.Cheetah.Unity
             var mode = PurrBuilt.HostingMode;
             if (mode == PurrHostingMode.ProjectDefault && FindHosting != null) mode = FindHosting().mode;
             return mode == PurrHostingMode.Consensus ? mode : PurrHostingMode.PlayerHosted;
+        }
+
+        static bool testRelaySaid;
+
+        // A room with no project's key is on PurrNet's shared test relay: said once a run. A runner with a relay of its own
+        // set isn't on it
+        void SayTestRelay()
+        {
+            if (testRelaySaid || statusNow.room[0] == 0 || statusNow.consensus != 0 || networkNow != null) return;
+            if (effectiveProjectKey.Length > 0 || !string.IsNullOrEmpty(relay)) return;
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PURR_PROJECT_KEY"))) return;
+            testRelaySaid = true;
+            UnityEngine.Debug.LogWarning("Purr: this room is on PurrNet's shared test relay, which is for testing only. " +
+                                         "Before you release, link a PurrNet project in Project Settings > PurrNet Cheetah.", this);
         }
 
         static string RegionOf(string own)

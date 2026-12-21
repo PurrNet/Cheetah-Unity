@@ -84,9 +84,13 @@ namespace PurrNet.Cheetah.Editor
 
         // The projects whose Consensus rooms this build's own runners may open; none where PurrNet carries its matches,
         // or where nothing is linked, which Session.Open() says in the editor's Play as in the player
-        internal static HashSet<string> RunnerProjects(string folder, string[] scenes)
+        internal static HashSet<string> RunnerProjects(string folder, string[] scenes) => RunnerProjects(folder, scenes, out _);
+
+        // ...and `unlinked`: whether a runner of the build opens Consensus rooms with no project to open them in
+        internal static HashSet<string> RunnerProjects(string folder, string[] scenes, out bool unlinked)
         {
             var projects = new HashSet<string>();
+            var without = false;
             var settings = PurrProjectSettings.instance;
             var runners = 0;
             void Add(int mode, string key)
@@ -95,7 +99,9 @@ namespace PurrNet.Cheetah.Editor
                 var hosting = mode == (int)PurrHostingMode.ProjectDefault ? settings.Hosting : (PurrHostingMode)mode;
                 key = PurrProjectKey.Clean(key) ?? PurrProjectKey.ResolveForBuild(settings.projectKey);
                 if (hosting == PurrHostingMode.Consensus && key != null) projects.Add(key);
+                if (hosting == PurrHostingMode.Consensus && key == null) without = true;
             }
+            unlinked = false;
             foreach (var scene in scenes ?? EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray())
             {
                 var file = Stamp(folder, scene) + ".runners";
@@ -110,6 +116,7 @@ namespace PurrNet.Cheetah.Editor
                 }
             }
             if (runners == 0) Add((int)PurrHostingMode.ProjectDefault, null); // One is made as it starts
+            unlinked = without;
             return projects;
         }
 

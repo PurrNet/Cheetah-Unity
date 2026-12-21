@@ -116,7 +116,8 @@ namespace PurrNet.Cheetah.Unity
             }
             socket = new PurrConsensusSocket(room.port, room.room, room.create, simulation, seat.reservation,
                 capacity, runner.ConsensusSnapshotBytes,
-                region, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate);
+                region, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate,
+                runner.ConsensusWorlds);
             return true;
         }
 
@@ -234,6 +235,18 @@ namespace PurrNet.Cheetah.Unity
                     // This local notification never goes over the socket. A game built before it had 32 bits says 8.
                     if (rosterCount == rosters.Length) Array.Resize(ref rosters, rosters.Length * 2);
                     rosters[rosterCount++] = length == 9 ? (Word(data + 1), Word(data + 5)) : (data[1], length == 3 ? data[2] : 0u);
+                }
+                else if (data[0] == 0x1a)
+                {
+                    // The world its player had before a lost connection, said
+                    // once after the hello. A relay that wasn't told this
+                    // player can come back with one never hears of it.
+                    if (length != 45) return false;
+                    if (socket.OffersWorlds)
+                    {
+                        fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
+                        if (!socket.ClaimWorld(packet, (int)length)) return false;
+                    }
                 }
                 else
                 {

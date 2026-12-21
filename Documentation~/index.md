@@ -10,7 +10,8 @@ New here? Make [your first game](getting-started.md): install, a first simulated
 joining. Then read [Simulated scripts](scripts.md).
 
 Already using PurrNet? [Keep your NetworkManager and lobby](network.md#a-player-hosted-game-with-networkmanager).
-For a standalone game, [use Session](network.md#standalone-with-session) to host or join.
+For a standalone game, `Session.Open()` gives a [room code](getting-started.md#online-with-a-room-code) and
+`Session.Join(code)` joins it, with no account or linked project while you test.
 
 - The **Arena** sample (Package Manager > PurrNet Cheetah > Samples) is a shooter for up to four players to open and
   play, with walls, a host and join menu, and each script commented.

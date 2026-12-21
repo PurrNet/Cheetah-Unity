@@ -133,7 +133,7 @@ namespace PurrNet.Cheetah.Editor
                         if (!seen.Add(assembly)) continue;
                         if (assembly == typeof(PurrEntity).Assembly) return true;
                         var name = assembly.GetName().Name;
-                        if (name == "PurrNet.Cheetah.Api" || name == "PurrNet.Cheetah.Game") return true;
+                        if (name == PurrCSharp.BuiltInComponents || name == "PurrNet.Cheetah.Api" || name == "PurrNet.Cheetah.Game") return true;
                     }
                 }
             }

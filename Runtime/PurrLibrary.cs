@@ -427,10 +427,12 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern uint PurrWebConsensusSnapshotBytes();
         [DllImport("__Internal")] static extern int PurrWebConsensusReady();
         [DllImport("__Internal")] static extern int PurrWebConsensusMargin();
+        [DllImport("__Internal")] static extern int PurrWebConsensusWorlds();
         [DllImport("__Internal")] static extern uint PurrWebConsensusRate();
         internal uint ConsensusSnapshotBytes() => PurrWebConsensusSnapshotBytes();
         internal bool ConsensusReady() => PurrWebConsensusReady() == 1;
         internal bool ConsensusMargin() => PurrWebConsensusMargin() == 1;
+        internal bool ConsensusWorlds() => PurrWebConsensusWorlds() == 1;
         internal uint ConsensusRate() => PurrWebConsensusRate();
 #else
         internal uint ConsensusSnapshotBytes()
@@ -451,6 +453,15 @@ namespace PurrNet.Cheetah.Unity
         {
             if (handle == IntPtr.Zero) return false;
             var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_margin");
+            return version != null && version() == 1;
+        }
+
+        // Gives its world as far as the relay says, takes one passed on from another player, and comes back with
+        // its own after a lost connection
+        internal bool ConsensusWorlds()
+        {
+            if (handle == IntPtr.Zero) return false;
+            var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_worlds");
             return version != null && version() == 1;
         }
 

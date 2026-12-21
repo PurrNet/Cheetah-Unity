@@ -123,7 +123,8 @@ For a new project, set up two players on one computer with PurrNet's UDP transpo
 
 ### Standalone
 
-The spawner and prefab are enough. Leave the manager and transport out of the scene.
+The spawner and prefab are enough, online too: [a room code](#online-with-a-room-code) is all players need. Leave the
+manager and transport out of the scene.
 
 ## 4. Press Play
 
@@ -139,7 +140,55 @@ error that says so: make the prefab, and the next build has it.
 
 ## 5. Play with someone
 
-### Join through PurrNet
+### Online, with a room code
+
+With no `NetworkManager` in the scene, this is how a game goes online: one player opens a room and the others type its
+code. It works in a new project as it is, with no account, no linked project and no setting to change.
+
+```csharp
+using PurrNet.Cheetah;
+using PurrNet.Cheetah.Unity;
+using UnityEngine;
+using UnityEngine.UI;
+
+public class OnlineMenu : MonoBehaviour
+{
+    public Text line;
+    public InputField code;
+
+    public void Host() => Session.Open();                      // the Host button: opens a room on PurrNet's relay
+    public void Join() => Session.Join(code.text.Trim());      // the Join button: with the code the host's screen shows
+
+    void Update()
+    {
+        var runner = PurrRunner.current;
+        if (runner == null) return;
+        line.text = runner.room != "" ? "Room: " + runner.room : runner.message;   // empty until the room is open
+    }
+}
+```
+
+The **Host and Join** sample is this menu, ready made. It uses Unity UI: in a minimal Unity 6 project, install
+**Unity UI** (`com.unity.ugui` 2.0.0) by package name first.
+
+1. In the Package Manager, select **PurrNet Cheetah**, open **Samples** and import **Host and Join**. Open its
+   `HostAndJoin` scene, copy its **Host and Join** object (Ctrl+C), open your own scene, paste it (Ctrl+V) and save.
+2. In **File > Build Profiles**, add your scene to the scene list and make a **Development Build**.
+3. Press Play in the editor and press **Host**. After a moment the menu shows a room code.
+4. Start the player, type that code and press **Join**. A second cube joins.
+
+The same works between two computers anywhere, and nobody opens a port or passes on an IP address. Both need the same
+build of the game.
+
+**Before you release**, link a PurrNet project in **Project Settings > PurrNet Cheetah**. Until then rooms are on
+PurrNet's shared test relay, which isn't for a released game, and the Console says so when a room opens. Linking also
+moves a new project from **Player Hosted** to **Consensus**, where the match goes on when its host leaves:
+[Hosting Mode](network.md#hosting-mode) has both.
+
+Ports and IP addresses are for a local network and for your own servers: `Session.Open(7777)` and
+`Session.Connect("192.168.1.5", 7777)` ([Your own network, no relay](network.md#your-own-network-no-relay)).
+
+### Through PurrNet's NetworkManager
 
 1. In **File > Build Profiles**, add the scene to the scene list and make a **Development Build**.
 2. Start the host in the editor as in step 4, then launch the built player on the same computer.
@@ -148,23 +197,6 @@ error that says so: make the prefab, and the next build has it.
    A second cube appears. Each player controls their own cube.
 
 The [NetworkManager guide](network.md#a-player-hosted-game-with-networkmanager) covers connections and player IDs. If your PurrTransport uses **Consensus**, follow the [Consensus room setup](consensus.md).
-
-### Join a standalone match
-
-The Host and Join sample uses Unity UI. In a minimal Unity 6 project, install **Unity UI** (`com.unity.ugui` 2.0.0) by
-package name before importing the sample. In the Package Manager, select **PurrNet Cheetah**, open **Samples** and
-import **Host and Join**. Put its menu in your scene: open the sample's `HostAndJoin` scene, select its `Menu` object
-and copy it (Ctrl+C), open your own scene again, paste it (Ctrl+V) and save. The menu has to be in your scene, since
-a player starts with that scene alone.
-
-1. In **File > Build Profiles**, add your scene to the scene list and make a **Development Build**.
-2. Press Play in the editor and press **Host**. The menu shows the code others join with: a room on PurrNet's relay.
-3. Start the player, type that code and press **Join**. A second cube joins.
-
-Until you link a PurrNet project (Project Settings > PurrNet Cheetah), rooms are on PurrNet's shared test relay,
-which is not for a released game. In code, `Session.Open()` opens the match to others, `Session.Join(code)` joins a
-room, and `Session.Connect("192.168.1.5")` joins a machine on your network directly. [Where a match is
-played](network.md) has the rest, your own network without the relay among it.
 
 ### Both setups
 

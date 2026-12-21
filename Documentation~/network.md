@@ -28,17 +28,31 @@ to try the setup, join and reconnect. Hosted Consensus requires a linked project
 
 ## Standalone with Session
 
-With no manager or transport in the scene, Cheetah handles the connection. **Hosting Mode** on the
-PurrRunner, or in **Project Settings → PurrNet Cheetah**, says how `Session.Open()` lets others join:
-[Consensus](consensus.md#without-a-networkmanager) has no host and starts a new match in the room.
-**Player Hosted** opens the match you're playing. The rest of this page is about Player Hosted. For a
-[native dedicated server](#dedicated-servers), connect directly with `Session.Connect`.
+With no manager or transport in the scene, Cheetah handles the connection. `Session.Open()` gives a room code and
+`Session.Join(code)` joins it from anywhere, in a new project too: no account, linked project or setting is needed.
+For a [native dedicated server](#dedicated-servers), connect directly with `Session.Connect`.
+
+### Hosting Mode
+
+**Hosting Mode** in **Project Settings → PurrNet Cheetah** says how `Session.Open()` lets others join. Room codes work
+the same in both.
+
+| Mode | Who runs the match | Needs a linked project |
+|---|---|---|
+| **Player Hosted** | The player who opened it. `Session.Open()` opens the match they're playing | Before you release. Until then rooms are on the shared test relay |
+| [**Consensus**](consensus.md#without-a-networkmanager) | No player: it goes on when any of them leaves. `Session.Open()` starts a new match in the room | Always |
+
+- **A new project is Player Hosted until you link a PurrNet project**, and Consensus from then on.
+- Once you pick a mode in the settings, linking doesn't change it.
+- An older project keeps the mode it has.
+
+The rest of this page is about Player Hosted.
 
 ### Start flags, for testing
 
 A runner can host or join by itself as the game starts, so you test two players with no menu. Add one with
-**GameObject > PurrNet Cheetah > Runner**. Its **Start Host Flags** and **Start Client Flags** work as a
-NetworkManager's start flags, by the same names:
+**GameObject > PurrNet Cheetah > Runner**, or the PurrRunner component. Its **Start Server Flags** and **Start Client
+Flags** are a NetworkManager's start flags, by the same names and with the same defaults:
 
 | Flag | Where it applies |
 |---|---|
@@ -47,14 +61,24 @@ NetworkManager's start flags, by the same names:
 | **Client Build** | A built player with a window |
 | **Server Build** | A server build, or a built player run with `-batchmode` |
 
-A runner from that menu has the editor host and clones and built players join it: press Play, start a built player
-on the same computer, and it is in the editor's match. A game that hosts listens on **Port** (5000), and one that
-joins connects to **Address** (`127.0.0.1`, this computer) at that port. Where both flags name a game, it hosts.
+**Start Server Flags** starts with Editor and Server Build, **Start Client Flags** with Editor, Clone and Client
+Build. A game the server flags name hosts the match, and plays in it; one only the client flags name joins. So the
+editor hosts, and clones and built players join it: press Play, start a built player on the same computer, and it is
+in the editor's match. This goes straight between the two, not through the relay: a game that hosts listens on
+port 5000, and one that joins connects to this computer at that port. Another computer or port is set from code,
+`PurrRunner.address` and `PurrRunner.port`, before the runner is enabled.
 
 The flags are for testing. A runner Cheetah makes by itself (a scene with none) has neither and starts alone, and
 `Session.Open`, `Session.Join` and `Session.Connect` work whatever they say. Clear the flags, or leave the runner out,
 for a game whose menu or lobby decides. Where PurrNet's NetworkManager carries the match, its own start flags apply
 and the runner's are not used.
+
+To test with someone on another network, type the same **Room Name** on both sides. The start flags then host and join
+that room through PurrNet's relay, with no address or code to pass on. From a menu, `Session.Join(PurrRunner.RoomCode("friday"))`
+joins the runner that hosts with the name `friday`.
+
+While it plays, the runner's Inspector and the editor's toolbar say whether you host, joined or are alone, and have
+buttons to host, join and leave. For ping, bandwidth and desyncs on the screen, add the **Cheetah Statistics** component.
 
 Pressing Play starts a match on this machine, with this machine as its host. `Session` opens that match to others,
 joins theirs and leaves. These are plain calls, made from a menu's buttons:
@@ -69,7 +93,7 @@ public class Lobby : MonoBehaviour
 {
     public Text room;
 
-    public void Host() => Session.Open();                  // others can join the match this machine plays
+    public void Host() => Session.Open();                  // others can join, by the room code shown below
     public void JoinRoom(string code) => Session.Join(code);       // join the match with that code
     public void Direct(string address) => Session.Connect(address); // join a machine at that address, like "192.168.1.20"
     public void Leave() => Session.Leave();                // leave it
@@ -149,12 +173,17 @@ A player anywhere can join with the room code. Nobody needs to forward a port.
 
 Until you link your PurrNet project, rooms are on PurrNet's shared test relay, which is not for a released game.
 
-Link it in **Project Settings > PurrNet Cheetah**.
+Link it in **Project Settings > PurrNet Cheetah**. The Console reminds you when a room opens on the test relay.
+
+If the room can't open, the Console says why and what to do. The match you're playing goes on.
 
 `Session.Open()` also listens on port 7777 (except on the web): a machine on the same network, or a player on this one,
 joins it directly with `Session.Connect("192.168.1.20")` (`"127.0.0.1"`), with no relay between them.
 
 ## Your own network, no relay
+
+Ports and IP addresses are for a local network and for your own servers. To play over the internet, use
+[a room code](#rooms-on-purrnets-relay).
 
 With no transport in the scene, call `Session.Open(9000)` on the host and
 `Session.Connect("192.168.1.20", 9000)` on the client, using the host's address. This works with Cheetah alone.

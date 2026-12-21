@@ -62,16 +62,19 @@ namespace PurrNet.Cheetah.Unity
     [Icon(PurrIcon.Purr)]
     public sealed unsafe partial class PurrRunner : MonoBehaviour
     {
-        [Tooltip("Where this game hosts a match by itself as it starts, for testing: others join it at this machine's address and the port below. As a NetworkManager's Start Server Flags. Not used where PurrNet's NetworkManager carries the match.")]
-        public PurrStartFlags startHostFlags;
+        [Tooltip("Where this game hosts the match by itself as it starts, on the port below, as a NetworkManager's Start Server Flags. A game both flags name hosts and plays. Not used where PurrNet's NetworkManager carries the match.")]
+        public PurrStartFlags startServerFlags;
 
-        [Tooltip("Where this game joins the match at the address and port below by itself as it starts, for testing. As a NetworkManager's Start Client Flags. Where both flags name this game, it hosts.")]
+        [Tooltip("Where this game joins the match at the address and port below by itself as it starts, as a NetworkManager's Start Client Flags. A game both flags name hosts.")]
         public PurrStartFlags startClientFlags;
 
-        [Tooltip("The host's address, for a game that joins by itself. 127.0.0.1 is this computer.")]
+        [Tooltip("Players whose game has the same Room Name meet over the internet, with no code to pass on: the start flags host and join that room on PurrLay. Leave empty to join on this computer.")]
+        public string roomName = "";
+
+        [Tooltip("The host's address, for a game that joins by itself. 127.0.0.1 is this computer. Set from code.")]
         public string address = "127.0.0.1";
 
-        [Tooltip("The port a game that hosts by itself listens on, and one that joins by itself connects to.")]
+        [Tooltip("The port a game that hosts by itself listens on, and one that joins by itself connects to. Set from code.")]
         public ushort port = 5000;
 
         [Tooltip("Command line options: --host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder>, --stats")]
@@ -655,9 +658,12 @@ namespace PurrNet.Cheetah.Unity
         IPurrNetwork waitingNetwork; // Stashed IPurrNetwork (e.g. PurrManagerNetwork) restored when leaving dedicatedConnect
         string pendingConnect; // Formatted `--connect` argument queued when `Session.Connect` wakes a waiting runner
 
-        /// <summary>The start flags a runner made for testing has: the editor hosts, clones and built players join.</summary>
-        public const PurrStartFlags TestingHostFlags = PurrStartFlags.Editor;
-        public const PurrStartFlags TestingClientFlags = PurrStartFlags.Clone | PurrStartFlags.ClientBuild;
+        /// <summary>
+        /// The start flags of a runner added in the editor, a NetworkManager's own defaults: the editor and a server
+        /// build host, and clones and built players join.
+        /// </summary>
+        public const PurrStartFlags DefaultServerFlags = PurrStartFlags.ServerBuild | PurrStartFlags.Editor;
+        public const PurrStartFlags DefaultClientFlags = PurrStartFlags.ClientBuild | PurrStartFlags.Editor | PurrStartFlags.Clone;
 
         /// <summary>
         /// How the start flags start this game: "--host 5000" to host, "--connect 127.0.0.1:5000" to join, null to
@@ -665,11 +671,37 @@ namespace PurrNet.Cheetah.Unity
         /// </summary>
         public string StartWords()
         {
-            if (PurrStartContext.Has(startHostFlags)) return "--host " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var named = !string.IsNullOrWhiteSpace(roomName);
+            if (PurrStartContext.Has(startServerFlags))
+            {
+                // (With a port, a Consensus runner would host on this machine and in no Consensus room)
+                if (named && HostingOf(hostingMode) == PurrHostingMode.Consensus) return "--host";
+                return "--host " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             if (!PurrStartContext.Has(startClientFlags)) return null;
+            if (named) return "--join " + RoomCode(roomName);
             var where = string.IsNullOrWhiteSpace(address) ? "127.0.0.1" : address.Trim();
             return "--connect " + FormatConnectArgument(where, port);
         }
+
+        /// <summary>
+        /// The code of the room a Room Name stands for: the same on every machine that runs this game, whatever the
+        /// name's case. Session.Join(PurrRunner.RoomCode("friday")) joins the runner that hosts with that name.
+        /// </summary>
+        public static string RoomCode(string name)
+        {
+            // FNV-1a over the game and the name, mixed so that names a letter apart have codes nothing alike. Test
+            // rooms are on a relay that games share, so the game is in it.
+            var hash = 14695981039346656037ul;
+            foreach (var b in Encoding.UTF8.GetBytes(Application.productName + "\n" + (name ?? "").Trim().ToLowerInvariant())) hash = (hash ^ b) * 1099511628211ul;
+            hash = (hash ^ (hash >> 33)) * 0xff51afd7ed558ccdul;
+            hash ^= hash >> 33;
+            var code = new char[6];
+            for (var i = 0; i < code.Length; i++, hash >>= 5) code[i] = RoomLetters[(int)(hash & 31)];
+            return new string(code);
+        }
+
+        const string RoomLetters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // PURR_ROOM_CODE_LETTERS
 
         static bool HasSessionArgument(List<string> words) =>
             words.Contains("--host") || words.Contains("--join") || words.Contains("--connect");
@@ -794,6 +826,7 @@ namespace PurrNet.Cheetah.Unity
                 case "--join":
                 case "--connect":
                 case "--seed":
+                case "--room":
                 case "--data-dir":
                     if (i + 1 >= words.Count) return words[i] + " without a value";
                     i++;
@@ -835,6 +868,11 @@ namespace PurrNet.Cheetah.Unity
             }
             // ...and what carries them where no network does, or once it's taken away
             HostingWords(words);
+            if (networkNow == null && !string.IsNullOrWhiteSpace(roomName) && !words.Contains("--room"))
+            {
+                words.Add("--room");
+                words.Add(RoomCode(roomName));
+            }
             // ...and how the game starts by itself, where no network carries its matches and its Arguments say nothing
             // of it: hosting on its port or joining the address, by its start flags (a NetworkManager has its own)
             if (Application.isPlaying && networkNow == null && !dedicatedConnect && !HasSessionArgument(words))
@@ -1694,6 +1732,7 @@ namespace PurrNet.Cheetah.Unity
             Said();
             fixed (PurrEmbedStatus* p = &statusNow) library.Status(embed, p);
             if (embed == IntPtr.Zero) return;
+            SayTestRelay();
             if (handLoaded.Count > 0) SayHandLoaded();
             fixed (PurrTravel* p = &travelNow) library.Travel(embed, p);
             FollowQuit();
@@ -4766,6 +4805,7 @@ namespace PurrNet.Cheetah.Unity
         internal uint ConsensusSnapshotBytes => library?.ConsensusSnapshotBytes() ?? 0;
         internal bool ConsensusReady => library?.ConsensusReady() == true;
         internal bool ConsensusMargin => library?.ConsensusMargin() == true;
+        internal bool ConsensusWorlds => library?.ConsensusWorlds() == true;
         internal uint ConsensusRate => library?.ConsensusRate() ?? 0;
 
         // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.

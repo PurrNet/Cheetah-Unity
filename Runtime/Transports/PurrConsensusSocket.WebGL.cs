@@ -20,6 +20,8 @@ namespace PurrNet.Cheetah.Unity
         readonly bool create;
         readonly uint capacity, rate, snapshotBytes;
         byte[] claim;
+        byte[] world; // The world this player had before a lost connection (0x1a), said after each hello
+        bool opened;
         readonly byte[] scratch = new byte[Mtu];
         PurrWebClient client;
         Uri address;
@@ -32,7 +34,7 @@ namespace PurrNet.Cheetah.Unity
 
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
-            bool offerReady = false, bool offerMargin = false, uint rate = 0)
+            bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -50,6 +52,7 @@ namespace PurrNet.Cheetah.Unity
             claim = create ? null : reservation.token;
             OffersReady = capacity != 0 && offerReady;
             OffersMargin = capacity != 0 && offerMargin;
+            OffersWorlds = capacity != 0 && offerWorlds;
             incoming = new Packets();
             var balancer = reservation.balancer;
             deadline = UnityEngine.Time.realtimeSinceStartupAsDouble + (balancer == null ? 5 : 30);
@@ -150,6 +153,17 @@ namespace PurrNet.Cheetah.Unity
             var hello = Hello(room, build, create, capacity, rate, snapshotBytes, offerBatch,
                 ticket == null ? "" : ",\"ticket\":\"" + ticket + "\"", claim);
             client.Send(new ArraySegment<byte>(hello), 2);
+            opened = true;
+            if (world != null) client.Send(new ArraySegment<byte>(world), 2);
+        }
+
+        internal bool ClaimWorld(byte[] data, int size)
+        {
+            if (closing || error != null) return false;
+            world = new byte[size];
+            Buffer.BlockCopy(data, 0, world, 0, size);
+            if (opened && client.isConnected) client.Send(new ArraySegment<byte>(world), 2);
+            return true;
         }
 
         void Lost() => Fail(!admitted && claim != null

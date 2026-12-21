@@ -1,0 +1,21 @@
+{
+    "name": "PurrNet.Cheetah.Components.Editor",
+    "rootNamespace": "PurrNet.Cheetah.Editor",
+    "references": [
+        "PurrNet.Cheetah.Runtime",
+        "PurrNet.Cheetah.Api",
+        "PurrNet.Cheetah.Components",
+        "PurrNet.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

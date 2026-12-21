@@ -23,6 +23,7 @@ namespace PurrNet.Cheetah.Unity
         internal bool Batches { get; private set; }
         internal bool OffersReady { get; }
         internal bool OffersMargin { get; }
+        internal bool OffersWorlds { get; }
 
         // Each native record has an address and length, then a padded payload.
         // Only combine complete consecutive inputs and reports from this flush.
@@ -170,7 +171,7 @@ namespace PurrNet.Cheetah.Unity
         internal string Error { get { lock (gate) return error; } }
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
-            bool offerReady = false, bool offerMargin = false, uint rate = 0)
+            bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -180,6 +181,7 @@ namespace PurrNet.Cheetah.Unity
             this.reservation = reservation;
             OffersReady = capacity != 0 && offerReady;
             OffersMargin = capacity != 0 && offerMargin;
+            OffersWorlds = capacity != 0 && offerWorlds;
 #if UNITY_EDITOR
             if (create && reservation.balancer != null)
             {
@@ -219,6 +221,7 @@ namespace PurrNet.Cheetah.Unity
                 + (capacity == 0 || snapshotBytes == 0 ? "" : ",\"snapshotBytes\":" + snapshotBytes.ToString(CultureInfo.InvariantCulture))
                 + (OffersReady ? ",\"ready\":1" : "")
                 + (OffersMargin ? ",\"margin\":1" : "")
+                + (OffersWorlds ? ",\"worlds\":1" : "")
                 + (offerBatch ? ",\"batch\":1" : "")
                 + ticket + (claim == null ? "" : ",\"resume\":\"" + Hex(claim) + "\"") + "}");
         }
@@ -247,6 +250,9 @@ namespace PurrNet.Cheetah.Unity
                 return true;
             }
         }
+
+        // The queue goes out after the hello
+        internal bool ClaimWorld(byte[] data, int size) => Send(data, 0, size);
 
         internal bool TryRead(byte[] destination, int offset, out int size)
         {
@@ -699,7 +705,7 @@ namespace PurrNet.Cheetah.Unity
 #else
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
-            bool offerReady = false, bool offerMargin = false, uint rate = 0) { }
+            bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false) { }
         internal int Protocol => 0;
         internal static void Departed(Reservation from, string room) { }
         internal string Error => "Use the Unity Editor, a desktop, Android, iOS or WebGL player for Consensus.";

@@ -98,9 +98,16 @@ has applied the relay's closed tick. Competitive rewards still need independent 
 ## Without a NetworkManager
 
 A game with no NetworkManager can use Consensus through `Session`, and needs nothing of PurrNet installed.
-Select your **PurrRunner** and set
-**Hosting Mode → Consensus**, or set it for the whole project in **Project Settings → PurrNet Cheetah**.
-New projects start with it. A project from before this setting stays **Player Hosted** until you change it.
+
+1. Link a PurrNet project in **Project Settings → PurrNet Cheetah**: **Sign In & Link Free Project** makes one. Consensus
+   always needs it.
+2. A new project uses Consensus from then on. In an older one, or where you picked a mode before, set **Hosting Mode →
+   Consensus** there.
+
+Until a project is linked, a new project is **Player Hosted**: `Session.Open()` and `Session.Join(code)` work with
+nothing set up, on [the shared test relay](network.md#rooms-on-purrnets-relay). The same calls open and join Consensus
+rooms once you link it. **Region** is beside the mode, and a game changes the mode for one runner from code,
+`PurrRunner.hostingMode`.
 
 ```csharp
 Session.Open();        // Create a room. PurrRunner.current.room has its code.
@@ -125,7 +132,8 @@ This path connects over secure WebSockets only.
   Consensus, update PurrNet as described above. If an earlier beta shows a separate
   **PurrLay URL**, check that it points to `https://purrtransport.purrservers.com/`.
 
-- **Missing project** — check the active Editor and Player Builds links. A public
+- **Missing project** — only Consensus needs one. Link it, or set **Hosting Mode** to **Player Hosted** to test on the
+  shared test relay without one. With PurrTransport, check the active Editor and Player Builds links. A public
   `transport.projectKey` override takes precedence. Keep private credentials out of the game.
 - **Unregistered build** — sign in as a project member, on the PurrRunner's Inspector or, with PurrNet
   installed, under **Tools → PurrNet → PurrBackend**.
