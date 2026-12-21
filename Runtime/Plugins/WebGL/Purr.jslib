@@ -36,7 +36,59 @@ var PurrWebLibrary = {
         },
     },
 
-    // PurrEmbedDesc on wasm32: game, pack, packSize, tickRate, argc, argv, gameName, relay, libraryDir, projectKey
+    // Unity and Cheetah have separate WebAssembly memories. Stage all arguments in one
+    // allocation and map overlapping slices to the same bytes, then write changed buffers back.
+    PurrWebNative__deps: ['$PurrWeb'],
+    PurrWebNative: function (id, args, count) {
+        var x = window.Purr && window.Purr.nativeExports;
+        if (!x || !x.purr_native_call) return 0;
+        var slots = [], regions = [], total = count * 24;
+        for (var i = 0; i < count; ++i) {
+            var a = (args + i * 24) >>> 2;
+            var length = HEAP32[a + 2], size = HEAPU32[a + 3] * (length < 0 ? 1 : length);
+            var from = HEAPU32[a];
+            if (length < -1 || from + size > HEAPU8.length) return -1;
+            slots.push({ from: from, size: size, length: length });
+            if (size) regions.push({ start: from, end: from + size });
+        }
+        regions.sort(function (a, b) { return a.start - b.start; });
+        var merged = [];
+        for (var r of regions) {
+            var last = merged[merged.length - 1];
+            if (last && r.start < last.end) last.end = Math.max(last.end, r.end);
+            else merged.push(r);
+        }
+        for (var r of merged) {
+            r.at = total;
+            total += Math.ceil((r.end - r.start) / 8) * 8;
+        }
+        if (total > 0x7fffffff) return -1;
+        var base = x.purr_page_buffer(total);
+        if (!base) return -1;
+        var mem = new Uint8Array(x.memory.buffer), view = new DataView(mem.buffer);
+        mem.set(HEAPU8.subarray(args, args + count * 24), base);
+        for (var r of merged) mem.set(HEAPU8.subarray(r.start, r.end), base + r.at);
+        for (var i = 0; i < count; ++i) {
+            var s = slots[i], ptr = 0;
+            if (s.size) {
+                for (var r of merged) if (s.from >= r.start && s.from < r.end) ptr = base + r.at + s.from - r.start;
+            }
+            s.ptr = ptr;
+            view.setUint32(base + i * 24, ptr, true);
+            view.setUint32(base + i * 24 + 4, 0, true);
+        }
+        var result = x.purr_native_call(id, base, count);
+        if (result === 1) {
+            mem = new Uint8Array(x.memory.buffer);
+            for (var i = 0; i < count; ++i) {
+                var s = slots[i];
+                if (s.size && (i === 0 || s.length >= 0)) HEAPU8.set(mem.subarray(s.ptr, s.ptr + s.size), s.from);
+            }
+        }
+        return result;
+    },
+
+    // PurrEmbedDesc on wasm32: game, pack, packSize, tickRate, argc, argv, gameName, relay, libraryDir, projectKey, startHeld
     PurrWebCreate__deps: ['$PurrWeb'],
     PurrWebCreate: function (desc) {
         var purr = window.Purr;
@@ -47,6 +99,7 @@ var PurrWebLibrary = {
         var argc = HEAP32[(desc >> 2) + 4], argv = HEAP32[(desc >> 2) + 5], relay = HEAP32[(desc >> 2) + 7], projectKey = HEAP32[(desc >> 2) + 9];
         var args = [];
         for (var i = 1; i < argc; i++) args.push(UTF8ToString(HEAP32[(argv >> 2) + i]));
+        if (HEAPU8[desc + 40]) args.push('--start-held'); // The page's program takes it (purr_embed_desc.start_held)
         purr.arguments = args;
         if (relay) purr.relay = UTF8ToString(relay);
         if (projectKey) purr.projectKey = UTF8ToString(projectKey);
@@ -153,8 +206,8 @@ var PurrWebLibrary = {
     },
 
     PurrWebSchema__deps: ['$PurrWeb'],
-    PurrWebSchema: function (size) {
-        var x = PurrWeb.program();
+    PurrWebSchema: function (embed, size) {
+        var x = embed === 2 ? window.Purr.workerExports : PurrWeb.program();
         var at = x ? x.purr_page_schema() : 0, n = x ? x.purr_page_schema_size() : 0;
         HEAPU32[size >> 2] = at ? n : 0;
         return at && n ? PurrWeb.copyOut('schema', at, n) : 0;
@@ -202,6 +255,14 @@ var PurrWebLibrary = {
         return x.purr_page_command(type, birthLow, birthHigh, lineageLow, lineageHigh, at, size);
     },
 
+    // A command the start held opens with (purr_embed_opening): the scenes Unity has open
+    PurrWebOpening__deps: ['$PurrWeb'],
+    PurrWebOpening: function (type, value, size) {
+        var x = PurrWeb.program();
+        var at = x && size ? PurrWeb.copyIn(x, value, size) : 0;
+        return at ? x.purr_page_opening(type, at, size) : 0;
+    },
+
     // One of Unity's own objects into a field of the game's local state (purr_embed_local_object): its number alone
     // crosses, as the object stays Unity's
     PurrWebLocalObject__deps: ['$PurrWeb'],
@@ -245,9 +306,16 @@ var PurrWebLibrary = {
 
     // Long work on the game's worker threads (purr_embed_work and the rest). A work's number is 64 bits: its low
     // half is returned or passed, its high half written to or passed beside it
+    PurrWebWorkersCreate: function () {
+        var x = window.Purr && window.Purr.workerExports;
+        return x ? x.purr_page_workers_create() : 0;
+    },
+    PurrWebWorkersFrame: function () { window.Purr.workerExports.purr_page_workers_frame(); },
+    PurrWebWorkersDestroy: function () { window.Purr.workerExports.purr_page_workers_destroy(); },
+
     PurrWebWork__deps: ['$PurrWeb'],
-    PurrWebWork: function (worker, priority, value, size, high) {
-        var x = PurrWeb.program();
+    PurrWebWork: function (embed, worker, priority, value, size, high) {
+        var x = embed === 2 ? window.Purr.workerExports : PurrWeb.program();
         HEAPU32[high >> 2] = 0;
         if (!x || !x.purr_page_work) return 0;
         var at = size ? PurrWeb.copyIn(x, value, size) : 0;
@@ -258,8 +326,8 @@ var PurrWebLibrary = {
     },
 
     PurrWebWorkNext__deps: ['$PurrWeb'],
-    PurrWebWorkNext: function (high) {
-        var x = PurrWeb.program();
+    PurrWebWorkNext: function (embed, high) {
+        var x = embed === 2 ? window.Purr.workerExports : PurrWeb.program();
         HEAPU32[high >> 2] = 0;
         if (!x || !x.purr_page_work_next) return 0;
         var low = x.purr_page_work_next() >>> 0;
@@ -269,8 +337,8 @@ var PurrWebLibrary = {
 
     // Its state, and its result copied where Unity reads it until the next one is asked for
     PurrWebWorkResult__deps: ['$PurrWeb'],
-    PurrWebWorkResult: function (low, high, result, size) {
-        var x = PurrWeb.program();
+    PurrWebWorkResult: function (embed, low, high, result, size) {
+        var x = embed === 2 ? window.Purr.workerExports : PurrWeb.program();
         HEAPU32[result >> 2] = 0;
         HEAPU32[size >> 2] = 0;
         if (!x || !x.purr_page_work_result) return 0;
@@ -284,14 +352,14 @@ var PurrWebLibrary = {
     },
 
     PurrWebWorkEnd__deps: ['$PurrWeb'],
-    PurrWebWorkEnd: function (low, high) {
-        var x = PurrWeb.program();
+    PurrWebWorkEnd: function (embed, low, high) {
+        var x = embed === 2 ? window.Purr.workerExports : PurrWeb.program();
         if (x && x.purr_page_work_end) x.purr_page_work_end(low, high);
     },
 
     PurrWebWorkPriority__deps: ['$PurrWeb'],
-    PurrWebWorkPriority: function (low, high, priority) {
-        var x = PurrWeb.program();
+    PurrWebWorkPriority: function (embed, low, high, priority) {
+        var x = embed === 2 ? window.Purr.workerExports : PurrWeb.program();
         if (x && x.purr_page_work_priority) x.purr_page_work_priority(low, high, priority);
     },
 

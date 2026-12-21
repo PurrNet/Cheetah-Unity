@@ -121,13 +121,13 @@ namespace PurrNet.Cheetah.Unity
 
         static readonly string[] BuildConstantKeys =
         {
-            "PURRSERVICES_BUILD_PROJECT_KEY", "PurrServices.BuildProjectKey", "BuildProjectKey",
+            "PurrServices.build.apiKey", "PURRSERVICES_BUILD_PROJECT_KEY", "PurrServices.BuildProjectKey", "BuildProjectKey",
         };
 
         static readonly string[] ConstantKeys =
         {
             "PURRSERVICES_PROJECT_KEY", "PURR_PROJECT_KEY", "PurrServices.ProjectKey",
-            "ProjectKey", "projectKey", "project_key", "PublicKey", "publicKey",
+            "ProjectKey", "projectKey", "project_key", "PublicKey", "publicKey", "PurrServices.build.apiKey",
         };
 
         static readonly string[] HolderNames =
@@ -138,7 +138,7 @@ namespace PurrNet.Cheetah.Unity
         static readonly string[] ServiceTypeNames =
         {
             "PurrServices", "PurrServicesSettings", "PurrServicesConfig", "PurrServicesProject",
-            "PurrProjectSettings", "PurrServicesConstants",
+            "PurrProjectSettings", "PurrServicesConstants", "PurrServicesProjectLink",
         };
 
         // Pure reflection probe over a supplied type list (kept internal so tests can exercise every path without

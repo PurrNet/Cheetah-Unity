@@ -158,7 +158,7 @@ namespace PurrNet.Cheetah.Unity
             calls = IdentityWeave.ViewCalls.Count > 0;
             var once = calls;
             foreach (var c in IdentityWeave.All) once |= typeof(IShownOnce).IsAssignableFrom(c.Type);
-            var schema = runner.Schema;
+            var schema = runner.schema;
             if (!once || schema == null) return;
             var types = schema.types;
             for (var i = 0; i < types.Length; i++)

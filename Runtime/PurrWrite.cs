@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 
 namespace PurrNet.Cheetah.Unity
@@ -24,10 +25,11 @@ namespace PurrNet.Cheetah.Unity
         // A text's or a container's handle that leaves the field as it is
         public const uint Keep = 0xFFFFFFFFu;
 
+        const int InlineEntries = 16; // Reserve header room before `held` so Bytes() avoids copying held payloads
         byte* value;
         int valueCapacity, valueSize;
-        byte* held; // The text and containers' bytes, one after another
-        int heldCapacity, heldSize;
+        byte* held; // Prefix room for inline header, then text and containers' bytes, one after another
+        int heldCapacity, heldPrefix, heldSize;
         int[] entries = new int[16]; // Each one's offset and length in `held`
         int entryCount;
         byte* packed;
@@ -73,7 +75,7 @@ namespace PurrNet.Cheetah.Unity
             Room(ref value, ref valueCapacity, Math.Max(size, 1), 0);
             valueSize = size;
             if (current != null) Buffer.MemoryCopy(current, value, valueCapacity, size);
-            else for (var i = 0; i < size; i++) value[i] = 0;
+            else if (size > 0) UnsafeUtility.MemClear(value, size);
             heldSize = entryCount = 0;
             for (var i = 0; i < ObjectCount; i++) Objects[i] = null;
             ObjectCount = 0;
@@ -87,7 +89,7 @@ namespace PurrNet.Cheetah.Unity
         {
             Room(ref value, ref valueCapacity, Math.Max(size, 1), 0);
             valueSize = size;
-            for (var i = 0; i < size; i++) value[i] = 0;
+            if (size > 0) UnsafeUtility.MemClear(value, size);
             heldSize = entryCount = 0;
             for (var i = 0; i < ObjectCount; i++) Objects[i] = null;
             ObjectCount = 0;
@@ -119,45 +121,65 @@ namespace PurrNet.Cheetah.Unity
         // The bytes for purr_embed_local_value, valid until the next write
         internal byte* Bytes(out uint size)
         {
-            var table = 4 + entryCount * 8;
-            var whole = valueSize + table + heldSize;
-            Room(ref packed, ref packedCapacity, whole, 0);
-            Buffer.MemoryCopy(value, packed, packedCapacity, valueSize);
-            var head = (uint*)(packed + valueSize);
+            var table = checked(4 + entryCount * 8);
+            var headSize = checked(valueSize + table);
+            var whole = checked(headSize + heldSize);
+            // Only ReserveRaw allocates the prefix for this write. A previous write may
+            // have left a much smaller held buffer behind.
+            byte* start;
+            if (entryCount > 0 && headSize <= heldPrefix) start = held + (heldPrefix - headSize);
+            else
+            {
+                Room(ref packed, ref packedCapacity, whole, 0);
+                start = packed;
+                if (heldSize > 0) Buffer.MemoryCopy(held + heldPrefix, start + headSize, heldSize, heldSize);
+            }
+            Buffer.MemoryCopy(value, start, headSize, valueSize);
+            var head = (uint*)(start + valueSize);
             head[0] = (uint)entryCount;
             for (var i = 0; i < entryCount; i++)
             {
                 head[1 + i * 2] = (uint)entries[i * 2];
                 head[2 + i * 2] = (uint)entries[i * 2 + 1];
             }
-            if (heldSize > 0) Buffer.MemoryCopy(held, packed + valueSize + table, packedCapacity - valueSize - table, heldSize);
             size = (uint)whole;
-            return packed;
+            return start;
         }
 
         // `size` more bytes of the held, as an entry: its handle, and where its bytes start among the held (what
         // HeldAt points at, until the next entry)
         public uint Reserve(int size, out int at)
         {
-            Room(ref held, ref heldCapacity, heldSize + size, heldSize);
+            var handle = ReserveRaw(size, out at);
+            if (size > 0) UnsafeUtility.MemClear(HeldAt(at), size);
+            return handle;
+        }
+
+        // Same as Reserve without clearing the reserved bytes, for callers that immediately overwrite all of them
+        internal uint ReserveRaw(long bytes, out int at)
+        {
+            if (entryCount == 0) heldPrefix = checked(valueSize + 4 + InlineEntries * 8 + 15) & ~15;
+            if (bytes < 0 || bytes > int.MaxValue - heldPrefix - heldSize)
+                throw new ArgumentOutOfRangeException(nameof(bytes), "The combined packet is too large. Send smaller arrays.");
+            int size = (int)bytes;
+            Room(ref held, ref heldCapacity, heldPrefix + heldSize + size, heldSize == 0 ? 0 : heldPrefix + heldSize);
             if (entries.Length < (entryCount + 1) * 2) System.Array.Resize(ref entries, entries.Length * 2);
             at = heldSize;
             entries[entryCount * 2] = heldSize;
             entries[entryCount * 2 + 1] = size;
             entryCount++;
             heldSize += size;
-            for (var i = at; i < heldSize; i++) held[i] = 0;
             return (uint)entryCount;
         }
 
-        public byte* HeldAt(int at) => held + at;
+        public byte* HeldAt(int at) => held + heldPrefix + at;
 
         public PurrText Text(string text)
         {
             if (string.IsNullOrEmpty(text)) return default;
             var size = Encoding.UTF8.GetByteCount(text);
             var handle = Reserve(size, out var at);
-            fixed (char* chars = text) Encoding.UTF8.GetBytes(chars, text.Length, held + at, size);
+            fixed (char* chars = text) Encoding.UTF8.GetBytes(chars, text.Length, HeldAt(at), size);
             return new PurrText { handle = handle };
         }
 
@@ -166,7 +188,7 @@ namespace PurrNet.Cheetah.Unity
         {
             if (items == null || items.Count == 0) return default;
             var handle = Reserve(items.Count * sizeof(T), out var at);
-            var to = (T*)(held + at);
+            var to = (T*)HeldAt(at);
             for (var i = 0; i < items.Count; i++) to[i] = items[i];
             return new PurrList { handle = handle };
         }
@@ -179,7 +201,7 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < items.Count; i++)
             {
                 var e = conv(items[i], this);
-                *(L*)(held + at + i * sizeof(L)) = e;
+                *(L*)HeldAt(at + i * sizeof(L)) = e;
             }
             return new PurrList { handle = handle };
         }
@@ -191,7 +213,7 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < items.Count; i++)
             {
                 var e = Text(items[i]);
-                *(PurrText*)(held + at + i * sizeof(PurrText)) = e;
+                *(PurrText*)HeldAt(at + i * sizeof(PurrText)) = e;
             }
             return new PurrList { handle = handle };
         }
@@ -202,12 +224,12 @@ namespace PurrNet.Cheetah.Unity
             if (items == null || items.Count == 0) return default;
             var keys = (items.Count * sizeof(L) + 7) & ~7;
             var handle = Reserve(8 + keys, out var at);
-            *(uint*)(held + at) = (uint)items.Count;
+            *(uint*)HeldAt(at) = (uint)items.Count;
             var i = 0;
             foreach (var item in items)
             {
                 var e = conv(item, this);
-                *(L*)(held + at + 8 + i++ * sizeof(L)) = e;
+                *(L*)HeldAt(at + 8 + i++ * sizeof(L)) = e;
             }
             return new PurrMap { handle = handle };
         }
@@ -221,13 +243,13 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < list.Count; i++) count += list.IndexOf(list[i]) == i ? 1 : 0;
             var keys = (count * sizeof(L) + 7) & ~7;
             var handle = Reserve(8 + keys, out var at);
-            *(uint*)(held + at) = (uint)count;
+            *(uint*)HeldAt(at) = (uint)count;
             var n = 0;
             for (var i = 0; i < list.Count; i++)
             {
                 if (list.IndexOf(list[i]) != i) continue;
                 var e = conv(list[i], this);
-                *(L*)(held + at + 8 + n++ * sizeof(L)) = e;
+                *(L*)HeldAt(at + 8 + n++ * sizeof(L)) = e;
             }
             return new PurrMap { handle = handle };
         }
@@ -245,14 +267,14 @@ namespace PurrNet.Cheetah.Unity
             if (items == null || items.Count == 0) return default;
             var keys = (items.Count * sizeof(LK) + 7) & ~7;
             var handle = Reserve(8 + keys + items.Count * sizeof(LV), out var at);
-            *(uint*)(held + at) = (uint)items.Count;
+            *(uint*)HeldAt(at) = (uint)items.Count;
             var i = 0;
             foreach (var pair in items)
             {
                 var k = key(pair.Key, this);
                 var v = value(pair.Value, this);
-                *(LK*)(held + at + 8 + i * sizeof(LK)) = k;
-                *(LV*)(held + at + 8 + keys + i * sizeof(LV)) = v;
+                *(LK*)HeldAt(at + 8 + i * sizeof(LK)) = k;
+                *(LV*)HeldAt(at + 8 + keys + i * sizeof(LV)) = v;
                 i++;
             }
             return new PurrMap { handle = handle };

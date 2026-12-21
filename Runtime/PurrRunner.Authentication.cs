@@ -36,7 +36,7 @@ namespace PurrNet.Cheetah.Unity
 
         void Authenticates()
         {
-            var now = network is IPurrNetworkAuthentication own && own.Authenticates ? WhoNetwork
+            var now = networkNow is IPurrNetworkAuthentication own && own.Authenticates ? WhoNetwork
                 : PurrAuthentication.Named != null ? WhoChecked : WhoAnyone;
             if (now != who && library.Authenticates(embed, now)) who = now;
         }
@@ -117,16 +117,16 @@ namespace PurrNet.Cheetah.Unity
             return thrown != null;
         }
 
-        // The network's server (PurrNet's) turned this machine away before there was a match to join: what Status and
-        // Message say until a game starts, and what Session.Disconnected says, in a menu's scene with no runner too
+        // The network's server (PurrNet's) turned this machine away before there was a match to join: what status and
+        // message say until a game starts, and what Session.Disconnected says, in a menu's scene with no runner too
         internal static void TurnedAway(string message)
         {
-            var runner = Current;
+            var runner = current;
             if (runner != null)
             {
-                if (!runner.waiting) return; // Its game runs on another network
+                if (!runner.waitingNow) return; // Its game runs on another network
                 runner.turnedAway = message;
-                runner.status.reason = (uint)PurrDisconnect.Denied;
+                runner.statusNow.reason = (uint)PurrDisconnect.Denied;
             }
             Disconnected?.Invoke(PurrDisconnect.Denied, message);
         }

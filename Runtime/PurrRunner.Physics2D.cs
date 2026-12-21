@@ -74,10 +74,10 @@ namespace PurrNet.Cheetah.Unity
         // whose CollisionFilter has another shape than the package's
         void FilterLaid()
         {
-            filterSchema = Schema;
+            filterSchema = schema;
             filterType = -1;
-            var index = Schema.TypeIndex(FilterName);
-            var t = Schema.Type(index);
+            var index = schema.TypeIndex(FilterName);
+            var t = schema.Type(index);
             var off = t?.Field("off");
             if (off == null || off.type != "bool" || off.size != 1 || off.offset + 1 > t.size) return;
             filterType = index;
@@ -91,11 +91,11 @@ namespace PurrNet.Cheetah.Unity
         // the scene had off that nothing turns has no `off` and stays as it is
         void Physics2DSwitched(PurrEntity view, int row)
         {
-            if (!view.Collides2D || Schema == null) return;
-            if (filterSchema != Schema) FilterLaid();
+            if (!view.Collides2D || schema == null) return;
+            if (filterSchema != schema) FilterLaid();
             if (filterType < 0 || !InPacket(filterType)) return;
             var r = Row(filterType, row);
-            var at = r >= 0 ? Packet.Row((uint)filterType, r, out _) : null;
+            var at = r >= 0 ? packet.Row((uint)filterType, r, out _) : null;
             var off = at != null && at[filterOff] != 0;
             if (off == view.Filter2DOff) return;
             view.Filter2DOff = off;
@@ -185,12 +185,12 @@ namespace PurrNet.Cheetah.Unity
         internal bool Body2DOf(int entity, out PurrBody2D body)
         {
             body = default;
-            if (Schema == null) return false;
-            if (body2DSchema != Schema) Body2DLaid();
+            if (schema == null) return false;
+            if (body2DSchema != schema) Body2DLaid();
             if (body2DType < 0 || !Ask(body2DType)) return false;
             var row = Row(body2DType, entity);
             if (row < 0) return false;
-            var at = Packet.Row((uint)body2DType, row, out _);
+            var at = packet.Row((uint)body2DType, row, out _);
             if (at == null) return false;
             body.Position = Body2DVector(at + body2DPosition);
             body.Angle = *(float*)(at + body2DAngle);
@@ -214,19 +214,19 @@ namespace PurrNet.Cheetah.Unity
         internal bool Joint2DOf(int entity, string settings, int sprung, int nth, out PurrJoint2DRead joint)
         {
             joint = default;
-            if (Schema == null || (uint)entity >= (uint)Packet.EntityCount) return false;
-            if (body2DSchema != Schema) Body2DLaid();
+            if (schema == null || (uint)entity >= (uint)packet.EntityCount) return false;
+            if (body2DSchema != schema) Body2DLaid();
             if (joint2DType < 0 || body2DType < 0) return false;
-            var kind = Schema.TypeIndex(settings);
+            var kind = schema.TypeIndex(settings);
             if (kind < 0 || !Ask(joint2DType) || !Ask(body2DType) || !Ask(kind)) return false;
             if (sprung >= 0 && (distance2DType < 0 || !Ask(distance2DType))) return false;
-            var own = Packet.Entity(entity);
+            var own = packet.Entity(entity);
             var key = (entity, settings, sprung, nth);
             byte* found = null;
             if (joint2DFound.TryGetValue(key, out var was)) found = Joint2DAt(was, entity, own, kind, sprung);
             if (found == null)
             {
-                var count = Packet.EntityCount;
+                var count = packet.EntityCount;
                 for (var i = 0; i < count && found == null; i++)
                 {
                     var j = Joint2DAt(i, entity, own, kind, sprung);
@@ -252,17 +252,17 @@ namespace PurrNet.Cheetah.Unity
         // `a` the object, with the settings `kind` (and of a distance joint, a spring's or not as `sprung` says)
         byte* Joint2DAt(int i, int entity, PurrEntityRow own, int kind, int sprung)
         {
-            if ((uint)i >= (uint)Packet.EntityCount) return null;
-            var row = Packet.Entity(i);
-            if (row.Parent != (uint)entity || row.Local) return null;
+            if ((uint)i >= (uint)packet.EntityCount) return null;
+            var row = packet.Entity(i);
+            if (row.parent != (uint)entity || row.local) return null;
             var at = Row(joint2DType, i);
             if (at < 0 || Row(kind, i) < 0) return null;
-            var j = Packet.Row((uint)joint2DType, at, out _);
-            if (j == null || ((ulong*)(j + joint2DA))[0] != own.Birth || ((ulong*)(j + joint2DA))[1] != own.Lineage) return null;
+            var j = packet.Row((uint)joint2DType, at, out _);
+            if (j == null || ((ulong*)(j + joint2DA))[0] != own.birth || ((ulong*)(j + joint2DA))[1] != own.lineage) return null;
             if (sprung >= 0)
             {
                 var dr = Row(distance2DType, i);
-                var d = dr >= 0 ? Packet.Row((uint)distance2DType, dr, out _) : null;
+                var d = dr >= 0 ? packet.Row((uint)distance2DType, dr, out _) : null;
                 if (d == null) return null;
                 var spring = d[distance2DSpring] != 0 && !(d[distance2DLimit] != 0 && *(float*)(d + distance2DMin) < *(float*)(d + distance2DMax));
                 if (spring != (sprung == 1)) return null;
@@ -280,7 +280,7 @@ namespace PurrNet.Cheetah.Unity
         // without Box2D, or one whose type has another shape than the package's
         void Body2DLaid()
         {
-            body2DSchema = Schema;
+            body2DSchema = schema;
             joint2DFound.Clear();
             body2DType = joint2DType = distance2DType = -1;
             PurrSchemaType t = null;
@@ -290,8 +290,8 @@ namespace PurrNet.Cheetah.Unity
                 offset = f != null ? (int)f.offset : 0;
                 return f != null && (type == null || f.type == type) && f.size == size && f.offset + size <= t.size;
             }
-            var index = Schema.TypeIndex("Box2D.Body");
-            t = Schema.Type(index);
+            var index = schema.TypeIndex("Box2D.Body");
+            t = schema.Type(index);
             if (t == null) return;
             var kind = t.Field("type");
             if (kind == null || kind.kind != "enum" || (kind.size != 1 && kind.size != 2 && kind.size != 4) || kind.offset + kind.size > t.size) return;
@@ -304,8 +304,8 @@ namespace PurrNet.Cheetah.Unity
                 || !Laid("paused", "bool", 1, out body2DPaused) || !Laid("rewind", "bool", 1, out body2DRewind))
                 return;
             body2DType = index;
-            index = Schema.TypeIndex("Box2D.Joint");
-            t = Schema.Type(index);
+            index = schema.TypeIndex("Box2D.Joint");
+            t = schema.Type(index);
             if (t == null) return;
             if (!Laid("a", null, 16, out joint2DA) || !Laid("b", null, 16, out joint2DB) || !Laid("anchorA", "float2", 8, out joint2DAnchorA)
                 || !Laid("anchorB", "float2", 8, out joint2DAnchorB) || !Laid("angleA", "float", 4, out joint2DAngleA)
@@ -313,8 +313,8 @@ namespace PurrNet.Cheetah.Unity
                 || !Laid("force", "float2", 8, out joint2DForce) || !Laid("torque", "float", 4, out joint2DTorque))
                 return;
             joint2DType = index;
-            index = Schema.TypeIndex("Box2D.DistanceJoint");
-            t = Schema.Type(index);
+            index = schema.TypeIndex("Box2D.DistanceJoint");
+            t = schema.Type(index);
             if (t == null) return;
             if (!Laid("enableSpring", "bool", 1, out distance2DSpring) || !Laid("enableLimit", "bool", 1, out distance2DLimit)
                 || !Laid("minLength", "float", 4, out distance2DMin) || !Laid("maxLength", "float", 4, out distance2DMax))

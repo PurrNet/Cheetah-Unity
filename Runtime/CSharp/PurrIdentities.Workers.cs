@@ -1,12 +1,5 @@
-// The game's [Worker] methods, started by plain C# (notes/csharp/workers.md). The post-processor writes a start into
-// each (IdentityWeaver.cs, Workers): where the running game has the worker, its call is begun here, given each value
-// the call passes, written as the game's C lays its inputs out, and started on the game's worker threads; its task is
-// done in the frame its result comes back in, before that frame's [View]s run. A value C# can't give the game, a
-// game built from other code, and a call off Unity's thread leave the method's own C# to run, said once.
-//
-// A call makes its task and one small object that waits for it; what it is given is written into memory the runner
-// keeps (PurrLocalWriter). A frame with nothing waiting asks the game nothing.
-
+// [Worker] calls share one codec and task path. Each task stays with the queue that took it,
+// including when a match begins while an independent call is in flight.
 using System;
 using System.Collections.Generic;
 
@@ -15,19 +8,115 @@ namespace PurrNet.Cheetah.Unity
     public static unsafe partial class PurrIdentities
     {
         static int unityThread;
+        static Host independent;
+
+        static void CheckThread()
+        {
+            if (global::System.Threading.Thread.CurrentThread.ManagedThreadId != unityThread)
+                throw new InvalidOperationException("Start [Worker] calls on Unity's main thread.");
+        }
+
+        static IdentityHost Independent()
+        {
+            CheckThread();
+#if UNITY_EDITOR
+            if (independent != null && independent.Generation != PurrNative.Build)
+            {
+                independent.Retire();
+                independent = null;
+            }
+#endif
+            if (independent == null)
+            {
+                independent = new Host { Own = new PurrWorkQueue() };
+#if UNITY_EDITOR
+                independent.Generation = PurrNative.Build;
+#endif
+            }
+            return independent;
+        }
+
+        static void StopWorkers()
+        {
+            independent?.Close();
+            independent = null;
+        }
+
+#if UNITY_EDITOR
+        [global::UnityEditor.InitializeOnLoadMethod]
+#endif
 
         [global::UnityEngine.RuntimeInitializeOnLoadMethod(global::UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
         static void HookWorkers()
         {
             unityThread = global::System.Threading.Thread.CurrentThread.ManagedThreadId;
+            IdentityWeave.WorkerHost = Independent;
+#if UNITY_EDITOR
+            global::UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= StopWorkers;
+            global::UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += StopWorkers;
+#endif
+            global::UnityEngine.Application.quitting -= StopWorkers;
+            global::UnityEngine.Application.quitting += StopWorkers;
             PurrRunner.WorkDone = runner =>
             {
-                if (host.Runner == runner) host.Worked(runner);
+                if (host.Runner == runner) host.Worked();
             };
         }
 
         sealed partial class Host
         {
+            internal PurrWorkQueue Own;
+            PurrWorkQueue Queue => Own ?? Runner?.WorkQueue;
+            bool posted, retired, pumping;
+
+            internal void Retire()
+            {
+                retired = true;
+                if (!posted) Close();
+            }
+
+            internal void Close()
+            {
+#if UNITY_EDITOR
+                global::UnityEditor.EditorApplication.update -= Pump;
+#endif
+                WorkStopped();
+                Own?.Dispose();
+                Own = null;
+            }
+
+            void Schedule()
+            {
+                if (Own == null || posted || working.Count == 0) return;
+                posted = true;
+#if UNITY_EDITOR
+                global::UnityEditor.EditorApplication.update += Pump;
+#else
+                global::System.Threading.SynchronizationContext.Current.Post(_ => Pump(), null);
+#endif
+            }
+
+            void Pump()
+            {
+#if UNITY_EDITOR
+                global::UnityEditor.EditorApplication.update -= Pump;
+#endif
+                posted = false;
+                if (Own == null) return;
+                pumping = true;
+                try
+                {
+                    Own.Pump();
+                    Worked();
+                }
+                finally
+                {
+                    pumping = false;
+                }
+                Schedule();
+                if (retired && !posted) Close();
+            }
+
             // What is kept of a [Worker] for the running game (IdentityWorker.Kept): its place among the game's
             // workers, where each of its parameters goes among its inputs, and where its result is read. What writes
             // and reads each is made the first time a value of its type is given or awaited.
@@ -81,7 +170,7 @@ namespace PurrNet.Cheetah.Unity
                 }
                 if (index < 0)
                 {
-                    PurrLayout.Say($"Purr: the running game has no worker for {worker.Method}, so its work runs on Unity's thread. Build the game again.");
+                    PurrLayout.Say($"Purr: the compiled game has no worker for {worker.Method}. Build the game again.");
                     return null;
                 }
                 var inputs = schema.Type(schema.workers[index].inputs);
@@ -98,25 +187,24 @@ namespace PurrNet.Cheetah.Unity
                     same = kept.Inputs[i] != null;
                 }
                 if (same) return kept;
-                PurrLayout.Say($"Purr: {worker.Method} isn't what the running game's worker takes and returns, so its work runs on Unity's thread. Build the game again.");
+                PurrLayout.Say($"Purr: {worker.Method} isn't what the running game's worker takes and returns. Build the game again.");
                 return null;
             }
 
             internal override bool WorkBegin(IdentityWorker worker)
             {
-                var runner = Runner;
-                if (runner == null || runner.Schema == null) return false;
-                // Everything of a task is Unity's thread's: a call from another runs the method's own code there
-                if (global::System.Threading.Thread.CurrentThread.ManagedThreadId != unityThread) return false;
+                CheckThread();
+                var queue = Queue;
+                if (queue?.Schema == null) return false;
                 if (worker.Host != this || worker.Generation != Generation)
                 {
                     worker.Host = this;
                     worker.Generation = Generation;
-                    worker.Kept = Found(worker, runner.Schema);
+                    worker.Kept = Found(worker, queue.Schema);
                 }
                 if (!(worker.Kept is Worker kept)) return false;
                 kept.Refused = false;
-                workInto = runner.WorkBegin(kept.Size, out workWriter);
+                workInto = queue.WorkBegin(kept.Size, out workWriter);
                 return true;
             }
 
@@ -127,10 +215,10 @@ namespace PurrNet.Cheetah.Unity
                 var field = kept.Inputs[input];
                 if (kept.Writes[input] == null)
                 {
-                    var made = PurrCodecs.Make(typeof(P), field.type, Runner.Schema, field.element);
+                    var made = PurrCodecs.Make(typeof(P), field.type, Queue.Schema, field.element);
                     if (!(made is PurrCodec<P> fits) || fits.Size != field.size || field.offset + field.size > kept.Size)
                     {
-                        PurrLayout.Say($"Purr: {worker.Method} takes `{worker.Inputs[input]}`, a {typeof(P).Name} the game's worker can't be given ({field.type} there), so its work runs on Unity's thread. " +
+                        PurrLayout.Say($"Purr: {worker.Method} takes `{worker.Inputs[input]}`, a {typeof(P).Name} the game's worker can't be given ({field.type} there). " +
                                        "Pass numbers, text, structs, arrays, lists, dictionaries and sets of those, and build the game again.");
                         kept.Refused = true;
                         return;
@@ -144,55 +232,60 @@ namespace PurrNet.Cheetah.Unity
             {
                 task = default;
                 var kept = (Worker)worker.Kept;
-                var runner = Runner;
-                if (kept.Refused || runner == null) return false;
+                var queue = Queue;
+                if (kept.Refused || queue == null) return false;
                 if (kept.Reads == null)
                 {
-                    var made = PurrCodecs.Make(typeof(T), kept.Result.type, runner.Schema, kept.Result.element);
+                    var made = PurrCodecs.Make(typeof(T), kept.Result.type, queue.Schema, kept.Result.element);
                     if (!(made is PurrCodec<T> fits) || fits.Size != kept.Result.size)
                     {
-                        PurrLayout.Say($"Purr: {worker.Method} returns a {typeof(T).Name} the game's worker can't give back ({kept.Result.type} there), so its work runs on Unity's thread. " +
+                        PurrLayout.Say($"Purr: {worker.Method} returns a {typeof(T).Name} the game's worker can't give back ({kept.Result.type} there). " +
                                        "Return numbers, text, structs, arrays, lists, dictionaries and sets of those, and build the game again.");
                         worker.Kept = null; // Not asked again for this game
                         return false;
                     }
                     kept.Reads = made;
                 }
-                var work = runner.WorkStart(kept.Index, worker.Priority, kept.Size > 0);
+                // An idle independent queue only pumps while work is pending, so reset any stale
+                // per-frame transfer count from an earlier frame before starting fresh work.
+                if (Own != null && !posted && !pumping && working.Count == 0) Own.Pump();
+                var work = queue.WorkStart(kept.Index, worker.Priority, kept.Size > 0);
                 if (work == 0) return false;
                 var state = new TaskState<T> { work = work, host = this };
                 working[work] = new Waiting<T> { Of = kept, Method = worker.Method, Task = state };
                 task = new PurrTask<T>(state);
+                Schedule();
                 return true;
             }
 
             internal override void WorkPriority(ulong work, WorkerPriority priority)
             {
-                if (working.ContainsKey(work)) Runner?.WorkPriority(work, (int)priority);
+                if (working.ContainsKey(work)) Queue?.WorkPriority(work, (int)priority);
             }
 
             internal override void WorkEnd(ulong work)
             {
-                if (working.Remove(work)) Runner?.WorkEnd(work);
+                if (working.Remove(work)) Queue?.WorkEnd(work);
             }
 
             // The work that came back since the last frame: each one's result read, its work ended, and what awaits
             // its task run. One the game refused throws where it is awaited; one the game dropped (it was built again
             // while the work ran) is abandoned, so a [View] that waited for it is run again.
-            internal void Worked(PurrRunner runner)
+            internal void Worked()
             {
                 if (working.Count == 0) return;
-                for (var work = runner.WorkNext(); work != 0; work = runner.WorkNext())
+                var queue = Queue;
+                for (var work = queue.WorkNext(); work != 0; work = queue.WorkNext())
                 {
                     if (!working.TryGetValue(work, out var waiting))
                     {
-                        runner.WorkEnd(work);
+                        queue.WorkEnd(work);
                         continue;
                     }
                     working.Remove(work);
-                    var became = runner.WorkResult(work, waiting.Of.ResultType, out var packet, out var value, out var stride);
-                    var read = became == 2 && waiting.Read(packet, value, stride, runner);
-                    runner.WorkEnd(work);
+                    var became = queue.WorkResult(work, waiting.Of.ResultType, out var packet, out var value, out var stride);
+                    var read = became == 2 && waiting.Read(packet, value, stride, Runner);
+                    queue.WorkEnd(work);
                     var state = waiting.State;
                     state.work = 0;
                     if (read) state.Finish();

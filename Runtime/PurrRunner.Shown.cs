@@ -42,24 +42,24 @@ namespace PurrNet.Cheetah.Unity
         // events are held until the scene binds its GameObjects instead of being dropped.
         internal bool WaitingForScene(ulong birth, ulong lineage)
         {
-            if (unshown.Count == 0 || sourceType < 0 || sceneOf.Count >= sceneRoots.Count) return false;
-            for (var k = 0; k < unshown.Count; k++)
+            if (waitingSources.Count == 0 || sourceType < 0 || sceneOf.Count >= sceneRoots.Count) return false;
+            for (var k = 0; k < waitingSources.Count; k++)
             {
-                var row = unshown[k];
-                if ((uint)row >= (uint)Packet.EntityCount) continue;
-                var entity = Packet.Entity(row);
-                if (entity.Local || entity.Birth != birth || entity.Lineage != lineage) continue;
+                var row = waitingSources[k];
+                if ((uint)row >= (uint)packet.EntityCount) continue;
+                var entity = packet.Entity(row);
+                if (entity.local || entity.birth != birth || entity.lineage != lineage) continue;
                 if (!SourceOf(row, out var asset, out _)) return false;
-                var a = Map?.Of(asset);
+                var a = map?.Of(asset);
                 if (a == null || !a.scene) return false;
                 if (SceneOf(row, asset).IsValid()) return false;
-                for (var at = row; (uint)at < (uint)Packet.EntityCount;)
+                for (var at = row; (uint)at < (uint)packet.EntityCount;)
                 {
                     if (SourceOf(at, out var upAsset, out var upNode) && upAsset == asset && upNode == 0)
-                        return !scenesClosing.Contains(new SceneRoot(Packet.Entity(at)));
-                    var cur = Packet.Entity(at);
-                    if (!cur.HasParent) break;
-                    at = (int)cur.Parent;
+                        return !scenesClosing.Contains(new SceneRoot(packet.Entity(at)));
+                    var cur = packet.Entity(at);
+                    if (!cur.hasParent) break;
+                    at = (int)cur.parent;
                 }
                 return true;
             }

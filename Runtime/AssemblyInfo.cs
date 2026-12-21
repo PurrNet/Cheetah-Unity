@@ -18,6 +18,9 @@ using System.Runtime.CompilerServices;
 // The 2D physics project's tests (unity/Physics2D), the same
 [assembly: InternalsVisibleTo("Physics2D.Tests")]
 [assembly: InternalsVisibleTo("Physics2D.EditorTests")]
+// The porter's and the transports' tests make their own runners (PurrRunner.LaterRunners)
+[assembly: InternalsVisibleTo("Porter.Tests")]
+[assembly: InternalsVisibleTo("MatchTransport.Tests")]
 // A player's build goes through this assembly whatever names it, and keeps what Unity calls of it as a player starts
 // (Runtime/CSharp/AssemblyInfo.cs says why)
 [assembly: UnityEngine.Scripting.AlwaysLinkAssembly]

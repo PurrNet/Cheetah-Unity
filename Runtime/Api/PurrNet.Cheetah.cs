@@ -45,6 +45,8 @@ namespace PurrNet.Cheetah
     [AttributeUsage(AttributeTargets.Method)] public sealed class ViewCallAttribute : Attribute { }
 
     /// <summary>
+    /// On a standalone static method, runs compiled code synchronously on the caller's values and
+    /// borrows arrays for the duration of the call. Requires no runner.
     /// Compiles a <c>[View]</c> to native code that runs before the frame's other views. It can read the match and
     /// write <c>[Local]</c> fields, but can't use Unity's objects.
     /// </summary>
@@ -66,16 +68,19 @@ namespace PurrNet.Cheetah
     }
 
     // Entity filters of a system, handler or view, of a query's row struct, or of one query parameter
-    // (`[With(typeof(Fighter))] Query<Placed> rivals`), added to its row's own.
+    // (`[With<Fighter>] Query<Placed> rivals`), added to its row's own: PurrNet.Cheetah.Generic.cs. These two, the typeof
+    // form, still compile, but completion offers only the generic ones.
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Struct | AttributeTargets.Parameter, AllowMultiple = true)]
     public sealed class WithAttribute : Attribute
     {
         public WithAttribute(Type component) { }
 
-        // A local component's filter: `[With(typeof(Sun), Local = true)]` is `with local Sun`
+        // A local component's filter: `[With<Sun>(Local = true)]` is `with local Sun`
         public bool Local;
     }
 
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Struct | AttributeTargets.Parameter, AllowMultiple = true)]
     public sealed class WithoutAttribute : Attribute
     {

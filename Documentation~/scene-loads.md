@@ -78,6 +78,34 @@ of an object under another stops the build, naming the object and the one at the
 one, or move the object to the top of its scene. Where the build can't know (an object made under another as the
 game runs), the Console shows the same words as an error, and the object stays in its scene.
 
+The kept object's `[Simulate]` method continues across loads. If it calls `LoadScene` on tick 100,
+`SceneManager.GetActiveScene()` still names the old scene for the rest of that tick. On tick 101 the
+same object runs in the new scene with its fields intact. This timing is for the simulated scene.
+Unity can finish displaying it later. On a guest, the old and new cameras can briefly coexist
+even after the new player appears. For a reload test, save the old camera reference, wait with
+a timeout until it compares equal to `null` and the new `Camera.main` is active, then aim.
+This check assumes the camera belongs to the scene and is destroyed on reload.
+
+When another simulated object needs the score, loop over `FindAll<Score>()` and use the one with
+`kept` set. Guard the score's own tick with `if (!kept) return;` so a new copy waiting for destruction
+cannot also score.
+
+Keep a persistent menu or test driver on a separate plain root GameObject. If plain Unity code calls
+`DontDestroyOnLoad(gameObject)` on a root with a `SimulatedIdentity`, joining can leave the old solo
+copy beside the joined one. A scene search can then return the old score even as the match plays on.
+
+**Test a late join after a level change.** Give the host a point in the lobby, switch to the race,
+then connect a built player. Check the score on the guest before letting it change the match.
+Run once with the guest connecting from `Start` and once after its solo lobby has shown a frame.
+Wait with a deadline for the race and one live score. An object found by name can still have
+its Inspector values while Unity loads the level. In plain Unity code, check
+`score.TryGetComponent<PurrNet.Cheetah.Unity.PurrEntity>(out var view) && view.showing`
+before reading the score. Have the guest earn a second point and check for two on both machines.
+
+If players can join without ever loading the scene where a persistent object came from,
+make that object a prefab the match instantiates. The guest can create the prefab without
+opening the original level or running its startup scripts.
+
 ## Scenes beside each other
 
 `LoadSceneMode.Additive` loads a scene beside those loaded, and `SceneManager.UnloadSceneAsync` unloads it. Nobody
@@ -178,7 +206,9 @@ Each of these is an error that says what to write instead:
 A menu with no simulated objects that plain C# loads additively stays open when the match changes levels.
 This works before or after the runner starts, even if the menu is in Build Settings. If simulated code loads
 that same scene, the match owns its own copy. A scene with simulated objects open when the editor starts the
-runner joins the match. Loading one by hand during a match gives this machine a separate copy and a warning.
+runner joins the match. While this machine is in no match, loading one by hand starts a match with it
+([A menu before the match](scenes.md#a-menu-before-the-match)). During a match it gives this machine a separate copy
+and a warning.
 
 A lobby that calls `Instantiate` in `PlayerJoined` owns the cars it makes, even if the handler only reads
 the lobby's fields. Loading the race alone destroys those cars. Let the race's `PlayerJoined` create the new

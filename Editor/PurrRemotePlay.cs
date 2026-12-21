@@ -58,8 +58,8 @@ namespace PurrNet.Cheetah.Editor
         static void Tick()
         {
             if (!EditorApplication.isPlaying) return;
-            var runner = PurrRunner.Current;
-            if (runner == null || !runner.Running || !(runner.Network is IPlayLink link))
+            var runner = PurrRunner.current;
+            if (runner == null || !runner.running || !(runner.network is IPlayLink link))
             {
                 Close();
                 return;
@@ -86,7 +86,7 @@ namespace PurrNet.Cheetah.Editor
                         if (peers.Count > 0 || arrived.Count > 0) current = new PurrRemotePlay(runner, link, state.serial, true);
                     }
                     else if (state.Ask == PurrNetworkAsk.Join && state.connected != 0
-                             && runner.State == PurrSessionState.Connected && runner.Status.server == 0)
+                             && runner.state == PurrSessionState.Connected && runner.status.server == 0)
                     {
                         current = new PurrRemotePlay(runner, link, state.serial, false);
                         current.Send(0, Kind.Hello);
@@ -186,7 +186,7 @@ namespace PurrNet.Cheetah.Editor
         void Hold()
         {
             if (held) return;
-            build = new PurrPlayBuild(host, runner.Schema);
+            build = new PurrPlayBuild(host, runner.schema);
             runner.ReloadFrom(build.Watch);
             held = true;
         }
@@ -291,7 +291,7 @@ namespace PurrNet.Cheetah.Editor
                 Apply();
                 Tell(Kind.Commit);
             }
-            if (phase == Phase.Applying && runner.BuildsTaken > taken)
+            if (phase == Phase.Applying && runner.buildsTaken > taken)
             {
                 if (Now > deadline)
                     foreach (var other in others) if (other.sent && !other.applied) other.lost = other.applied = true;
@@ -408,7 +408,7 @@ namespace PurrNet.Cheetah.Editor
                 phase = Phase.Waiting;
                 Send(0, Kind.Ready);
             }
-            if (phase == Phase.Applying && runner.BuildsTaken > taken)
+            if (phase == Phase.Applying && runner.buildsTaken > taken)
             {
                 Send(0, Kind.Applied);
                 Reset();
@@ -423,13 +423,13 @@ namespace PurrNet.Cheetah.Editor
             if (host) Host();
             else Follow();
             if (current != this || phase == Phase.Idle || phase == Phase.Ended || Now < deadline) return;
-            if (phase == Phase.Applying && host && runner.BuildsTaken > taken) return; // Only another is late (Host)
+            if (phase == Phase.Applying && host && runner.buildsTaken > taken) return; // Only another is late (Host)
             Refuse("it took too long. Change something and save to try again");
         }
 
         void Apply()
         {
-            taken = runner.BuildsTaken;
+            taken = runner.buildsTaken;
             phase = Phase.Applying;
             deadline = Now + 30;
             changed = true;

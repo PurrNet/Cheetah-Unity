@@ -29,7 +29,7 @@ namespace PurrNet.Cheetah.Unity
     //
     // PurrNet's transports are carried by PurrMatchTransport (Runtime/Transports, compiled where the project has
     // PurrNet's package), which a runner finds by itself. A game with a network of its own writes one of these
-    // and sets PurrRunner.Network, or puts it beside the runner as a component.
+    // and sets PurrRunner.network, or puts it beside the runner as a component.
     //
     // The runner calls it on the main thread, around the game's frame. What it hands in and takes is by
     // PurrRunner's Network* methods, each named for the purr_embed_network_* function it calls.
@@ -61,7 +61,7 @@ namespace PurrNet.Cheetah.Unity
 
     // A network that also says when the game starts, and how: PurrNet's connection, on which a machine has no match
     // before it is a server or a client its server let in. A runner whose network is one waits, with no game
-    // running (PurrRunner.Waiting), and asks each frame.
+    // running (PurrRunner.waiting), and asks each frame.
     public interface IPurrNetworkStart
     {
         // null while nothing starts; else what the game starts with, as the runner's Arguments say it: "--host"

@@ -183,12 +183,8 @@ namespace PurrNet.Cheetah
         // Says what went wrong in the Console, about `about` (a UnityEngine.Object, or null)
         internal abstract void Say(string message, object about);
 
-        // A [Worker] of the running game (notes/csharp/workers.md): begun (found by the name its code has there, with
-        // room for what it takes), given each value where the game has it, and started, which gives the task its
-        // result finishes in a later frame. WorkBegin is false where the game hasn't the worker, and off Unity's
-        // thread; WorkStart where a value isn't the game's as C# has it, or the game didn't take the work: the
-        // method's own C# runs then, as with no game running. A task's work is given another priority, and ended:
-        // where it waits it never starts, where it runs it stops at its next safe point.
+        // A compiled worker in a match or in the independent queue. A refused start becomes a
+        // build error at the call. The same host owns priority changes and cancellation.
         internal virtual bool WorkBegin(IdentityWorker worker) => false;
         internal virtual void WorkGive<P>(IdentityWorker worker, int input, P value) { }
         internal virtual bool WorkStart<T>(IdentityWorker worker, out PurrTask<T> task)
@@ -944,24 +940,24 @@ namespace PurrNet.Cheetah
 
     public static partial class IdentityWeave
     {
-        /// <summary>
-        /// Begins a call of a <c>[Worker]</c> on the running game's worker threads. False where no game runs, or it
-        /// hasn't the worker: the method's own code runs then, at the call.
-        /// </summary>
-        public static bool Works(IdentityWorker worker)
+        internal static Func<IdentityHost> WorkerHost;
+
+        static InvalidOperationException MissingWorker(IdentityWorker worker) =>
+            new InvalidOperationException($"Can't start compiled [Worker] {worker.Method}. Rebuild the game in Project Settings > PurrNet Cheetah.");
+
+        public static void Works(IdentityWorker worker)
         {
-            var host = IdentityHost.Current;
-            return host != null && host.WorkBegin(worker);
+            var host = IdentityHost.Current ?? WorkerHost?.Invoke();
+            if (host == null || !host.WorkBegin(worker)) throw MissingWorker(worker);
         }
 
-        /// <summary>Gives the worker begun the value of its parameter <paramref name="input"/>.</summary>
         public static void Give<P>(IdentityWorker worker, int input, P value) => worker.Host.WorkGive(worker, input, value);
 
-        /// <summary>
-        /// Starts the worker begun: its task is done in the frame its result comes back in. False where the game
-        /// didn't take it: the method's own code runs then.
-        /// </summary>
-        public static bool Started<T>(IdentityWorker worker, out PurrTask<T> task) => worker.Host.WorkStart(worker, out task);
+        public static PurrTask<T> Started<T>(IdentityWorker worker)
+        {
+            if (!worker.Host.WorkStart<T>(worker, out var task)) throw MissingWorker(worker);
+            return task;
+        }
 
         /// <summary>
         /// Whether a <c>[View]</c> that waits is still waiting, for the entity its object shows now: it isn't run
@@ -1430,7 +1426,7 @@ namespace PurrNet.Cheetah
         {
             if (!Begin(command)) return false;
             if (to.shown != default) return true;
-            if (!command.SaidNoEntity) command.Host.Say($"Purr: {command.Method} was called on {to.name}, which has no entity in the match now, so nothing was sent.", to);
+            if (!command.SaidNoEntity) command.Host.Say($"Purr: {command.Method} was called on {to.name}, which has no entity in the match now, so nothing was sent. Wait for target.entity != default on the current object before calling the command.", to);
             command.SaidNoEntity = true;
             return false;
         }

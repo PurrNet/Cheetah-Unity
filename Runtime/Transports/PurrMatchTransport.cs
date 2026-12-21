@@ -151,14 +151,14 @@ namespace PurrNet.Cheetah.Unity
         {
             Hear(Transport);
             // Enabled, or added, while a game runs that has no network: its matches go on this from now on
-            var running = PurrRunner.Current;
-            if (running != null && running.Network == null) running.Network = this;
+            var running = PurrRunner.current;
+            if (running != null && running.network == null) running.network = this;
         }
 
         void OnDisable()
         {
             // A match that is on the transport ends here, saying why: nothing would carry it
-            if (doing != PurrNetworkAsk.Idle && runner != null && runner.Running)
+            if (doing != PurrNetworkAsk.Idle && runner != null && runner.running)
             {
                 runner.NetworkFailed(acted, PurrDisconnect.Failed,
                     "The match's transport was disabled or destroyed. Keep the Match Transport and its transport on a GameObject that lasts as long as the match, like the runner's.");
@@ -166,7 +166,7 @@ namespace PurrNet.Cheetah.Unity
             }
             Halt();
             Hear(null);
-            if (runner != null && ReferenceEquals(runner.Network, this)) runner.Network = null;
+            if (runner != null && ReferenceEquals(runner.network, this)) runner.network = null;
             runner = null;
         }
 
@@ -528,7 +528,7 @@ namespace PurrNet.Cheetah.Unity
         void Claim(PurrTransport relay, PurrRunner from)
         {
             claimAt = 0;
-            claim = relay.ClaimHostMigrationAsync(new PlayerID((ulong)from.Status.player, false));
+            claim = relay.ClaimHostMigrationAsync(new PlayerID((ulong)from.status.player, false));
         }
 
         // ---- A transport's own ways: a transport that needs more than these overrides them ----

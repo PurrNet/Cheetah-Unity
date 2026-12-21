@@ -45,13 +45,13 @@ namespace PurrNet.Cheetah.Editor
 
         void OnGUI()
         {
-            var runner = PurrRunner.Current;
-            if (!Application.isPlaying || runner == null || !runner.Running)
+            var runner = PurrRunner.current;
+            if (!Application.isPlaying || runner == null || !runner.running)
             {
                 EditorGUILayout.HelpBox("Enter Play to use time travel. Set the runner's Time Travel and Keep Seconds to choose what it keeps.", MessageType.None);
                 return;
             }
-            var t = runner.Travel;
+            var t = runner.travel;
             if (t.state == PurrTravelState.Off)
             {
                 EditorGUILayout.HelpBox("Set the runner's Time Travel to Editor to keep ticks.", MessageType.None);
@@ -97,7 +97,7 @@ namespace PurrNet.Cheetah.Editor
 
             if (!can)
             {
-                EditorGUILayout.HelpBox(string.IsNullOrEmpty(t.Why) ? "No match yet." : t.Why, MessageType.None);
+                EditorGUILayout.HelpBox(string.IsNullOrEmpty(t.why) ? "No match yet." : t.why, MessageType.None);
             }
             else
             {
@@ -194,7 +194,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 EditorGUILayout.HelpBox($"This recording comes from a build with other data. Its ticks weren't checked: {t.fieldsReset} fields were reset, {t.entitiesDropped} entities and {t.tasksDropped} tasks were dropped.", MessageType.Info);
             }
-            if (!string.IsNullOrEmpty(t.Refused)) EditorGUILayout.HelpBox(t.Refused, MessageType.Warning);
+            if (!string.IsNullOrEmpty(t.refused)) EditorGUILayout.HelpBox(t.refused, MessageType.Warning);
         }
 
         static void Save(PurrRunner runner)
@@ -208,7 +208,7 @@ namespace PurrNet.Cheetah.Editor
         {
             var path = EditorUtility.OpenFilePanel("Replay a recording", "", "purrrec");
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
-            if (!runner.ReplayFile(path) && string.IsNullOrEmpty(runner.Travel.Refused))
+            if (!runner.ReplayFile(path) && string.IsNullOrEmpty(runner.travel.refused))
             {
                 EditorUtility.DisplayDialog("Not replayed", "The recording couldn't be read.", "OK");
             }

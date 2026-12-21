@@ -18,11 +18,11 @@ namespace PurrNet.Cheetah.Unity
 
         void ActiveBound()
         {
-            inactiveSelfType = Schema?.TypeIndex("UnityEngine.InactiveSelf") ?? -1;
+            inactiveSelfType = schema?.TypeIndex("UnityEngine.InactiveSelf") ?? -1;
             if (inactiveSelfType >= 0) asked[ownerOf[inactiveSelfType]] = true;
             activeAll = true; // What was turned while the schema had none is not listed
             activeTurned.Clear();
-            partsBaked = Schema != null && (Schema.TypeIndex("Box3D.Part") >= 0 || Schema.TypeIndex("Box2D.Part") >= 0);
+            partsBaked = schema != null && (schema.TypeIndex("Box3D.Part") >= 0 || schema.TypeIndex("Box2D.Part") >= 0);
         }
 
         // Whether the packet's entity at `row` is off: its own flag
@@ -56,7 +56,7 @@ namespace PurrNet.Cheetah.Unity
         void ActivePlaced(int count, bool same, bool carried)
         {
             if (inactiveSelfType < 0) return;
-            var n = Packet.Rows((uint)inactiveSelfType, out _, out var off, out _);
+            var n = packet.Rows((uint)inactiveSelfType, out _, out var off, out _);
             var sameOff = offKept.Is((byte*)off, (long)n * 4);
             if (same && sameOff && !activeAll && activeTurned.Count == 0) return;
             ActiveLooks++;
@@ -102,7 +102,7 @@ namespace PurrNet.Cheetah.Unity
                 for (var k = 0; k < activeLooked.Count; k++)
                 {
                     var view = activeLooked[k];
-                    if (ReferenceEquals(view.Runner, this) && (uint)view.Row < (uint)count && ReferenceEquals(byRow[view.Row], view)) Look(view, view.Row);
+                    if (ReferenceEquals(view.runner, this) && (uint)view.Row < (uint)count && ReferenceEquals(byRow[view.Row], view)) Look(view, view.Row);
                     else view.ActiveAsked = false; // Let go, or destroyed: looked at as it is next bound to an entity
                 }
                 activeLooked.Clear();

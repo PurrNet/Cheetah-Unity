@@ -218,6 +218,7 @@ namespace PurrNet.Cheetah.CodeGen
                 {
                     if (method.HasBody && Marked(method, "CommandAttribute") && !Marked(method, "LocalAttribute")) Command(method);
                     if (method.HasBody && Marked(method, "WorkerAttribute")) Worker(method);
+                    if (method.HasBody && Marked(method, "NativeAttribute") && !Marked(method, "ViewAttribute")) Native(method);
                 }
             }
             foreach (var identity in ordered) Stamp(identity);
@@ -818,11 +819,13 @@ namespace PurrNet.Cheetah.CodeGen
             }
 
             foreach (var m in lowered.ToList()) Walk(m, simCalled);
-            // BehaviorTree<T> static field initializers live in .cctor and reference leaf lambdas in compiler-generated <>c closures.
+            // BehaviorTree<T> and StateMachine<T, TState> static field initializers live in .cctor and reference leaf
+            // lambdas in compiler-generated <>c closures.
             foreach (var m in allMethods)
             {
                 if (m.Name == ".cctor" && m.DeclaringType != null && Simulated(m.DeclaringType)
-                    && m.DeclaringType.Fields.Any(f => f.IsStatic && f.FieldType.Name.StartsWith("BehaviorTree`", StringComparison.Ordinal)))
+                    && m.DeclaringType.Fields.Any(f => f.IsStatic && (f.FieldType.Name.StartsWith("BehaviorTree`", StringComparison.Ordinal)
+                        || f.FieldType.Name.StartsWith("StateMachine`", StringComparison.Ordinal))))
                     Walk(m, simCalled, allowNested: true);
             }
             foreach (var m in allMethods)
@@ -895,6 +898,7 @@ namespace PurrNet.Cheetah.CodeGen
         void Scan(MethodDefinition method)
         {
             List<KeyValuePair<Instruction, State>> wrote = null;
+            List<(Instruction make, string field)> selectors = null;
             foreach (var instruction in method.Body.Instructions)
             {
                 var code = instruction.OpCode.Code;
@@ -918,15 +922,51 @@ namespace PurrNet.Cheetah.CodeGen
                         Reads(method, instruction, called.DeclaringType, "<" + called.Name.Substring(4) + ">k__BackingField");
                     else
                     {
+                        if (called.Name == "CopyTo" && called.DeclaringType is GenericInstanceType rows &&
+                            rows.ElementType.FullName == Space + ".Found`1" && rows.ElementType.Scope.Name == ApiAssembly &&
+                            FieldSelector(instruction, out var make, out var fieldName))
+                            (selectors ??= new List<(Instruction, string)>()).Add((make, fieldName));
                         Asks(method, instruction, called);
                         SubscribedEvent(called);
                     }
                 }
             }
-            if (wrote == null) return;
-            foreach (var write in wrote) Mark(method, write.Key, write.Value);
+            if (selectors == null && wrote == null) return;
+            if (selectors != null)
+            {
+                var register = module.ImportReference(api.GetType(Space + ".FoundFields").Methods.Single(m => m.Name == "Register"));
+                var il = method.Body.GetILProcessor();
+                foreach (var (make, field) in selectors)
+                {
+                    var next = make.Next;
+                    il.InsertBefore(next, il.Create(OpCodes.Dup));
+                    il.InsertBefore(next, il.Create(OpCodes.Ldstr, field));
+                    il.InsertBefore(next, il.Create(OpCodes.Call, register));
+                }
+            }
+            if (wrote != null) foreach (var write in wrote) Mark(method, write.Key, write.Value);
             Long(method.Body);
             changed = true;
+        }
+
+        // Roslyn caches a noncapturing lambda (newobj, dup, stsfld). Record it once where it is
+        // constructed. A conversion, property, method call or other computation keeps its ordinary loop.
+        static bool FieldSelector(Instruction call, out Instruction make, out string name)
+        {
+            name = null;
+            make = call.Previous;
+            if (make?.OpCode.Code != Code.Stsfld || make.Previous?.OpCode.Code != Code.Dup) return false;
+            make = make.Previous.Previous;
+            if (make?.OpCode.Code != Code.Newobj || make.Previous?.OpCode.Code != Code.Ldftn ||
+                !(make.Previous.Operand is MethodDefinition lambda) || !lambda.HasBody || lambda.IsStatic ||
+                lambda.Parameters.Count != 1 || !lambda.Name.StartsWith("<", StringComparison.Ordinal)) return false;
+            var body = lambda.Body.Instructions;
+            if (body.Count != 3 || body[0].OpCode.Code != Code.Ldarg_1 || body[1].OpCode.Code != Code.Ldfld ||
+                body[2].OpCode.Code != Code.Ret || !(body[1].Operand is FieldReference field) ||
+                field.DeclaringType.FullName != lambda.Parameters[0].ParameterType.FullName ||
+                field.FieldType.FullName != lambda.ReturnType.FullName) return false;
+            name = field.Name;
+            return true;
         }
 
         // Whether a field's address is taken only to read it: a field of the struct it holds loaded, or one of the
@@ -1141,7 +1181,15 @@ namespace PurrNet.Cheetah.CodeGen
                 if (on != "UnityEngine.Component" && on != "UnityEngine.GameObject") return;
                 var get = called.Name == "GetComponent" && called.Parameters.Count == 0;
                 var tryGet = called.Name == "TryGetComponent" && called.Parameters.Count == 1 && called.Parameters[0].ParameterType.IsByReference;
-                if ((!get && !tryGet) || !IsIdentity(asks)) return;
+                if (!get && !tryGet) return;
+                // Plain C# calls Unity here. Only the Entity overload reads a match struct from the frame.
+                if (asks.IsValueType && Resolve(asks) is TypeDefinition part && Implements(part, Space + ".IComponent"))
+                {
+                    Say(Codes.StructLookup, false, method, at, $"Unity's {called.Name} can't read `{asks.Name}`, a match component struct. "
+                        + $"In plain C# use `entity.TryGetComponent(out {asks.Name} value)` on the simulated object's entity, or `Match.FindAll<{asks.Name}>()` for all visible rows.");
+                    return;
+                }
+                if (!IsIdentity(asks)) return;
                 name = get ? "Get" : "TryGet";
                 follows = true;
             }
@@ -1167,9 +1215,15 @@ namespace PurrNet.Cheetah.CodeGen
             identity.Shown = stored.Where(s => s.Read).Concat(stored.Where(s => !s.Read)).SelectMany(s => s.Leaves).ToList();
             identity.Read = identity.Shown.Count(l => l.Of.Read);
             identity.Sent = identity.States.Where(s => s.Sent).SelectMany(s => s.Leaves).ToList();
-            if (identity.States.Any(s => s.Local))
+            // A writable list used only by plain C# has no state layout, but still belongs to this lifetime.
+            var locals = identity.States.Where(s => s.Local).Select(s => s.Field).ToList();
+            foreach (var field in identity.Type.Fields)
+                if (!field.IsStatic && !field.IsInitOnly && field.FieldType is GenericInstanceType list &&
+                    list.ElementType.FullName == ListName && Local(identity.Type, field) && !locals.Contains(field))
+                    locals.Add(field);
+            if (locals.Count != 0)
             {
-                identity.ClearLocals = ClearLocals(identity);
+                identity.ClearLocals = ClearLocals(identity, locals);
                 changed = true;
             }
             if (identity.Sent.Count > 0)
@@ -1569,7 +1623,7 @@ namespace PurrNet.Cheetah.CodeGen
 
         // A separate IdentityPut<C> for release. Direct field stores also reach private fields and
         // auto-properties without running setters or recording writes for the next entity.
-        MethodDefinition ClearLocals(Identity identity)
+        MethodDefinition ClearLocals(Identity identity, List<FieldDefinition> locals)
         {
             var clear = new MethodDefinition("<Purr>ClearLocals", MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, module.TypeSystem.Void);
             clear.Parameters.Add(new ParameterDefinition(identity.Type));
@@ -1577,12 +1631,11 @@ namespace PurrNet.Cheetah.CodeGen
             clear.Parameters.Add(new ParameterDefinition(new ArrayType(module.TypeSystem.Int32)));
             clear.Parameters.Add(new ParameterDefinition(module.TypeSystem.UInt64));
             var il = clear.Body.GetILProcessor();
-            foreach (var state in identity.States)
+            foreach (var field in locals)
             {
-                if (!state.Local) continue;
                 il.Emit(OpCodes.Ldarg_0);
-                il.Emit(OpCodes.Ldflda, state.Field);
-                il.Emit(OpCodes.Initobj, state.Field.FieldType);
+                il.Emit(OpCodes.Ldflda, field);
+                il.Emit(OpCodes.Initobj, field.FieldType);
             }
             il.Emit(OpCodes.Ret);
             identity.Type.Methods.Add(clear);
@@ -1715,21 +1768,7 @@ namespace PurrNet.Cheetah.CodeGen
 
         // ---- Workers ----
 
-        // A [Worker] method, given a start. Where a game runs that has the worker, its call begins the game's (found
-        // by the name its code has there the first time: IdentityWorker, kept in a static field of the class), gives
-        // it each value the call passes, and returns the task its result finishes. The method's own code stays after
-        // it, for a call with no game running.
-        //
-        //   static PurrTask<ChunkMesh> BuildMesh(ChunkInput input)
-        //   {
-        //       var worker = <Purr>BuildMesh ?? (<Purr>BuildMesh = new IdentityWorker("Chunk_BuildMesh", "Chunk.BuildMesh", 0, new[] { "input" }));
-        //       if (IdentityWeave.Works(worker))
-        //       {
-        //           IdentityWeave.Give(worker, 0, input);
-        //           if (IdentityWeave.Started<ChunkMesh>(worker, out var task)) return task;
-        //       }
-        //       ...
-        //   }
+        // A worker's body is compiled into the game. Its host call only submits the copied arguments.
         void Worker(MethodDefinition method)
         {
             var type = method.DeclaringType;
@@ -1743,12 +1782,11 @@ namespace PurrNet.Cheetah.CodeGen
             var marked = method.CustomAttributes.First(a => a.AttributeType.Name == "WorkerAttribute" && a.AttributeType.Namespace == Space);
             var priority = marked.ConstructorArguments.Count == 1 ? Convert.ToInt32(marked.ConstructorArguments[0].Value) : 0;
 
-            var body = method.Body;
+            method.DebugInformation.Scope = null;
+            method.DebugInformation.SequencePoints.Clear();
+            var body = method.Body = new MethodBody(method) { InitLocals = true };
             var worker = Variable(body, kept.FieldType);
-            var il = body.GetILProcessor();
-            var first = body.Instructions[0];
-            var made = new List<Instruction>();
-            var prologue = new MethodBody(method).GetILProcessor(); // Only to write the instructions with
+            var prologue = body.GetILProcessor();
             var have = Instruction.Create(OpCodes.Stloc, worker);
             prologue.Emit(OpCodes.Ldsfld, kept);
             prologue.Emit(OpCodes.Dup);
@@ -1764,7 +1802,6 @@ namespace PurrNet.Cheetah.CodeGen
             prologue.Append(have);
             prologue.Emit(OpCodes.Ldloc, worker);
             prologue.Emit(OpCodes.Call, Api("Works", 1));
-            prologue.Emit(OpCodes.Brfalse, first);
             for (var k = 0; k < method.Parameters.Count; k++)
             {
                 prologue.Emit(OpCodes.Ldloc, worker);
@@ -1772,16 +1809,9 @@ namespace PurrNet.Cheetah.CodeGen
                 prologue.Emit(OpCodes.Ldarg, method.Parameters[k]);
                 prologue.Emit(OpCodes.Call, Generic("Give", 3, method.Parameters[k].ParameterType));
             }
-            var started = Variable(body, method.ReturnType);
             prologue.Emit(OpCodes.Ldloc, worker);
-            prologue.Emit(OpCodes.Ldloca, started);
-            prologue.Emit(OpCodes.Call, Generic("Started", 2, task.GenericArguments[0]));
-            prologue.Emit(OpCodes.Brfalse, first);
-            prologue.Emit(OpCodes.Ldloc, started);
+            prologue.Emit(OpCodes.Call, Generic("Started", 1, task.GenericArguments[0]));
             prologue.Emit(OpCodes.Ret);
-            made.AddRange(prologue.Body.Instructions);
-            prologue.Body.Instructions.Clear();
-            foreach (var one in made) il.InsertBefore(first, one);
             changed = true;
         }
 
@@ -2300,6 +2330,7 @@ namespace PurrNet.Cheetah.CodeGen
             public const string Unreferenced = "PCS0608"; // A class a simulated class needs, in no referenced assembly
             public const string Mismatched = "PCS0609";   // A class's Views, raises or shown lines otherwise than its facts
             public const string NoUnity = "PCS0610";      // One of Unity's types the package needs, not found
+            public const string StructLookup = "PCS0611"; // A match component struct requested from Unity in plain code
         }
 
         void Say(string code, bool error, MethodDefinition method, Instruction at, string text)

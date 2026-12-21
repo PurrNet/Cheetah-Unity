@@ -28,6 +28,8 @@ namespace PurrNet.Cheetah.Unity
         public List<PurrAssetLink> assets = new List<PurrAssetLink>();
         [HideInInspector] public string map = "";
         [HideInInspector] public string projectKey = "";
+        [HideInInspector] public PurrHostingMode hostingMode;
+        [HideInInspector] public string region = "";
         [SerializeField, HideInInspector] internal Object consolePanel;
 
 #if UNITY_EDITOR
@@ -44,6 +46,8 @@ namespace PurrNet.Cheetah.Unity
         internal static List<PurrAssetLink> Assets;
         internal static string Map;
         internal static string ProjectKey;
+        internal static PurrHostingMode HostingMode;
+        internal static string Region;
         static Dictionary<(string, long), Object> assetByKey; // Assets by GUID and ID, made as the first is asked for
 
         void Awake()
@@ -53,6 +57,8 @@ namespace PurrNet.Cheetah.Unity
             assetByKey = null;
             Map = map;
             ProjectKey = projectKey;
+            HostingMode = hostingMode;
+            Region = region;
 #if PURR_HAS_DEV_CONSOLE && !UNITY_EDITOR
             ConsolePanel = consolePanel as UnityEngine.UIElements.PanelSettings;
 #endif

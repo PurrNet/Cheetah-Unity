@@ -89,12 +89,12 @@ namespace PurrNet.Cheetah.Unity
         internal bool BodyOf(int entity, out PurrBody body)
         {
             body = default;
-            if (Schema == null) return false;
-            if (bodySchema != Schema) BodyLaid();
+            if (schema == null) return false;
+            if (bodySchema != schema) BodyLaid();
             if (bodyType < 0 || !Ask(bodyType)) return false;
             var row = Row(bodyType, entity);
             if (row < 0) return false;
-            var at = Packet.Row((uint)bodyType, row, out _);
+            var at = packet.Row((uint)bodyType, row, out _);
             if (at == null) return false;
             body.Velocity = BodyVector(at + bodyVelocity);
             body.AngularVelocity = BodyVector(at + bodyAngularVelocity);
@@ -125,11 +125,11 @@ namespace PurrNet.Cheetah.Unity
         // Body has another shape than the package's
         void BodyLaid()
         {
-            bodySchema = Schema;
+            bodySchema = schema;
             bodyType = joint3DType = measured3DType = -1;
             joint3DFound.Clear();
-            var index = Schema.TypeIndex("Box3D.Body");
-            var t = Schema.Type(index);
+            var index = schema.TypeIndex("Box3D.Body");
+            var t = schema.Type(index);
             if (t == null) return;
             // A field of the type `type` (any, where it's null: an Entity's) and `size`
             bool Laid(string name, string type, uint size, out int offset)
@@ -150,8 +150,8 @@ namespace PurrNet.Cheetah.Unity
                 || !Laid("centerOfMass", "float3", 12, out bodyCenter) || !Laid("rewind", "bool", 1, out bodyRewind))
                 return;
             bodyType = index;
-            index = Schema.TypeIndex("Box3D.Joint");
-            t = Schema.Type(index);
+            index = schema.TypeIndex("Box3D.Joint");
+            t = schema.Type(index);
             if (t == null) return;
             if (!Laid("a", null, 16, out joint3DA) || !Laid("b", null, 16, out joint3DB) || !Laid("anchorA", "float3", 12, out joint3DAnchorA)
                 || !Laid("anchorB", "float3", 12, out joint3DAnchorB) || !Laid("rotationA", "quaternion", 16, out joint3DRotationA)
@@ -159,8 +159,8 @@ namespace PurrNet.Cheetah.Unity
                 || !Laid("force", "float3", 12, out joint3DForce) || !Laid("torque", "float3", 12, out joint3DTorque))
                 return;
             joint3DType = index;
-            index = Schema.TypeIndex("Box3D.Measured");
-            t = Schema.Type(index);
+            index = schema.TypeIndex("Box3D.Measured");
+            t = schema.Type(index);
             if (t == null) return;
             if (!Laid("force", "float3", 12, out measured3DForce) || !Laid("torque", "float3", 12, out measured3DTorque)) return;
             measured3DType = index;
@@ -185,20 +185,20 @@ namespace PurrNet.Cheetah.Unity
         internal bool Joint3DOf(int entity, string settings, int nth, out PurrJoint3DRead joint)
         {
             joint = default;
-            if (Schema == null || (uint)entity >= (uint)Packet.EntityCount) return false;
-            if (bodySchema != Schema) BodyLaid();
+            if (schema == null || (uint)entity >= (uint)packet.EntityCount) return false;
+            if (bodySchema != schema) BodyLaid();
             if (joint3DType < 0 || bodyType < 0) return false;
-            var kind = settings != null ? Schema.TypeIndex(settings) : -1;
+            var kind = settings != null ? schema.TypeIndex(settings) : -1;
             if ((settings != null && kind < 0) || !Ask(joint3DType) || !Ask(bodyType) || (kind >= 0 && !Ask(kind))) return false;
             if (measured3DType >= 0 && !Ask(measured3DType)) return false;
-            var own = Packet.Entity(entity);
+            var own = packet.Entity(entity);
             var key = (entity, settings, nth);
             var at = -1;
             byte* found = null;
             if (joint3DFound.TryGetValue(key, out var was) && (found = Joint3DAt(was, entity, own, kind)) != null) at = was;
             if (found == null)
             {
-                var count = Packet.EntityCount;
+                var count = packet.EntityCount;
                 for (var i = 0; i < count && found == null; i++)
                 {
                     var j = Joint3DAt(i, entity, own, kind);
@@ -221,7 +221,7 @@ namespace PurrNet.Cheetah.Unity
             joint.Force = BodyVector(found + joint3DForce);
             joint.Torque = BodyVector(found + joint3DTorque);
             var mr = measured3DType >= 0 ? Row(measured3DType, at) : -1;
-            var m = mr >= 0 ? Packet.Row((uint)measured3DType, mr, out _) : null;
+            var m = mr >= 0 ? packet.Row((uint)measured3DType, mr, out _) : null;
             if (m != null)
             {
                 joint.Measured = true;
@@ -235,13 +235,13 @@ namespace PurrNet.Cheetah.Unity
         // (any where it's -1): under it, its `b` the object
         byte* Joint3DAt(int i, int entity, PurrEntityRow own, int kind)
         {
-            if ((uint)i >= (uint)Packet.EntityCount) return null;
-            var row = Packet.Entity(i);
-            if (row.Parent != (uint)entity || row.Local) return null;
+            if ((uint)i >= (uint)packet.EntityCount) return null;
+            var row = packet.Entity(i);
+            if (row.parent != (uint)entity || row.local) return null;
             var at = Row(joint3DType, i);
             if (at < 0 || (kind >= 0 && Row(kind, i) < 0)) return null;
-            var j = Packet.Row((uint)joint3DType, at, out _);
-            if (j == null || ((ulong*)(j + joint3DB))[0] != own.Birth || ((ulong*)(j + joint3DB))[1] != own.Lineage) return null;
+            var j = packet.Row((uint)joint3DType, at, out _);
+            if (j == null || ((ulong*)(j + joint3DB))[0] != own.birth || ((ulong*)(j + joint3DB))[1] != own.lineage) return null;
             return j;
         }
 

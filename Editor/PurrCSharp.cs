@@ -29,8 +29,9 @@ namespace PurrNet.Cheetah.Editor
             // CompilationPipeline.GetAssemblies() is ~110-250 ms on every domain reload (notes/unity/editor-cost.md):
             // cache the game assembly names and asmdef folders in SessionState until an .asmdef, .asmref or csc.rsp
             // changes (PurrChanges.InvalidateAssemblies).
-            GetGameAssemblies(out var names, out var dirs);
-            EnsureLanguageVersion(dirs);
+            // The csc.rsp generic attributes need is written inside the compile, by the one that knows the compiler
+            // (compiler/csharp/Analyzer/LanguageVersionFile.cs), so nothing here writes one.
+            GetGameAssemblies(out var names, out _);
             // As the scripts load, so a batch run (a build server's, a test run) compiles again before its work
             Check(names);
             CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += () => Check(null);
@@ -77,40 +78,6 @@ namespace PurrNet.Cheetah.Editor
             SessionState.SetString(NamesKey, string.Join("\n", names));
             SessionState.SetString(DirsKey, string.Join("\n", dirs));
             SessionState.SetBool(CachedKey, true);
-        }
-
-        // Generic attributes (`[On<Events.Spawned>]`, `[Before<Player>]`, `[With<Owner>]`) require C# 11
-        // (`-langversion:preview` in Unity 6000.0's compiler). Ensure `Assets/csc.rsp` and any game `.asmdef` folder
-        // under Assets referencing PurrNet.Cheetah.Api has `-langversion:preview`, so a compile that uses them first
-        // compiles once. This runs only once the scripts have compiled: a project or an .asmdef whose first compile
-        // uses them has the analyzer write its csc.rsp inside that compile, which Unity then compiles again
-        // (compiler/csharp/Analyzer/LanguageVersionFile.cs).
-        static void EnsureLanguageVersion(string[] dirs)
-        {
-            var changed = false;
-            foreach (var dir in dirs)
-            {
-                if (!Directory.Exists(dir)) continue;
-                var rsp = Path.Combine(dir, "csc.rsp");
-                try
-                {
-                    if (!File.Exists(rsp))
-                    {
-                        File.WriteAllText(rsp, "-langversion:preview\n");
-                        changed = true;
-                        continue;
-                    }
-                    var text = File.ReadAllText(rsp);
-                    if (text.IndexOf("-langversion:", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    var sep = text.Length == 0 || text.EndsWith("\n") ? "" : "\n";
-                    File.WriteAllText(rsp, text + sep + "-langversion:preview\n");
-                    changed = true;
-                }
-                catch (IOException) { }
-                catch (System.UnauthorizedAccessException) { }
-            }
-            if (changed && !EditorApplication.isCompiling)
-                EditorApplication.delayCall += () => AssetDatabase.Refresh();
         }
 
         // The package's assemblies and the generated package's, which hold no game code: the analyzer skips them by

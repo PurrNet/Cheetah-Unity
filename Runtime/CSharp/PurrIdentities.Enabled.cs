@@ -34,7 +34,7 @@ namespace PurrNet.Cheetah.Unity
             List<Switched> all = null;
             foreach (var c in IdentityWeave.All)
             {
-                var tag = runner.Schema?.TypeIndex(c.Component + "_Disabled") ?? -1;
+                var tag = runner.schema?.TypeIndex(c.Component + "_Disabled") ?? -1;
                 if (tag < 0) continue;
                 runner.Want(c.Component + "_Disabled");
                 (all ??= new List<Switched>()).Add(new Switched { Class = c.Type, Tag = tag });
@@ -43,7 +43,7 @@ namespace PurrNet.Cheetah.Unity
             if (switched.Length == 0) return;
             foreach (var view in runner.Views)
             {
-                if (view == null || view.Entity.Local || !(view.Identities is SimulatedIdentity[] beside)) continue;
+                if (view == null || view.entity.local || !(view.Identities is SimulatedIdentity[] beside)) continue;
                 foreach (var one in beside) ToldSwitched(one);
             }
         }
@@ -72,14 +72,14 @@ namespace PurrNet.Cheetah.Unity
             var changed = toldNow.Count > 0;
             foreach (var s in switched)
             {
-                var n = runner.Packet.Rows((uint)s.Tag, out _, out var entities, out _);
+                var n = runner.packet.Rows((uint)s.Tag, out _, out var entities, out _);
                 var still = s.Shown == runner.ShownSerial;
                 s.Shown = runner.ShownSerial;
                 if (Kept(ref s.Rows, ref s.RowsSize, (byte*)entities, (long)n * 4) && still) continue;
                 changed = true;
                 (s.Off, s.Was) = (s.Was, s.Off);
                 s.Off.Clear();
-                var count = System.Math.Min(runner.ShownCount, runner.Packet.EntityCount);
+                var count = System.Math.Min(runner.ShownCount, runner.packet.EntityCount);
                 for (var r = 0; r < n; r++)
                 {
                     var view = entities[r] < (uint)count ? runner.ByRow[entities[r]] : null;

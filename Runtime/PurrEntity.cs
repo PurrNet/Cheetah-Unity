@@ -30,8 +30,8 @@ namespace PurrNet.Cheetah.Unity
         public List<PurrAuthoredComponent> components = new List<PurrAuthoredComponent>();
         public List<GameObject> references = new List<GameObject>();
 
-        public PurrRunner Runner { get; internal set; }
-        public PurrEntityRow Entity { get; internal set; }
+        public PurrRunner runner { get; internal set; }
+        public PurrEntityRow entity { get; internal set; }
         internal int Row = -1; // Among the packet's entities, this frame; -1 once it's gone
         internal bool Seen;
         internal int PlacedAt = -1; // The frame it was last placed in
@@ -79,7 +79,7 @@ namespace PurrNet.Cheetah.Unity
             set
             {
                 posedByAnimator = value;
-                if (value && JobAt >= 0 && Runner != null) Runner.RecheckJobViews = true;
+                if (value && JobAt >= 0 && runner != null) runner.RecheckJobViews = true;
             }
         }
         internal PurrEntity PlacedUnder;
@@ -106,21 +106,21 @@ namespace PurrNet.Cheetah.Unity
         // bound, and whether Unity's file had that collider on (PurrRunner.Physics2D.cs, Physics2DSwitched)
         internal bool Filter2DOff, Switched2D, Switched2DHome;
 
-        public bool Mine => Entity.Mine;
+        public bool mine => entity.mine;
 
         // Whether it shows one of this machine's local entities (a view rule's), not the match's: all of its components
         // are this machine's, which Set writes whole; no command goes to it, and no match event is sent to it. Mine is
         // false, as no player owns one.
-        public bool Local => Entity.Local;
+        public bool local => entity.local;
 
         // Whether it shows an entity of this frame's packet (false once the entity's gone)
-        public bool Showing => Runner != null && Row >= 0;
+        public bool showing => runner != null && Row >= 0;
 
         // Whether the entity has `T`'s component this frame. Asking, as TryGet and Get do, reads `T` from the match from
         // then on: the first time, the frame's packet is written again with it.
         public bool Has<T>()
         {
-            return Runner != null && Row >= 0 && Runner.Has<T>(Row);
+            return runner != null && Row >= 0 && runner.Has<T>(Row);
         }
 
         // `T`'s component of the entity this frame, or false (and `value` zero) without one. A value holding text,
@@ -130,12 +130,12 @@ namespace PurrNet.Cheetah.Unity
         public bool TryGet<T>(out T value)
         {
             value = default;
-            if (Runner == null || Row < 0) return false;
-            if (!PurrValue<T>.Holds) return Runner.Find(Row, ref value);
+            if (runner == null || Row < 0) return false;
+            if (!PurrValue<T>.Holds) return runner.Find(Row, ref value);
             kept ??= new Dictionary<Type, object>();
             if (!kept.TryGetValue(typeof(T), out var held)) kept[typeof(T)] = held = new PurrKept<T>();
             var last = (PurrKept<T>)held;
-            if (!Runner.Find(Row, ref last.Value)) return false;
+            if (!runner.Find(Row, ref last.Value)) return false;
             value = last.Value;
             return true;
         }
@@ -157,7 +157,7 @@ namespace PurrNet.Cheetah.Unity
         // its, for a local entity). False where nothing was written, saying why in the Console the first time this Play.
         public bool Set<T>(T value)
         {
-            if (Runner == null || Row < 0)
+            if (runner == null || Row < 0)
             {
                 if (PurrRunner.FirstRefusal(typeof(T), PurrRunner.NoEntity))
                 {
@@ -165,12 +165,12 @@ namespace PurrNet.Cheetah.Unity
                 }
                 return false;
             }
-            return Runner.SetComponent(this, Row, Entity.Key, value);
+            return runner.SetComponent(this, Row, entity.Key, value);
         }
 
         public string Text(uint handle)
         {
-            return Runner != null ? Runner.Packet.Text(handle) : string.Empty;
+            return runner != null ? runner.packet.Text(handle) : string.Empty;
         }
 
         readonly Dictionary<Type, PurrHearing> hearing = new Dictionary<Type, PurrHearing>();
@@ -229,7 +229,7 @@ namespace PurrNet.Cheetah.Unity
             PurrHearing.Forget(hearingVerified);
             // Destroyed while it shows an entity (by a script, or with its scene): the runner looks for each entity's
             // GameObject again. One the runner itself lets go of shows none by now.
-            if (Runner != null) Runner.ViewLost();
+            if (runner != null) runner.ViewLost();
         }
 
         // Turned on or off while it shows an entity, itself or with an object above it: the runner looks at it once
@@ -238,12 +238,12 @@ namespace PurrNet.Cheetah.Unity
 
         void OnEnable()
         {
-            if (Runner != null) Runner.ActiveTurned(this);
+            if (runner != null) runner.ActiveTurned(this);
         }
 
         void OnDisable()
         {
-            if (Runner != null) Runner.ActiveTurned(this);
+            if (runner != null) runner.ActiveTurned(this);
         }
 
         // Whether anything here hears events of `kind`, as predicted or once verified
@@ -260,7 +260,7 @@ namespace PurrNet.Cheetah.Unity
         // An event as its struct (a data struct of dev.purrnet.cheetah.generated's, or the game's own C#'s)
         internal void HearValue(Type kind, object value, in PurrEventInfo told)
         {
-            PurrHearing.Tell(told.Verified ? hearingVerified : hearing, kind, value, told, this);
+            PurrHearing.Tell(told.verified ? hearingVerified : hearing, kind, value, told, this);
         }
 
         // The GameObject's Purr components, which the runner writes its entity's values into each frame: found once as
@@ -302,7 +302,7 @@ namespace PurrNet.Cheetah.Unity
             liveKinds[LiveCount] = kind;
             LiveCount++;
             LiveUnreadAt = -1;
-            if (Runner != null) Runner.LiveHeld(this); // Gone through each frame from here (PurrRunner.Live)
+            if (runner != null) runner.LiveHeld(this); // Gone through each frame from here (PurrRunner.Live)
             component.Beside = this;
             if (component is IPurrPart part) Part = part;
         }

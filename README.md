@@ -42,11 +42,12 @@ To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.
 The `purr` command, which builds your game, comes with the package. The editor downloads the right version the first
 time it needs it, and Play waits until it is there.
 
-The package also writes `Assets/csc.rsp` with `-langversion:preview`, for the generic attributes (`[On<T>]`)
-your scripts use, which Unity's C# compiler takes only so, and a folder with an `.asmdef` of your own gets one beside
-it too. It is written in the first compile of scripts that use them: where it wasn't there yet, that compile may log
-`CS8652: The feature 'generic attributes' is currently in Preview`, and Unity compiles again at once with the file.
-Where the package wrote it before your scripts came, you see none. There is nothing to write by hand.
+For generic attributes like `[On<T>]`, Cheetah writes `-langversion:11` (Unity 6000.5 and newer; `preview` before
+that) to `Assets/csc.rsp` and to a `csc.rsp` beside each game `.asmdef`. If scripts already use these attributes on first open, Unity may print
+CS8652 several times and report `Tundra build failed` before recompiling successfully in the same run.
+If CS8652 persists, check the affected assembly's file. Cheetah preserves an explicit language version.
+Commit the generated files with your scripts or [create them before the first batch run](Documentation~/testing.md#the-assemblies)
+to avoid those messages.
 
 ## Next
 

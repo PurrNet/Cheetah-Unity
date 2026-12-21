@@ -24,7 +24,7 @@ public class JoinPanel : MonoBehaviour
 }
 ```
 
-`PurrRunner.Current.Message` says it too (the demo's panel shows it). A simulated class hears it in a static method,
+`PurrRunner.current.message` says it too (the demo's panel shows it). A simulated class hears it in a static method,
 `[On<Events.Disconnected>, Local] static void Gone(Events.Disconnected gone)`, with `gone.reason` and `gone.message`.
 
 The host's log says once for each machine it turned away, as a warning (the joiner's build is no fault of the host's,

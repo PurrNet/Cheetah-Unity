@@ -20,8 +20,8 @@ from Unity's PhysX.
 
 ## Bodies and colliders
 
-A body is **dynamic** (gravity and pushes move it), **kinematic** (only your code moves it, and it pushes what is in
-its way) or **static** (scenery: never moves). Its colliders (boxes, spheres, capsules, convex hulls, and for scenery
+A body is **dynamic** (gravity and pushes move it), **kinematic** (only your code moves it, and it can push
+dynamic bodies) or **static** (scenery: never moves). Its colliders (boxes, spheres, capsules, convex hulls, and for scenery
 triangle meshes and height maps) give it its shape and, from their volume, how it turns. A collider can be a
 **trigger**: bodies pass through it and it hears what comes in and goes out. Simulated code pushes a body by an
 impulse, a force or a torque, or sets its speed.
@@ -108,7 +108,7 @@ clicks).
 | **Is Trigger** | A sensor: bodies pass through it, queries meet it, and it sends `OnTriggerEnter` and `OnTriggerExit` (below) |
 | A collider on a child of a `PurrRigidbody`'s object, at any depth | A part of that body, placed and turned as the child and the objects between put it |
 | A collider with no `PurrRigidbody` on or above it | Scenery: a static body, the match's and Unity's both. Where your code moves its object (`transform.position += ...`), the body goes where the Transform is at each step, as Unity moves the collider |
-| **Fixed Timestep** (Project Settings > Time) | The match's tick rate, unless your game sets its own `tickRate` |
+| **Fixed Timestep** (Project Settings > Time) | The match rounds the reciprocal to whole ticks per second. Unity's default 0.02 seconds gives 50 Hz. `[assembly: Settings(tickRate = 60)]` overrides it for the match |
 | **Gravity** and **Bounce Threshold** (Project Settings > Physics) | The same, set as the match starts |
 | The object's **Layer**, and the **Layer Collision Matrix** (Project Settings > Physics) | Each of its colliders on that layer, meeting the layers its row of the matrix meets, as in Unity |
 
@@ -212,6 +212,10 @@ public class Puller : SimulatedIdentity
     }
 }
 ```
+
+If you’re looking for a body in a loop, start with `PurrRigidbody ahead = default;`. Assign
+`ahead = other.GetComponent<PurrRigidbody>();` when you find the object, then test `ahead != null` after the loop.
+The same rule applies to `PurrRigidbody2D`. Assigning `null` to a body reference gives PCS0103.
 
 A change to another object's body is a statement of its own (`target.useGravity = false;`, not inside a larger
 expression), and `other.TryGetComponent(out PurrRigidbody body)` is written `var body =
@@ -450,10 +454,9 @@ a ball's **Angular X Drive** apart from its **Angular YZ Drive** (it's driven ev
 damp), and **Configured In World Space** (the targets stay in the joint's axes). A drive whose **Maximum Force** is 0
 does nothing, as in Unity. In code, a drive or target is set whole, in a statement of its own.
 
-**A joint breaks** past its **Break Force** or **Break Torque**, as Unity's does, and the joint's object hears
-`Events.JointBroke` (above). What the joint holds is measured as Unity measures it, over the whole physics step, so it
-breaks where Unity's would: a Break Force of 5 under a kilogram's 9.81 newtons, or one of 50 that a body falling onto
-its joint at a meter a second passes as the joint stops it (59.81). `j.force` is that force and `j.force.magnitude` its
+**A joint breaks** when its force exceeds **Break Force** (newtons) or its torque exceeds **Break Torque**
+(newton metres). The first five steps that solve a new joint let it settle before either limit applies.
+The joint's object hears `Events.JointBroke` (above). `j.force` is the force averaged over the whole physics step and `j.force.magnitude` its
 length, what Unity hands `OnJointBreak`, whichever limit broke it; `j.torque` is the torque, `j.joint` the joint that
 broke and `j.other` the object it joined this one to. Unity's own `OnJointBreak(float breakForce)` marked
 `[On<Events.JointBroke>]` runs the same, and the build says so (PCS0584): its quick fix writes it as `OnJointBroke`,
@@ -462,11 +465,32 @@ break (a sound) is `[On<Events.JointBroke>, Local] void OnJointBreak(float break
 breaks a simulated joint, so an unmarked `OnJointBreak` never runs: the build warns of it (PCS0909), and the quick fix
 writes the form.
 
+**Choose the tick rate before tuning joints.** A weld holding 1 kg still under normal gravity carries 9.81 N.
+If it stops that mass moving down at 1 m/s in one step, the extra force is 1 N·s divided by the step duration.
+At 50 Hz the total is 59.81 N. At 60 Hz it's 69.81 N, enough to snap a settled weld rated at 65 N.
+Changing the rate can also change when bodies make contact and how a chain of joints shares a load.
+
+For a bridge, leave both limits infinite and track each plank's peak in `[Simulate]` with
+`peak = Mathf.Max(peak, joint.currentForce.magnitude);` using a `float` field starting at zero.
+Reset it before each crossing. If safe loads peak at 24,000 N and overloads reach 40,000 N, try
+`joint.breakForce = 32000f;`. Check `joint.currentTorque.magnitude` separately. Repeat with the same inputs
+on the same ticks whenever you change the rate, then vary the truck's arrival tick to catch other impacts.
+
+With a finite limit, the joint is gone before the next `[Simulate]` can read `currentForce` for
+the step that broke it. Include `j.force.magnitude` from `Events.JointBroke` in your peak.
+
 ### Joints in simulated code
 
 In a `[Simulate]` method, `GetComponent<PurrHingeJoint>()` is the object's first hinge, the scene's or one your code
 added, and `GetComponent<PurrJoint>()` its first joint of any kind. It is `null` where the object has none, and once
-the joint broke or was destroyed. Read and change it as in Unity:
+the joint broke or was destroyed.
+
+Plain C# and PlayMode tests calling Unity's `GetComponent` on the GameObject can still find the
+scene component after the match destroys the joint. Adding a joint in simulated code creates
+no Unity component, so Unity's lookup misses it even while it holds. To display or test whether the joint is
+still attached, store the result of the simulated lookup in a simulated field and read that field.
+
+Read and change the joint in simulation as in this example.
 
 ```csharp
 public class Swing : SimulatedIdentity
@@ -782,8 +806,7 @@ give another's: keep it out of the Inspector, or give it `GetComponent` in `Awak
 
 ## Touches
 
-The match's physics says, on every machine, when two colliders start touching, when they stop, and when two bodies
-meet fast. A trigger's touch is the same event as a solid one's, marked as a trigger's. A touch is heard in simulated
+The match reports when two colliders start and stop touching. A trigger's touch is marked as a trigger's. A touch is heard in simulated
 code, which may change the match; a method marked `[On<T>, Local]` hears it on this machine, for a sound or a spark.
 
 ```csharp
@@ -912,7 +935,7 @@ public class Bell : SimulatedIdentity
 ## A character
 
 A character is a capsule your code walks: it climbs ground up to a slope limit and steps up to a step height, slides
-along what it meets, and says whether it stands on the ground. Nothing pushes it; it stops what comes at it.
+along what it meets, and says whether it stands on the ground. It can block a dynamic body.
 
 ```csharp
 public class Walker : SimulatedIdentity
@@ -921,7 +944,7 @@ public class Walker : SimulatedIdentity
     CharacterController controller;
     float fall;
     [On<Events.EarlySpawned>] void OnEarlySpawned() { controller = GetComponent<CharacterController>(); }
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void OnTick()
     {
         if (controller.isGrounded && fall < 0) fall = -2;
@@ -969,7 +992,7 @@ public class Shooter : SimulatedIdentity
 {
     public bool hitAny;
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void Fire()
     {
         if (!Input.GetKeyDown(KeyCode.F)) return;

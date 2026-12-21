@@ -141,7 +141,7 @@ namespace PurrNet.Cheetah.Editor
         // goes with the reload, when Play ends. Unity's own count of holds is kept even: one hold, one release.
         static void HoldScripts()
         {
-            if (SessionState.GetBool(HeldKey, false) || !PurrSettings.instance.holdScriptsWhilePlaying || PurrRunner.Current == null) return;
+            if (SessionState.GetBool(HeldKey, false) || !PurrSettings.instance.holdScriptsWhilePlaying || PurrRunner.current == null) return;
             SessionState.SetBool(HeldKey, true);
             EditorApplication.LockReloadAssemblies();
         }
@@ -367,6 +367,9 @@ namespace PurrNet.Cheetah.Editor
             System.Threading.Interlocked.Exchange(ref libraryChanged, 2);
         }
 
+        internal static void FinishBackground() =>
+            Finish(deferIfOwed: !EditorApplication.isPlaying && PurrSettings.instance.buildWhileEditing);
+
         static void Update()
         {
             var changed = System.Threading.Interlocked.Exchange(ref libraryChanged, 0);
@@ -397,7 +400,10 @@ namespace PurrNet.Cheetah.Editor
             }
             if (Building)
             {
-                if (BuildDone() || ElapsedSeconds() > LimitSeconds) Finish();
+                // While editing, publish the follow-up build's diagnostics if we just exported new assets.
+                // In Play the running match can take each build, and the next build may be held.
+                if (BuildDone() || ElapsedSeconds() > LimitSeconds)
+                    FinishBackground();
                 return;
             }
             // While the game plays, Unity says it compiles (isCompiling) from a script's change until the scripts are
@@ -511,7 +517,7 @@ namespace PurrNet.Cheetah.Editor
             PurrToolchain.Wait();
             Unsaved();
             PurrUnsaved.SayPrefabMode();
-            Finish(Outdated);
+            Finish(Outdated, deferIfOwed: true);
             if (Stale() && Start()) Finish(deferIfOwed: true);
             BuildOwed();
         }
@@ -690,7 +696,7 @@ namespace PurrNet.Cheetah.Editor
         }
 
         // Starts a build of the project as it is. False where none started, which the Console says why.
-        static bool Start(bool exportAssets = true)
+        internal static bool Start(bool exportAssets = true)
         {
             if (Building) return true;
             due = false;
@@ -730,6 +736,8 @@ namespace PurrNet.Cheetah.Editor
             start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1"; // The project's purr is the one it names
             start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
             start.EnvironmentVariables["PURR_BUILD_LOG"] = logPath;
+            // Even a fast build must see its new export requests compared with the list before it started.
+            wantedBefore = WantedStamp();
             try
             {
                 var started = new Process { StartInfo = start };
@@ -744,7 +752,6 @@ namespace PurrNet.Cheetah.Editor
             runningLog = logPath;
             building = stamp;
             generatedBefore = GeneratedStamp();
-            wantedBefore = WantedStamp();
             startedTicks = DateTime.UtcNow.Ticks;
             SessionState.SetInt(RunningPidKey, process.Id);
             SessionState.SetString(RunningLogKey, runningLog);
@@ -841,6 +848,7 @@ namespace PurrNet.Cheetah.Editor
                 PurrMeshes.AfterBuild();
                 if (PurrMeshes.Owed) Changed(true);
             }
+            if (!unsaid && code == 0) PurrNative.Built();
             repaired = !unsaid && code != 0 && Repair(lines);
             if (!unsaid && !repaired && !(deferIfOwed && PurrMeshes.Owed)) Ended(building, lines, code);
             if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
@@ -880,16 +888,16 @@ namespace PurrNet.Cheetah.Editor
 
         static void FollowRunner()
         {
-            var runner = PurrRunner.Current;
+            var runner = PurrRunner.current;
             if (!ReferenceEquals(runner, followed))
             {
                 followed = runner;
                 followedTaken = followedOver = 0;
             }
-            if (ReferenceEquals(runner, null) || (runner.BuildsTaken == followedTaken && runner.BuildsStartedOver == followedOver)) return;
-            var over = runner.BuildsStartedOver != followedOver;
-            followedTaken = runner.BuildsTaken;
-            followedOver = runner.BuildsStartedOver;
+            if (ReferenceEquals(runner, null) || (runner.buildsTaken == followedTaken && runner.buildsStartedOver == followedOver)) return;
+            var over = runner.buildsStartedOver != followedOver;
+            followedTaken = runner.buildsTaken;
+            followedOver = runner.buildsStartedOver;
             Notify(over ? "The game restarted with its new build. See the Console." : "The match is running the new build");
         }
 
@@ -941,6 +949,9 @@ namespace PurrNet.Cheetah.Editor
             }
             var errors = new List<string>();
             var worth = new List<string>();
+#if PURR_UNITY_ANIMATION
+            PurrAnimators.RemoveCascadeWarnings(said);
+#endif
             foreach (var message in said)
             {
                 var kind = KindOf(message);

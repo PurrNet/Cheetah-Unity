@@ -449,7 +449,7 @@ namespace PurrNet.Cheetah.Builtins
 namespace PurrNet.Cheetah
 {
     /// <summary>
-    /// The player who owns an entity. Add <c>[With(typeof(Owner))]</c> to a system to run it only for owned entities.
+    /// The player who owns an entity. Add <c>[With&lt;Owner&gt;]</c> to a system to run it only for owned entities.
     /// </summary>
     public struct Owner : IComponent
     {

@@ -93,8 +93,8 @@ namespace PurrNet.Cheetah.Unity
         // whose simulated objects PurrNet's manager never saw as the match's
         static bool Rides()
         {
-            var runner = PurrRunner.Current;
-            if (runner != null && runner.Network != null) return runner.Network is PurrManagerNetwork;
+            var runner = PurrRunner.current;
+            if (runner != null && runner.network != null) return runner.network is PurrManagerNetwork;
             return UnityEngine.Object.FindAnyObjectByType<PurrMatchTransport>() == null;
         }
 
@@ -156,7 +156,7 @@ namespace PurrNet.Cheetah.Unity
             if (manager == null) return;
             var identities = HeldBy(view);
             if (identities == null) return;
-            var key = view.Entity.Key;
+            var key = view.entity.Key;
             if (held.TryGetValue(key, out var last)) Let(last, true);
             var group = new Held { key = key, view = view, identities = identities };
             held[key] = group;
@@ -169,7 +169,7 @@ namespace PurrNet.Cheetah.Unity
         public void Unbound(PurrRunner from, PurrEntity view)
         {
             if (held.Count == 0 || view == null) return;
-            if (held.TryGetValue(view.Entity.Key, out var group) && group.view == view) Let(group, true);
+            if (held.TryGetValue(view.entity.Key, out var group) && group.view == view) Let(group, true);
         }
 
         void Wait(Held group)
@@ -323,8 +323,8 @@ namespace PurrNet.Cheetah.Unity
         // The Owner component is read from the match from here: its rows are in the packet a frame later
         void AskOwners(PurrRunner from)
         {
-            if (from.Schema == null || ReferenceEquals(ownersSchema, from.Schema)) return;
-            ownersSchema = from.Schema;
+            if (from.schema == null || ReferenceEquals(ownersSchema, from.schema)) return;
+            ownersSchema = from.schema;
             ownerType = ownersSchema.TypeIndex("Owner");
             var player = ownerType >= 0 ? ownersSchema.Type(ownerType).Field("player") : null;
             ownerPlayer = player != null ? (int)player.offset : -1;
@@ -338,10 +338,10 @@ namespace PurrNet.Cheetah.Unity
         {
             owner = default;
             var view = group.view;
-            if (runner == null || ownerType < 0 || view == null || view.Row < 0 || !ReferenceEquals(ownersSchema, runner.Schema)) return false;
+            if (runner == null || ownerType < 0 || view == null || view.Row < 0 || !ReferenceEquals(ownersSchema, runner.schema)) return false;
             var row = runner.RowOf(ownerType, view.Row);
             if (row < 0) return false;
-            var value = runner.Packet.Row((uint)ownerType, row, out _);
+            var value = runner.packet.Row((uint)ownerType, row, out _);
             if (value == null) return false;
             var slot = *(uint*)(value + ownerPlayer);
             return PlayerOf(slot, out owner);

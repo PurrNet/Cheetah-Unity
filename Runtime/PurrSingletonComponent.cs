@@ -39,7 +39,7 @@ namespace PurrNet.Cheetah.Unity
         // fields): false where nothing was written, saying why the first time (no game running, none of its singleton)
         public bool Write()
         {
-            var runner = PurrRunner.Current;
+            var runner = PurrRunner.current;
             return runner != null && runner.WriteSingletonComponentNow(this);
         }
 

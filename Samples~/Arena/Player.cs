@@ -33,7 +33,7 @@ namespace Arena
         }
 
         // Runs every tick for bodies that have an owner, with that player's keys
-        [Simulate, With(typeof(Owner))]
+        [Simulate, With<Owner>]
         void Control()
         {
             var move = new Vector3(Input.GetAxisRaw("Horizontal"), 0, Input.GetAxisRaw("Vertical"));

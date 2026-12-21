@@ -58,19 +58,19 @@ namespace PurrNet.Cheetah.Unity
         static void FillStatics(PurrRunner runner)
         {
             // (a frame whose packet wasn't read has no singleton to look at)
-            if (filledStatics.Count == 0 || runner.Packet.Size == 0) return;
+            if (filledStatics.Count == 0 || runner.packet.Size == 0) return;
             for (var i = 0; i < filledStatics.Count; i++)
             {
                 var kept = filledStatics[i];
                 var statics = kept.Of;
                 // Asked for, and not in the packet in hand: the next one has it. Null outside a match.
                 if (!runner.InPacket(statics.Schema)) continue;
-                var value = runner.Packet.Singleton((uint)statics.Schema, out var stride);
+                var value = runner.packet.Singleton((uint)statics.Schema, out var stride);
                 if (value == null || stride != (uint)statics.Size) continue;
                 byte* local = null;
                 if (statics.FillsLocal)
                 {
-                    local = runner.Packet.Singleton((uint)statics.Local, out var localStride, true);
+                    local = runner.packet.Singleton((uint)statics.Local, out var localStride, true);
                     if (local != null && localStride != (uint)statics.LocalSize) local = null;
                 }
                 var alike = Kept(ref kept.Seen, ref kept.SeenSize, value, stride);

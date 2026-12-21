@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 #if PURR_PURRNET
+using PurrNet;
 using PurrNet.Transports;
 using PurrNet.Utils;
 #endif
@@ -56,6 +57,15 @@ namespace PurrNet.Cheetah.Unity
         // Older PurrNet installations have no hosting mode on the transport.
         internal static string BuildProject => ApplicationConstants.TryGet("PurrServices.build.apiKey", out var value)
             ? value?.Trim() : null;
+
+        // Whether PurrNet carries the matches of a scene, and not a runner of its own
+        internal static bool Networked(UnityEngine.SceneManagement.Scene scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded) return false;
+            foreach (var root in scene.GetRootGameObjects())
+                if (root.GetComponentInChildren<NetworkManager>(true) != null) return true;
+            return false;
+        }
 
         internal static bool Hosted(GameObject root)
         {

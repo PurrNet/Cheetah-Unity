@@ -318,7 +318,7 @@ namespace PurrNet.Cheetah.Unity
                         case long l: *(long*)into = l; break;
                         case bool b: *into = b ? (byte)1 : (byte)0; break;
                         case byte u: *into = u; break;
-                        case PurrNet.PlayerID player: *(uint*)into = PurrRunner.PlaceAt(player); break;
+                        case global::PurrNet.PlayerID player: *(uint*)into = PurrRunner.PlaceAt(player); break;
                         case Enum e:
                             var number = Convert.ToInt64(e);
                             if (size == 1) *into = (byte)number;
@@ -398,21 +398,21 @@ namespace PurrNet.Cheetah.Unity
     public readonly struct PurrEventInfo
     {
         // The tick that sent it
-        public readonly uint Tick;
+        public readonly uint tick;
         // Heard once the server confirmed its tick (OnVerified); else as predicted, which a correction can turn out not
         // to have happened
-        public readonly bool Verified;
+        public readonly bool verified;
         // The entity it was sent to: its GameObject this frame (null for the world, or an entity that isn't shown), and
         // its handle
-        public readonly GameObject Target;
-        public readonly PurrEntityId TargetEntity;
+        public readonly GameObject target;
+        public readonly PurrEntityId targetEntity;
 
         internal PurrEventInfo(uint tick, bool verified, GameObject target, PurrEntityId targetEntity)
         {
-            Tick = tick;
-            Verified = verified;
-            Target = target;
-            TargetEntity = targetEntity;
+            this.tick = tick;
+            this.verified = verified;
+            this.target = target;
+            this.targetEntity = targetEntity;
         }
     }
 

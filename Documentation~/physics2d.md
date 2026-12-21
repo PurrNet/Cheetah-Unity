@@ -507,6 +507,28 @@ suspension, distance, frequency, dampingRatio, maxForce/maxTorque, reading `reac
 `jointAngle`, `jointSpeed`, `jointTranslation`, `jointLinearSpeed`, and destroying a joint with `Destroy(joint)`.
 `AddComponent<Purr*Joint2D>()` and moving anchors or slider angle from code aren't carried yet.
 
+For a horizontal rail, put the slider on the car and leave **Connected Body** empty to anchor it to the world.
+In an editor script, before saving the scene, start with an unrotated `car` GameObject with a `PurrRigidbody2D`:
+
+```csharp
+var rail = car.GetComponent<PurrSliderJoint2D>() ?? car.AddComponent<PurrSliderJoint2D>();
+rail.autoConfigureAngle = false;
+rail.angle = 0;
+rail.autoConfigureConnectedAnchor = true;
+rail.useLimits = true;
+rail.limits = new JointTranslationLimits2D { min = -6, max = 6 };
+```
+
+`jointTranslation` measures the connected anchor from the car's anchor along the rail. Moving the car two units
+right from its starting point reads −2. Moving it two units left reads +2. For a stop on the right, check
+`rail.jointTranslation <= -6f + tolerance` in simulation. Choose a tolerance for the car's speed and the tick
+rate. The solver can let the car travel a little past the stop, so an exact equality check can miss it.
+
+For a tow rope, turn on **Max Distance Only** on a distance joint. A slack rope can move freely until it
+reaches its limit. The joint reports `reactionForce` from the last physics substep. The break check uses
+that same reading. A short pull from `AddForce` can move the load during an earlier substep and leave
+very little tension by the last one. Tune `breakForce` at the tick rate and substep count you plan to ship.
+
 ```csharp
 public class Crane : SimulatedIdentity
 {
@@ -924,7 +946,7 @@ public class Gunner : SimulatedIdentity
 {
     public bool hitAny;
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void Fire()
     {
         if (!Input.GetKeyDown(KeyCode.F)) return;

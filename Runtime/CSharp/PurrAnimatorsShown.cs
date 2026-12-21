@@ -69,7 +69,7 @@ namespace PurrNet.Cheetah.Unity
 
         static Laid Lay(PurrRunner runner)
         {
-            var schema = runner.Schema;
+            var schema = runner.schema;
             if (schema == null) return null;
             if (laid != null && laid.Schema == schema) return laid.Type >= 0 ? laid : null;
             laid = new Laid { Schema = schema };
@@ -187,7 +187,7 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < all.Count && first < 0; i++)
             {
                 var v = EntityOf(all[i]);
-                if (v != null && v.Runner == runner && v.Row >= 0) first = v.Row;
+                if (v != null && v.runner == runner && v.Row >= 0) first = v.Row;
             }
             if (first < 0) return;
             runner.RowOf(l.Local, first);
@@ -204,10 +204,10 @@ namespace PurrNet.Cheetah.Unity
         static int Pose(PurrRunner runner, Laid l, PurrAnimator a)
         {
             var view = EntityOf(a);
-            if (view == null || view.Runner != runner || view.Row < 0) return -1;
+            if (view == null || view.runner != runner || view.Row < 0) return -1;
             var row = runner.RowOf(l.Local, view.Row);
             if (row < 0) return -1;
-            var packet = runner.Packet;
+            var packet = runner.packet;
             var local = packet.Row((uint)l.Local, row, out _, true);
             if (local == null) return -1;
             var poses = packet.List(*(uint*)(local + l.Pose), (uint)l.PoseSize, out var count);
@@ -274,7 +274,7 @@ namespace PurrNet.Cheetah.Unity
                 var a = aiming[i];
                 if (a == null) continue;
                 var view = EntityOf(a);
-                if (view == null || view.Runner != runner || view.Row < 0) continue;
+                if (view == null || view.runner != runner || view.Row < 0) continue;
                 var ik = runner.LocalFieldBegin(l.ViewIKSize);
                 if (ik == null) continue;
                 // LookAt.head defaults to -1 (humanoid Head); BeginField zeroes the buffer
@@ -306,7 +306,7 @@ namespace PurrNet.Cheetah.Unity
                     *(float*)(look + l.LookEyes) = a.Look.EyesWeight;
                     *(float*)(look + l.LookClamp) = a.Look.ClampWeight;
                 }
-                if (runner.LocalFieldSend(l.Local, l.ViewIK, view.Entity.Birth, view.Entity.Lineage, markWritten: false))
+                if (runner.LocalFieldSend(l.Local, l.ViewIK, view.entity.birth, view.entity.lineage, markWritten: false))
                 {
                     if (wrote >= aimedEntities.Length)
                     {
@@ -314,7 +314,7 @@ namespace PurrNet.Cheetah.Unity
                         Array.Resize(ref aimedEntities, next);
                         Array.Resize(ref aimedAnimators, next);
                     }
-                    aimedEntities[wrote] = view.Entity.Id;
+                    aimedEntities[wrote] = view.entity.id;
                     aimedAnimators[wrote] = a;
                     wrote++;
                 }
@@ -337,9 +337,9 @@ namespace PurrNet.Cheetah.Unity
                             {
                                 var view = EntityOf(a);
                                 var row = view != null && view.Row >= 0 ? runner.RowOf(l.Local, view.Row) : -1;
-                                var local = row >= 0 ? runner.Packet.Row((uint)l.Local, row, out _, true) : null;
+                                var local = row >= 0 ? runner.packet.Row((uint)l.Local, row, out _, true) : null;
                                 if (local == null) continue;
-                                bones = Bones(a, runner, runner.Packet, local, l, count);
+                                bones = Bones(a, runner, runner.packet, local, l, count);
                             }
                             ApplyPose(a, bones, poses, count, l);
                             AnimatorsAimed++;
@@ -356,7 +356,7 @@ namespace PurrNet.Cheetah.Unity
                 var a = aiming[i];
                 if (a == null) continue;
                 var view = EntityOf(a);
-                if (view != null && view.Runner != null && view.Runner != runner)
+                if (view != null && view.runner != null && view.runner != runner)
                 {
                     aiming[kept++] = a;
                     continue;
@@ -407,7 +407,7 @@ namespace PurrNet.Cheetah.Unity
         {
             if (runner == null || !(of is PurrAnimator a) || into == null) return false;
             var view = EntityOf(a);
-            if (view == null || view.Runner != runner || view.Row < 0) return false;
+            if (view == null || view.runner != runner || view.Row < 0) return false;
             if (ReferenceEquals(into.Runner, runner) && into.Serial == runner.PacketSerial && into.Row == view.Row) return true;
             var l = Lay(runner);
             if (l == null) return false;
@@ -415,7 +415,7 @@ namespace PurrNet.Cheetah.Unity
             var mainRow = runner.RowOf(l.Type, view.Row);
             var localRow = runner.RowOf(l.Local, view.Row);
             if (mainRow < 0 || localRow < 0) return false;
-            var packet = runner.Packet;
+            var packet = runner.packet;
             var main = packet.Row((uint)l.Type, mainRow, out _);
             var local = packet.Row((uint)l.Local, localRow, out _, true);
             if (main == null || local == null) return false;

@@ -39,11 +39,11 @@ namespace PurrNet.Cheetah.Unity
         // that shows it, or null. Asked only as an object is first placed, or comes under another than the last.
         void Reparent(PurrEntity view, Transform moved, uint over, PurrEntity parent, bool placed)
         {
-            var asset = Map.Of(view.SourceAsset);
+            var asset = map.Of(view.SourceAsset);
             var above = asset != null ? asset.Above(view.SourceNode) : -1;
             if (above < 0) return;
             var under = parent != null ? parent.transform : null;
-            var overIs = over < (uint)Packet.EntityCount;
+            var overIs = over < (uint)packet.EntityCount;
             // Under an entity nothing shows (one whose GameObject was destroyed): left where it is. A scene's own
             // entity is no GameObject: what is right under it is at the top of its scene.
             if (parent == null && overIs && !view.Strayed && !IsScene((int)over)) return;
@@ -63,7 +63,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 // At the top of the scene the match has it in, or its own: not of the last parent's, which may go
                 var scene = view.HomeScene;
-                if (overIs && sceneOf.TryGetValue(new SceneRoot(Packet.Entity((int)over)), out var its)) scene = its;
+                if (overIs && sceneOf.TryGetValue(new SceneRoot(packet.Entity((int)over)), out var its)) scene = its;
                 if (scene.IsValid() && scene.isLoaded && moved.gameObject.scene != scene) SceneManager.MoveGameObjectToScene(moved.gameObject, scene);
                 return;
             }
@@ -71,7 +71,7 @@ namespace PurrNet.Cheetah.Unity
             if (!view.Collides && !view.Collides2D) return;
             for (var t = under; t != null; t = t.parent)
             {
-                if (!t.TryGetComponent<PurrEntity>(out var one) || !ReferenceEquals(one.Runner, this)) continue;
+                if (!t.TryGetComponent<PurrEntity>(out var one) || !ReferenceEquals(one.runner, this)) continue;
                 one.Collides |= view.Collides;
                 one.Collides2D |= view.Collides2D;
                 if (one.JobAt >= 0) RecheckJobViews = true;
@@ -80,7 +80,7 @@ namespace PurrNet.Cheetah.Unity
 
         bool IsScene(int row)
         {
-            return SourceOf(row, out var asset, out var node) && node == 0 && Map.Of(asset) is PurrUnityMap.Asset of && of.scene;
+            return SourceOf(row, out var asset, out var node) && node == 0 && map.Of(asset) is PurrUnityMap.Asset of && of.scene;
         }
 
         // Keeps where an object's file has it, before it is first moved from there
@@ -150,7 +150,7 @@ namespace PurrNet.Cheetah.Unity
         // hidden until that part is back, where it would be used again; one that is destroyed is let go as ever.
         bool PartsAway(PurrEntity view)
         {
-            if (strays.Count == 0 || view.MadeFrom == null || (Spawner == null && !pool) || !Away(view.transform)) return false;
+            if (strays.Count == 0 || view.MadeFrom == null || (spawner == null && !pool) || !Away(view.transform)) return false;
             view.gameObject.SetActive(false);
             partless.Add(view);
             ViewUnbound?.Invoke(view); // (It shows none from here; LetGo tells it again, which changes nothing)
@@ -193,7 +193,7 @@ namespace PurrNet.Cheetah.Unity
             foreach (var view in partless)
             {
                 if (view == null) continue;
-                if (Spawner != null) LetGo(view);
+                if (spawner != null) LetGo(view);
                 else Destroy(view.gameObject);
             }
             partless.Clear();

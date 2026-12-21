@@ -3,12 +3,18 @@
 # Long work on another thread
 
 Building a chunk's mesh or a large level can take longer than a frame. Put that work in a `[Worker]` method and it runs on
-another thread, so the game doesn't stutter. Calling it starts it, and `await` gives you what it made. It's for what
-this machine shows, not for the match itself.
+another thread. Calling it starts it, and `await` gives you what it made. You can use it in a menu, an editor tool,
+or a view. You don’t need a running match.
+
+**Build the game first.** A worker needs its compiled code, even in the editor. If the code is missing or the
+arguments have changed, rebuild the Cheetah game. The call won’t run the original method on the caller’s thread.
+
+The worker gets a copy of the inputs when you call it. You can immediately reuse your array. To keep the worker’s
+changes, return the array and use the result of `await`. A call started before a match can finish after the match
+starts. On the web, enable cross-origin isolation so the browser can start WebAssembly threads.
 
 ```csharp
 using System.Collections.Generic;
-using Unity.Mathematics;
 
 public struct ChunkInput
 {
@@ -35,7 +41,7 @@ public class Chunk : SimulatedIdentity
         var mesh = new ChunkMesh { vertices = new List<Vector3>(), triangles = new List<int>() };
         for (int z = 0; z <= input.size; z++)
             for (int x = 0; x <= input.size; x++)
-                mesh.vertices.Add(new Vector3(x, Math.Perlin(new float2(input.seed + x * 0.1f, z * 0.1f)) * 4, z));
+                mesh.vertices.Add(new Vector3(x, Mathf.Sin(input.seed + x * 0.1f) * Mathf.Cos(z * 0.1f) * 4f, z));
         for (int z = 0; z < input.size; z++)
             for (int x = 0; x < input.size; x++)
             {
@@ -79,11 +85,12 @@ public class Chunk : SimulatedIdentity
 - **A worker returns `PurrTask<T>` and isn't `async`.** Write `return mesh;` and the caller awaits it.
 - **If the object is destroyed or starts showing another entity, the result is dropped** and the method doesn't go
   on. A view is called again for the new entity.
-- **With no game running**, as in the editor, the worker's code runs at once where it is called.
 
 - **An object shows another entity after its own goes** (the pool). `built` above is `[Local]`, so it is the new
   entity's. It starts at zero even if both entities need version 1. The view builds once for that version and
   keeps the marker across frames. A late result from the old view cannot set the new entity's marker.
+  When a chunk unloads, the view stops waiting. If no other waiter needs the task, pending work is
+  cancelled and a running worker stops at a safe point. Code after the `await` cannot clean up the old view.
   The GameObject still holds the old `filter.mesh` until you replace it. Release it in `OnDisable`
   ([What only this machine shows](views.md)).
 

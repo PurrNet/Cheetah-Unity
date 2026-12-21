@@ -206,7 +206,7 @@ namespace PurrNet.Cheetah.Unity
             subscribedVersion = IdentityEvents.Version;
             if (!PurrShown.Plays || IdentityEvents.ActiveCount == 0) return;
             var host = IdentityHost.Current;
-            var schema = runner.Schema;
+            var schema = runner.schema;
             if (host == null || schema == null) return;
             var total = schema.types.Length;
             if (subscribedByType.Length < total) subscribedByType = new Subscribed[total];
@@ -243,7 +243,7 @@ namespace PurrNet.Cheetah.Unity
             if (!PurrShown.Plays) return;
             IdentityEvents.OnException ??= LogException;
             var host = IdentityHost.Current;
-            var schema = runner.Schema;
+            var schema = runner.schema;
             if (host == null || schema == null) return;
             var views = new List<Viewing>();
             foreach (var said in IdentityWeave.Views)
@@ -583,7 +583,7 @@ namespace PurrNet.Cheetah.Unity
             byte[] data = null;
             if (size > 0)
             {
-                if (HasHeapFields(runner.Schema, (int)record.Type)) return;
+                if (HasHeapFields(runner.schema, (int)record.Type)) return;
                 var bytes = runner.HeardPacket.HeardValue(record, size);
                 if (bytes == null) return;
                 data = new byte[size];

@@ -131,21 +131,21 @@ namespace PurrNet.Cheetah.Editor
         // Has the component hold what the frame has of the body
         internal static void Fill(Component one, PurrEntity view)
         {
-            var runner = view.Runner;
-            if (runner == null || runner.Schema == null) return;
-            if (types == null || types.schema != runner.Schema) types = new PurrValueTypes(runner.Schema);
+            var runner = view.runner;
+            if (runner == null || runner.schema == null) return;
+            if (types == null || types.schema != runner.schema) types = new PurrValueTypes(runner.schema);
             var serialized = new SerializedObject(one);
             foreach (var setting in Settings[one.GetType().FullName])
             {
-                var type = runner.Schema.TypeIndex(setting.type);
-                var f = type >= 0 ? runner.Schema.Type(type).Field(setting.field) : null;
+                var type = runner.schema.TypeIndex(setting.type);
+                var f = type >= 0 ? runner.schema.Type(type).Field(setting.field) : null;
                 var p = serialized.FindProperty(setting.path);
                 if (f == null || p == null) continue;
                 var row = runner.RowOf(type, view.Row);
                 // The build gives a body what locks it only where something does: without it, nothing is locked
                 if (row < 0 && setting.bit == 0) continue;
                 double to = 0;
-                if (row >= 0) to = setting.shown(PurrValue.Read(types, types.Of(f), runner.Packet.Row((uint)type, row, out _) + f.offset, runner.Packet), Saved(p));
+                if (row >= 0) to = setting.shown(PurrValue.Read(types, types.Of(f), runner.packet.Row((uint)type, row, out _) + f.offset, runner.packet), Saved(p));
                 if (setting.bit != 0)
                 {
                     var bits = (int)Saved(p);
@@ -166,10 +166,10 @@ namespace PurrNet.Cheetah.Editor
             foreach (var setting in Settings[one.GetType().FullName])
             {
                 if (setting.path != path || p == null) continue;
-                var type = view.Runner.Schema.TypeIndex(setting.type);
-                var f = type >= 0 ? view.Runner.Schema.Type(type).Field(setting.field) : null;
+                var type = view.runner.schema.TypeIndex(setting.type);
+                var f = type >= 0 ? view.runner.schema.Type(type).Field(setting.field) : null;
                 why = "the game was built without this physics. Set it outside Play";
-                if (done = f != null && PurrInspectedEdits.Write(one, view, type, f, view.Local, v =>
+                if (done = f != null && PurrInspectedEdits.Write(one, view, type, f, view.local, v =>
                 {
                     var now = Saved(p);
                     if (setting.bit != 0) now = ((int)now & setting.bit) != 0 ? 1 : 0;

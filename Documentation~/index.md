@@ -51,7 +51,7 @@ For a standalone game, [use Session](network.md#standalone-with-session) to host
 | Page | What it answers |
 |---|---|
 | [Turning objects off](active.md) | `SetActive(false)` and `enabled = false` in the match, pools and physics |
-| [Long work on another thread](workers.md) | A `[Worker]` method, and `await PurrTask.Run` bringing its result back |
+| [Long work on another thread](workers.md) | Call a `[Worker]` method and `await` its result, with or without a match |
 | [Read-only data assets](scriptable-objects.md) | `ScriptableObject` assets read in simulated code |
 
 | Page | What it answers |

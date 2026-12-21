@@ -49,7 +49,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 var now = modifications[i].currentValue;
                 if (now?.target is Component body && body != null && PurrInspectedBodies.Is(body) && now.propertyPath != "m_Enabled"
-                    && body.TryGetComponent<PurrEntity>(out var of) && of.Showing && of.Runner == PurrRunner.Current)
+                    && body.TryGetComponent<PurrEntity>(out var of) && of.showing && of.runner == PurrRunner.current)
                 {
                     Took(i);
                     (bodies ??= new List<(Component, PurrEntity, UndoPropertyModification)>()).Add((body, of, modifications[i]));
@@ -84,7 +84,7 @@ namespace PurrNet.Cheetah.Editor
             field = null;
             type = -1;
             local = false;
-            if (!one.TryGetComponent(out view) || !view.Showing || view.Runner != PurrRunner.Current) return false;
+            if (!one.TryGetComponent(out view) || !view.showing || view.runner != PurrRunner.current) return false;
             var classes = PurrRunner.InspectedClasses(one);
             if (classes == null) return false;
             foreach (var c in classes)
@@ -93,7 +93,7 @@ namespace PurrNet.Cheetah.Editor
                 if (field == null) continue;
                 local = IsLocal(field);
                 type = local ? c.local : c.schema;
-                return type >= 0 && view.Runner.Schema.types[type].Field(Named(name)) != null;
+                return type >= 0 && view.runner.schema.types[type].Field(Named(name)) != null;
             }
             return false;
         }
@@ -112,7 +112,7 @@ namespace PurrNet.Cheetah.Editor
         {
             why = "the match no longer has it";
             if (!Find(one, name, out var view, out var field, out var type, out var local)) return false;
-            return Write(one, view, type, view.Runner.Schema.types[type].Field(Named(name)), local || view.Local, value =>
+            return Write(one, view, type, view.runner.schema.types[type].Field(Named(name)), local || view.local, value =>
             {
                 var put = new Putting { now = PurrInspection.Now() };
                 foreach (var path in paths)
@@ -131,7 +131,7 @@ namespace PurrNet.Cheetah.Editor
             var now = PurrInspection.Now();
             if (now == null) return false;
             if (!mine && !PurrInspection.MatchEditable(now.runner, out why)) return false;
-            var place = view.Local ? now.PlaceOfLocal(view.Entity.LocalId) : now.PlaceOf(view.Entity.Id);
+            var place = view.local ? now.PlaceOfLocal(view.entity.localId) : now.PlaceOf(view.entity.id);
             if (place < 0) return false;
             if (writtenAt != Time.frameCount) written.Clear();
             var key = (one, type, f.offset);
@@ -157,8 +157,8 @@ namespace PurrNet.Cheetah.Editor
             }
             var bytes = value.Write();
             if (bytes.AsSpan().SequenceEqual(had)) return true;
-            var done = mine ? now.runner.SetLocalField(type, f.offset, view.Local ? view.Entity.LocalId.birth : view.Entity.Id.birth, view.Local ? view.Entity.LocalId.lineage : view.Entity.Id.lineage, bytes)
-                            : now.runner.SetMatchField(type, f.offset, view.Entity.Id, bytes);
+            var done = mine ? now.runner.SetLocalField(type, f.offset, view.local ? view.entity.localId.birth : view.entity.id.birth, view.local ? view.entity.localId.lineage : view.entity.id.lineage, bytes)
+                            : now.runner.SetMatchField(type, f.offset, view.entity.id, bytes);
             why = "the field can't hold that value";
             if (done)
             {

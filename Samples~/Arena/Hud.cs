@@ -66,21 +66,21 @@ namespace Arena
 
         static string Status()
         {
-            var runner = PurrRunner.Current;
-            if (runner == null || !runner.Running) return "";
-            var session = runner.Status;
-            switch (runner.State)
+            var runner = PurrRunner.current;
+            if (runner == null || !runner.running) return "";
+            var session = runner.status;
+            switch (runner.state)
             {
             case PurrSessionState.Connecting:
                 return "Joining...";
             case PurrSessionState.Connected when session.server != 0 && session.open != 0:
-                return runner.Room.Length > 0 ? "Hosting. Others join with: " + runner.Room : "Opening the match...";
+                return runner.room.Length > 0 ? "Hosting. Others join with: " + runner.room : "Opening the match...";
             case PurrSessionState.Connected when session.server != 0:
                 return "Playing alone. Host to let others in.";
             case PurrSessionState.Connected:
-                return "In the match " + runner.Room + ", " + session.pingMs + " ms.";
+                return "In the match " + runner.room + ", " + session.pingMs + " ms.";
             default:
-                return runner.Message;
+                return runner.message;
             }
         }
     }

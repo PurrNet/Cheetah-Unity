@@ -94,8 +94,8 @@ namespace ConsensusSprint
             else if (!idle) status.text = "Connecting...";
             else
             {
-                var runner = PurrRunner.Current;
-                string message = runner != null ? runner.Message : null;
+                var runner = PurrRunner.current;
+                string message = runner != null ? runner.message : null;
                 status.text = string.IsNullOrEmpty(message) ? "Create a room or enter a friend's code to join." : message;
             }
         }

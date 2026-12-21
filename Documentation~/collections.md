@@ -39,6 +39,17 @@ public class Scoreboard : SimulatedIdentity
 }
 ```
 
+## Reading a collection from a HUD
+
+The scoreboard's `recent` list shows the latest match values in plain C#. An array field works inside
+the simulation, but plain C# sees only its starting value. This applies to every script reading the
+field, even when warning `PCS0601` points to just one of them.
+
+For example, if a HUD needs the current sequence of simulated lighthouses, declare
+`public List<Lighthouse> lights;` on the simulated script and assign the scene objects in the Inspector.
+Read `line.lights.Count` and `line.lights[i]` in the HUD. If the HUD only needs a count, keep the array
+and update an `int` field in simulation instead.
+
 ## What you can call
 
 `List<T>`, `Dictionary<K, V>`, `HashSet<T>`, `Queue<T>` and `Stack<T>`, and arrays. [LINQ](linq.md) has LINQ on

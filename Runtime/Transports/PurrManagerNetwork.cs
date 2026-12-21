@@ -167,10 +167,10 @@ namespace PurrNet.Cheetah.Unity
         // PurrNet numbers a broadcast's type before the first is sent or heard
         static PurrManagerNetwork()
         {
-            PurrNet.Utils.Hasher.PrepareType<PurrMatchDatagram>();
-            PurrNet.Utils.Hasher.PrepareType<PurrMatchNews>();
-            PurrNet.Utils.Hasher.PrepareType<PurrMatchIdentities>();
-            PurrNet.Utils.Hasher.PrepareType<PurrMatchObserve>();
+            global::PurrNet.Utils.Hasher.PrepareType<PurrMatchDatagram>();
+            global::PurrNet.Utils.Hasher.PrepareType<PurrMatchNews>();
+            global::PurrNet.Utils.Hasher.PrepareType<PurrMatchIdentities>();
+            global::PurrNet.Utils.Hasher.PrepareType<PurrMatchObserve>();
         }
 
         public PurrManagerNetwork(NetworkManager manager)
@@ -205,13 +205,9 @@ namespace PurrNet.Cheetah.Unity
             SceneManager.sceneUnloaded += SceneWent;
         }
 
-        // A project that starts in a scene with no simulated object (a menu) has no runner as Play starts: where a
-        // NetworkManager is, the runner makes one as the first scene with simulated objects is loaded
-        // (PurrRunner.RunnerForLaterScenes), and that one waits for the manager
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Hook()
         {
-            PurrRunner.NetworkStarts = () => NetworkManager.main != null || UnityEngine.Object.FindAnyObjectByType<NetworkManager>() != null;
             SceneObjectsModule.onPreSceneLoad -= BeforeSceneIdentities;
             SceneObjectsModule.onPreSceneLoad += BeforeSceneIdentities;
         }
@@ -551,7 +547,7 @@ namespace PurrNet.Cheetah.Unity
         // What PurrNet had loaded before the game began: the scene its manager is in, and any its server loaded
         void SayScenes(PurrRunner from)
         {
-            if (!from.Running) return;
+            if (!from.running) return;
             scenesSaid = true;
             foreach (var pair in scenes.sceneStates) Came(from, pair.Value.scene);
         }
@@ -852,7 +848,7 @@ namespace PurrNet.Cheetah.Unity
         void Claim(PurrTransport relay)
         {
             claimAt = 0;
-            var who = !lastLocalPlayer.isServer ? lastLocalPlayer : new PlayerID(runner != null ? (ulong)runner.Status.player : 0ul, false);
+            var who = !lastLocalPlayer.isServer ? lastLocalPlayer : new PlayerID(runner != null ? (ulong)runner.status.player : 0ul, false);
             claim = relay.ClaimHostMigrationAsync(who);
         }
 
@@ -910,7 +906,7 @@ namespace PurrNet.Cheetah.Unity
             wantedAt = now;
             // A server whose match ended (its server stopped, and started again) runs Main's match anew, and that
             // takes players at the next asking
-            if (want == PurrNetworkAsk.Host && from.State == PurrSessionState.Offline)
+            if (want == PurrNetworkAsk.Host && from.state == PurrSessionState.Offline)
             {
                 from.Request(PurrRequest.Start);
                 wantedAt = now - Patience + 0.1f;

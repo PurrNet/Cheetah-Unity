@@ -356,15 +356,16 @@ namespace PurrNet.Cheetah.Editor
         //
         // And the match starts with one scene by itself: the first the project's own Scene List has on, which purr
         // reads from ProjectSettings/EditorBuildSettings.asset as it builds the game (UnityEngine.Begin in
-        // Library/Purr/Unity.purr). A player whose list has none of the game's first starts a match of nothing, and
-        // one built with another list than the project's opens its own first scene and loads the match's beside it:
-        // each is said at the scene it is about, before the player is made.
+        // Library/Purr/Unity.purr). One built with another list than the project's opens its own first scene and
+        // loads the match's beside it. Each is said at the scene it is about, before the player is made. A list whose
+        // first scene is a menu is fine: the match starts with the level it loads (PurrRunner.LaterScene).
         static void WarnOfScenesLeftOut(string folder, string[] scenes)
         {
             var listed = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
             var built = scenes.Length > 0 ? scenes.Select(s => s.Replace('\\', '/')).ToArray() : listed;
             var inBuild = new HashSet<string>(built);
-            var game = PurrUnityMap.Load(folder).assets.Where(asset => asset.scene).Select(asset => asset.path).ToArray();
+            // (A scene's first node is the bake's own: one with no other, a menu, has nothing simulated)
+            var game = PurrUnityMap.Load(folder).assets.Where(asset => asset.scene && asset.nodes.Length > 1).Select(asset => asset.path).ToArray();
             foreach (var path in game)
             {
                 if (inBuild.Contains(path)) continue;
@@ -373,13 +374,7 @@ namespace PurrNet.Cheetah.Editor
             if (game.Length == 0) return;
             var start = listed.Length > 0 ? listed[0] : null;
             var first = built.Length > 0 ? built[0] : null;
-            if (start == null || Array.IndexOf(game, start) < 0)
-            {
-                var has = start == null ? "the Scene List has no enabled scene" : $"{start}, first in the Scene List, has no simulated objects";
-                Debug.LogWarning($"Purr: the player's match starts without a scene, because {has}. Put a simulated scene first in File > Build Profiles > Scene List ({string.Join(", ", game)}). A menu scene goes after it, loaded over the match's with SceneManager.LoadScene(name, LoadSceneMode.Additive): a scene loaded from code is that machine's alone, never the match's (Documentation~/scenes.md).",
-                    AssetDatabase.LoadMainAssetAtPath(start ?? game[0]));
-            }
-            else if (first != start)
+            if (start != null && first != start && Array.IndexOf(game, start) >= 0)
             {
                 Debug.LogWarning($"Purr: this build opens {first}, but its match starts with {start}, the first scene in File > Build Profiles > Scene List. Build with that list, or put {first} first in it.",
                     AssetDatabase.LoadMainAssetAtPath(start));
@@ -453,6 +448,7 @@ namespace PurrNet.Cheetah.Editor
             PurrConsensusBuild.RecordScene(build.folder, scene.path, hosted);
             build.hostedConsensus |= hosted;
 #endif
+            PurrConsensusBuild.RecordRunners(build.folder, scene);
             if (build.placedFor == id) return;
             if (build.firstScene != null && scene.path.Replace('\\', '/') != build.firstScene) return;
             build.placedFor = id;
@@ -465,6 +461,8 @@ namespace PurrNet.Cheetah.Editor
             built.map = text;
             if ((report.summary.options & BuildOptions.Development) != 0) built.consolePanel = PurrBuilt.ConsolePanel;
             built.projectKey = PurrProjectKey.ResolveForBuild(PurrProjectSettings.instance.projectKey) ?? "";
+            built.hostingMode = PurrProjectSettings.instance.Hosting;
+            built.region = PurrProjectSettings.instance.region ?? "";
             var map = PurrUnityMap.Parse(text.Length > 0 ? text : "{}");
             foreach (var asset in map.assets)
             {
@@ -498,9 +496,36 @@ namespace PurrNet.Cheetah.Editor
             if (build.hostedConsensus || PurrConsensusBuild.ReusedScene(build.folder, build.scenes))
                 RegisterConsensus(build.folder, report.summary.platform, (report.summary.options & BuildOptions.Development) != 0);
 #endif
+            RegisterRunners(build.folder, build.scenes, report.summary.platform, (report.summary.options & BuildOptions.Development) != 0);
             LastSeconds += watch.Elapsed.TotalSeconds;
             // In the editor's log, not the Console, which is for what needs fixing
             Console.WriteLine($"[PurrNet Cheetah] the player's game: {LastSeconds:0.00} s of this build ({LastPurrSeconds:0.00} s of them purr's own)");
+        }
+
+        // The build's own Consensus rooms, with no PurrNet network (PurrRunner.hostingMode): a linked project's rooms take
+        // it once it's registered. A warning, not a failed build: the game may open no room at all.
+        static void RegisterRunners(string folder, string[] scenes, BuildTarget target, bool development)
+        {
+            foreach (var project in PurrConsensusBuild.RunnerProjects(folder, scenes))
+            {
+#if PURR_PURRNET
+                string why = null;
+                try
+                {
+                    RegisterConsensus(project, folder, target, development);
+                }
+                catch (BuildFailedException failed)
+                {
+                    why = failed.Message;
+                }
+#else
+                var why = "Install PurrNet and sign in under Tools > PurrNet > PurrBackend, then build again.";
+#endif
+                if (why == null) continue;
+                Debug.LogWarning("Purr: this build isn't registered for Consensus, so Session.Open() will be refused in it. " +
+                                 (why.StartsWith("Purr: ", StringComparison.Ordinal) ? why.Substring(6) : why) +
+                                 " If the game doesn't use Consensus, set Hosting Mode to Player Hosted in Project Settings > PurrNet Cheetah and on its PurrRunner.");
+            }
         }
 
 #if PURR_PURRNET
@@ -515,6 +540,11 @@ namespace PurrNet.Cheetah.Editor
                     "A runtime PurrTransport.projectKey requires this build to be registered for that project.");
                 return;
             }
+            RegisterConsensus(project, folder, target, development);
+        }
+
+        static void RegisterConsensus(string project, string folder, BuildTarget target, bool development)
+        {
             var (build, capacity) = PurrConsensusBuild.Read(folder);
             var editor = PurrConsensusRegistration.CapturePlayer(project, out var setup);
             if (editor == null) throw new BuildFailedException("Purr: " + setup);
@@ -537,7 +567,7 @@ namespace PurrNet.Cheetah.Editor
                 {
                     Debug.LogWarning("Purr: the player is registered. Independent replay is waiting for a private build. " +
                         "Check the project's replay settings and connection, then rebuild. The local trial supports " +
-                        (wasm ? "Windows simulations without native extensions." :
+                        (wasm ? "Windows simulations with WebAssembly-compatible dependencies." :
                         "Windows simulations without external assets or native extensions."));
                     return; // A later player build can request a new offer.
                 }

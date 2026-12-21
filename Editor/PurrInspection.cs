@@ -31,14 +31,14 @@ namespace PurrNet.Cheetah.Editor
         // The runner's state this frame: null outside Play or a running game
         public static PurrInspection Now()
         {
-            var runner = PurrRunner.Current;
-            if (!Application.isPlaying || runner == null || !runner.Running) return null;
+            var runner = PurrRunner.current;
+            if (!Application.isPlaying || runner == null || !runner.running) return null;
             var frame = Time.frameCount;
             if (last != null && lastFrame == frame && last.runner == runner) return last;
             var packet = runner.Inspect();
             if (packet == null) return null;
             lastFrame = frame;
-            if (last == null || last.schema != runner.Schema) last = new PurrInspection { schema = runner.Schema, types = new PurrValueTypes(runner.Schema) };
+            if (last == null || last.schema != runner.schema) last = new PurrInspection { schema = runner.schema, types = new PurrValueTypes(runner.schema) };
             last.runner = runner;
             last.Index(packet);
             return last;
@@ -48,7 +48,7 @@ namespace PurrNet.Cheetah.Editor
         public static void Again()
         {
             lastFrame = -1;
-            PurrRunner.Current?.InspectAgain();
+            PurrRunner.current?.InspectAgain();
         }
 
         void Index(PurrPacket p)
@@ -60,7 +60,7 @@ namespace PurrNet.Cheetah.Editor
             for (var i = 0; i < p.EntityCount; i++)
             {
                 var row = p.Entity(i);
-                if (!row.Local) places[new PurrEntityId { birth = row.Birth, lineage = row.Lineage }] = i; // A local entity's handle is its own world's
+                if (!row.local) places[new PurrEntityId { birth = row.birth, lineage = row.lineage }] = i; // A local entity's handle is its own world's
             }
             for (var t = 0; t < schema.types.Length; t++)
             {
@@ -107,7 +107,7 @@ namespace PurrNet.Cheetah.Editor
             for (var i = 0; i < packet.EntityCount; i++)
             {
                 var row = packet.Entity(i);
-                if (row.Local && row.Birth == id.birth && row.Lineage == id.lineage) return i;
+                if (row.local && row.birth == id.birth && row.lineage == id.lineage) return i;
             }
             return -1;
         }
@@ -131,17 +131,17 @@ namespace PurrNet.Cheetah.Editor
         public static bool MatchEditable(PurrRunner runner, out string why)
         {
             why = "";
-            if (runner.Travel.state == PurrTravelState.Replay)
+            if (runner.travel.state == PurrTravelState.Replay)
             {
                 why = "Recordings can't be changed";
                 return false;
             }
-            if (runner.Status.server == 0)
+            if (runner.status.server == 0)
             {
                 why = "Another machine runs the match. Change it there";
                 return false;
             }
-            if (runner.Travel.followed != 0)
+            if (runner.travel.followed != 0)
             {
                 why = "This machine only follows the match";
                 return false;

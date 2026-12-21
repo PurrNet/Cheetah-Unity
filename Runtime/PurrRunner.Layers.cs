@@ -15,8 +15,8 @@ namespace PurrNet.Cheetah.Unity
         void LayerBound()
         {
             layerType = -1;
-            var type = Schema?.TypeIndex("UnityEngine.Layer") ?? -1;
-            var t = Schema?.Type(type);
+            var type = schema?.TypeIndex("UnityEngine.Layer") ?? -1;
+            var t = schema?.Type(type);
             var value = t?.Field("value");
             if (value == null || value.offset + 4 > t.size) return;
             layerType = type;
@@ -29,7 +29,7 @@ namespace PurrNet.Cheetah.Unity
         void LayerPlaced(int count)
         {
             if (layerType < 0) return;
-            var n = Packet.Rows((uint)layerType, out var stride, out var entities, out var values);
+            var n = packet.Rows((uint)layerType, out var stride, out var entities, out var values);
             if (values == null) return;
             for (var k = 0; k < n; k++)
             {

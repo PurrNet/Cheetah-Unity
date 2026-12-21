@@ -21,6 +21,11 @@ namespace PurrNet.Cheetah.Editor
     {
         const int LimitSeconds = 300;
 
+        // ScriptCompilationOptions.DevelopmentBuild, read by its name: Unity 7 marks it obsolete as an error (CS0619),
+        // so naming it would stop the package compiling there. Where it is gone, a development build compiles as None.
+        static readonly ScriptCompilationOptions DevelopmentOption =
+            Enum.TryParse("DevelopmentBuild", out ScriptCompilationOptions development) ? development : ScriptCompilationOptions.None;
+
         /// <summary>The class the game names, or null for a game that names none.</summary>
         internal static Type Named()
         {
@@ -88,7 +93,7 @@ namespace PurrNet.Cheetah.Editor
                 target = target,
                 group = BuildTargetGroup.Standalone,
                 subtarget = (int)StandaloneBuildSubtarget.Server,
-                options = release ? ScriptCompilationOptions.None : ScriptCompilationOptions.DevelopmentBuild,
+                options = release ? ScriptCompilationOptions.None : DevelopmentOption,
             };
             var scripts = PlayerBuildInterface.CompilePlayerScripts(settings, compiled);
             var assembly = kind.Assembly.GetName().Name + ".dll";

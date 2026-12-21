@@ -46,11 +46,15 @@ using PurrNet.Cheetah;
 using Directory = System.IO.Directory;
 using File = System.IO.File;
 using Path = System.IO.Path;
+using Math = System.Math;
 using Match = PurrNet.Cheetah.Match;
 using Regex = System.Text.RegularExpressions.Regex;
 ```
 
-Now `Match.FindAll<Player>()` finds the match's players. Use `var hit = Regex.Match(line, pattern);` for a regex result
+The `Math` alias selects `System.Math` in this plain script when both `System` and `PurrNet.Cheetah` are imported.
+Spell out `PurrNet.Cheetah.Math` if you mean the match's type.
+
+`Match.FindAll<Player>()` finds the match's players. Use `var hit = Regex.Match(line, pattern);` for a regex result
 or spell its type `System.Text.RegularExpressions.Match`. The same approach works for
 `using Button = UnityEngine.UI.Button;` and `using Scene = UnityEngine.SceneManagement.Scene;`.
 
@@ -102,6 +106,13 @@ keeps those defaults unless the order puts a tick on the other side of a step.
 `After(Stages.Tick)` runs after every ordinary tick, including `Land`. If the method needs to run before a step,
 it skips ticks that run after that step.
 
+A simulated method can write another live simulated object's match fields through a reference.
+For example, a crane can set `tool.Holder = this` and increment `tool.Grabs`. The compiler accounts
+for those writes when it schedules work, so changing the worker count gives the same result.
+If two cranes can reach one tool, check that it is still free before claiming it. If a particular crane
+should win, encode that rule in the game. `After<Crane>` orders methods across classes, without choosing
+which instance of a class goes first.
+
 The match's clock (its tick, the tick's length, pausing) is on `Match`: see
 [The match clock, pausing and slow motion](time-scale.md).
 
@@ -142,13 +153,16 @@ A method nothing in the match calls is plain C#, this machine's.
 - Numbers (`int`, `float`, ...), `bool`, `string` (see [Text](text.md)) and enums, `[Flags]` ones too.
 - `Vector2`, `Vector3`, `Vector4`, `Quaternion`, `Color` and Unity's other values, with their usual methods, as
   `Mathf`'s functions.
-- `PlayerID`, a player of the match (see [Spawning](spawning.md)).
+- `PlayerID`, a player of the match (see [Spawning](spawning.md)). Add `using PurrNet;` even in a standalone Unity project.
 - Another simulated object: a field of a simulated script's type, a `GameObject` or a `Transform`; a prefab (see
   [Spawning](spawning.md)); a `ScriptableObject` asset (see [ScriptableObjects](scriptable-objects.md)).
 - `List<T>`, arrays, `Dictionary<K, V>`, `HashSet<T>`, `Queue<T>` and `Stack<T>` of those (see
   [Collections](collections.md)), and LINQ over them ([LINQ](linq.md)).
 - Your own structs and plain classes, kept as values.
 - `Action` and `Func` (see [Events](events.md)).
+
+These are types the simulation can use. Plain C# sees only an array field's starting value.
+For a HUD that needs live elements, see [Reading a collection from a HUD](collections.md#reading-a-collection-from-a-hud).
 
 Math is the match's own, bit for bit the same on every machine. Random numbers are the match's too: see
 [Random numbers](random.md).
@@ -197,25 +211,45 @@ public class Gun : SimulatedIdentity
 }
 ```
 
-Plain C# reads them with `Match.FindAll<T>()`: this frame's rows, read-only, good until the next frame, and it
-allocates nothing.
+### Reading a batch in a view
+
+One view can draw every bullet. Ask for the component each frame to get the same blended values a view would
+see. Copy a field into your own buffer for an instanced mesh, or read the batch once to build your own instance
+data. Rows can move when entities spawn or disappear. Use the returned count for this frame.
+
+For a position buffer, use `bullets.CopyTo(positions, b => b.position)`. For whole components use
+`bullets.CopyTo(buffer)`. Both accept arrays and spans, including `nativeArray.AsSpan()`. Give the destination
+room for `bullets.Count` elements. The following view converts each row directly into a matrix, then draws
+in groups small enough for Unity's default instancing settings.
 
 ```csharp
 public class BulletDrawer : MonoBehaviour
 {
     public Mesh mesh;
     public Material material;
-    readonly Matrix4x4[] at = new Matrix4x4[1023];
+    Matrix4x4[] at = new Matrix4x4[512];
 
     void LateUpdate()
     {
         var bullets = Match.FindAll<Bullet>();
-        int count = Mathf.Min(bullets.Count, at.Length);
-        for (int i = 0; i < count; i++)
-            at[i] = Matrix4x4.Translate(bullets[i].position);   // bullets.Entity(i) is its Entity
-        Graphics.RenderMeshInstanced(new RenderParams(material), mesh, 0, at, count);
+        if (at.Length < bullets.Count) System.Array.Resize(ref at, bullets.Count * 2);
+        int count = bullets.CopyTo(at, b => Matrix4x4.Translate(b.position));
+        for (int start = 0; start < count; start += 511)
+            Graphics.RenderMeshInstanced(new RenderParams(material), mesh, 0, at, Mathf.Min(511, count - start), start);
     }
 }
+```
+
+For several fields or a custom layout, read the rows inside one callback. A matching unmanaged struct reads
+directly from the frame. Finish before returning. Request any other component batches before entering the callback.
+
+```csharp
+bullets.Read(rows =>
+{
+    int i = 0;
+    foreach (ref readonly var b in rows)
+        at[i++] = Matrix4x4.Translate(b.position);
+});
 ```
 
 ## What a simulated script can't be

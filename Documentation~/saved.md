@@ -88,9 +88,38 @@ catch (System.IO.IOException error) { Debug.LogError(error.Message); }
 catch (System.UnauthorizedAccessException error) { Debug.LogError(error.Message); }
 ```
 
-On the next launch, start locally, wait for `runner.Running`, then load once from the menu. Loading
+On the next launch, start locally, wait for `runner.running`, then load once from the menu. Loading
 replaces the local match and clears its time travel history. A launch set up to join another machine
 cannot load a checkpoint. Only the host can save, so keep the file on the machine that will resume play.
+
+A successful `LoadCheckpoint` doesn't mean Unity has displayed the restored objects yet. You can
+still see the old objects, then an empty scene, then the restored objects with the same instance IDs.
+In a test, change a visible value after saving and check that change before loading. For example,
+save with the gate closed, open it and wait until it looks open. After loading, find the gate again
+each frame until it exists and reads closed. Give the wait a deadline. Checking only that a gate
+exists can pass on the old scene. Wait for the restored state before sending a command to the
+gate. A command sent as soon as `LoadCheckpoint` returns can miss the restored object.
+
+The tick in the load message tells you when you saved. The new session counts from zero. For example,
+if you save at tick 85 with three rescues left, the restored world starts with three rescues left and
+`runner.status.verifiedTick` counts ticks since loading.
+
+**If other players are connected**, saving lets them keep playing. Loading ends the old session.
+For a standalone direct connection with host migration off, guests can receive
+`Session.Disconnected` with `ServerLeft` and an empty message. That reason alone cannot tell them
+whether the host loaded a checkpoint. Offer a way to rejoin.
+
+The save includes the guest's simulated objects. A rescuer following a route can keep moving
+after the load, even with no guest connected. The restored world starts a new session, so do
+not depend on a `PlayerLeft` event from the previous session to clear those orders. Pause
+or cancel outstanding orders in game logic if they require a connected player.
+
+1. On the host, after `LoadCheckpoint` succeeds, call `Session.Open(port)` again if you opened the
+   match from code. Wait until `runner.status.open` is nonzero.
+2. On each guest, call `Session.Connect(address, port)` again. The host sends the restored world.
+3. Check ownership after joining. Only the saving player's slot is restored by the checkpoint.
+   A guest can get the same `PlayerID` again by join order. Use a stable account ID if you need to
+   give a returning player their saved character.
 
 Both operations need a build with the game’s data layout. Check the return value even when the status
 message has text. After a code change, fields are matched by name and some may reset. Keep a backup

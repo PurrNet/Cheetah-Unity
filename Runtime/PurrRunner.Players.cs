@@ -15,7 +15,7 @@ namespace PurrNet.Cheetah.Unity
         public PlayerID PlayerOf(uint place)
         {
             if (place == 0) return default;
-            if (!(network is IPurrNetworkPlayers)) return new PlayerID(place, false);
+            if (!(networkNow is IPurrNetworkPlayers)) return new PlayerID(place, false);
             return PlayerNumber(place, out var number) ? new PlayerID(number, false) : default;
         }
 
@@ -26,7 +26,7 @@ namespace PurrNet.Cheetah.Unity
         {
             var id = player.id.value;
             if (id == 0 || id > uint.MaxValue) return 0;
-            if (!(network is IPurrNetworkPlayers)) return (uint)id;
+            if (!(networkNow is IPurrNetworkPlayers)) return (uint)id;
             if (!Numbers()) return 0;
             for (var i = 0; i < numbersCount; i++)
             {
@@ -39,18 +39,18 @@ namespace PurrNet.Cheetah.Unity
         // has it. Subscribes Owner via purr_embed_view_want on the first read and allocates nothing.
         internal uint OwnerPlaceOf(int entity)
         {
-            if (entity < 0 || Schema == null) return 0;
-            if (!ReferenceEquals(ownerSchema, Schema))
+            if (entity < 0 || schema == null) return 0;
+            if (!ReferenceEquals(ownerSchema, schema))
             {
-                ownerSchema = Schema;
-                ownerType = Schema.TypeIndex("Owner");
-                var field = ownerType >= 0 ? Schema.Type(ownerType).Field("player") : null;
-                ownerAt = field != null && field.size >= 4 && field.offset + 4 <= Schema.Type(ownerType).size ? (int)field.offset : -1;
+                ownerSchema = schema;
+                ownerType = schema.TypeIndex("Owner");
+                var field = ownerType >= 0 ? schema.Type(ownerType).Field("player") : null;
+                ownerAt = field != null && field.size >= 4 && field.offset + 4 <= schema.Type(ownerType).size ? (int)field.offset : -1;
             }
             if (ownerType < 0 || ownerAt < 0 || !Ask(ownerType)) return 0;
             var row = Row(ownerType, entity);
             if (row < 0) return 0;
-            var bytes = Packet.Row((uint)ownerType, row, out _);
+            var bytes = packet.Row((uint)ownerType, row, out _);
             return bytes != null ? *(uint*)(bytes + ownerAt) : 0;
         }
 
@@ -60,13 +60,13 @@ namespace PurrNet.Cheetah.Unity
         // The same for what has no runner in hand (a codec that writes, the API's own calls): the running game's
         internal static PlayerID PlayerAt(uint place)
         {
-            var runner = Current;
+            var runner = current;
             return runner != null ? runner.PlayerOf(place) : default;
         }
 
         internal static uint PlaceAt(PlayerID player)
         {
-            var runner = Current;
+            var runner = current;
             return runner != null ? runner.PlaceOf(player) : 0;
         }
     }

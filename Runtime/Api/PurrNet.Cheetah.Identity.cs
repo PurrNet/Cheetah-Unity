@@ -147,6 +147,40 @@ namespace PurrNet.Cheetah
         // The i-th one's entity
         public Entity Entity(int i) => reader != null ? reader.EntityAt(i, frame) : throw new ArgumentOutOfRangeException(nameof(i));
 
+        public delegate void ReadAction(ReadOnlySpan<T> rows);
+
+        /// <summary>Visit this frame's rows once. Finish reading them before returning, including any jobs.</summary>
+        public void Read(ReadAction visit)
+        {
+            if (visit == null) throw new ArgumentNullException(nameof(visit));
+            if (reader == null) visit(ReadOnlySpan<T>.Empty);
+            else reader.Read(frame, count, visit);
+        }
+
+        /// <summary>Copy into the first Count elements. Pass a slice to start at an offset.</summary>
+        public int CopyTo(Span<T> destination)
+        {
+            CheckLength(destination.Length);
+            reader?.Copy(frame, count, destination);
+            return count;
+        }
+
+        public int CopyTo<U>(U[] destination, Func<T, U> select) => CopyTo(destination.AsSpan(), select);
+
+        /// <summary>Project into caller-owned storage in row order. Returns the number of elements written.</summary>
+        public int CopyTo<U>(Span<U> destination, Func<T, U> select)
+        {
+            if (select == null) throw new ArgumentNullException(nameof(select));
+            CheckLength(destination.Length);
+            reader?.Project(frame, count, destination, select);
+            return count;
+        }
+
+        void CheckLength(int length)
+        {
+            if (length < count) throw new ArgumentException($"FindAll<{typeof(T).Name}>().CopyTo needs room for {count} rows. Pass a larger destination.", "destination");
+        }
+
         public Enumerator GetEnumerator() => new Enumerator(this);
         IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -171,12 +205,25 @@ namespace PurrNet.Cheetah
         }
     }
 
+    // The weaver records the exact delegate for a simple field load at its construction.
+    // In particular a conditional choice of selectors must still honor the one actually passed.
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static class FoundFields
+    {
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Delegate, string> Fields = new System.Runtime.CompilerServices.ConditionalWeakTable<Delegate, string>();
+        public static void Register(Delegate selector, string field) => Fields.Add(selector, field);
+        internal static string Field(Delegate selector) => Fields.TryGetValue(selector, out var field) ? field : null;
+    }
+
     // What reads a Found's rows in plain C#: the package's runtime's (PurrNet.Cheetah.Unity.PurrFound), made once a
     // type. This assembly doesn't know the runtime, which sets Rows as a program starts.
     internal abstract class FoundReader<T>
     {
         internal abstract T Row(int i, int frame);
         internal abstract Entity EntityAt(int i, int frame);
+        internal abstract void Read(int frame, int count, Found<T>.ReadAction visit);
+        internal abstract void Copy(int frame, int count, Span<T> destination);
+        internal abstract void Project<U>(int frame, int count, Span<U> destination, Func<T, U> select);
     }
 
     internal abstract class FoundRows

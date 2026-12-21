@@ -99,11 +99,11 @@ namespace PurrNet.Cheetah.Editor
                 Forget();
                 return;
             }
-            var runner = PurrRunner.Current;
+            var runner = PurrRunner.current;
             string why = null, said = null;
             if (runner == null || !runner.isActiveAndEnabled) why = "no game was running when Play ended";
-            else if (runner.Status.server == 0) why = "another machine ran the match";
-            else if (runner.Status.open != 0) why = "other machines could join the match";
+            else if (runner.status.server == 0) why = "another machine ran the match";
+            else if (runner.status.open != 0) why = "other machines could join the match";
             if (why == null)
             {
                 Directory.CreateDirectory(Folder);

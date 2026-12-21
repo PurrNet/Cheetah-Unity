@@ -99,7 +99,7 @@ namespace PurrNet.Cheetah.Editor
         {
             Apply();
             if (!EditorApplication.isPlaying) return;
-            var runner = PurrRunner.Current;
+            var runner = PurrRunner.current;
             if (!ReferenceEquals(runner, of))
             {
                 of = runner;
@@ -161,7 +161,7 @@ namespace PurrNet.Cheetah.Editor
                 Say("Enter Play with Record on to time the match's systems and views.");
                 return;
             }
-            if (PurrRunner.Current == null)
+            if (PurrRunner.current == null)
             {
                 Say("No match is running. Open a scene with a PurrRunner.");
                 return;

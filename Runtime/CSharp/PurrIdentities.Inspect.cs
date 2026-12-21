@@ -27,7 +27,7 @@ namespace PurrNet.Cheetah.Unity
         static void Inspect(PurrEntity view)
         {
             var runner = host.Runner;
-            if (runner == null || view == null || view.Runner != runner || view.Row < 0) return;
+            if (runner == null || view == null || view.runner != runner || view.Row < 0) return;
             if (!(view.Identities is SimulatedIdentity[] beside)) return;
             foreach (var one in beside)
             {
@@ -43,7 +43,7 @@ namespace PurrNet.Cheetah.Unity
             // Asking has the match's packet carry the class from here on, as any read of it does
             var at = runner.RowOf(c.Schema, view.Row);
             if (at < 0) return; // Its entity hasn't the component
-            var count = runner.Packet.Rows((uint)c.Schema, out var stride, out _, out var values);
+            var count = runner.packet.Rows((uint)c.Schema, out var stride, out _, out var values);
             if (at >= count || stride != (uint)c.Size) return;
             var row = values + (long)at * stride;
             c.Inspect(host, one, (IntPtr)row, LocalRow(runner, view, one, c));
@@ -54,7 +54,7 @@ namespace PurrNet.Cheetah.Unity
         static IntPtr LocalRow(PurrRunner runner, PurrEntity view, SimulatedIdentity one, IdentityClass c)
         {
             if (c.Local < 0 || one.wrote != 0) return IntPtr.Zero;
-            var count = runner.Packet.Rows((uint)c.Local, out var stride, out var entities, out var values, true);
+            var count = runner.packet.Rows((uint)c.Local, out var stride, out var entities, out var values, true);
             if (stride != (uint)c.LocalSize) return IntPtr.Zero;
             for (var r = 0; r < count; r++)
             {
@@ -136,7 +136,7 @@ namespace PurrNet.Cheetah.Unity
                 }
                 return;
             }
-            var f = runner.Schema.Type(c.Schema)?.Field(Named(field));
+            var f = runner.schema.Type(c.Schema)?.Field(Named(field));
             if (f == null || f.offset + f.size > c.Size || !Read(runner, field.FieldType, f, row + f.offset, had, out var value)) return;
             if (!ReferenceEquals(value, had)) field.SetValue(one, value);
         }
@@ -248,7 +248,7 @@ namespace PurrNet.Cheetah.Unity
             var name = Bare(f.type);
             if (name != "Prefab" && !name.StartsWith("Prefab<", StringComparison.Ordinal)) return false;
             if (number == 0) return true;
-            var prefab = runner.PrefabNamed(NameOf(runner.Schema, name, number));
+            var prefab = runner.PrefabNamed(NameOf(runner.schema, name, number));
             if (prefab == null) return false;
             if (type == typeof(global::UnityEngine.GameObject)) value = prefab;
             else if (typeof(global::UnityEngine.Component).IsAssignableFrom(type) && prefab.TryGetComponent(type, out var part)) value = part;
@@ -270,7 +270,7 @@ namespace PurrNet.Cheetah.Unity
         static bool ReadRow(PurrRunner runner, Type type, PurrSchemaField f, byte* at, object had, out object value)
         {
             value = null;
-            var laid = runner.Schema.Type(f.@ref);
+            var laid = runner.schema.Type(f.@ref);
             if (laid == null || laid.size != f.size || type.IsAbstract) return false;
             if (!type.IsValueType && type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null) == null) return false;
             var row = had ?? Activator.CreateInstance(type, true);
@@ -298,7 +298,7 @@ namespace PurrNet.Cheetah.Unity
             var name = Bare(f.type);
             if (f.kind == "list" && name.StartsWith("List<", StringComparison.Ordinal) && name.EndsWith(">", StringComparison.Ordinal))
             {
-                from = runner.Packet.List(*(uint*)at, f.element, out count);
+                from = runner.packet.List(*(uint*)at, f.element, out count);
                 element.type = name.Substring(5, name.Length - 6);
                 element.size = f.element;
             }
@@ -313,7 +313,7 @@ namespace PurrNet.Cheetah.Unity
             else return false;
             if (from == null) count = 0;
             if (element.size == 0) return false;
-            element.kind = KindOf(runner.Schema, element.type, out element.@ref);
+            element.kind = KindOf(runner.schema, element.type, out element.@ref);
 
             // Numbers laid out as C# has them, taken whole: an array of thousands costs one compare a look
             if (type.IsArray && of != typeof(bool) && of != typeof(char) && element.kind != "struct" && UnsafeUtility.IsBlittable(of) && UnsafeUtility.SizeOf(of) == element.size)

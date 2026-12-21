@@ -207,26 +207,6 @@ namespace PurrNet.Cheetah.Editor
         }
     }
 
-    // Project-wide simulation settings kept in ProjectSettings/PurrCheetahProject.asset (checked into source
-    // control). Not written to disk unless changed and saved in Project Settings > PurrNet Cheetah.
-    [FilePath("ProjectSettings/PurrCheetahProject.asset", FilePathAttribute.Location.ProjectFolder)]
-    public sealed class PurrProjectSettings : ScriptableSingleton<PurrProjectSettings>
-    {
-        [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use PurrServices' linked key, or the shared test relay.")]
-        public string projectKey = "";
-
-        public void Save()
-        {
-            Save(true);
-        }
-
-        [InitializeOnLoadMethod]
-        static void Hook()
-        {
-            PurrNet.Cheetah.Unity.PurrRunner.FindProjectKey = () => instance.projectKey;
-        }
-    }
-
     sealed class PurrSettingsProvider : SettingsProvider
     {
         PurrSettingsProvider() : base("Project/PurrNet Cheetah", SettingsScope.Project)
@@ -276,13 +256,21 @@ namespace PurrNet.Cheetah.Editor
             if (EditorGUI.EndChangeCheck())
             {
                 settings.Save();
-                PurrNet.Cheetah.Unity.PurrRunner.Current?.SetDesyncCheck(settings.desyncCheck);
+                PurrNet.Cheetah.Unity.PurrRunner.current?.SetDesyncCheck(settings.desyncCheck);
             }
             var project = PurrProjectSettings.instance;
             EditorGUI.BeginChangeCheck();
+            var consensus = EditorGUILayout.Popup(new GUIContent("Hosting mode", "How Session.Open() lets others join, for matches without a PurrNet transport. Consensus: no player hosts, so the match goes on when any of them leaves. Player Hosted: the player who opens the match runs it for everyone. A PurrRunner can set its own."),
+                project.Hosting == PurrHostingMode.Consensus ? 1 : 0, new[] { "Player Hosted", "Consensus" }) == 1;
+            if (consensus)
+            {
+                project.region = EditorGUILayout.DelayedTextField(new GUIContent("Region", "PurrLay region for new Consensus rooms, such as france. Leave empty for the region that answers first."), project.region);
+                PurrHostingGUI.Needs(project.projectKey);
+            }
             project.projectKey = EditorGUILayout.DelayedTextField(new GUIContent("PurrLay project key", "PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Saved in ProjectSettings and included in player builds. Leave empty to use PurrServices' linked key, or the shared test relay."), project.projectKey);
             if (EditorGUI.EndChangeCheck())
             {
+                project.Hosting = consensus ? PurrHostingMode.Consensus : PurrHostingMode.PlayerHosted;
                 project.Save();
             }
             if (string.IsNullOrWhiteSpace(project.projectKey))

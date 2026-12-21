@@ -95,6 +95,28 @@ has applied the relay's closed tick. Competitive rewards still need independent 
 - Keep **Player Hosted** for games that rely on a player server, server RPCs, server authenticators
   or NetworkIdentity replication. Consensus shares simulated state through the agreed inputs.
 
+## Without a NetworkManager
+
+A game with no NetworkManager can use Consensus through `Session`. Select your **PurrRunner** and set
+**Hosting Mode → Consensus**, or set it for the whole project in **Project Settings → PurrNet Cheetah**.
+New projects start with it. A project from before this setting stays **Player Hosted** until you change it.
+
+```csharp
+Session.Open();        // Create a room. PurrRunner.current.room has its code.
+Session.Join(code);    // Join it, or return to the seat you left.
+Session.Leave();
+```
+
+- `Session.Open()` starts a **new match** in the room. What you played alone before it isn't kept.
+- Your current match keeps running until the room lets you in. If the room can't open, you stay in it and
+  the Console says what to fix.
+- Leave **Region** empty for the region that answers first.
+- The PurrRunner's Inspector shows the linked project, or a button to link one.
+- `Session.Open(7777)` and `Session.Connect(address)` are always Player Hosted.
+- After a lost connection, call `Session.Join` with the same code to get your seat back.
+
+This path connects over secure WebSockets only.
+
 ## When a room won't open
 
 - **Missing Hosting Mode** — PurrNet 1.26 still runs Player Hosted games. To use
@@ -105,7 +127,7 @@ has applied the relay's closed tick. Competitive rewards still need independent 
   `transport.projectKey` override takes precedence. Keep private credentials out of the game.
 - **Unregistered build** — sign in under **Tools → PurrNet → PurrBackend** as a project member.
   Creating a room in Play Mode registers a missing simulation ID. Building a player registers the
-  simulation when a scene includes a hosted transport. Both send
+  simulation when a scene includes a hosted transport or a PurrRunner uses Consensus. Both send
   metadata only. Joining and running an exported player cannot register a build.
 - **Room name in use** — a project runs one room per name. Join the running room with
   `StartClient()` or set another Room Name. A room closes when its last player leaves. After a crash

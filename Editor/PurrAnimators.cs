@@ -24,6 +24,8 @@ namespace PurrNet.Cheetah.Editor
     static class PurrAnimators
     {
         const uint Version = 1;
+        const string AvatarFix = "In the model's Rig tab select Generic or Humanoid, choose Create From This Model and Apply. " +
+            "Assign the Avatar under that model to PurrAnimator, keeping the model separate from the gameplay prefab.";
 
         // Each clip sampled this often a second at least, or at its own rate where that is higher (Provisional): a
         // fighting game's 60 ticks a second each read a sample of their own
@@ -61,15 +63,20 @@ namespace PurrNet.Cheetah.Editor
             }
             if (avatar == null)
             {
-                Cant($"{controller.name} ({controllerPath})", "its PurrAnimator has no Avatar",
-                    "Set the PurrAnimator's Avatar to its model's.");
+                // wanted.txt can still name yesterday's Avatar after a prefab is regenerated.
+                // Retire that export. Only the bake knows whether anything still references it.
+                if (Directory.Exists(Folder))
+                {
+                    File.Delete(Path.Combine(Folder, pair + ".txt"));
+                    File.Delete(Path.Combine(Folder, pair + ".purr"));
+                }
                 return false;
             }
             var model = AssetDatabase.LoadMainAssetAtPath(avatarPath) as GameObject;
             if (model == null)
             {
                 Cant($"{controller.name} ({controllerPath})", $"its Avatar {avatar.name} is in {avatarPath}, which has no model",
-                    "Use the Avatar of the animated model's FBX or prefab.");
+                    AvatarFix);
                 return false;
             }
             var from = $"PURRANIM {Version} " + Dependencies(controller, avatarPath, out var depFiles);
@@ -113,10 +120,59 @@ namespace PurrNet.Cheetah.Editor
                 $"purr: can't export {what} ({why}). Its PurrAnimators won't play in the match. {fix}");
         }
 
+        // Only the editor can see the clip Functions of a controller the bake couldn't read. Work on whole
+        // diagnostics (including their source excerpts and notes), scoped to this build's omitted controllers.
+        internal static void RemoveCascadeWarnings(List<string> messages)
+        {
+            const string marker = ". Omitted controller: ";
+            HashSet<string> controllers = null;
+            HashSet<string> scripts = null;
+            HashSet<string> functions = null;
+            for (var i = 0; i < messages.Count; i++)
+            {
+                var message = messages[i];
+                var at = message.IndexOf(marker, StringComparison.Ordinal);
+                if (at < 0 || !message.Contains(": warning: ") || !message.Contains(" has a PurrAnimator ")) continue;
+                var first = message.Split('\n')[0];
+                if (at >= first.Length) continue;
+                controllers ??= new HashSet<string>();
+                scripts ??= new HashSet<string>();
+                functions ??= new HashSet<string>();
+                var parts = first.Substring(at + marker.Length).Split(new[] { " | " }, StringSplitOptions.None);
+                messages[i] = message.Remove(at, first.Length - at);
+                for (var k = 1; k < parts.Length; k++) scripts.Add(parts[k]);
+                if (!controllers.Add(parts[0]) || !parts[0].StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                var controller = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(parts[0]);
+                if (controller == null) continue;
+                foreach (var clip in controller.animationClips)
+                {
+                    if (clip == null) continue;
+                    foreach (var e in AnimationUtility.GetAnimationEvents(clip)) functions.Add(e.functionName);
+                }
+            }
+            if (controllers == null) return;
+            messages.RemoveAll(message =>
+            {
+                var first = message.Split('\n')[0];
+                const string unsent = ": warning: nothing sends '";
+                var at = first.IndexOf(unsent, StringComparison.Ordinal);
+                if (at >= 0)
+                {
+                    var start = at + unsent.Length;
+                    var end = first.IndexOf("', so ", start, StringComparison.Ordinal);
+                    return end > start && functions.Contains(first.Substring(start, end - start));
+                }
+                if (!first.Contains(" never runs: no GameObject in a scene or prefab has ") || !first.Contains("PurrAnimator")) return false;
+                foreach (var script in scripts)
+                    if (first.Contains(": warning: `" + script + ".")) return true;
+                return false;
+            });
+        }
+
         static string HashFiles(IEnumerable<string> files)
         {
             var hash = new Hash128();
-            hash.Append("validate-all-transform-paths"); // Revalidate previously accepted partial bindings.
+            hash.Append("whole-frame-durations"); // Resample clips baked with an extra interval.
             foreach (var file in files)
             {
                 if (string.IsNullOrEmpty(file)) continue;
@@ -791,7 +847,10 @@ namespace PurrNet.Cheetah.Editor
                 rate = least;
                 return;
             }
-            var steps = Math.Max(1, (int)Math.Ceiling(length * (double)least - 1e-6));
+            // Only discard a fractional interval if the whole-frame duration rounds to this exact float.
+            var intervals = length * (double)least;
+            var whole = Math.Floor(intervals);
+            var steps = Math.Max(1, (int)((float)(whole / least) == length ? whole : Math.Ceiling(intervals)));
             frames = steps + 1;
             rate = (float)(steps / (double)length);
         }

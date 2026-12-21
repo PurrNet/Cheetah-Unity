@@ -26,10 +26,10 @@ namespace PurrNet.Cheetah.Unity
         internal UnityEngine.GameObject PrefabNamed(string name)
         {
             const string space = "UnityEngine.Prefabs.", assets = "Assets/", prefab = ".prefab";
-            if (Map == null || name == null || !name.StartsWith(space, StringComparison.Ordinal)) return null;
+            if (map == null || name == null || !name.StartsWith(space, StringComparison.Ordinal)) return null;
             var wanted = Letters(name.Substring(space.Length));
             string found = null;
-            foreach (var asset in Map.assets)
+            foreach (var asset in map.assets)
             {
                 if (asset.scene || !asset.path.StartsWith(assets, StringComparison.Ordinal) || !asset.path.EndsWith(prefab, StringComparison.Ordinal)) continue;
                 if (Letters(asset.path.Substring(assets.Length, asset.path.Length - assets.Length - prefab.Length)) != wanted) continue;
@@ -59,14 +59,14 @@ namespace PurrNet.Cheetah.Unity
         // often it's asked; null outside a running game, or for a packet of another build.
         public PurrPacket Inspect()
         {
-            if (embed == IntPtr.Zero || Schema == null) return null;
+            if (embed == IntPtr.Zero || schema == null) return null;
             var frame = UnityEngine.Time.frameCount;
             if (frame == inspectedFrame) return inspected;
             inspectedFrame = frame;
             inspected ??= new PurrPacket();
             uint size = 0;
             var bytes = library.Inspect(embed, &size);
-            if (bytes == null || !inspected.Read(bytes, size) || inspected.SchemaHash != Schema.Hash) return inspected = null;
+            if (bytes == null || !inspected.Read(bytes, size) || inspected.SchemaHash != schema.Hash) return inspected = null;
             return inspected;
         }
 
@@ -86,7 +86,7 @@ namespace PurrNet.Cheetah.Unity
             if (embed == IntPtr.Zero || value == null || value.Length == 0) return false;
             bool done;
             fixed (byte* p = value) done = library.MatchField(embed, (uint)type, offset, entity.birth, entity.lineage, p, (uint)value.Length) != 0;
-            fixed (PurrTravel* t = &travel) library.Travel(embed, t);
+            fixed (PurrTravel* t = &travelNow) library.Travel(embed, t);
             InspectAgain();
             return done;
         }

@@ -7,7 +7,12 @@ nearest walkable point, and whether a straight walk along the ground is blocked.
 machine gets the same path, to the bit.
 
 Up is +Y, and the triangles face up. Build one from a mesh made in code (see [Procedural geometry](geometry.md)),
-keep it in a field, and ask it things in a tick.
+keep it in a field, and query it each tick.
+
+The first corner is the start projected onto the mesh. On open ground a direct path usually
+has just two corners, the start and the goal. A turn can lie on a tile edge, and adjacent corners
+can coincide. Skip points already within reach. If none remain, stay put. On a partial path the
+last point is reachable even though the goal is beyond it.
 
 ```csharp
 using System.Collections.Generic;
@@ -32,8 +37,16 @@ public class Walker : SimulatedIdentity
     {
         var corners = new List<Vector3>();
         var status = nav.FindPath(transform.position, goal, corners);
-        if (status != Navigation.PathStatus.Invalid && corners.Count > 0)
-            nextCorner = corners[0];
+        nextCorner = transform.position;
+        if (status != Navigation.PathStatus.Invalid)
+        {
+            for (int i = 0; i < corners.Count; i++)
+            {
+                if (Vector3.Distance(transform.position, corners[i]) <= 0.01f) continue;
+                nextCorner = corners[i];
+                break;
+            }
+        }
 
         blocked = nav.Raycast(transform.position, goal, out Vector3 stop);
         if (nav.Nearest(goal, out Vector3 onGround) >= 0)

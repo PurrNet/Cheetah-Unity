@@ -92,14 +92,14 @@ namespace PurrNet.Cheetah.Unity
             uint* sourceNow = null;
             byte* sourceNowValues = null;
             uint stride = 0;
-            var sn = sourceType >= 0 ? Packet.Rows((uint)sourceType, out stride, out sourceNow, out sourceNowValues) : 0;
+            var sn = sourceType >= 0 ? packet.Rows((uint)sourceType, out stride, out sourceNow, out sourceNowValues) : 0;
             var so = sourceRowsWas;
             if (sn != sourceRows || (sn > 0 && so > 0 && stride != sourceStrideWas)) return false;
             var strideWas = (long)sourceStrideWas;
             var sourceWas = (uint*)sourcesWas.At;
             var sourceWasValues = sourcesWas.At + (((long)so * 4 + 7) & ~7L);
             const int Bytes = PurrPacket.EntityBytes;
-            var now = Packet.Entities;
+            var now = packet.Entities;
             var was = entitiesWas.At;
 
             // The rows before the first that differs are the last frame's: nothing of theirs is touched
@@ -190,14 +190,15 @@ namespace PurrNet.Cheetah.Unity
             shownCount = count;
             FollowScenes(count, false, true); // (Carried: a packet was read)
 
-            // The rows nothing showed are tried again, as every frame tries them
+            // A scene may have finished loading. Nothing else in the prefix needs a handle lookup.
             need.Clear();
             reparented.Clear();
-            for (var k = 0; k < unshown.Count; k++)
+            for (var k = 0; k < waitingSources.Count; k++)
             {
-                if (unshown[k] < below) need.Add(unshown[k]);
+                var row = waitingSources[k];
+                if (row < below) need.Add(row);
             }
-            unshown.Clear();
+            waitingSources.Clear();
             // A row before the first that differs whose parent is after it: the same row, of another entity or object?
             for (var i = 0; i < below; i++)
             {
@@ -206,6 +207,8 @@ namespace PurrNet.Cheetah.Unity
                 if (over >= (uint)count || rowWas[over] != (int)over || ReferenceEquals(byRowWas[over], null)) reparented.Add(i);
             }
             // Each carried object at its entity's row
+            var ks = Lower(sourceNow, sn, (uint)below);
+            var shiftedData = false;
             for (var i = below; i < count; i++)
             {
                 var r = rowWas[i];
@@ -213,7 +216,24 @@ namespace PurrNet.Cheetah.Unity
                 byRow[i] = view;
                 if (ReferenceEquals(view, null))
                 {
-                    need.Add(i);
+                    if (r < 0)
+                    {
+                        need.Add(i);
+                        continue;
+                    }
+                    while (ks < sn && sourceNow[ks] < (uint)i) ks++;
+                    if (ks < sn && sourceNow[ks] == (uint)i)
+                    {
+                        var sv = sourceNowValues + ks * (long)stride;
+                        var asset = *(int*)(sv + sourceAsset);
+                        var node = *(int*)(sv + sourceNode);
+                        if (!IsSceneContainer(map, asset, node)) need.Add(i);
+                    }
+                    else if (views.Count != 0)
+                    {
+                        if (((uint*)(now + (long)i * Bytes))[5] != ((uint*)(was + (long)r * Bytes))[5]) need.Add(i);
+                        else if (i != r) shiftedData = true;
+                    }
                     continue;
                 }
                 var e = now + (long)i * Bytes;
@@ -221,9 +241,9 @@ namespace PurrNet.Cheetah.Unity
                 if (i != r) view.Row = i;
                 if (!Same32(e, o))
                 {
-                    var entity = Packet.Entity(i);
-                    view.Entity = entity;
-                    if (entity.Born != 0) view.Born = entity.Born;
+                    var entity = packet.Entity(i);
+                    view.entity = entity;
+                    if (entity.born != 0) view.Born = entity.born;
                 }
                 uint over = ((uint*)e)[6], overWas = ((uint*)o)[6];
                 if (over == uint.MaxValue && overWas == uint.MaxValue) continue;
@@ -246,9 +266,10 @@ namespace PurrNet.Cheetah.Unity
             for (var k = 0; k < need.Count; k++)
             {
                 var i = need[k];
-                if (ViewOf(i) == null) unshown.Add(i);
+                if (ViewOf(i) == null) WaitForSource(i);
                 else if (i < below || rowWas[i] >= 0) carriedWhole = true;
             }
+            if (views.Count != 0 && RetryRules(count, shiftedData ? below : count)) carriedWhole = true;
             return true;
         }
 
@@ -259,7 +280,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 var view = leaving[i];
                 if (view.Seen) continue; // (Found after all, by its handle)
-                (view.Entity.Local ? shownLocal : shown).Remove(view.Entity.Key);
+                (view.entity.local ? shownLocal : shown).Remove(view.entity.Key);
                 Release(view);
             }
             leaving.Clear();
@@ -277,7 +298,7 @@ namespace PurrNet.Cheetah.Unity
             uint stride = 0;
             uint* rowEntities = null;
             byte* values = null;
-            var n = count > 0 && transformType >= 0 ? Packet.Rows((uint)transformType, out stride, out rowEntities, out values) : 0;
+            var n = count > 0 && transformType >= 0 ? packet.Rows((uint)transformType, out stride, out rowEntities, out values) : 0;
             var nWas = placedRows;
             if (count == 0 || carriedWhole || !placedWhole || !placedOrdered || !Ordered(rowEntities, n) || (n > 0 && nWas > 0 && stride != placedStride))
             {
@@ -288,7 +309,7 @@ namespace PurrNet.Cheetah.Unity
             placeTabled = false;
             placeStride = stride;
             placeValues = n > 0 ? values : null;
-            placeEntities = Packet.Entities;
+            placeEntities = packet.Entities;
             var head = n > 0 ? values - (byte*)rowEntities : 0;
             var size = n > 0 ? head + (long)n * stride : 0;
             var old = (uint*)placedKept.At;

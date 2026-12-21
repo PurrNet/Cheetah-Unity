@@ -39,7 +39,8 @@ public partial class Knight : SimulatedIdentity
   later must see goes in a `[View]` method.
 - **A method marked `[On<T>, Local]`** hears an event of the match on this machine, as this machine predicted the tick: a rollback
   may take it back, so let it start an effect, not count. A method marked `[On<T>, Local, Verified]` hears it once the server confirmed
-  the tick, never taken back.
+  the tick. Network rollback can't take that confirmation back. Playing a [recording](testing.md)
+  can deliver the event again.
 - **A `[View]` method** runs on this machine every frame, reading the match's fields as this frame has them: a health
   bar, a panel shown while something is true, a model's wobble.
 - **A `[Local]` field** is this machine's: never sent, rolled back or checked. Only this machine's code reads and
@@ -48,11 +49,18 @@ public partial class Knight : SimulatedIdentity
   and the next entity of that prefab wakes it again: `Awake` runs once, `OnEnable` and `OnDisable` each time, and
   `OnDestroy` not at all until the match stops. An instance `[Local]` field keeps its value across frames, even
   when only a `[View]` uses it. After `OnDisable` sees the departing entity, the pool clears the field to its
-  type's default before the next entity wakes. A plain `MonoBehaviour` beside it on the object keeps what the last entity left: reset it in
+  type's default before the next entity wakes. For example, `[Local] public List<int> log = new List<int>();`
+  becomes `null`. Reusing the object skips both the field initializer and `Awake`. In a `[View]` or
+  `[On<Damage>, Local]` handler, use `log ??= new List<int>();` before `log.Add(d.amount);` so each entity
+  gets its own list.
+- A plain `MonoBehaviour` beside it on the object keeps what the last entity left. Reset it in
   `OnEnable`, and let go of what it made (a material, a mesh, a subscription) in `OnDisable`, which still knows the
   entity that went.
 - A class with a `View(...)` is `partial`: each lambda becomes a method of a part of the class made for you. Your IDE
   offers to add the word.
+- Inside `View(...)`, put visual updates directly in the lambda. Calling an unmarked instance helper on the
+  simulated identity there gives PCS0543. For example, write `View(verified: true, () => flashes++)` for a
+  `[Local] int flashes` field. Keep `[Local]` on the field. A plain helper cannot take that attribute.
 
 ## Smooth corrections on a model you place yourself
 

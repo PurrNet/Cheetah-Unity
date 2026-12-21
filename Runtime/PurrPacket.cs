@@ -33,29 +33,29 @@ namespace PurrNet.Cheetah.Unity
     // One entity the view packet holds.
     public struct PurrEntityRow
     {
-        public ulong Birth;
-        public ulong Lineage;
-        public uint Flags;  // PurrEntityFlags
-        public uint Prefab; // The schema's prefab index, or uint.MaxValue for none
-        public uint Parent; // Its parent's index among the packet's entities, or uint.MaxValue for a root
+        public ulong birth;
+        public ulong lineage;
+        public uint flags;  // PurrEntityFlags
+        public uint prefab; // The schema's prefab index, or uint.MaxValue for none
+        public uint parent; // Its parent's index among the packet's entities, or uint.MaxValue for a root
         // Optional presentation metadata; identity is solely the complete Birth/Lineage key.
-        public uint Born;
+        public uint born;
 
-        public bool Mine => (Flags & 1u) != 0;  // This machine owns it
-        public bool Owned => (Flags & 2u) != 0; // Some player owns it
+        public bool mine => (flags & 1u) != 0;  // This machine owns it
+        public bool owned => (flags & 2u) != 0; // Some player owns it
         // One of this machine's local entities (a view rule shows it), after the match's: its Birth and Lineage are the
         // local world's, a namespace of their own, and its parent is a local entity
-        public bool Local => (Flags & 4u) != 0;
+        public bool local => (flags & 4u) != 0;
         // The prefab it's the root of (the schema's prefabs, by number): a local entity says where local code spawned or
         // loaded one; a match entity says none yet
-        public bool HasPrefab => Prefab != uint.MaxValue;
-        public bool HasParent => Parent != uint.MaxValue;
+        public bool hasPrefab => prefab != uint.MaxValue;
+        public bool hasParent => parent != uint.MaxValue;
         // Which entity it is, by its world: a match entity's handle (none for a local entity), or a local entity's (none
         // for a match entity). The two worlds' handles are namespaces of their own, so neither is ever the other.
-        public PurrEntityId Id => Local ? default : new PurrEntityId { birth = Birth, lineage = Lineage };
-        public PurrLocalEntityId LocalId => Local ? new PurrLocalEntityId { birth = Birth, lineage = Lineage } : default;
+        public PurrEntityId id => local ? default : new PurrEntityId { birth = birth, lineage = lineage };
+        public PurrLocalEntityId localId => local ? new PurrLocalEntityId { birth = birth, lineage = lineage } : default;
         // ...and its two words whatever its world, for what keeps the worlds apart itself
-        internal PurrEntityId Key => new PurrEntityId { birth = Birth, lineage = Lineage };
+        internal PurrEntityId Key => new PurrEntityId { birth = birth, lineage = lineage };
     }
 
     // A frame's view packet, read in place: what Purr's views would see this
@@ -218,7 +218,7 @@ namespace PurrNet.Cheetah.Unity
         {
             if ((uint)i >= (uint)EntityCount) throw new ArgumentOutOfRangeException(nameof(i));
             var p = (uint*)(bytes + entities + (uint)i * EntitySize);
-            return new PurrEntityRow { Birth = (ulong)p[0] | (ulong)p[1] << 32, Lineage = (ulong)p[2] | (ulong)p[3] << 32, Flags = p[4], Prefab = p[5], Parent = p[6], Born = p[7] };
+            return new PurrEntityRow { birth = (ulong)p[0] | (ulong)p[1] << 32, lineage = (ulong)p[2] | (ulong)p[3] << 32, flags = p[4], prefab = p[5], parent = p[6], born = p[7] };
         }
 
         int Find(PurrSectionKind kind, uint type)

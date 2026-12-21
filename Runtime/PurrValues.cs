@@ -27,7 +27,7 @@ namespace PurrNet.Cheetah.Unity
 
         public string Read()
         {
-            return Read(PurrRunner.Current != null ? PurrRunner.Current.Packet : null);
+            return Read(PurrRunner.current != null ? PurrRunner.current.packet : null);
         }
 
         public override string ToString()
@@ -47,7 +47,7 @@ namespace PurrNet.Cheetah.Unity
 
         public unsafe int Count<T>(PurrPacket packet = null) where T : unmanaged
         {
-            packet = packet ?? PurrRunner.Current?.Packet;
+            packet = packet ?? PurrRunner.current?.packet;
             if (packet == null) return 0;
             packet.List(handle, (uint)sizeof(T), out var count);
             return count;
@@ -56,7 +56,7 @@ namespace PurrNet.Cheetah.Unity
         // Its `i`th element, or zero past its end.
         public unsafe T Get<T>(int i, PurrPacket packet = null) where T : unmanaged
         {
-            packet = packet ?? PurrRunner.Current?.Packet;
+            packet = packet ?? PurrRunner.current?.packet;
             if (packet == null) return default;
             var at = packet.List(handle, (uint)sizeof(T), out var count);
             return at != null && (uint)i < (uint)count ? ((T*)at)[i] : default;
@@ -64,7 +64,7 @@ namespace PurrNet.Cheetah.Unity
 
         public unsafe T[] ToArray<T>(PurrPacket packet = null) where T : unmanaged
         {
-            packet = packet ?? PurrRunner.Current?.Packet;
+            packet = packet ?? PurrRunner.current?.packet;
             if (packet == null) return System.Array.Empty<T>();
             var at = (T*)packet.List(handle, (uint)sizeof(T), out var count);
             var items = new T[count];
@@ -103,7 +103,7 @@ namespace PurrNet.Cheetah.Unity
         public static bool operator ==(PurrEntityId a, PurrEntityId b) => a.Equals(b);
         public static bool operator !=(PurrEntityId a, PurrEntityId b) => !a.Equals(b);
         public override string ToString() => IsNull ? "none" : $"Entity({birth:x16}:{lineage:x16})";
-        public static implicit operator PurrEntityId(PurrEntityRow row) => row.Id;
+        public static implicit operator PurrEntityId(PurrEntityRow row) => row.id;
     }
 
     // One of this machine's local entities: the local world's handle, laid out as PurrEntityId (a LocalEntity field of a

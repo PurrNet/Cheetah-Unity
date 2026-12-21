@@ -246,6 +246,7 @@ namespace PurrNet.Cheetah.Unity
     internal abstract class PurrCodec
     {
         internal int Size;
+        internal bool Direct; // True when C# bytes match the packet representation verbatim (unmanaged, same layout and size)
     }
 
     internal abstract unsafe class PurrCodec<F> : PurrCodec
@@ -315,7 +316,11 @@ namespace PurrNet.Cheetah.Unity
                 // An array, which Purr has as a list
                 var e = cs.GetElementType();
                 var inner = Make(e, of[0], schema);
-                if (inner != null && (element == 0 || element == SizeOf(inner))) made = Of(typeof(PurrArrayCodec<>), e, inner);
+                if (inner != null && (element == 0 || element == SizeOf(inner)))
+                {
+                    var direct = inner is PurrCodec c && c.Direct && UnsafeUtility.IsUnmanaged(e) && c.Size == UnsafeUtility.SizeOf(e);
+                    made = Of(direct ? typeof(PurrDirectArrayCodec<>) : typeof(PurrArrayCodec<>), e, inner);
+                }
             }
             else if (cs == typeof(PlayerID))
             {
@@ -462,6 +467,7 @@ namespace PurrNet.Cheetah.Unity
         public PurrPlainCodec()
         {
             Size = UnsafeUtility.SizeOf<E>();
+            Direct = true;
         }
 
         internal override E Read(byte* at, PurrPacket packet, PurrRunner runner, E had)
@@ -497,6 +503,7 @@ namespace PurrNet.Cheetah.Unity
             this.held = held;
             this.csSize = csSize;
             Size = size;
+            Direct = copies == null && held.Length == 0 && size == csSize && UnsafeUtility.IsUnmanaged(typeof(E));
         }
 
         internal override E Read(byte* at, PurrPacket packet, PurrRunner runner, E had)
@@ -663,6 +670,52 @@ namespace PurrNet.Cheetah.Unity
                 if (!inner.Same(a[i], b[i])) return false;
             }
             return true;
+        }
+    }
+
+    // A one-dimensional array whose element bytes match the packet's as they are: copied whole, keeping every bit
+    internal sealed unsafe class PurrDirectArrayCodec<E> : PurrCodec<E[]> where E : unmanaged
+    {
+        [Preserve]
+        public PurrDirectArrayCodec(PurrCodec<E> inner)
+        {
+            Size = 8;
+        }
+
+        internal override E[] Read(byte* at, PurrPacket packet, PurrRunner runner, E[] had)
+        {
+            var count = 0;
+            var items = packet != null && at != null ? (byte*)packet.List(((PurrText*)at)->handle, (uint)sizeof(E), out count) : null;
+            if (items == null) count = 0;
+            var array = had != null && had.Length == count ? had : count == 0 ? Array.Empty<E>() : new E[count];
+            if (count > 0)
+            {
+                fixed (E* dst = array) UnsafeUtility.MemCpy(dst, items, (long)count * sizeof(E));
+            }
+            return array;
+        }
+
+        internal override void Write(in E[] value, byte* at, PurrLocalWriter writer, int offset)
+        {
+            *(ulong*)at = 0;
+            if (value == null || value.Length == 0) return;
+            if (sizeof(E) > 4096) return;
+            var bytes = (long)value.Length * sizeof(E);
+            var handle = writer.ReserveRaw(bytes, out var place);
+            fixed (E* src = value) UnsafeUtility.MemCpy(writer.HeldAt(place), src, bytes);
+            *(uint*)at = handle;
+        }
+
+        internal override bool Same(in E[] a, in E[] b)
+        {
+            var count = a?.Length ?? 0;
+            if (count != (b?.Length ?? 0)) return false;
+            if (count == 0) return true;
+            fixed (E* p = a)
+            fixed (E* q = b)
+            {
+                return UnsafeUtility.MemCmp(p, q, (long)count * sizeof(E)) == 0;
+            }
         }
     }
 
@@ -1037,7 +1090,7 @@ namespace PurrNet.Cheetah.Unity
         // A value of any type of the schema's (Purr's own built-in structs, as PurrNet.Cheetah.Api has them) from its bytes
         public static T Value<T>(byte* bytes, uint size, PurrPacket packet, PurrRunner runner)
         {
-            return PurrValue<T>.Read(runner != null ? runner.Schema : null, bytes, size, packet, runner, default);
+            return PurrValue<T>.Read(runner != null ? runner.schema : null, bytes, size, packet, runner, default);
         }
     }
 
@@ -1121,6 +1174,11 @@ namespace PurrNet.Cheetah.Unity
         {
             return Index(schema) >= 0 ? local : -1;
         }
+
+        // Plan returns null only for an exact match. Generated codecs and split local rows
+        // still need decoding, even when their storage happens to have the same size.
+        internal static bool Direct(uint stride) =>
+            Unmanaged && registered == null && copies == null && local < 0 && Size > 0 && stride == Size;
 
         // `had` with its local fields read from the local part's value at `bytes` (`stride` bytes): none, for a struct of
         // the game's own C#, where there are none

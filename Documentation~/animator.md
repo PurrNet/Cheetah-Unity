@@ -11,18 +11,45 @@ back and replayed with the match, it follows the match's time scale, and the bon
 
 ## Setting it up
 
-1. Add a `PurrAnimator` component in place of Unity's `Animator` (or right-click it > **Make Simulated**), on a
-   GameObject of a model (`.fbx`, `.dae`). Set its `avatar` to the model's Generic or Humanoid `Avatar`.
-2. Set its `runtimeAnimatorController` to your Animator Controller (`.controller`).
-3. The build takes the controller's states, parameters, transitions, clip events and bone poses with it.
+1. Select the model (`.fbx` or `.dae`) in the Project window. Under **Rig**, choose **Generic** or **Humanoid**,
+   set **Avatar Definition** to **Create From This Model**, then **Apply**. Expand the model and look for its Avatar.
+2. On the model instance, replace Unity's `Animator` with `PurrAnimator` (right-click > **Make Simulated**).
+   Put the simulated script that drives it on the same GameObject. Assign the model's Avatar and your controller.
+3. For a fighter you spawn from a prefab field, use **Unpack Completely** on the instance before saving it as a
+   regular prefab if saving it directly would make a Prefab Variant. Keep the Avatar reference pointing to the model.
 
-The Avatar must live in an asset whose main object is the model, such as an imported FBX or a prefab with an
-embedded Avatar. A standalone Avatar asset has no model for the exporter to sample. The build uses the hierarchy
-in that asset, so adding a parent in the scene won't change which bones a clip can reach.
+The exporter samples the hierarchy in the Avatar's asset. A loose Avatar has no hierarchy. An Avatar inside
+the gameplay prefab itself is a local reference that the bake cannot follow. For a rig made in the editor,
+save the bone hierarchy as a **separate model prefab**, add the Avatar made by `AvatarBuilder.BuildGenericAvatar`
+to it with `AssetDatabase.AddObjectToAsset`, then save and reimport it. Assign that prefab's Avatar to the fighter.
+
+For a timing clip you can make a simple model without an FBX. In an editor script, start with a temporary
+GameObject called `model` with a child named `Arm`, a controller and a separate gameplay object with a
+`PurrNet.Cheetah.PurrAnimator` called `animator`. Use a new asset path and import `UnityEditor` and `UnityEngine`.
+
+```csharp
+const string path = "Assets/MetronomeModel.prefab";
+var avatar = AvatarBuilder.BuildGenericAvatar(model, "");
+avatar.name = "MetronomeAvatar";
+PrefabUtility.SaveAsPrefabAsset(model, path);
+UnityEngine.Object.DestroyImmediate(model);
+AssetDatabase.AddObjectToAsset(avatar, path);
+AssetDatabase.SaveAssets();
+AssetDatabase.ImportAsset(path);
+animator.avatar = AssetDatabase.LoadAssetAtPath<Avatar>(path);
+animator.runtimeAnimatorController = controller;
+animator.applyRootMotion = true; // Enable this if the clips should move the object in the match.
+```
+
+In the Inspector, the same setting is **Apply Root Motion**. Leave it off for in-place playback.
+Save the gameplay object in your scene or prefab. A constant position curve on `Arm` can set the duration
+of a clip that only needs to send events. If you recreate the model, assign the Avatar again before saving.
 
 For Generic clips, read each Transform path from the imported model root. For example, `Pelvis/Hand` needs a
 child named `Pelvis` with a child named `Hand`. If the importer made `Pelvis` the root, the path is now `Hand`.
 Every Transform path must exist, even if other bones move correctly. The empty path targets the root.
+For example, an editor script can animate forward travel on a Generic clip with
+`clip.SetCurve("", typeof(Transform), "m_LocalPosition.z", zCurve);`.
 Rigs can share a clip when each has all the paths the clip animates. If a path is missing, choose the matching
 Avatar, preserve the original hierarchy on import, or update the clip paths. Humanoid muscle animation uses
 Unity's Avatar mapping.
@@ -33,6 +60,7 @@ Set its parameters and read its state in the match, as you would with the engine
 
 ```csharp
 using PurrNet;
+using PurrNet.Cheetah;
 
 public struct SwingHit : IEvent { }
 
@@ -75,10 +103,74 @@ Take `PurrAnimator` as a parameter of a `[Simulate]` or `[On<T>]` method, or get
 ## Clip events
 
 A clip event runs a match event at a moment of an animation, on every machine, when the match's animation crosses it.
+During forward playback the step includes its ending time. It includes its starting time only on entry.
+On a looping clip, time zero and the clip's end are the same point. An event at either fires on entry at
+zero and on each wrap. Put it at just one end to avoid sending it twice.
+
+Playback carries rounding forward so a small error from adding one tick doesn't build up on each
+loop. Events, poses and root motion use the same playback time. At 60 ticks per second, a marker
+halfway through a one-second loop at normal speed fires on the 30th step, then every 60 steps.
+Changing speed, blending or interrupting a state can change when a marker fires. For a beat that
+must continue independently of the animation, schedule it by match tick.
 
 Add an `AnimationEvent` to a clip whose **Function** is the name of a `public struct MyEvent : IEvent`. Its
 `[On<MyEvent>]` methods on that object run when the match crosses the event's time. The event's float, int and string
 go into the struct's one field of each kind.
+
+For the example above, add a trigger named `swing` and an Idle to Swing transition conditioned on it. Turn off
+**Has Exit Time**, set duration and offset to zero and put `SwingHit` at 0.25 seconds on a half-second Swing clip.
+At normal speed and 40 ticks per second, if `Drive` sets the trigger before the animator steps on tick 30,
+Swing starts at time zero on tick 30 and `OnSwingHit` runs on tick 40. If another system queues the swing
+after `Drive`, the trigger waits until tick 31 and the hit lands on tick 41.
+
+A direct `CrossFade` before the animator steps can advance the destination on that same tick.
+For example, at 60 Hz with normal speed and a zero start offset, a marker at 0.25 seconds needs
+15 steps. If the fade starts on tick 30, that tick counts as step one and the marker fires on
+tick 44. A zero-duration trigger transition selected on tick 30 starts at time zero and reaches
+the same marker on tick 45. On a looping clip with markers at both endpoints, the time-zero
+marker is delivered first when both fire on the same tick.
+
+A trigger set inside a clip event handler has to wait for the next animator step. For example, take an
+Any State transition with **Can Transition To Self** enabled, zero duration and zero offset. If a marker
+on tick 26 triggers the same clip, it restarts at time zero on tick 27. A marker that takes 24 steps
+to reach fires again on tick 51. A zero-duration transition replaces the outgoing clip before the
+animator collects events, so the old clip's remaining markers are skipped.
+
+That zero duration applies once the transition starts. During an active blend, the animator skips
+Any State transitions. If you need to cancel the blend immediately, call `anim.Play("Idle", 0, 0f)`
+on the simulated animator before it steps. This starts Idle on layer 0 at time zero. Test the cut
+both before and after the marker to check that an action already triggered stays counted.
+
+To check a triggered clip's timing, record `Match.tick` at `SetTrigger` and in the handler.
+Assert the difference for your clip.
+
+For a standalone `.anim` clip created by an editor script, save the clip as an asset before setting
+its events. In an `Editor` folder, with `using UnityEditor;` and `using UnityEngine;`, set the full
+event list. This replaces any existing markers on the clip.
+
+```csharp
+AnimationUtility.SetAnimationEvents(clip, new[] {
+    new AnimationEvent { time = 0.25f, functionName = "SwingHit" }
+});
+EditorUtility.SetDirty(clip);
+AssetDatabase.SaveAssets();
+```
+
+In a fresh editor process, load it with `AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Swing.anim")`
+and check `clip.events` for the expected function and time. If the build says nothing sends the event,
+check the saved clip and the controller's motion first.
+
+In a [PlayMode test](testing.md), wait for the handler's counter with a timeout. For example, with `fighter` bound to
+the `Automaton` above in a running local match, use this inside a `[UnityTest]` coroutine with NUnit assertions.
+
+```csharp
+var before = fighter.swingHits;
+fighter.Swing();
+var deadline = UnityEngine.Time.realtimeSinceStartup + 5f;
+while (fighter.swingHits == before && UnityEngine.Time.realtimeSinceStartup < deadline)
+    yield return null;
+Assert.AreEqual(before + 1, fighter.swingHits);
+```
 
 ## Bones and time
 

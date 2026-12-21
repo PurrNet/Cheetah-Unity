@@ -119,9 +119,22 @@ namespace PurrNet.Cheetah.Unity
         delegate* unmanaged[Cdecl]<IntPtr, byte, void> profileFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> profileOfFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, void> desyncCheckFn;
+#if UNITY_EDITOR
+        delegate* unmanaged[Cdecl]<IntPtr, byte, void> consensusRegistersFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, uint*, byte> consensusUnregisteredFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, void> consensusRegisteredFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*> consensusRefusalFn;
+
+        // The matches a runner opens in PurrLay's Consensus rooms (PurrRunner.Consensus.cs): the editor alone registers
+        // the builds a project's rooms take
+        internal void ConsensusRegisters(IntPtr embed, byte on) => consensusRegistersFn(embed, on);
+        internal byte ConsensusUnregistered(IntPtr embed, byte* simulation, uint* players) => consensusUnregisteredFn(embed, simulation, players);
+        internal void ConsensusRegistered(IntPtr embed, byte* why) => consensusRegisteredFn(embed, why);
+        internal byte* ConsensusRefusal(IntPtr embed) => consensusRefusalFn(embed);
+#endif
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 57;
+        public const uint Abi = 58;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -375,6 +388,12 @@ namespace PurrNet.Cheetah.Unity
             profileFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_profile");
             profileOfFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_profile_of");
             desyncCheckFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_desync_check");
+#if UNITY_EDITOR
+            consensusRegistersFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, void>)Find("purr_embed_consensus_registers");
+            consensusUnregisteredFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint*, byte>)Find("purr_embed_consensus_unregistered");
+            consensusRegisteredFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, void>)Find("purr_embed_consensus_registered");
+            consensusRefusalFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*>)Find("purr_embed_consensus_refusal");
+#endif
             if (createFn == null || destroyFn == null || frameFn == null || statusFn == null || requestFn == null || backgroundFn == null
                 || viewFn == null || schemaFn == null || commandFn == null
                 || travelFn == null || travelKeepFn == null || pauseFn == null || stepFn == null || showFn == null
@@ -385,7 +404,11 @@ namespace PurrNet.Cheetah.Unity
                 || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null
                 || authenticatesFn == null || proofWantedFn == null || proveFn == null || proveFailedFn == null
                 || checkNextFn == null || checkAnswerFn == null
-                || builtByFn == null || reloadCheckFn == null || reloadFromFn == null || profileFn == null || profileOfFn == null)
+                || builtByFn == null || reloadCheckFn == null || reloadFromFn == null || profileFn == null || profileOfFn == null
+#if UNITY_EDITOR
+                || consensusRegistersFn == null || consensusUnregisteredFn == null || consensusRegisteredFn == null || consensusRefusalFn == null
+#endif
+                )
             {
                 Debug.LogError($"Purr: {LibraryName} is missing functions this package needs. Build the game again with a matching purr.");
                 return false;
@@ -430,6 +453,36 @@ namespace PurrNet.Cheetah.Unity
         }
 #endif
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern int PurrWebWorkersCreate();
+        [DllImport("__Internal")] static extern void PurrWebWorkersFrame();
+        [DllImport("__Internal")] static extern void PurrWebWorkersDestroy();
+        internal IntPtr OpenWorkers() => PurrWebWorkersCreate() == 0 ? IntPtr.Zero : new IntPtr(2);
+        internal void PumpWorkers(IntPtr queue) => PurrWebWorkersFrame();
+        internal void CloseWorkers(IntPtr queue) => PurrWebWorkersDestroy();
+#elif PURR_LINKED
+        [DllImport("__Internal")] static extern ulong purr_host_library_shape();
+        [DllImport("__Internal")] static extern IntPtr purr_embed_workers_create(IntPtr game, ulong shape);
+        [DllImport("__Internal")] static extern void purr_embed_workers_frame(IntPtr queue);
+        internal IntPtr OpenWorkers() => purr_embed_workers_create(Game, purr_host_library_shape());
+        internal void PumpWorkers(IntPtr queue) => purr_embed_workers_frame(queue);
+        internal void CloseWorkers(IntPtr queue) => Destroy(queue);
+#else
+        delegate* unmanaged[Cdecl]<IntPtr, void> pumpWorkers;
+        internal IntPtr OpenWorkers()
+        {
+            var game = PurrNative.GameLibrary();
+            if (game == IntPtr.Zero) return IntPtr.Zero;
+            var entry = (delegate* unmanaged[Cdecl]<IntPtr>)NativeLoader.Find(game, "purr_host_library");
+            var shape = (delegate* unmanaged[Cdecl]<ulong>)NativeLoader.Find(game, "purr_host_library_shape");
+            var open = (delegate* unmanaged[Cdecl]<IntPtr, ulong, IntPtr>)Find("purr_embed_workers_create");
+            pumpWorkers = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_workers_frame");
+            return entry == null || shape == null || open == null || pumpWorkers == null ? IntPtr.Zero : open(entry(), shape());
+        }
+        internal void PumpWorkers(IntPtr queue) => pumpWorkers(queue);
+        internal void CloseWorkers(IntPtr queue) => Destroy(queue);
+#endif
+
         // purr/embed.h's calls. On the web they go to Purr's own program beside Unity's (Purr.jslib), which copies
         // input in and the packet, schema and status out.
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -457,10 +510,10 @@ namespace PurrNet.Cheetah.Unity
         public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => (byte)PurrWebLateViews(entities, count, rebuild);
         public byte ViewPass(IntPtr embed, uint pass) => (byte)PurrWebViewPass(pass);
         public byte* ViewVerified(IntPtr embed, uint* size) => PurrWebViewVerified(size);
-        public byte* Schema(IntPtr embed, uint* size) => PurrWebSchema(size);
+        public byte* Schema(IntPtr embed, uint* size) => PurrWebSchema(embed.ToInt32(), size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             (byte)PurrWebCommand(type, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), value, size);
-        public byte Opening(IntPtr embed, uint type, void* value, uint size) => 0; // The editor's alone (PurrRunner.EditorOpening)
+        public byte Opening(IntPtr embed, uint type, void* value, uint size) => (byte)PurrWebOpening(type, value, size);
         public void Travel(IntPtr embed, PurrTravel* travel) => PurrWebTravel(travel, sizeof(PurrTravel));
         public void TravelKeep(IntPtr embed, float seconds) => PurrWebTravelKeep(seconds);
         public byte Pause(IntPtr embed, byte paused) => (byte)PurrWebPause(paused);
@@ -510,18 +563,18 @@ namespace PurrNet.Cheetah.Unity
         public ulong Work(IntPtr embed, uint worker, uint priority, void* value, uint size)
         {
             uint high = 0;
-            var low = PurrWebWork(worker, priority, value, size, &high);
+            var low = PurrWebWork(embed.ToInt32(), worker, priority, value, size, &high);
             return low | (ulong)high << 32;
         }
-        public int WorkResult(IntPtr embed, ulong work, byte** result, uint* size) => PurrWebWorkResult((uint)work, (uint)(work >> 32), result, size);
+        public int WorkResult(IntPtr embed, ulong work, byte** result, uint* size) => PurrWebWorkResult(embed.ToInt32(), (uint)work, (uint)(work >> 32), result, size);
         public ulong WorkNext(IntPtr embed)
         {
             uint high = 0;
-            var low = PurrWebWorkNext(&high);
+            var low = PurrWebWorkNext(embed.ToInt32(), &high);
             return low | (ulong)high << 32;
         }
-        public void WorkEnd(IntPtr embed, ulong work) => PurrWebWorkEnd((uint)work, (uint)(work >> 32));
-        public void WorkPriority(IntPtr embed, ulong work, uint priority) => PurrWebWorkPriority((uint)work, (uint)(work >> 32), priority);
+        public void WorkEnd(IntPtr embed, ulong work) => PurrWebWorkEnd(embed.ToInt32(), (uint)work, (uint)(work >> 32));
+        public void WorkPriority(IntPtr embed, ulong work, uint priority) => PurrWebWorkPriority(embed.ToInt32(), (uint)work, (uint)(work >> 32), priority);
         // The state inspected and a debugger's change of the match are the editor's (PurrInspect): a page has neither
         public byte* Inspect(IntPtr embed, uint* size)
         {
@@ -568,8 +621,9 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebLateViews(PurrEntityId* entities, uint count, byte rebuild);
         [DllImport("__Internal")] static extern int PurrWebViewPass(uint pass);
         [DllImport("__Internal")] static extern byte* PurrWebViewVerified(uint* size);
-        [DllImport("__Internal")] static extern byte* PurrWebSchema(uint* size);
+        [DllImport("__Internal")] static extern byte* PurrWebSchema(int embed, uint* size);
         [DllImport("__Internal")] static extern int PurrWebCommand(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
+        [DllImport("__Internal")] static extern int PurrWebOpening(uint type, void* value, uint size);
         [DllImport("__Internal")] static extern void PurrWebTravel(PurrTravel* travel, int size);
         [DllImport("__Internal")] static extern void PurrWebTravelKeep(float seconds);
         [DllImport("__Internal")] static extern int PurrWebPause(byte paused);
@@ -586,11 +640,11 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebLocalValue(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern int PurrWebLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern byte* PurrWebReadLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint* size);
-        [DllImport("__Internal")] static extern uint PurrWebWork(uint worker, uint priority, void* value, uint size, uint* high);
-        [DllImport("__Internal")] static extern int PurrWebWorkResult(uint low, uint high, byte** result, uint* size);
-        [DllImport("__Internal")] static extern uint PurrWebWorkNext(uint* high);
-        [DllImport("__Internal")] static extern void PurrWebWorkEnd(uint low, uint high);
-        [DllImport("__Internal")] static extern void PurrWebWorkPriority(uint low, uint high, uint priority);
+        [DllImport("__Internal")] static extern uint PurrWebWork(int embed, uint worker, uint priority, void* value, uint size, uint* high);
+        [DllImport("__Internal")] static extern int PurrWebWorkResult(int embed, uint low, uint high, byte** result, uint* size);
+        [DllImport("__Internal")] static extern uint PurrWebWorkNext(int embed, uint* high);
+        [DllImport("__Internal")] static extern void PurrWebWorkEnd(int embed, uint low, uint high);
+        [DllImport("__Internal")] static extern void PurrWebWorkPriority(int embed, uint low, uint high, uint priority);
         [DllImport("__Internal")] static extern void PurrWebNetworkSupply(byte supplied, uint datagram);
         [DllImport("__Internal")] static extern void PurrWebNetwork(PurrEmbedNetwork* state, int size);
         [DllImport("__Internal")] static extern void PurrWebNetworkAddress(uint serial, byte* text);
@@ -630,7 +684,7 @@ namespace PurrNet.Cheetah.Unity
         public byte* Schema(IntPtr embed, uint* size) => purr_embed_schema(embed, size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
             purr_embed_command(embed, type, birth, lineage, value, size);
-        public byte Opening(IntPtr embed, uint type, void* value, uint size) => 0; // The editor's alone (PurrRunner.EditorOpening)
+        public byte Opening(IntPtr embed, uint type, void* value, uint size) => purr_embed_opening(embed, type, value, size);
         public void Travel(IntPtr embed, PurrTravel* travel) => purr_embed_travel_of(embed, travel);
         public void TravelKeep(IntPtr embed, float seconds) => purr_embed_travel_keep(embed, seconds);
         public byte Pause(IntPtr embed, byte paused) => purr_embed_pause(embed, paused);
@@ -697,6 +751,7 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern byte* purr_embed_view(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern byte* purr_embed_schema(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern byte purr_embed_command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size);
+        [DllImport("__Internal")] static extern byte purr_embed_opening(IntPtr embed, uint type, void* value, uint size);
         [DllImport("__Internal")] static extern void purr_embed_travel_of(IntPtr embed, PurrTravel* travel);
         [DllImport("__Internal")] static extern void purr_embed_travel_keep(IntPtr embed, float seconds);
         [DllImport("__Internal")] static extern byte purr_embed_pause(IntPtr embed, byte paused);

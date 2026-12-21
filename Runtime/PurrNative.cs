@@ -74,11 +74,13 @@ namespace PurrNet.Cheetah.Unity
         public ulong receivedBytes;
         public byte server;         // This machine runs the server
         public byte open;           // ...and other machines can join it
-        public fixed byte pad[2];
+        // 1 while a Consensus room opens, the match going on meanwhile; 2 in one, whose match has no host among its players
+        public byte consensus;
+        public fixed byte pad[1];
         public fixed byte room[64];
         public fixed byte message[256];
-        public byte quit;           // The game asked to quit (Application.Quit): PurrRunner.QuitAsked
-        public byte startHeld;      // A start waits for its opening (PurrRunner.OpenWithEditorScenes)
+        public byte quit;           // The game asked to quit (Application.Quit): PurrRunner.quitAsked
+        public byte startHeld;      // A start waits for its opening (PurrRunner.OpenWithStartScenes)
         public ushort match;        // The match it's in or last was, counted: another as one ends and another begins
         public uint disconnects;    // Matches it has left, been sent out of or failed to join, counted as Disconnected is said
         public uint againTicks;     // Predicted ticks it ran again in this match, after one went otherwise than it guessed
@@ -86,11 +88,11 @@ namespace PurrNet.Cheetah.Unity
         public const int Size = 392;
     }
 
-    // purr_embed_travel_state: what time travel is doing (PurrRunner.Travel)
+    // purr_embed_travel_state: what time travel is doing (PurrRunner.travel)
     public enum PurrTravelState : uint
     {
         Off = 0,     // Nothing kept: PurrRunner.timeTravel is off
-        None = 1,    // No match it can pause (PurrTravel.Why says why), and no recording shown
+        None = 1,    // No match it can pause (PurrTravel.why says why), and no recording shown
         Live = 2,    // The match runs, recorded
         Paused = 3,  // Paused, showing PurrTravel.shown; with `background`, the match goes on behind it
         Replay = 4,  // Showing a recording; the match, if any, is paused
@@ -120,8 +122,8 @@ namespace PurrNet.Cheetah.Unity
                                 // it sends (a game that hides nothing): all but taking it back
         public ulong hash;      // The shown world's
         public ulong expected, got; // At `differs`: the recording's hash, and this build's
-        public fixed byte why[128];
-        public fixed byte refused[128];
+        public fixed byte whyBytes[128];
+        public fixed byte refusedBytes[128];
         // A recording of another layout (otherBuild 2): what didn't carry over by name
         public uint fieldsReset;      // Fields whose type changed to one they don't convert to: at their defaults
         public uint entitiesDropped;  // Entities no storage of this build takes
@@ -131,15 +133,15 @@ namespace PurrNet.Cheetah.Unity
         public const int Size = 336;
 
         // Why the match can't pause now, "" when it can
-        public string Why
+        public string why
         {
-            get { fixed (byte* p = why) return Nul(p, 128); }
+            get { fixed (byte* p = whyBytes) return Nul(p, 128); }
         }
 
         // Why the last recording given to replay wasn't, "" when it was
-        public string Refused
+        public string refused
         {
-            get { fixed (byte* p = refused) return Nul(p, 128); }
+            get { fixed (byte* p = refusedBytes) return Nul(p, 128); }
         }
 
         static string Nul(byte* bytes, int capacity)

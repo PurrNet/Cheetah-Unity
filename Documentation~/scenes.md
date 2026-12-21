@@ -7,7 +7,9 @@ simulated objects are the match's, placed as the scene places them, with the val
 
 Which those are:
 
-- **A built player** starts the match in the first enabled scene of the build's list (File > Build Profiles).
+- **A built player** starts the match in the first enabled scene of the build's list (File > Build Profiles). If that
+  scene has no simulated objects (a menu), there is no match until the menu loads a level: see
+  [A menu before the match](#a-menu-before-the-match).
 - **Play in the editor** plays the scenes you have open that hold simulated objects, so you can press Play in any
   of them: the match starts with them, from its first tick, as a player build starts with its first scene. The
   build's first scene isn't loaded unless it's one of them. A match started again while you play
@@ -26,10 +28,46 @@ Which those are:
   script there starts again, and what it read from the command line (or a field) it reads again.
 - **A scene simulated code loads** (`SceneManager.LoadScene`, `LoadSceneAsync`, `UnloadSceneAsync`) is the match's:
   loaded on every machine at one tick ([Restarting, the next level, and scenes beside each other](scene-loads.md)).
-- **A scene you load yourself** (`SceneManager.LoadScene` from plain C#, a menu's scene) is this machine's alone:
-  the match doesn't have it and doesn't load it on other machines. Where it is one of the match's scenes, the Console
+- **A scene you load yourself during a match** (`SceneManager.LoadScene` from plain C#, a menu's scene) is this
+  machine's alone: the match doesn't have it and doesn't load it on other machines. Where it is one of the match's scenes, the Console
   says once that this copy is this machine's and shows nothing of the match.
 - **Every scene the match loads** is in the build's list, or a player can't load it.
+
+## A menu before the match
+
+A game can open in a menu, a scene with no simulated objects. Load a level from it as in any Unity game, and the match
+starts with that level by itself:
+
+```csharp
+using System.Collections;
+using UnityEngine.SceneManagement;
+
+public class TitleMenu : MonoBehaviour
+{
+    void Awake() => DontDestroyOnLoad(gameObject); // the coroutines go on once the menu's scene is gone
+
+    public void Play() => SceneManager.LoadScene("Race"); // a match of this machine's own
+
+    public void Host() => StartCoroutine(Load(null));
+    public void Join(string code) => StartCoroutine(Load(code));
+
+    IEnumerator Load(string code)
+    {
+        yield return SceneManager.LoadSceneAsync("Race");
+        if (code == null) Session.Open(); // others can join
+        else Session.Join(code);          // the host's match, in place of this machine's own
+        Destroy(gameObject);
+    }
+}
+```
+
+- **Put the menu first** in File > Build Profiles > Scene List, and every level after it.
+- **Call `Session` once the level has loaded.** Before the first level there is no game to host or join with.
+- **To go back to the menu**, leave the match, then load it: `Session.Leave(); SceneManager.LoadScene("Menu");`. The next
+  level it loads starts the next match. Without the `Leave`, the match goes on and loads its level again.
+- **With PurrNet's `NetworkManager`**, the match starts when the manager does. Load the level on the server with
+  `networkManager.sceneModule`.
+- **A dedicated server opens no menu**: it starts in the list's first scene, so its build needs a level there.
 
 ## A menu over the match
 
@@ -128,6 +166,9 @@ For an object with a dynamic `PurrRigidbody`, clear its velocities and move `rb.
     entity.Snap(); // shown there in the next frame, never at the old place first
 }
 ```
+
+Call `entity.Snap()` directly in the simulated `[Simulate]`, `[On<T>]` or `[Command]` method.
+If a helper chooses the checkpoint, return the position and snap in the caller (PCS0579).
 
 In a method that calls `entity.Snap()`, what you write to `rb.position` or `rb.rotation` is the object's `transform`
 too, at that line: no `transform.position = home;` beside it. Elsewhere the `transform` follows the body as the

@@ -32,14 +32,14 @@ namespace PurrNet.Cheetah.Editor
         static UndoPropertyModification[] Modified(UndoPropertyModification[] modifications)
         {
             if (!EditorApplication.isPlaying) return modifications;
-            var runner = PurrRunner.Current;
-            if (ReferenceEquals(runner, null) || runner.Map.data.Length == 0) return modifications;
+            var runner = PurrRunner.current;
+            if (ReferenceEquals(runner, null) || runner.map.data.Length == 0) return modifications;
             foreach (var modification in modifications)
             {
                 var asset = modification.currentValue?.target as ScriptableObject;
                 if (asset == null || !seen.Add(asset) || !EditorUtility.IsPersistent(asset)) continue;
                 if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(asset, out var guid, out long file)) continue;
-                var data = runner.Map.DataOf(asset.GetType().FullName);
+                var data = runner.map.DataOf(asset.GetType().FullName);
                 if (data?.rows == null) continue;
                 foreach (var row in data.rows)
                 {

@@ -28,7 +28,10 @@ to try the setup, join and reconnect. Hosted Consensus requires a linked project
 
 ## Standalone with Session
 
-With no manager or transport in the scene, Cheetah handles the connection. For a
+With no manager or transport in the scene, Cheetah handles the connection. **Hosting Mode** on the
+PurrRunner, or in **Project Settings → PurrNet Cheetah**, says how `Session.Open()` lets others join:
+[Consensus](consensus.md#without-a-networkmanager) has no host and starts a new match in the room.
+**Player Hosted** opens the match you're playing. The rest of this page is about Player Hosted. For a
 [native dedicated server](#dedicated-servers), connect directly with `Session.Connect`.
 
 Pressing Play starts a match on this machine, with this machine as its host. `Session` opens that match to others,
@@ -52,14 +55,14 @@ public class Lobby : MonoBehaviour
 
     void Update()
     {
-        if (PurrRunner.Current != null) room.text = PurrRunner.Current.Room;   // what others join with
+        if (PurrRunner.current != null) room.text = PurrRunner.current.room;   // what others join with
     }
 }
 ```
 
 The room is empty until the match is open: show it every frame, not on the line after the call.
 
-`PurrRunner.Current.Room` is the room in plain C#. A `[View]` method or an `[On<T>, Local]` handler reads it as
+`PurrRunner.current.room` is the room in plain C#. A `[View]` method or an `[On<T>, Local]` handler reads it as
 `Session.room`. The package's **Host and Join** sample (Package Manager > PurrNet Cheetah > Samples) is a menu of
 these calls.
 
@@ -76,6 +79,38 @@ The host also decides who stays:
 
 A machine that leaves a match, is removed from one or can't join one hears why: see
 [Show why a join failed](who-joins.md#show-why-a-join-failed).
+
+## Reading the runner's network status
+
+In plain C# or a [Play Mode test](testing.md), read `PurrRunner.current.status` once per sample.
+`Running` tells you the game started. Check `State` for the connection and take a fresh sample
+after yielding a frame to see whether the server has confirmed more ticks.
+
+```csharp
+var runner = PurrRunner.current;
+if (runner == null || !runner.running || runner.state != PurrSessionState.Connected) return;
+var status = runner.status;
+label.text = $"Player {status.player}  {status.pingMs} ms  " +
+             $"Verified {status.verifiedTick}  Predicted {status.predictedTick}";
+```
+
+These are fields of `PurrEmbedStatus` in `PurrNet.Cheetah.Unity`.
+
+| Field | What it measures |
+|---|---|
+| `player` | This machine's match player number, zero if unassigned |
+| `server`, `open` | Nonzero when this machine runs the server and when the match accepts joins, respectively. Solo play has `server != 0` and `open == 0` |
+| `verifiedTick`, `predictedTick` | Ticks confirmed by the server and ticks run locally including prediction |
+| `delayTicks`, `pingMs` | Local input delay in ticks and network round trip in milliseconds |
+| `sentBytes`, `receivedBytes` | Bytes sent and received by the session |
+| `againTicks` | Predicted ticks run again after a correction or wrong guess |
+| `repairs` | Corrections applied to this player's visible part of the world |
+| `worldResends` | Replacement worlds after the initial one, excluding those counted in `resyncs` |
+| `resyncs` | Recoveries after a confirmed tick disagreed with the server in a full-world match |
+
+In a [match with hidden state](visibility.md#predicting-without-a-secret), `resyncs` stays zero.
+If a peer stalls, compare successive `verifiedTick` and `worldResends` samples. A rise in `repairs`
+alone can be normal. For a refused join, read `(PurrDisconnect)status.reason` and `runner.message`.
 
 ## How many can play
 
@@ -119,7 +154,7 @@ game opens or joins a match nothing listens, and the game plays alone as it does
   ([Two machines, headless](testing.md#two-machines-headless)). An editor script that adds the UDP Transport names its type
   `PurrNet.Transports.UDPTransport`.
 - **What went wrong** (a port another program has, nothing answering at the address, a host that is full) is
-  `PurrRunner.Current.Message`, in words that say what to do, and a menu hears it as `Session.Disconnected`.
+  `PurrRunner.current.message`, in words that say what to do, and a menu hears it as `Session.Disconnected`.
 
 On the internet, a host behind a router forwards the port (UDP) and gives its public address out by hand: a machine
 doesn't know its own.
@@ -141,14 +176,19 @@ Keep inventory and the current level in simulated state. A local scene change af
 For example, `SceneManager.LoadScene` in a plain Unity menu loads a local scene. The same call in a simulated
 command changes the match's scene on every machine at the end of the tick. See [changing levels](scene-loads.md).
 
-A player who comes back is a new claim on what they had. Have the host check who they are before it gives it back: a
-name or a seat number the client sends could be anyone's. An authenticator does that, and makes one account one player
-of the match ([Who may join a match](who-joins.md)).
+A new account can receive a departed player's number. Clear personal state on leave and verify the
+account before restoring saved progress. See [when a player number is reused](who-joins.md#when-a-player-number-is-reused).
 
 ## When the host leaves
 
 The match ends for everyone, and each player hears `ServerLeft`, unless host migration is on. Then another player's
-machine becomes the host and the match goes on, with everyone's state and player number kept.
+machine becomes the host and continues from its last verified world. Players who stay keep their player numbers.
+The match receives `PlayerLeft` for the departed host. See [recovering a player](who-joins.md) for what happens
+when a guest or the original host comes back.
+
+A clean departure or a disconnect reported by the transport can start the handover immediately.
+If the host simply goes silent, connected guests wait five seconds after the last message before
+starting the handover. Reconnecting to the new host takes additional time.
 
 `[assembly: Settings(hostMigration = true)]`. It works in relay rooms, on a `NetworkManager` or a UDP Transport whose
 players can reach each other (one network, or the port forwarded), and not for a machine joined with
@@ -175,10 +215,23 @@ Unity.exe -batchmode -nographics -quit -projectPath <path> `
   -purr-server-out <path/to/server> [-purr-server-debug] [-purr-server-linux]
 ```
 
+If your build tool can only run a static editor method, put the call in an editor script. For a
+Windows release server, call
+`PurrNet.Cheetah.Editor.PurrServerBuild.Build("Builds/Server/Game", true, false, out var error)`.
+The booleans select a release build and a Linux target, respectively. If the call returns false,
+log `error` and exit the batch with a nonzero code.
+
+For a local test, start the server with `--port 7777 --anonymous --udp-only --frames 200000` for
+a game without an authenticator. Start one built player with `-batchmode -nographics` and have it
+call `Session.Connect("127.0.0.1/0", 7777)` once. Wait for a nonempty `PurrRunner.current.room`
+and pass that **exact string** to the second player's `Session.Connect(room, 7777)`. Sending
+`/0` again creates another match. Give each wait a deadline and check that each player sees the
+other's input. The frame limit counts server updates, so use a separate wall-clock deadline too.
+
 A Linux server can be built on any system. It runs on Ubuntu 20.04, Debian 11 and newer with nothing to install.
 After copying it there from Windows, run `chmod +x` on it once.
 
-Start it with `--port <n>`, `--anonymous` (anyone may make and join matches; a game with an
+Start the built executable with `--port <n>`, `--anonymous` (anyone may make and join matches; a game with an
 [authenticator](who-joins.md) asks that instead, and needs no `--anonymous`) and `--udp-only` (direct UDP, without a
 room on the relay). `--help` lists the rest.
 
@@ -190,7 +243,7 @@ using UnityEngine;
 
 public class ServerLobby : MonoBehaviour
 {
-    public void First() => Session.Connect("203.0.113.5/0", 7777);   // /0 makes a match. PurrRunner.Current.Room then names it
+    public void First() => Session.Connect("203.0.113.5/0", 7777);   // /0 makes a match. PurrRunner.current.room then names it
     public void Others(string room) => Session.Connect(room, 7777);  // the others, with that name
 }
 ```

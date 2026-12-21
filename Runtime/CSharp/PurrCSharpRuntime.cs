@@ -53,15 +53,15 @@ namespace PurrNet.Cheetah.Unity
                 throw new global::System.InvalidOperationException(
                     $"{member} must be called on Unity's main thread, like from Update or a button's handler.");
             }
-            var runner = PurrRunner.Current;
-            var connectWaiting = runner != null && runner.Waiting && kind == (int)PurrRequest.Connect;
-            if (runner == null || (!runner.Running && !connectWaiting))
+            var runner = PurrRunner.current;
+            var connectWaiting = runner != null && runner.waiting && kind == (int)PurrRequest.Connect;
+            if (runner == null || (!runner.running && !connectWaiting))
             {
                 throw new global::System.InvalidOperationException(
                     $"{member} needs a running game, but " +
                     (runner == null
                         ? "there is no enabled PurrRunner yet. Add one to the scene, or call this from Start or later."
-                        : runner.Waiting
+                        : runner.waiting
                             ? "the PurrRunner is still waiting for its network. Only Session.Connect works before that."
                             : "the PurrRunner's game didn't start. See the errors above in the Console."));
             }
@@ -82,8 +82,8 @@ namespace PurrNet.Cheetah.Unity
 
         static void Submit(string command, Entity? entity, object[] values)
         {
-            var runner = PurrRunner.Current;
-            if (runner == null || !runner.Running)
+            var runner = PurrRunner.current;
+            if (runner == null || !runner.running)
             {
                 global::UnityEngine.Debug.LogWarning($"Purr: `{command}` was called with no match running, so it wasn't sent.");
                 return;
@@ -107,7 +107,7 @@ namespace PurrNet.Cheetah.Unity
         // where it shows none, or a local entity, which is no Entity (AsLocalEntity), and which a command refuses
         public static Entity AsEntity(this PurrEntity view)
         {
-            return view != null && view.Showing && !view.Local ? new Entity(view.Entity.Birth, view.Entity.Lineage) : default;
+            return view != null && view.showing && !view.local ? new Entity(view.entity.birth, view.entity.lineage) : default;
         }
 
         public static Entity AsEntity(this PurrEntityId id) => new Entity(id.birth, id.lineage);
@@ -115,7 +115,7 @@ namespace PurrNet.Cheetah.Unity
         // ...and the local entity it shows, by its local world's handle: none where it shows a match entity or none
         public static LocalEntity AsLocalEntity(this PurrEntity view)
         {
-            return view != null && view.Showing && view.Local ? new LocalEntity(view.Entity.Birth, view.Entity.Lineage) : default;
+            return view != null && view.showing && view.local ? new LocalEntity(view.entity.birth, view.entity.lineage) : default;
         }
 
         public static LocalEntity AsLocalEntity(this PurrLocalEntityId id) => new LocalEntity(id.birth, id.lineage);

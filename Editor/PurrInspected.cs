@@ -74,7 +74,7 @@ namespace PurrNet.Cheetah.Editor
         static void Grey(GameObject go, PurrEntity view)
         {
             // A local entity is this machine's own, whoever runs the match
-            var editable = view.Local || PurrInspection.MatchEditable(view.Runner, out _);
+            var editable = view.local || PurrInspection.MatchEditable(view.runner, out _);
             go.GetComponents(components);
             PurrObjectHint hint = null;
             foreach (var one in components)
@@ -101,7 +101,7 @@ namespace PurrNet.Cheetah.Editor
         /// <summary>Has every field of the object's simulated classes hold the frame's value, greyed where it can't be changed.</summary>
         internal static void Fill(GameObject go)
         {
-            if (go == null || !go.TryGetComponent<PurrEntity>(out var view) || !view.Showing) return;
+            if (go == null || !go.TryGetComponent<PurrEntity>(out var view) || !view.showing) return;
             PurrRunner.Inspected?.Invoke(view);
             go.GetComponents(components);
             foreach (var one in components)

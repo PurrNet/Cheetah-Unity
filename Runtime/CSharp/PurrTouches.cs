@@ -111,7 +111,7 @@ namespace PurrNet.Cheetah.Unity
 
             internal uint[] Of(PurrRunner runner, string type)
             {
-                var schema = runner != null ? runner.Schema : null;
+                var schema = runner != null ? runner.schema : null;
                 if (schema == null) return null;
                 if (schema == seen) return offsets;
                 seen = schema;
@@ -163,19 +163,19 @@ namespace PurrNet.Cheetah.Unity
             var view = runner.ShownAs(birth, lineage);
             if (!ReferenceEquals(view, null)) return Only<C>(view.gameObject, false);
             var place = runner.PlaceOf(birth, lineage);
-            var packet = runner.Packet;
+            var packet = runner.packet;
             if (place < 0 || packet == null) return null;
             var row = packet.Entity(place);
-            if (!row.HasParent || row.Parent >= (uint)packet.EntityCount) return null;
-            var above = packet.Entity((int)row.Parent);
-            var holder = runner.ShownAs(above.Birth, above.Lineage);
+            if (!row.hasParent || row.parent >= (uint)packet.EntityCount) return null;
+            var above = packet.Entity((int)row.parent);
+            var holder = runner.ShownAs(above.birth, above.lineage);
             if (ReferenceEquals(holder, null)) return null;
             // The entities under the object's that no GameObject shows: this one alone
             for (var i = 0; i < packet.EntityCount; i++)
             {
                 if (i == place) continue;
                 var sibling = packet.Entity(i);
-                if (sibling.Parent == row.Parent && !sibling.Local && ReferenceEquals(runner.ShownAs(sibling.Birth, sibling.Lineage), null)) return null;
+                if (sibling.parent == row.parent && !sibling.local && ReferenceEquals(runner.ShownAs(sibling.birth, sibling.lineage), null)) return null;
             }
             return Only<C>(holder.gameObject, true);
         }

@@ -36,15 +36,39 @@ a folder with the scripts and an `.asmdef`.
 }
 ```
 
-`[On<T>]` needs C#'s preview language in Unity's compiler: a folder with an `.asmdef` has a `csc.rsp` beside it that
-says `-langversion:preview`. The package writes it the first time Unity compiles the assembly: that compile's log
-says `CS8652: The feature 'generic attributes' is currently in Preview`, and Unity compiles again at once with the
-file, in the same run. A `csc.rsp` of yours that names another `-langversion:` is left as you wrote it.
+For standalone UDP without Unity UI, the same two files can be smaller. Save the first under
+`Assets/Game` and the second under `Assets/Tests` alongside the scripts they compile.
+
+```json
+{
+  "name": "Game",
+  "references": ["PurrNet.Cheetah.Api", "PurrNet.Cheetah.Runtime"]
+}
+```
+
+```json
+{
+  "name": "Tests",
+  "references": ["Game", "PurrNet.Cheetah.Api", "PurrNet.Cheetah.Runtime"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}
+```
+
+If you create the project and scripts together for a batch run, you can avoid first-compile errors for
+`[On<T>]`. Before launching Unity, put `-langversion:11` (Unity 6000.5 and newer) or `-langversion:preview` (Unity
+6000.0 to 6000.4) on its own line in `Assets/csc.rsp` and
+beside each game or test `.asmdef` (`Assets/Game/csc.rsp` and `Assets/Tests/csc.rsp` here).
+Keep any other compiler options. If the file already sets `-langversion:`, review that setting before changing it.
+
+Otherwise Cheetah adds the option during compilation unless you've chosen a language version.
+Unity can print the same CS8652 errors several times before recompiling successfully in the same run.
+Check the final result before treating an early `Tundra build failed` as a failed test run.
 
 `PurrNet.Cheetah.Api` is what simulated scripts use; `PurrNet.Cheetah.Runtime` has the `PurrRunner`, which a
-test starts the match with, and which a plain script of the game reads too (`PurrRunner.Current.Room`, a menu's room
-code). Standalone projects get `PlayerID` from `PurrNet.Cheetah.Runtime`. In a standalone game you can omit
-`PurrNet.Runtime` from both lists. Include it when PurrNet supplies `PlayerID`. Omit `UnityEngine.UI` if neither
+test starts the match with, and which a plain script of the game reads too (`PurrRunner.current.room`, a menu's room
+code). Standalone projects get `PlayerID` from `PurrNet.Cheetah.Runtime`. You can omit `PurrNet.Runtime` from
+both lists, but scripts that name `PlayerID` still need `using PurrNet;`. Include `PurrNet.Runtime` when
+PurrNet supplies `PlayerID`. Omit `UnityEngine.UI` if neither
 assembly uses it. The scenes a test loads are in the
 build's scene list (File > Build Profiles).
 
@@ -62,11 +86,18 @@ public class ArenaTests
 {
     PurrRunner runner;
     string held;
+    bool tapSpace;
 
     // The keys the test holds, given to the match as this machine's input each frame
     void Press(ref PurrEmbedInput input)
     {
-        if (held != null) input.Hold(held);
+        input = default; // This test supplies all the devices
+        if (held != null) Assert.IsTrue(input.Hold(held), $"Unknown key '{held}'");
+        if (tapSpace)
+        {
+            Assert.IsTrue(input.Hold("space"));
+            tapSpace = false; // Clear the request. Leave Space in this frame's input.
+        }
     }
 
     [UnitySetUp]
@@ -76,14 +107,14 @@ public class ArenaTests
         // Play makes the runner for you; a test makes its own
         runner = Object.FindAnyObjectByType<PurrRunner>();
         if (runner == null) runner = new GameObject("Purr").AddComponent<PurrRunner>();
-        runner.EditInput += Press;
-        Assert.IsTrue(runner.Running, $"the match runs: {runner.Message}");
+        runner.editInput += Press;
+        Assert.IsTrue(runner.running, $"the match runs: {runner.message}");
     }
 
     [UnityTearDown]
     public IEnumerator Close()
     {
-        runner.EditInput -= Press;
+        runner.editInput -= Press;
         Object.Destroy(runner.gameObject);
         yield return null;
     }
@@ -110,6 +141,23 @@ public class ArenaTests
     }
 
     [UnityTest]
+    public IEnumerator OneFrameOfSpaceFiresAShot()
+    {
+        var until = Time.realtimeSinceStartup + 10;
+        while (!System.Array.Exists(Object.FindObjectsByType<Player>(FindObjectsSortMode.None), p => p.isOwner))
+        {
+            Assert.Less(Time.realtimeSinceStartup, until, "waiting for the host's player");
+            yield return null;
+        }
+        tapSpace = true;
+        while (Object.FindObjectsByType<Projectile>(FindObjectsSortMode.None).Length == 0)
+        {
+            Assert.Less(Time.realtimeSinceStartup, until, "waiting for the shot");
+            yield return null;
+        }
+    }
+
+    [UnityTest]
     public IEnumerator SpaceFiresAShotThatGoesAfterTwoSeconds()
     {
         yield return new WaitForSeconds(0.5f);
@@ -124,14 +172,37 @@ public class ArenaTests
 ```
 
 - **The runner** (`PurrRunner`) is what plays the match on this machine. Play adds one for any scene with a simulated
-  script; a test's scene is loaded by the test, so it adds one itself. `runner.Running` is true once the match has started, and
-  `runner.Message` says why not where it hasn't.
-- **Keys** go to the match through `runner.EditInput`, each frame, by the name the Input System gives the key: `"a"`,
-  `"d"`, `"space"`, `"leftArrow"`, `"enter"`. Call `input.Hold(...)` more than once in the same callback to hold
-  multiple keys together (for example, holding `"w"` and `"space"` to dash forward). Unity's own key presses don't reach a test.
-  In headless `-batchmode -nographics` runs, frames run unthrottled (1000+ FPS), so hold a key across real time (for example
-  `yield return new WaitForSeconds(0.1f)` or checking `Time.realtimeSinceStartup`, at least `0.08s`) rather than a small fixed
-  number of `yield return null` frames so the simulation tick is guaranteed to sample it.
+  script; a test's scene is loaded by the test, so it adds one itself. `runner.running` is true once the match has started, and
+  `runner.message` says why not where it hasn't.
+- **Before sending a command to a scene object**, wait for `target != null && target.entity != default`
+  with a deadline, just as the test above waits for its player. The runner can start before that object
+  represents an entity. After a scene change, look up the current object again.
+- **If ticks advance but every scene object keeps a default entity**, check File > Build Profiles > Scene List.
+  If you deleted and recreated the scene, its path can still look right while the list holds its old GUID.
+  When `PurrBuild.Batch` reports a stale GUID, remove the entry, add the scene again at the same
+  position and rebuild. Unity 6000.3 can keep the old GUID if a setup script replaces the list in
+  one assignment. Prepare the complete replacement list first, preserving order and enabled flags.
+  For the recreated scene use `new EditorBuildSettingsScene(new GUID(AssetDatabase.AssetPathToGUID(path)), enabled)`.
+  Set `EditorBuildSettings.scenes = System.Array.Empty<EditorBuildSettingsScene>();` then assign the prepared list.
+- **Keys** go through `runner.editInput` in PlayMode and in built players, including headless bots. Each runner frame
+  starts with a fresh device read. Set `input = default;` first if the bot should ignore real devices. Call `Hold` for
+  each key in a chord every frame you want it held. `Hold` returns false for an unknown name. Use the exact spelling in
+  `PurrInputReader.Keys`, including `"a"`, `"digit2"` for the top row, `"numpad2"`, `"space"`, `"enter"`, `"leftArrow"`,
+  `"leftShift"` and `"leftCtrl"`. Neither `"2"` nor `"Alpha2"` names a key here.
+- **One-frame taps** work when the key is still held at the end of the runner's edit. All `editInput` subscribers
+  edit the same input by reference, in subscription order. Only the final value reaches the game. If a scene bot
+  and a PlayMode test both subscribe `Press`, the first call resets `tapSpace` and the second clears Space with
+  `input = default;`. Subscribe once. If a guest bot shares the scene, subscribe it only when launching as a guest.
+  Returning early from `Start` still leaves `Update` running.
+- **Repeated taps** need a clear sample between presses. A frame can run zero or several ticks, and a sample that started
+  held still counts as pressed even if you released the key during it. Wait for the simulated press counter to advance,
+  release, then wait for the simulated release (`GetKeyUp`) before pressing again. In a local match you can also wait
+  for two more simulation ticks after releasing. A single beat change can merge repeated taps into one hold.
+  There is no fixed minimum in milliseconds. Use a real-time timeout and assert the game result, since the tick
+  that receives a key or command can affect a physics outcome.
+- **Axes** use the project's Input Manager bindings. With the defaults, hold `"a"` for Horizontal -1 or `"d"` for +1.
+  For a guest, edit the guest runner's input and wait for its owned player to appear. Check that player's movement
+  before testing a collision or handoff. An unowned object reads the host's input.
 - **The mouse** goes the same way, in the same callback: `input.mouseX` and `input.mouseY` are the pointer, in the
   screen's logical pixels from its **top** left (y goes down, unlike `Input.mousePosition`), and `input.mouseButtons` the
   held buttons, a bit each: left `1`, right `2`, middle `4` (`input.mouseButtons |= 1;` holds the left button).
@@ -142,7 +213,7 @@ public class ArenaTests
   to `3.0`) may read a tiny blended value on its first frame unless marked `[Snap]` (e.g. `[Snap] public float stunTimer;`).
   Transforms glide between ticks the same way unless snapped (`entity.Snap()` in an `[On<T>]` handler).
 - **A target to shoot at**: a scene of its own, with a `Player` placed in it that nobody owns. It stands still,
-  since `With(typeof(Owner))` runs only for an owned one. Put the scene in the build's scene list too. The match
+  since `With<Owner>` runs only for an owned one. Put the scene in the build's scene list too. The match
   plays the scenes open as the runner starts, and the build's first scene isn't loaded unless it's one of them, a
   match the test starts again included.
 
@@ -159,7 +230,9 @@ runner.SetDesyncCheck(true); // re-simulates each tick and logs any divergence
 
 ## Save and restore the match
 
-A checkpoint is the whole match as bytes. Loading it goes back to it, on this machine.
+A checkpoint saves the host's world as bytes. Loading it starts a new session on this machine with that
+world and the player who saved it. **Session ticks start at zero.** For example, a timer stored in the
+world keeps its saved value, even if the session has only run for two ticks since loading.
 
 ```csharp
 byte[] checkpoint = runner.SaveCheckpoint(out string said); // `said` is a status message even on success; check `checkpoint != null`
@@ -167,18 +240,47 @@ byte[] checkpoint = runner.SaveCheckpoint(out string said); // `said` is a statu
 bool restored = runner.LoadCheckpoint(checkpoint, out string loadSaid);
 ```
 
-A checkpoint loads after the game's code has changed too: fields are matched by name.
+After a code change, the loader matches fields by name. Check the return value before testing the restored world.
+
+For a direct connection, loading on the host ends the old connection. Test that the guest disconnects,
+open the restored match again, then reconnect the guest. Compare a saved field on both machines after
+the guest joins.
+
+**One boat per player number**
+
+Save with two players and one boat each. Load on the host and check **before reopening**.
+Only the saving player is in the new session, but both boats and their owner numbers are
+still in the world. The load sends no `PlayerLeft` for the absent guest. Counting boats
+cannot tell you who is connected.
+
+A new guest can get the old number. If every join spawns a boat, both peers can now see
+three boats with owners 1, 2 and 2. For shared boats that anyone in the same slot may
+use, check for that slot's boat before spawning. If the guest gets a different number,
+the old boat stays in the world until your game retires or reassigns it.
+
+When number 2 joins again, check on both peers that there are two boats, one per owner,
+and that boat 2 kept its saved seat. For private characters or inventory, keep the match
+closed until you have removed guest control of saved objects. Verify a stable account ID
+before granting control again. A reused player number cannot identify a returning person.
 
 - `SaveCheckpoint(out string said)` returns a complete deterministic binary snapshot (`byte[]`, non-null on success) and populates `said` with a status/error sentence; `LoadCheckpoint(bytes, out string said)` returns `true` when restored.
-- `LoadCheckpoint` starts the Time Travel recording (below) over: what was kept is of the match that ended there, so
-  `Recording()` after it begins at the checkpoint's tick.
-- Note: if your test or editor script imports both `System.IO` and `PurrNet.Cheetah`, qualify `System.IO.Path` and `System.IO.Directory` explicitly (or add `using Path = System.IO.Path; using Directory = System.IO.Directory;`).
+- `LoadCheckpoint` clears the old Time Travel recording. Wait for the next frame before reading
+  `runner.status.verifiedTick`. The tick in the load message identifies the save in the previous session.
+- In a standalone UDP test, call `Session.Open(port)` again on the host after loading. Once the host
+  is open, call `Session.Connect("127.0.0.1", port)` on a guest running on the same machine.
+  See [Saving the match to disk](saved.md#saving-the-match-to-disk).
+- If your test or editor script imports both `System.IO` and `PurrNet.Cheetah`, spell out `System.IO.File`,
+  `System.IO.Path` and `System.IO.Directory` to avoid `CS0104`. You can also alias each name, as in
+  `using File = System.IO.File;`.
 
 ## Recording, replaying and going back in time
 
 On the machine that runs the match, the runner can record every tick, show an earlier one again, and replay a
 recording while it checks that each tick comes out the same: the world after each replayed tick has the hash it had
 when it was played.
+
+To pause gameplay for everyone, use the [match time scale](time-scale.md). Time Travel controls
+only this machine. A guest inspecting an earlier tick can fall behind while the host keeps playing.
 
 Compare hashes across machines only for the same verified tick of the same full world. With visibility filtering,
 the server holds private state and each player can have a different world. Compare the public fields that should
@@ -219,20 +321,20 @@ public class ReplayTests
     {
         yield return new WaitForSeconds(2);                  // play something
 
-        Assert.IsTrue(runner.Pause(), runner.Travel.Why);
+        Assert.IsTrue(runner.Pause(), runner.travel.why);
         byte[] recording = runner.Recording();               // the match from its start, null with nothing recorded
-        uint last = runner.Travel.last;
+        uint last = runner.travel.last;
         Assert.IsTrue(runner.ShowTick(last));
-        ulong played = runner.Travel.hash;                   // the world after the last tick
+        ulong played = runner.travel.hash;                   // the world after the last tick
 
-        Assert.IsTrue(runner.Replay(recording), runner.Travel.Refused);
+        Assert.IsTrue(runner.Replay(recording), runner.travel.refused);
         yield return null;
-        Assert.IsTrue(runner.ShowTick(last), $"Replay stopped at {runner.Travel.checkedTo}, unreadable {runner.Travel.unreadable}");
+        Assert.IsTrue(runner.ShowTick(last), $"Replay stopped at {runner.travel.checkedTo}, unreadable {runner.travel.unreadable}");
         yield return null;
-        Assert.AreEqual(0u, runner.Travel.differs, "the first tick that came out otherwise");
-        Assert.AreEqual(0u, runner.Travel.unreadable, "the first tick this build couldn't replay");
-        Assert.AreEqual(runner.Travel.last, runner.Travel.checkedTo);
-        Assert.AreEqual(played, runner.Travel.hash);
+        Assert.AreEqual(0u, runner.travel.differs, "the first tick that came out otherwise");
+        Assert.AreEqual(0u, runner.travel.unreadable, "the first tick this build couldn't replay");
+        Assert.AreEqual(runner.travel.last, runner.travel.checkedTo);
+        Assert.AreEqual(played, runner.travel.hash);
 
         runner.EndReplay();                                  // back to the match, paused where it was
         runner.Resume();
@@ -259,10 +361,26 @@ What is kept is set on the runner:
 | `Replay(bytes)`, `ReplayFile(path)` | shows a recording from its first tick, paused; the match waits |
 | `EndReplay()` | back to the match, paused where it was |
 
-Each but `Recording()` and `EndReplay()` returns `false` when it can't be done. `Travel.Why` says why the match can't
-pause, and `Travel.Refused` why the last recording wasn't taken.
+Each but `Recording()` and `EndReplay()` returns `false` when it can't be done. `travel.why` says why the match can't
+pause, and `travel.refused` why the last recording wasn't taken.
 
-`runner.Travel` (a `PurrTravel`) says where it is, as of the last call or frame:
+**Reading a Unity object in a test.** Read the fields you want directly, for example `board.seats`.
+Cheetah uses those reads to decide which values to copy to Unity. Reflection alone can return the
+starting value even after the match changes it. Cheetah tracks each field separately. A direct read of
+`board.seats` lets reflection see its updated value too, but doesn't cause `board.score` to update.
+For a privacy test, read the same fields on both runs and include any displayed values derived from the secret.
+
+**Counting events while travelling.** In a live match, network rollback won't repeat a confirmed
+event. Playing a recording deliberately delivers events again to both `[On<T>, Local]` and
+`[On<T>, Local, Verified]` handlers. If you hear a joint break live and play through it once,
+each handler can count two calls for the same break.
+
+`ShowTick` can also deliver events when you revisit a tick. Holding the same tick on screen
+doesn't repeat them, and a jump can skip events between the two ticks. Neither `ShowTick` nor
+`ContinueFromHere` rewinds `[Local]` fields on a Unity object. For a count that follows the
+world you see, increment a simulated field in the simulated event handler and read it in `[View]`.
+
+`runner.travel` (a `PurrTravel`) says where it is, as of the last call or frame:
 
 | Field | What it is |
 |---|---|
@@ -274,6 +392,31 @@ pause, and `Travel.Refused` why the last recording wasn't taken.
 | `differs` | ...the first tick whose world wasn't the recording's, 0 for none. `expected` and `got` are its two hashes |
 | `unreadable` | ...the first tick this build couldn't replay, 0 for none |
 | `otherBuild` | the recording is from a build with other simulation code (1) or other data (2, whose ticks aren't checked) |
+
+### Continue from an earlier tick
+
+Continuing cuts off later history and resumes play from the selected world. The server keeps counting
+ticks it has already processed. The verified tick can therefore be ahead of the latest tick in the
+history, even in a solo test. Use the history's own range when selecting a snapshot.
+
+When the host continues from an earlier tick, guests receive the replacement world and start a new
+history there. If both machines see the whole world, compare hashes at the same history tick after
+the jump, once both machines have confirmed it.
+
+For a two-peer race test, have the host cut back to before the finish. Wait for the connected
+guest to show the unfinished race before finishing again. Check that each peer shows one trophy
+even if its verified handler has run twice. Rejoin from a fresh client and check the trophy in
+match state without waiting for a past event. If the players have different visibility, compare
+the public result and check each player's private fields separately.
+
+To test this without exporting a recording, start a solo match with history enabled from the start.
+Use a section with no player input or commands.
+
+1. Pause at history tick 295. Show tick 270, wait for that snapshot and save its nonzero hash.
+2. Show tick 175, wait for it to appear and continue from there. Check that the old future is gone.
+3. When the history reaches 295 again, pause and compare the hash at 270. With identical inputs and
+   no intervening edits it should match. The server can now report verified tick 415 because it also
+   processed the 120 discarded ticks.
 
 With players of other machines in the match, pausing stops only what this machine shows: the match goes on behind it,
 and resuming shows its latest tick.
@@ -293,37 +436,79 @@ Unity -batchmode -nographics -projectPath . -runTests -testPlatform PlayMode -te
 (a simulated field or class added) is compiled only when Unity next opens, so after changing simulated scripts run
 `Unity -batchmode -nographics -quit -projectPath . -executeMethod PurrNet.Cheetah.Editor.PurrBuild.Batch` first, then
 the tests. `PurrBuild.Batch` ends with 1 where the game has errors, and prints them.
+Opening the editor alone can return 0 even when Cheetah reports a missing prefab. If an editor
+script creates your scenes or prefabs, run it before this build and check the build's exit code.
+
+On a fresh project, run that separate build before the first PlayMode test too. If the Test Runner says
+`Files generated by test without cleanup`, check the paths. Files under
+`Packages/dev.purrnet.cheetah.generated` belong to the game build. Keep them so Unity can compile them
+when it opens for the tests. Check other paths separately for files the test should clean up.
 
 ## Two machines, headless
 
 The editor's test hosts, and a built player of the same project, started from the test with `-batchmode -nographics`,
-joins it on this machine. Put this plain script in the game's first scene. Read the command line once per player
-launch. A restart creates a fresh scene whose `Start` runs again. Calling `Session.Connect` there would leave the
-current match and join again, which can load another copy of the scene and repeat the join.
+joins it on this machine. Put this plain script on its **own root GameObject** in the game's first scene.
+Joining can replace the scene. Keep the bot alive through the load and have the new copy skip the join.
+Keep simulated identities off the bot's root and its children, or a scene search can find an old solo copy.
+The example uses a scene without a transport. For PurrNet's UDP Transport, use the changes below.
+With `-report`, the guest waits for its owned player, holds D and writes a verified tick and hash.
 
 ```csharp
 using System;
+using System.Collections;
 using PurrNet.Cheetah;
+using PurrNet.Cheetah.Unity;
 using UnityEngine;
 
-// A player started with `-join <port>` joins the match this machine hosts on that port
 public class CommandLineJoin : MonoBehaviour
 {
-    // Joining can reload this scene. Connect once per player process.
     static bool attempted;
 
-    void Start()
+    static void Drive(ref PurrEmbedInput input) { input = default; input.Hold("d"); }
+
+    IEnumerator Start()
     {
-        if (attempted) return;
-        attempted = true;
         var args = Environment.GetCommandLineArgs();
         var at = Array.IndexOf(args, "-join");
-        if (at >= 0 && at + 1 < args.Length) Session.Connect("127.0.0.1", int.Parse(args[at + 1]));
+        if (attempted || at < 0 || at + 1 >= args.Length) yield break;
+        attempted = true;
+        DontDestroyOnLoad(gameObject);
+        Session.Connect("127.0.0.1", int.Parse(args[at + 1]));
+        var report = Array.IndexOf(args, "-report");
+        if (report < 0 || report + 1 >= args.Length) yield break;
+
+        var deadline = Time.realtimeSinceStartup + 45;
+        while (Time.realtimeSinceStartup < deadline)
+        {
+            yield return null;
+            var runner = PurrRunner.current;
+            if (runner == null || runner.status.server != 0) continue;
+            var players = FindObjectsByType<Player>(FindObjectsSortMode.None);
+            if (players.Length != 2 || !Array.Exists(players, p => p.isOwner)) continue;
+
+            runner.timeTravel = PurrTimeTravel.EditorAndPlayers;
+            runner.KeepTicks();
+            uint tick = runner.status.verifiedTick + 60;
+            runner.editInput += Drive;
+            while (runner.status.verifiedTick < tick && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            runner.editInput -= Drive;
+            if (runner.status.verifiedTick < tick || !runner.Pause()) break;
+            yield return null;
+            if (!runner.ShowTick(tick) || runner.travel.shown != tick || runner.travel.hash == 0) break;
+            System.IO.File.WriteAllText(args[report + 1], $"{tick} {runner.travel.hash:X16}");
+            Application.Quit(0);
+            yield break;
+        }
+        Debug.LogError($"Guest failed to join or inspect the tick. {PurrRunner.current?.message}");
+        Application.Quit(1);
     }
 }
 ```
 
-The test hosts, starts the player and waits until it has a second `Player`:
+The host records from the start. The guest chooses a tick after joining, so a slow launch can't miss a fixed target.
+The host reads the report after the guest exits and selects that same tick. Use this comparison for a match
+where both players see the full world.
 
 ```csharp
 using System.Collections;
@@ -341,13 +526,21 @@ public class TwoMachineTests
     PurrRunner runner;
     Process player;
 
+    static string ReadShared(string path)
+    {
+        using var file = new System.IO.FileStream(path, System.IO.FileMode.Open,
+            System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
+        using var reader = new System.IO.StreamReader(file);
+        return reader.ReadToEnd();
+    }
+
     [UnitySetUp]
     public IEnumerator Open()
     {
         yield return SceneManager.LoadSceneAsync("Arena");
         runner = Object.FindAnyObjectByType<PurrRunner>();
         if (runner == null) runner = new GameObject("Purr").AddComponent<PurrRunner>();
-        Assert.IsTrue(runner.Running, $"the match runs: {runner.Message}");
+        Assert.IsTrue(runner.running, $"the match runs: {runner.message}");
     }
 
     [UnityTearDown]
@@ -366,10 +559,14 @@ public class TwoMachineTests
     [UnityTest]
     public IEnumerator ABuiltPlayerJoins()
     {
+        runner.timeTravel = PurrTimeTravel.EditorAndPlayers;
+        runner.KeepTicks();
         Session.Open(Port); // listens on the port: no transport to add
         var exe = System.IO.Path.GetFullPath("Builds/Arena/Arena.exe");
         Assert.IsTrue(System.IO.File.Exists(exe), $"build the player into {exe} first");
-        player = Process.Start(new ProcessStartInfo(exe, $"-batchmode -nographics -join {Port} -logFile player.log")
+        var report = System.IO.Path.GetFullPath($"peer-{System.Guid.NewGuid():N}.txt");
+        var args = $"-batchmode -nographics -join {Port} -report \"{report}\" -logFile \"{report}.log\"";
+        player = Process.Start(new ProcessStartInfo(exe, args)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -378,10 +575,25 @@ public class TwoMachineTests
         var until = Time.realtimeSinceStartup + 60;
         while (Object.FindObjectsByType<Player>(FindObjectsSortMode.None).Length < 2)
         {
-            Assert.IsFalse(player.HasExited, "the player ended: see player.log");
-            Assert.Less(Time.realtimeSinceStartup, until, $"a second player joined: {runner.Message}");
+            Assert.IsFalse(player.HasExited, $"the player ended: see {report}.log");
+            Assert.Less(Time.realtimeSinceStartup, until, $"a second player joined: {runner.message}");
             yield return null;
         }
+        while (!player.HasExited)
+        {
+            Assert.Less(Time.realtimeSinceStartup, until, $"guest timed out: see {report}.log");
+            yield return null;
+        }
+        Assert.AreEqual(0, player.ExitCode, $"see {report}.log");
+        Assert.IsTrue(System.IO.File.Exists(report), $"Guest wrote no report. See {report}.log");
+        var parts = ReadShared(report).Split(' ');
+        var tick = uint.Parse(parts[0]);
+        Assert.IsTrue(runner.status.verifiedTick >= tick && runner.travel.first <= tick);
+        Assert.IsTrue(runner.Pause(), runner.travel.why);
+        yield return null;
+        Assert.IsTrue(runner.ShowTick(tick));
+        Assert.AreEqual(tick, runner.travel.shown);
+        Assert.AreEqual(parts[1], runner.travel.hash.ToString("X16"), $"world at tick {tick}");
     }
 }
 ```
@@ -389,16 +601,44 @@ public class TwoMachineTests
 - **The player is built from the same scripts and scenes** as the editor plays, or its join is refused with a sentence
   that says so ([When a join is refused](refused-join.md)): build it again after a change (File > Build Profiles, or
   `BuildPipeline.BuildPlayer` in an editor script), with the scene that has `CommandLineJoin` in its list.
+  `BuildPipeline.BuildPlayer` builds the target's simulation too. It checks that the C# bindings Unity
+  already compiled match that build. On a clean project or after changing the game, run
+  `PurrNet.Cheetah.Editor.PurrBuild.Batch` in a separate editor invocation first so Unity can compile
+  the generated bindings before building the player. Opening the editor alone can exit successfully
+  even when the simulation has build errors. Check the exit code of `PurrBuild.Batch`.
+  If the player build reports warnings in `report.summary.totalWarnings` but the editor log omits them,
+  iterate over `report.steps` and print each warning in `step.messages` from the returned `BuildReport`.
+  Then run the two-process test.
 - **`Session.Open(port)` needs no transport**: with nothing else in the scene it listens on that port, and
-  `Session.Connect("127.0.0.1", port)` joins it with no relay. A scene with PurrNet's UDP Transport listens on that
-  transport's port instead ([Where a match is played](network.md)); an editor script that adds one names its type
-  `PurrNet.Transports.UDPTransport`.
-- **What the other machine did** is read on the host as any match is: its player's object and fields. Its own log
-  (`-logFile`) has what it said. Use a fresh path for each run. On Windows, open it with
+  `Session.Connect("127.0.0.1", port)` joins it with no relay.
+- **With PurrNet's UDP Transport**, set `Port` to the transport's Server Port (default 5000).
+  Use `Session.Open()` on the host. In the bot replace the `Session.Connect` line with
+  `Session.Join("127.0.0.1:" + args[at + 1]);` so both machines use the same transport.
+  See [Where a match is played](network.md).
+- **Check the join on both machines.** `runner.running` only tells you the runner has a match. It can stay true
+  after a refusal. Wait with a deadline for the host to see the second player and for the guest to see its
+  owned player in that match. Wait for the expected list entries before indexing them on the guest.
+  If the connection fails before the request reaches the host, the host has no join to report.
+  Capture exceptions from the guest's connection call as well as disconnect reasons.
+  On failure, include the guest's `runner.message` in its test output. A refusal reason can appear there
+  without Unity writing it to `-logFile`. Use a fresh log path for each run. On Windows, open it with
   `FileAccess.Read` and `FileShare.ReadWrite | FileShare.Delete` in case a writer still holds the file.
-- For a stronger check, have each peer wait with a deadline until `runner.Status.verifiedTick` reaches
-  an agreed tick. With time travel enabled on both, call `runner.Pause()`, yield a frame and call
-  `runner.ShowTick(agreed)`. Require both calls to succeed and `runner.Travel.shown == agreed` before
-  comparing `runner.Travel.hash` for full worlds. After `runner.Step()`, yield a frame before reading views.
+  `ReadShared` above does this for the report. It allows a concurrent writer, so wait
+  for the guest to exit before treating the file as complete.
+- **Confirm the last action before leaving.** A guest can see its own predicted delivery before the
+  host has accepted it. Wait for a verified delivery event or for the host to report the new total
+  before calling `Session.Leave()`. Give the wait a deadline and report the last `runner.status.verifiedTick`.
+- **Compare the same verified tick.** Enable time travel on both machines before the action. In a built
+  test player, set `runner.timeTravel = PurrTimeTravel.EditorAndPlayers` and call `runner.KeepTicks()`.
+  After a checkpoint restore, share a future history tick such as `runner.status.verifiedTick + 260`
+  from the reopened host. The game clock can have a different origin.
+  In a fresh match, if the peers can't share a file, save `Match.tick` in the simulated join handler when the second player joins. Both tests
+  can then choose that field plus the same offset. For example, a join at tick 27 and an offset of 260
+  give tick 287 on both machines, regardless of when each test first sees the join. Keep enough history
+  for both peers to inspect that tick.
+  Wait with a deadline until `runner.status.verifiedTick` reaches the agreed tick on each peer.
+  Call `runner.Pause()`, yield a frame and call
+  `runner.ShowTick(agreed)`. Require both calls to succeed and `runner.travel.shown == agreed` before
+  comparing `runner.travel.hash` for full worlds. After `runner.Step()`, yield a frame before reading views.
 - In teardown, clean up any persistent objects the test created outside the runner. A surviving object
   can still hold the previous match's values.

@@ -14,13 +14,54 @@ namespace PurrNet.Cheetah.Unity
         // in the frame its result is there. With nothing waiting it returns at once.
         internal static Action<PurrRunner> WorkDone;
 
+        PurrWorkQueue workQueue;
+        internal PurrWorkQueue WorkQueue => workQueue ??= new PurrWorkQueue(this);
+        internal PurrLibrary WorkLibrary => library;
+        internal IntPtr WorkEmbed => embed;
+    }
+
+    internal sealed unsafe class PurrWorkQueue : IDisposable
+    {
+        readonly PurrRunner runner;
+        readonly PurrLibrary ownLibrary;
+        readonly IntPtr ownEmbed;
+        readonly PurrSchema ownSchema;
+        PurrLibrary library => ownLibrary ?? runner.WorkLibrary;
+        IntPtr embed => ownLibrary != null ? ownEmbed : runner.WorkEmbed;
+        internal PurrSchema Schema => ownSchema ?? runner.schema;
+
+        internal PurrWorkQueue(PurrRunner runner) => this.runner = runner;
+
+        internal PurrWorkQueue()
+        {
+            ownLibrary = PurrLibrary.Open(PurrLibrary.BuildFolder);
+            ownEmbed = ownLibrary?.OpenWorkers() ?? IntPtr.Zero;
+            if (ownEmbed != IntPtr.Zero)
+            {
+                uint size = 0;
+                var bytes = ownLibrary.Schema(ownEmbed, &size);
+                if (bytes != null && size > 0) ownSchema = PurrSchema.Parse(System.Text.Encoding.UTF8.GetString(bytes, (int)size));
+                if (ownSchema != null) return;
+            }
+            Dispose();
+            throw new InvalidOperationException("Can't open compiled [Worker] methods. Rebuild in Project Settings > PurrNet Cheetah. On WebGL enable threads and cross-origin isolation.");
+        }
+
+        internal void Pump() => ownLibrary.PumpWorkers(ownEmbed);
+
+        public void Dispose()
+        {
+            if (ownEmbed != IntPtr.Zero) ownLibrary.CloseWorkers(ownEmbed);
+            ownLibrary?.Dispose();
+        }
+
         PurrLocalWriter workWriter;
         readonly PurrPacket workPacket = new PurrPacket();
 
         // A worker's inputs, begun: `size` zeroed bytes of their type, and what writes their text and containers
         internal byte* WorkBegin(int size, out PurrLocalWriter writer)
         {
-            writer = workWriter ??= new PurrLocalWriter(this);
+            writer = workWriter ??= new PurrLocalWriter(runner);
             return writer.BeginField(size);
         }
 

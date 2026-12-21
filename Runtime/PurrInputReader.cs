@@ -249,9 +249,9 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var t = Input.GetTouch(i);
-                if (t.phase == TouchPhase.Stationary) continue;
-                var phase = t.phase == TouchPhase.Began ? 0u : t.phase == TouchPhase.Moved ? 1u
-                          : t.phase == TouchPhase.Ended ? 2u : 3u;
+                if (t.phase == UnityEngine.TouchPhase.Stationary) continue;
+                var phase = t.phase == UnityEngine.TouchPhase.Began ? 0u : t.phase == UnityEngine.TouchPhase.Moved ? 1u
+                          : t.phase == UnityEngine.TouchPhase.Ended ? 2u : 3u;
                 Touch(ref input, phase, t.fingerId, t.position, scale, height);
             }
             // The first gamepad, by the Input Manager's default joystick buttons, where it has one (`joystick`)

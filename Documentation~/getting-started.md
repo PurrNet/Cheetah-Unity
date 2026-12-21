@@ -28,10 +28,23 @@ or [dedicated servers](network.md#dedicated-servers). Cheetah never installs or 
 
 To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
 
-The package also writes `Assets/csc.rsp` with `-langversion:preview`, for the generic attributes (`[On<T>]`)
-your scripts use, which Unity's C# compiler takes only so, and a folder with an `.asmdef` of your own gets one beside
-it too. It is written inside the project's first compile: that compile logs `CS8652: The feature 'generic attributes'
-is currently in Preview`, and Unity compiles again at once with the file. There is nothing to write by hand.
+For a batch install, add this entry inside the existing `dependencies` object in `Packages/manifest.json`.
+Keep the project's other dependencies and replace the example tag with the release you want.
+
+```
+"dev.purrnet.cheetah": "https://github.com/PurrNet/Cheetah-Unity.git#v0.17.0"
+```
+
+**On first open**, Cheetah writes a language version to `Assets/csc.rsp` and beside each game `.asmdef`
+so Unity can compile generic attributes like `[On<T>]`: `-langversion:11` in Unity 6000.5 and newer, and
+`-langversion:preview` before that, whose compiler has them only as a preview feature. A project that has `preview`
+from an older Unity is moved to `11` when a newer one opens it. If your scripts already use them, the log can repeat
+`CS8652: The feature 'generic attributes' is currently in Preview` and show `Tundra build failed`.
+Unity picks up the new files and recompiles in the same run. Wait for `Tundra build success`.
+If CS8652 persists, check the affected assembly's `csc.rsp`. Cheetah preserves an explicit language version.
+
+To avoid those messages in a fresh checkout, commit the generated `csc.rsp` files with your scripts.
+For a new project created by a script, you can write them [before launching Unity](testing.md#the-assemblies).
 
 The first build downloads `purr`, the program that builds your game, at the version that fits (about 70 MB).
 Play waits until it is there.
@@ -51,7 +64,7 @@ public class Mover : SimulatedIdentity
     public float speed = 5;
 
     // Once a tick, on every machine, with the input of the player who owns this object
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void Move()
     {
         var input = new Vector3(Input.GetAxisRaw("Horizontal"), 0, Input.GetAxisRaw("Vertical"));
@@ -80,6 +93,7 @@ public class Spawner : SimulatedIdentity
     void Join(Events.PlayerJoined e)
     {
         var body = Instantiate(playerPrefab, new Vector3(joined * 2, 0, 0), Quaternion.identity);
+        // Set any initial fields here, before giving ownership.
         body.GiveOwnership(e.player); // Their input steers it
         joined++;
     }
@@ -178,9 +192,10 @@ You can also [build a native dedicated server](network.md#dedicated-servers) and
   was sent in ([Events](events.md)).
 - **Which scenes the match plays**: the build's first in a player, the ones you have open in the editor. See
   [Which scenes a match plays](scenes.md) before a game with a menu scene or several levels.
-- **`PurrNet.Cheetah` has names `System.IO` and Unity have too** (`Path`, `File`, `Directory`,
-  `Button`, `Scene`). A plain script that uses both writes the one it means in full, or takes it by name
-  (`using Path = System.IO.Path;`, `using Scene = UnityEngine.SceneManagement.Scene;`).
+- **Ambiguous names (CS0104).** `PurrNet.Cheetah` shares `Math` with `System`, `Path`, `File` and
+  `Directory` with `System.IO`, and `Button` and `Scene` with Unity. In a plain script, write the full
+  name, such as `System.Math.Abs(x)`, or add an alias such as `using Path = System.IO.Path;` or
+  `using Scene = UnityEngine.SceneManagement.Scene;`.
 - **Errors say what to write.** A line simulated code can't run is refused with the fix, at its line.
 
 ## Next steps

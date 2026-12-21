@@ -7,6 +7,13 @@ player's entity, keeps the chunks around it loaded for that player. A chunk is m
 fill it. Once nobody has been near it for a while, it goes, and you empty it. Each player is sent only the chunks near
 their viewers, with what you put in them.
 
+Put one `WorldStreamer` in the scene. The plain `Spawn` below creates only the components you give it.
+An empty `Explorer : SimulatedIdentity` and a `PurrChunkViewer` alone have no position and load **zero**
+chunks. Add the simulation's `Builtins.Transform` even at the origin. With the radius below, the viewer
+loads 75 chunks (5 x 3 x 5) and `Fill` puts islands in the 25 on layer zero.
+
+Give `Island : SimulatedIdentity` a `public string chunkKey;` field. For a ship with a view, see [Streaming around a player prefab](#streaming-around-a-player-prefab).
+
 ```csharp
 public class WorldStreamer : SimulatedIdentity
 {
@@ -21,7 +28,9 @@ public class WorldStreamer : SimulatedIdentity
     static void Join(Events.PlayerJoined e)
     {
         // The player's entity: two chunks to each side, one up and down, kept loaded around it
-        Spawn(new Explorer(), new PurrChunkViewer { player = e.player, radius = new Vector3Int(2, 1, 2) });
+        Spawn(new Explorer(),
+            new PurrNet.Cheetah.Builtins.Transform { localPosition = new Unity.Mathematics.float3(0, 0, 0) },
+            new PurrChunkViewer { player = e.player, radius = new Vector3Int(2, 1, 2) });
     }
 
     [On<Chunks.Loading>]
@@ -43,7 +52,7 @@ public class WorldStreamer : SimulatedIdentity
 
 ## Streaming around a player prefab
 
-For prefabs, keep one `WorldStreamer` in the scene. Keep its `Configure` and `Empty` methods above. Replace
+The prefab supplies the transform at the position passed to `Instantiate`. Keep one `WorldStreamer` in the scene. Keep its `Configure` and `Empty` methods above. Replace
 `Join` and `Fill` with the fields and methods below. Make two prefabs and drag their root components into
 the corresponding fields on the streamer.
 
@@ -87,11 +96,16 @@ void Fill(Chunk chunk)
 {
     if (chunk.At.y != 0) return;
     string key = chunk.Key;
-    var island = Instantiate(islandPrefab, chunk.Center, Quaternion.identity);
+    var shore = chunk.Center;
+    shore.y = 0f;
+    var island = Instantiate(islandPrefab, shore, Quaternion.identity);
     island.chunkKey = key;
     Chunks.Attach(island, chunk);
 }
 ```
+
+Setting the viewer's radius to zero on Y selects one layer. Set the spawn position's Y separately
+to put the island on the water.
 
 `GiveOwnership` chooses whose input drives the ship. `Watch` reads the player set by `Join` and tells
 the viewer who receives nearby chunks. To keep edits across unloads, store each island's changed fields
@@ -99,7 +113,48 @@ in a simulated dictionary on the streamer under `island.chunkKey` before destroy
 `chunk.Key` before `Instantiate`, then assign the restored values alongside `chunkKey` before attaching.
 To keep the match across launches, [save a checkpoint](saved.md).
 
+## Moving an animal between loaded chunks
+
+`Chunks.Attach` gives the animal a `Visibility` component. Moving its transform leaves that group
+unchanged. Keep the destination group's handle on the island you already spawn in each chunk.
+Add `public Vector3Int at;`, `public int dimension;` and `public VisibilityGroup group;` to `Island`.
+In `Fill`, assign them from `chunk.At`, `chunk.Dimension` and `chunk.Group` alongside `island.chunkKey`.
+
+Give the animal its starting `chunkKey` and `dimension` and attach it at spawn. When its proposed
+position crosses a boundary, call this helper from its simulated movement code. This example keeps
+the animal in place until the destination island exists.
+
+```csharp
+// Inside the animal's SimulatedIdentity
+void CrossTo(Vector3 next)
+{
+    if (!TryGetComponent(out Visibility vis)) return;
+    var at = Chunks.ChunkAt(next, Chunks.Size);
+    foreach (var island in FindAll<Island>())
+    {
+        if (island.dimension != dimension || island.at != at) continue;
+        vis.group = island.group;
+        chunkKey = island.chunkKey;
+        transform.localPosition = next;
+        return;
+    }
+}
+```
+
+Use world coordinates for `next` here and keep the animal unparented. In `Empty`, destroy only
+animals whose **current** `chunkKey` matches the unloading chunk. Otherwise unloading the old
+island can remove an animal that already crossed. For many islands, index loaded groups by
+coordinate and dimension on load and remove those entries on unload.
+
 ## What a chunk has
+
+Each grid coordinate is the floor of the world coordinate divided by the chunk size. With 16 m
+chunks, chunk (0, 0, 0) covers `[0, 16)` on each axis and has center (8, 8, 8). At X = −0.1 m
+you are in column −1. At X = 16 m you are in column 1.
+
+A viewer with a Y radius of zero follows its current layer. If you populate only layer 0,
+a player descending to Y = −0.01 m on uneven ground stops seeing it. Give the viewer a Y
+radius of 1 to keep layer 0 in range while crossing between layers −1 and 0.
 
 | Member | What it is |
 |---|---|
@@ -120,6 +175,9 @@ To keep the match across launches, [save a checkpoint](saved.md).
   its player to another: the old chunks go after the linger, and the new ones are made and filled.
 - **The server holds every loaded chunk**, and each player only those near them. So chunks don't go together with
   host migration (see [When the host leaves](network.md#when-the-host-leaves)).
+- **Count nearby chunks locally** for a debug display. If a globally visible streamer changes a total
+  whenever a distant player loads or unloads chunks, other players can't predict those changes.
+  Their [projection repairs](visibility.md#predicting-without-a-secret) can rise even while they stand still.
 
 - `PurrChunkViewer` works on any entity with a place: a plain object, a body or a character controller. Its
   `dimension` moves it between dimensions.

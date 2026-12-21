@@ -1,4 +1,4 @@
-// Generic attributes (C# 11 / `-langversion:preview` in csc.rsp): event handlers (`[On<Events.Spawned>]`,
+// Generic attributes (C# 11: `-langversion:11` in csc.rsp, `preview` in Unity 6000.0 to 6000.4): event handlers (`[On<Events.Spawned>]`,
 // `[On<Damage>]`), tick ordering (`[Before<Player>]`, `[After<Player>]`), and entity filters (`[With<Ball>]`,
 // `[Without<Dead>]`).
 
@@ -25,12 +25,14 @@ namespace PurrNet.Cheetah
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
     public sealed class AfterAttribute<T> : Attribute where T : SimulatedIdentity { }
 
+    /// <summary>Only entities that have <typeparamref name="T"/>, like <c>[With&lt;Owner&gt;]</c> for those a player owns.</summary>
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Struct | AttributeTargets.Parameter, AllowMultiple = true)]
     public sealed class WithAttribute<T> : Attribute
     {
         public bool Local;
     }
 
+    /// <summary>Only entities that don't have <typeparamref name="T"/>.</summary>
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Struct | AttributeTargets.Parameter, AllowMultiple = true)]
     public sealed class WithoutAttribute<T> : Attribute
     {

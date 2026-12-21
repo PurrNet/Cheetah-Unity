@@ -31,7 +31,7 @@ public class Player : SimulatedIdentity
     }
 
     // Once a tick, on every machine, for the player who owns this object, with their keys
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void Control()
     {
         var move = new Vector3(Input.GetAxisRaw("Horizontal"), 0, Input.GetAxisRaw("Vertical"));
@@ -76,7 +76,7 @@ public class Player : SimulatedIdentity
 - **A method like `TakeHit`** is plain C# that a simulated method calls: it changes the match as the caller does.
 
 - **`entity.Snap()`** goes in a `[Simulate]` or `[On<T>]` method itself, not in a method it calls.
-- **`With(typeof(Owner))`** runs `Control` only for an object a player owns, with that player's keys: each machine
+- **`With<Owner>`** runs `Control` only for an object a player owns, with that player's keys: each machine
   steers its own player, and the server runs everyone's.
 - **`Input.GetKeyDown`** is one tick's press, however long the key is held.
 - **A simulated object is made with `Instantiate`**, and its values are set on the lines right after it.

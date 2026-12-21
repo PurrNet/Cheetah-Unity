@@ -7,6 +7,12 @@ from the end of the tick: every machine shows it from then on.
 
 ## An object for each player
 
+When the host plays too, the match handles that player's join at the end of the first tick.
+If a scene object increments `age` from zero every tick, its join handler already sees `1`.
+A check for `age == 0` would skip the first player. For setup that should happen only once,
+store a flag in the match and set it when you create the objects. A checkpoint keeps the flag
+alongside those objects.
+
 Hear each player join, make their object, and give it to them:
 
 ```csharp
@@ -68,7 +74,7 @@ public class GalleryGun : SimulatedIdentity
         // All eight are busy. Leave ammo and cooldown alone.
     }
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void TickGun()
     {
         if (cooldown > 0) cooldown--;
@@ -183,7 +189,7 @@ public class Round : SimulatedIdentity
 - Write `using PurrNet;` for `PlayerID` in both setups. Cheetah supplies the type in standalone projects and
   uses PurrNet's own type when installed. Match code can store and compare players. Read `sender.id` only in
   a view or plain C# (PCS0586). For a seat or a color, keep a field of your own.
-- `[Simulate, With(typeof(Owner))]` runs a method only for objects a player owns.
+- `[Simulate, With<Owner>]` runs a method only for objects a player owns.
 
 A player takes or hands back an object by sending a command: see [Commands](commands.md).
 
@@ -283,3 +289,6 @@ Call it in the same tick as the move: a respawn, a portal, wrapping round the sc
 through a reference to it.
 
 `other.entity.Snap()`.
+
+Call `Snap()` directly in a simulated `[Simulate]`, `[On<T>]` or `[Command]` method. If PCS0579 points
+to a helper, let the helper calculate the destination and move the snap into its caller, just after the move.

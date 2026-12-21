@@ -3,7 +3,52 @@
 # Input in a simulated game
 
 Your simulated code reads the players' input, and you write no networking for it. Each tick every player's input is
-sent, and every machine runs your code with the same input, rolled back and replayed with the match.
+sent. A guest predicts its own movement immediately. If its input arrives after the server ran that
+tick, the guest rolls back to the server's result. Keep steering in input. For a one-off request that
+can run on a later tick, such as buying an item, send a [command](commands.md) and check the price
+and balance when the server runs it.
+
+**A short tap can disappear from the match.** A long guest frame can delay sampling even after
+you submit the press. Network delay can also hold up the sample. If the server has already run
+every tick of a kick with the button up, the guest may show a kick the server never confirms.
+Late samples cannot change those ticks. A predicted effect can play more than once during rollback. Count kicks from
+match state or [verified events](events.md).
+
+**A held button can also stay down on the server.** If the release arrives late, the server can keep
+using the last sample it received. The 0.15 second timeout and the rules for absolute and unpredicted
+fields apply when a guest predicts another player's input. They do not expire input on the server.
+For one action per press, check for a change from up to down in the match. For an action with a
+maximum duration, enforce that limit in match ticks even if the player keeps holding the button.
+
+**A remote hold can flicker or disappear.** When a guest predicts more than 0.15 seconds ahead, the
+latest predicted tick can show a release even while incoming samples still say held. If every frame
+stays that far ahead, the guest may never see the hold in the predicted view.
+Mark a field absolute if retaining the last value suits the game, such as a
+selected tool or an aim direction. Count actual releases from verified events.
+
+For example, a raft can stop predicting forward motion but keep showing the paddle stroke.
+Copy the same button into an ordinary movement field and an absolute field for the animation.
+Drive movement only from the ordinary field. The animation then keeps the last known pose
+until the release arrives. If the animation can wait for confirmation, use verified start and
+stop events instead of sending a second field.
+
+**A guest's first tick can read false while the button is held.** The server can run the
+player's object before it has input for that tick. Until it has a sample, the button reads
+false. If the next tick reads true, both a counter starting with `previous = false` and one
+that waits for a false tick count a press. They differ only when the first tick reads true.
+
+To ignore a button held through spawn, start with the action disabled in the local controls.
+Send false until your own player object is ready and you see the button up on that device.
+Then send the button normally. Reset this rule on each spawn. A tap before you enable the
+action is ignored too.
+
+When testing two presses, check that the match read a released tick between them. Submitting a
+release and pressing again before the next sample can look like one continuous hold, even in solo play.
+
+Keep a kick in input if it only makes sense at the instant of contact. For an action that can wait,
+like a survey ping, send one reliable [command](commands.md) per press from the local controls,
+as in the cheer example. Check ownership, range and cooldown when the command runs. A delayed
+ping then uses the player's position at that later tick.
 
 ## Whose input it is
 
@@ -15,7 +60,7 @@ public class Turret : SimulatedIdentity
 {
     public float speed = 90f;
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void OnTick()                                    // reads the owner's keys, mouse and camera
     {
         transform.Rotate(0f, Input.GetAxisRaw("Horizontal") * speed * Match.deltaTime, 0f);
@@ -42,7 +87,7 @@ public class Spawner : SimulatedIdentity
 
 A `[View]` method reads **this machine's** input, this frame's: it only shows.
 
-Give the method `[With(typeof(Owner))]` so it runs for owned objects. The compiler gives a hint (PCS0935) where a
+Give the method `[With<Owner>]` so it runs for owned objects. The compiler gives a hint (PCS0935) where a
 method reads input and nothing says whose.
 
 A menu button that changes the match sends a command instead: [Commands](commands.md).
@@ -102,7 +147,7 @@ public class Door : SimulatedIdentity
     public Door visitor;
     public int opened, passing;
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void OnTick()
     {
         if (Input.GetKeyDown(useKey)) opened++;
@@ -164,7 +209,7 @@ public class Turret : SimulatedIdentity
     public Vector3 target;
     public Quaternion facing;
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void OnTick()
     {
         Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
@@ -174,7 +219,8 @@ public class Turret : SimulatedIdentity
 }
 ```
 
-**In simulated code, `Camera.main` is the camera of the player who owns the object**, on that player's machine.
+**In simulated code, `Camera.main` reads Unity's main camera on the object owner's machine.**
+Unity selects it by the **MainCamera** tag. Giving a player ownership doesn't switch cameras.
 What your code asks of it there (a ray through the pointer, a place in the world under it, a fraction of the screen)
 is worked out by Unity on that player's machine every frame, and sent as that player's input. Every other machine
 uses what the owner's machine sent, so the turret turns the same way everywhere. The query after it is the
@@ -186,8 +232,52 @@ camera works out (`ScreenPointToRay`, `ScreenToWorldPoint`, `ScreenToViewportPoi
 viewport's), numbers and Unity's vector math. Keep the answer in a local and use it as you like. You add nothing to
 your scene for it, and it works the same in a player build. The same expression written twice is sent once.
 
-Tag the camera that shows the player's view **MainCamera** (Unity's new scenes do). In a scene with none the values
-are zero, and the Console says so once.
+### A camera the player turns
+
+Turn the camera in a plain script, every frame. It isn't part of the match, so it never waits for a tick and a
+correction never moves its aim. Simulated code reads where it looks from `Camera.main.transform`:
+
+```csharp
+public class Walker : SimulatedIdentity
+{
+    public float speed = 5f;
+    public Vector3 aim;
+
+    [Simulate, With<Owner>]
+    void OnTick()                                       // the owner's camera, sent as their input
+    {
+        Quaternion facing = Quaternion.Euler(0f, Camera.main.transform.eulerAngles.y, 0f);
+        Vector3 move = new Vector3(Input.GetAxisRaw("Horizontal"), 0f, Input.GetAxisRaw("Vertical"));
+        transform.localPosition += facing * move.normalized * speed * Match.deltaTime;
+        transform.localRotation = facing;
+        aim = Camera.main.transform.forward;
+    }
+}
+```
+
+You can read `position`, `rotation`, `eulerAngles`, `forward`, `right`, `up`, the `local` forms and the scales, and call
+`TransformDirection` and `InverseTransformDirection`. `Transform cam = Camera.main.transform;` works too, in a local or
+in a field set in `Start`.
+
+**Only what your code reads is sent.** How the camera is turned goes as angles, once, however many ways you read it:
+`eulerAngles.y` is one number, `forward` two, and any mix with `rotation`, `right` or `up` three. The vectors are worked
+out from those on every machine. `position` is three numbers more, so leave it out when you only need the direction.
+
+Keep the player's camera active, enabled and tagged **MainCamera**. While `Camera.main` is unavailable,
+positions are zero and directions point along Z. If sampling finds no camera in two consecutive frames,
+Cheetah warns once per Play session.
+
+When a guest joins, the match can run ticks before the first camera sample arrives. Zero angles give
+a forward direction of +Z. If a lobby camera is still tagged **MainCamera**, the first samples can then
+point where that camera looks. Even a confirmed tick with fire held can contain the lobby camera's aim.
+
+If a glider shoots straight ahead and its camera simply follows it, use `Vector3 forward = transform.forward;`
+in the glider's simulation after applying that tick's turn. The shot follows the glider from its first tick,
+including after respawn. Keep the camera switch in the local view.
+
+If the player can aim independently, keep using camera input. Enable firing only once the intended camera
+is active and selected as `Camera.main` on the owner's machine. Neither a fixed tick delay nor a test
+against +Z tells you which camera supplied a sample.
 
 **Refused, with what to write instead:**
 
@@ -204,8 +294,9 @@ are zero, and the Console says so once.
   answer as its parameter.
 - **In a coroutine, or a method run later by `Invoke`**: input is a tick's. Keep what it needs in a field a
   `[Simulate]` method sets.
-- **What of the camera is Unity's object** (`Camera.main.transform`): read the place you need from what the camera
-  works out instead.
+- **Changing the camera** (`Camera.main.transform.position = ...;`): it is Unity's object. Do it in a plain script, a
+  `[View]` method or `View(() => ...)`.
+- **The rest of its Transform** (`parent`, `TransformPoint` of a simulated value): the error gives the line to write.
 
 ## Touch
 
@@ -216,7 +307,7 @@ public class Swiper : SimulatedIdentity
     public int taps;
     public Vector3 aim;
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void OnTick()
     {
         if (Input.touchCount > 0)
@@ -278,7 +369,7 @@ public class Kicker : SimulatedIdentity
     public int kicks;
     public Vector2 aimedAt;
 
-    [Simulate, With(typeof(Owner))]
+    [Simulate, With<Owner>]
     void Kick(in Aim aim)                                   // the owner's Aim, that tick
     {
         aimedAt = aim.at;
@@ -289,12 +380,127 @@ public class Kicker : SimulatedIdentity
 
 `Devices` has the `keyboard` (each key by its place: `w`, `space`, `leftShift`, `upArrow`, `digit1`...), the `mouse`
 (`left`, `right`, `middle`, `position`, `delta`, `scroll`), the first `gamepad`, the `touchscreen` and the `pointer`.
-While a player's input is late and guessed, a field marked `[Absolute]` (a point in the world) keeps its last value,
-and the others go back to their defaults, so a held button doesn't stay held.
+When a guest predicts another player's input, a field marked `[Absolute]` (a point in the world) keeps its last value,
+one marked `[DontPredict]` goes back to its default at once, and the others go back to theirs after 0.15 seconds, so
+a held button doesn't stay held.
+
+## Hold to charge, release to launch
+
+Use `[Absolute]` when you compare a held button with a value saved in the simulation and only a real release
+should launch. Other machines will keep charging until they hear that the player let go.
+
+```csharp
+public struct ChargeInput : IInput
+{
+    [Absolute] public bool hold;
+
+    void Sample(in Devices devices)
+    {
+        hold = devices.keyboard.space.pressed;
+    }
+}
+
+public class Launcher : SimulatedIdentity
+{
+    public int chargeTicks, launches;
+
+    [Simulate, With<Owner>]
+    void Charge(in ChargeInput input)
+    {
+        if (input.hold) chargeTicks++;
+        else if (chargeTicks > 0)
+        {
+            launches++;
+            chargeTicks = 0;
+        }
+    }
+}
+```
+
+With `[DontPredict]`, the first guess after a held sample is `false`. That looks like a release to this code.
+Each new held sample can undo the launch and move it to the next guessed tick. In one two-player test,
+the guest heard 350 predicted launches for two confirmed shots. An ordinary field can do the same after
+0.15 seconds. Use `[DontPredict]` for a one-tick action such as a jump request.
+
+For a sound that should play only on confirmation, use a [verified event handler](events.md)
+(`[On<Launched>, Local, Verified]`). A predicted sound can still be heard after rollback undoes the shot.
+
+## Input from your own script
+
+When a value is worked out by your own code (mouse look with your own smoothing, an on-screen joystick, an aim
+assist), that code sets the input itself:
+
+```csharp
+using PurrNet.Cheetah.Unity;                            // PurrRunner
+
+public struct PlayerInput : IInput
+{
+    [Absolute] public float yaw;                        // where they face: a guess keeps it
+    public Vector2 move;
+    [DontPredict] public bool jump;                     // a guess lets go of it at once
+}
+
+public class PlayerControls : MonoBehaviour             // plain Unity, every frame
+{
+    float yaw;
+
+    void Update()
+    {
+        yaw += Input.GetAxisRaw("Mouse X");
+        PurrRunner.current.SetInput(new PlayerInput
+        {
+            yaw = yaw,
+            move = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")),
+            jump = Input.GetKey(KeyCode.Space),
+        });
+    }
+}
+```
+
+Simulated code takes it as a parameter:
+
+```csharp
+public class Walker : SimulatedIdentity
+{
+    public float speed = 5f;
+    public int jumps;
+
+    [Simulate, With<Owner>]
+    void OnTick(in PlayerInput input)                   // the owner's, on every machine
+    {
+        Quaternion facing = Quaternion.Euler(0f, input.yaw, 0f);
+        transform.localPosition += facing * new Vector3(input.move.x, 0f, input.move.y) * speed * Match.deltaTime;
+        transform.localRotation = facing;
+        if (input.jump) jumps++;
+    }
+}
+```
+
+- **The last value you set is what every tick sends**, until you set another. So set totals (the yaw), not what the
+  mouse moved this frame: a tick can cover several frames, or a frame several ticks.
+- **During a match, a bool stays true until sampled locally.** A sample belongs to a tick. If your
+  player object spawns later, it cannot read that earlier sample. To accept a tap during loading,
+  keep it in your local controls until your own player object is ready, then submit it once.
+  Clear the pending tap if you leave. To test startup, log the value on the object's first tick
+  as well as the frame when you pressed the button.
+- A game has one input type, of numbers, bools, vectors and enums. Simulated code can still read the devices beside it.
+- **A guest predicts other players' input** from their last samples so their objects move on without waiting.
+  A guess keeps each field for 0.15 seconds and then lets it go back to its default, as if they let go. A field that
+  says where or which (where they face, a weapon chosen) is marked absolute, and a guess keeps it however long it goes
+  on. One that a guess should let go of at once (a jump, so it isn't held down for others) is marked not to predict.
+
+- The first local sample uses the values still held when the match starts. A press released in
+  the menu before the match starts does not carry over. A tap during connection can reach a
+  tick before the first frame showing your player.
+
+- `SetInput` with any other struct sets nothing, and the Console says which struct the game's input is.
+
+To have the input read the devices itself as well, give it a sample method (above). It runs once a tick on the player's
+machine, after what you set: the fields have your values, and it can change them.
 
 ## Where the simulation differs
 
-- **A tick, not a frame.** A key going down is true for one tick. A key tapped between two ticks is not lost.
+- **A tick, not a frame.** A key going down is true for one tick. A tap between ticks reaches the next local sample.
 - **Whose input.** In your engine, input is this machine's. In simulated code it is the owner's, on every machine.
 
 - **No easing on `GetAxis`.**

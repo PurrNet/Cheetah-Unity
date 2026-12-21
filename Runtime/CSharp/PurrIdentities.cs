@@ -43,7 +43,7 @@ namespace PurrNet.Cheetah.Unity
             // (Transform)
             internal override int TypeOf(Type type)
             {
-                var schema = Runner != null ? Runner.Schema : null;
+                var schema = Runner != null ? Runner.schema : null;
                 if (schema == null) return -1;
                 var index = string.IsNullOrEmpty(type.Namespace) ? -1 : schema.TypeIndex(type.Namespace + "." + type.Name);
                 return index >= 0 ? index : schema.TypeIndex(type.Name);
@@ -58,7 +58,7 @@ namespace PurrNet.Cheetah.Unity
             internal override bool Has(object view, int type)
             {
                 var shown = (PurrEntity)view;
-                var runner = shown.Runner;
+                var runner = shown.runner;
                 return runner != null && shown.Row >= 0 && runner.RowOf(type, shown.Row) >= 0;
             }
 
@@ -137,7 +137,7 @@ namespace PurrNet.Cheetah.Unity
 
             internal override int EventOf<T>(out uint size)
             {
-                var schema = Runner != null ? Runner.Schema : null;
+                var schema = Runner != null ? Runner.schema : null;
                 var index = PurrValue<T>.Index(schema);
                 if (index < 0 || schema.types[index].kind != "event")
                 {
@@ -150,14 +150,14 @@ namespace PurrNet.Cheetah.Unity
 
             internal override T Heard<T>(IntPtr bytes, uint size)
             {
-                return Runner != null ? PurrValue<T>.Read(Runner.Schema, (byte*)bytes, size, Runner.HeardPacket, Runner, default) : default;
+                return Runner != null ? PurrValue<T>.Read(Runner.schema, (byte*)bytes, size, Runner.HeardPacket, Runner, default) : default;
             }
 
             internal override int ChangedEventOf(string eventName, out uint size, out int[] at)
             {
                 size = 0;
                 at = null;
-                var schema = Runner != null ? Runner.Schema : null;
+                var schema = Runner != null ? Runner.schema : null;
                 if (schema == null || string.IsNullOrEmpty(eventName)) return -1;
                 var index = schema.TypeIndex(eventName);
                 if (index < 0 || schema.types[index].kind != "event") return -1;
@@ -178,7 +178,7 @@ namespace PurrNet.Cheetah.Unity
             internal override T ReadValue<T>(IntPtr bytes, int offset)
             {
                 if (Runner == null || bytes == IntPtr.Zero) return default;
-                var schema = Runner.Schema;
+                var schema = Runner.schema;
                 var idx = PurrValue<T>.Index(schema);
                 var sz = idx >= 0 && schema != null ? schema.types[idx].size : 0u;
                 return PurrValue<T>.Read(schema, (byte*)bytes + offset, sz, Runner.HeardPacket, Runner, default);
@@ -186,7 +186,7 @@ namespace PurrNet.Cheetah.Unity
 
             internal override int TypeNamed(string name, out int size, out string kind)
             {
-                var schema = Runner != null ? Runner.Schema : null;
+                var schema = Runner != null ? Runner.schema : null;
                 var index = schema != null ? schema.TypeIndex(name) : -1;
                 size = index < 0 ? 0 : (int)schema.types[index].size;
                 kind = index < 0 ? null : schema.types[index].kind;
@@ -195,7 +195,7 @@ namespace PurrNet.Cheetah.Unity
 
             internal override int LocalOf(int type, out int size)
             {
-                var schema = Runner != null ? Runner.Schema : null;
+                var schema = Runner != null ? Runner.schema : null;
                 size = 0;
                 if (schema == null || (uint)type >= (uint)schema.types.Length) return -1;
                 var local = schema.types[type].local;
@@ -206,7 +206,7 @@ namespace PurrNet.Cheetah.Unity
 
             internal override bool Field(int type, string field, out int offset, out int size, out string kind, out int of, out int element, out string purr)
             {
-                var schema = Runner != null ? Runner.Schema : null;
+                var schema = Runner != null ? Runner.schema : null;
                 var found = schema?.Type(type)?.Field(field);
                 offset = found != null ? (int)found.offset : 0;
                 size = found != null ? (int)found.size : 0;
@@ -219,14 +219,14 @@ namespace PurrNet.Cheetah.Unity
 
             internal override string Text(int handle, string had)
             {
-                return Runner != null ? Runner.Packet.Text((uint)handle, had) : had;
+                return Runner != null ? Runner.packet.Text((uint)handle, had) : had;
             }
 
             internal readonly List<(int Offset, PurrCodec Codec)> Collections = new List<(int, PurrCodec)>();
 
             internal override int BindCollection(Type type, string purr, int offset, int size, int element)
             {
-                var codec = PurrCodecs.Make(type, purr, Runner.Schema, (uint)element) as PurrCodec;
+                var codec = PurrCodecs.Make(type, purr, Runner.schema, (uint)element) as PurrCodec;
                 if (codec == null || codec.Size != size) return -1;
                 Collections.Add((offset, codec));
                 return Collections.Count - 1;
@@ -235,13 +235,13 @@ namespace PurrNet.Cheetah.Unity
             internal override T ReadCollection<T>(IntPtr row, int slot, T had)
             {
                 var field = Collections[slot];
-                return ((PurrCodec<T>)field.Codec).Read((byte*)row + field.Offset, Runner.Packet, Runner, had);
+                return ((PurrCodec<T>)field.Codec).Read((byte*)row + field.Offset, Runner.packet, Runner, had);
             }
 
             internal override IntPtr List(int handle, int size, out int count)
             {
                 count = 0;
-                return Runner != null && size > 0 ? (IntPtr)Runner.Packet.List((uint)handle, (uint)size, out count) : IntPtr.Zero;
+                return Runner != null && size > 0 ? (IntPtr)Runner.packet.List((uint)handle, (uint)size, out count) : IntPtr.Zero;
             }
 
             // A list of plain values taken whole: compared with the List<T>'s own array where it is, and copied
@@ -254,7 +254,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 var runner = Runner;
                 if (runner == null || size <= 0 || !ListParts.Known) return false;
-                var from = runner.Packet.List((uint)handle, (uint)size, out var count);
+                var from = runner.packet.List((uint)handle, (uint)size, out var count);
                 var parts = UnsafeUtility.As<object, ListParts>(ref list);
                 var items = parts.items;
                 if (count == 0)
@@ -317,13 +317,13 @@ namespace PurrNet.Cheetah.Unity
             internal override uint OwnerPlace(object view)
             {
                 var shown = view as PurrEntity;
-                var runner = shown != null ? shown.Runner : null;
+                var runner = shown != null ? shown.runner : null;
                 return runner != null && shown.Row >= 0 ? runner.OwnerPlaceOf(shown.Row) : 0;
             }
 
             internal override uint LocalPlace()
             {
-                return Runner != null ? Runner.Status.player : 0;
+                return Runner != null ? Runner.status.player : 0;
             }
 
             // Whether the object `of` is on shows an entity of this game this frame (the package's physics components'
@@ -331,7 +331,7 @@ namespace PurrNet.Cheetah.Unity
             internal override bool Shows(global::UnityEngine.Component of)
             {
                 var runner = Runner;
-                return runner != null && of != null && of.TryGetComponent<PurrEntity>(out var view) && view.Runner == runner && view.Row >= 0;
+                return runner != null && of != null && of.TryGetComponent<PurrEntity>(out var view) && view.runner == runner && view.Row >= 0;
             }
 
             // The match's body of the object a PurrRigidbody is on: the object's PurrEntity, where it shows
@@ -340,7 +340,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 body = default;
                 var runner = Runner;
-                if (runner == null || of == null || !of.TryGetComponent<PurrEntity>(out var view) || view.Runner != runner || view.Row < 0) return false;
+                if (runner == null || of == null || !of.TryGetComponent<PurrEntity>(out var view) || view.runner != runner || view.Row < 0) return false;
                 if (!runner.BodyOf(view.Row, out var shown)) return false;
                 body.Velocity = shown.Velocity;
                 body.AngularVelocity = shown.AngularVelocity;
@@ -379,7 +379,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 held = default;
                 var runner = Runner;
-                if (runner == null || joint == null || !joint.TryGetComponent<PurrEntity>(out var view) || view.Runner != runner || view.Row < 0) return false;
+                if (runner == null || joint == null || !joint.TryGetComponent<PurrEntity>(out var view) || view.runner != runner || view.Row < 0) return false;
                 joint.GetComponents(jointsOn);
                 var nth = 0;
                 var before = true;
@@ -411,7 +411,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 body = default;
                 var runner = Runner;
-                if (runner == null || of == null || !of.TryGetComponent<PurrEntity>(out var view) || view.Runner != runner || view.Row < 0) return false;
+                if (runner == null || of == null || !of.TryGetComponent<PurrEntity>(out var view) || view.runner != runner || view.Row < 0) return false;
                 if (!runner.Body2DOf(view.Row, out var shown)) return false;
                 body = Of(shown);
                 return true;
@@ -432,7 +432,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 held = default;
                 var runner = Runner;
-                if (runner == null || joint == null || !joint.TryGetComponent<PurrEntity>(out var view) || view.Runner != runner || view.Row < 0) return false;
+                if (runner == null || joint == null || !joint.TryGetComponent<PurrEntity>(out var view) || view.runner != runner || view.Row < 0) return false;
                 joint.GetComponents(joint.GetType(), jointsBeside);
                 var nth = 0;
                 foreach (var beside in jointsBeside)
@@ -461,7 +461,7 @@ namespace PurrNet.Cheetah.Unity
             // player's build's links to them, or in the editor the project's own. Asked once a class for each map.
             internal override global::UnityEngine.Object[] Assets(Type type)
             {
-                var rows = Runner != null ? Runner.Map?.DataOf(type.FullName)?.rows : null;
+                var rows = Runner != null ? Runner.map?.DataOf(type.FullName)?.rows : null;
                 if (rows == null) return null;
                 var assets = new global::UnityEngine.Object[rows.Length + 1];
                 string lacking = null;
@@ -653,7 +653,7 @@ namespace PurrNet.Cheetah.Unity
             host.Collections.Clear();
             host.Runner = runner;
             host.Generation++;
-            host.MapSeen = runner.Map;
+            host.MapSeen = runner.map;
             host.Baked++;
             IdentityHost.Current = host;
             refused = false;
@@ -665,7 +665,7 @@ namespace PurrNet.Cheetah.Unity
         // bytes the same or not
         static void Rebaked(PurrRunner runner)
         {
-            host.MapSeen = runner.Map;
+            host.MapSeen = runner.map;
             host.Baked++;
             foreach (var c in watched)
             {
@@ -718,7 +718,7 @@ namespace PurrNet.Cheetah.Unity
             if (watched.Count == 0) return;
             foreach (var view in runner.Views)
             {
-                if (view == null || view.Entity.Local) continue;
+                if (view == null || view.entity.local) continue;
                 view.GetComponents(found);
                 for (var i = 0; i < found.Count; i++)
                 {
@@ -763,7 +763,7 @@ namespace PurrNet.Cheetah.Unity
         // machine's local entities is no Entity, so the classes on its object show none.
         static void Bound(PurrEntity view)
         {
-            if (view.Entity.Local) return;
+            if (view.entity.local) return;
             view.GetComponents(found);
             if (found.Count == 0) return;
             Tell(view);
@@ -775,7 +775,7 @@ namespace PurrNet.Cheetah.Unity
         static void Tell(PurrEntity view)
         {
             listing++;
-            var entity = new Entity(view.Entity.Birth, view.Entity.Lineage);
+            var entity = new Entity(view.entity.birth, view.entity.lineage);
             var beside = found.ToArray();
             view.Identities = beside;
             for (var i = 0; i < beside.Length; i++)
@@ -1023,7 +1023,7 @@ namespace PurrNet.Cheetah.Unity
             if (runner != host.Runner) return;
             if (IdentityWeave.Version != version) Find(runner);
             FillStatics(runner);
-            if (!ReferenceEquals(runner.Map, host.MapSeen)) Rebaked(runner);
+            if (!ReferenceEquals(runner.map, host.MapSeen)) Rebaked(runner);
             FillClasses(runner);
             Switch(runner); // Once their fields are the frame's: an OnEnable reads them
         }
@@ -1033,7 +1033,7 @@ namespace PurrNet.Cheetah.Unity
             if (watched.Count == 0) return;
             for (var round = 0; round < 3; round++)
             {
-                var count = System.Math.Min(runner.ShownCount, runner.Packet.EntityCount);
+                var count = System.Math.Min(runner.ShownCount, runner.packet.EntityCount);
                 if (count == 0) return;
                 var serial = runner.PacketSerial;
                 if (slotOf.Length < count) slotOf = new int[System.Math.Max(count, slotOf.Length * 2)];
@@ -1106,7 +1106,7 @@ namespace PurrNet.Cheetah.Unity
             var alike = seen;
             if (c.FillsLocal)
             {
-                var locals = runner.Packet.Rows((uint)c.Local, out var localStride, out var localEntities, out var localValues, true);
+                var locals = runner.packet.Rows((uint)c.Local, out var localStride, out var localEntities, out var localValues, true);
                 var localSize = locals == 0 ? 0 : (localValues - (byte*)localEntities) + (long)locals * localStride;
                 alike &= Kept(ref kept.SeenLocal, ref kept.SeenLocalSize, (byte*)localEntities, localSize);
             }
@@ -1206,7 +1206,7 @@ namespace PurrNet.Cheetah.Unity
         {
             if (heldAt == runner.PacketSerial) return heldSerial;
             heldAt = runner.PacketSerial;
-            var from = runner.Packet.Strings(out var size);
+            var from = runner.packet.Strings(out var size);
             if (!Kept(ref held, ref heldSize, from, size)) heldSerial++;
             return heldSerial;
         }
@@ -1217,7 +1217,7 @@ namespace PurrNet.Cheetah.Unity
             kept.Filled = false;
             // Asked for, and not in the packet in hand: the next one has it, and nothing is known of the class now
             if (!runner.InPacket(c.Schema)) return;
-            var n = runner.Packet.Rows((uint)c.Schema, out var stride, out var entities, out var values);
+            var n = runner.packet.Rows((uint)c.Schema, out var stride, out var entities, out var values);
             if (n > 0 && stride != (uint)c.Size) return;
             if (Unchanged(runner, c, kept, n, count, stride, entities, values, out var rowwise)) return;
             if (rowwise)
@@ -1627,7 +1627,7 @@ namespace PurrNet.Cheetah.Unity
             var local = c.LocalRows;
             var listed = (uint)c.Count;
             for (var i = 0; i < c.Count; i++) local[i] = IntPtr.Zero;
-            var n = runner.Packet.Rows((uint)c.Local, out var stride, out var entities, out var values, true);
+            var n = runner.packet.Rows((uint)c.Local, out var stride, out var entities, out var values, true);
             if (n == 0 || stride != (uint)c.LocalSize) return;
             var views = followed[c.Index].Views;
             var shown = c.Shown;
@@ -1717,7 +1717,7 @@ namespace PurrNet.Cheetah.Unity
                     var bytes = runner.LocalBegin(of.Local, view.Row);
                     if (bytes == null) continue;
                     of.Put(one, (IntPtr)bytes, wrote);
-                    if (runner.LocalSend(of.Local, view.Entity.Birth, view.Entity.Lineage) || refused) continue;
+                    if (runner.LocalSend(of.Local, view.entity.birth, view.entity.lineage) || refused) continue;
                     refused = true;
                     host.Say($"Purr: the game refused {of.Type.FullName}'s [Local] fields set on {one.name}. Either a text isn't valid UTF-8, or the scripts changed since the game was built. Build the game again (see the Console if it fails).", one);
                 }
@@ -1728,7 +1728,7 @@ namespace PurrNet.Cheetah.Unity
         // Whether the packet in hand has `view`'s entity and the component of each of `c`'s classes plain C# writes
         static bool Ready(PurrRunner runner, IdentityClass c, PurrEntity view)
         {
-            if ((uint)view.Row >= (uint)runner.Packet.EntityCount) return false;
+            if ((uint)view.Row >= (uint)runner.packet.EntityCount) return false;
             for (var k = -1; k < c.Above.Length; k++)
             {
                 var of = k < 0 ? c : c.Above[k];
@@ -1772,14 +1772,14 @@ namespace PurrNet.Cheetah.Unity
         // that is the class added, whichever of the two the frame found first (Deepest).
         static void Gain(IdentityClass c, PurrEntity view)
         {
-            if (view == null || view.Runner == null || view.Row < 0 || view.Entity.Local) return;
+            if (view == null || view.runner == null || view.Row < 0 || view.entity.local) return;
             c = Deepest(c, view);
             var had = view.GetComponent(c.Type) as SimulatedIdentity;
             if (had != null && had.listed != null) return;
             if (had == null)
             {
                 IdentityHost.AddingType = c.Type;
-                IdentityHost.AddingEntity = new Entity(view.Entity.Birth, view.Entity.Lineage);
+                IdentityHost.AddingEntity = new Entity(view.entity.birth, view.entity.lineage);
                 IdentityHost.AddingView = view;
                 try
                 {
@@ -1805,7 +1805,7 @@ namespace PurrNet.Cheetah.Unity
             foreach (var d in IdentityWeave.All)
             {
                 if (d.Schema < 0 || d.Above.Length <= best.Above.Length || Array.IndexOf(d.Above, c) < 0) continue;
-                if (view.Runner.RowOf(d.Schema, view.Row) >= 0) best = d;
+                if (view.runner.RowOf(d.Schema, view.Row) >= 0) best = d;
             }
             return best;
         }

@@ -56,8 +56,8 @@ namespace HostAndJoin
         // If there is no match, it starts one first.
         public void Host()
         {
-            var runner = PurrRunner.Current;
-            if (runner != null && runner.State == PurrSessionState.Offline) Session.Start();
+            var runner = PurrRunner.current;
+            if (runner != null && runner.state == PurrSessionState.Offline) Session.Start();
             Session.Open(); // With no runner in the scene, this says so in the Console
         }
 
@@ -87,30 +87,30 @@ namespace HostAndJoin
         void Update()
         {
             if (Time.unscaledTime < hintUntil) return;
-            var runner = PurrRunner.Current;
-            if (runner == null || !runner.Running)
+            var runner = PurrRunner.current;
+            if (runner == null || !runner.running)
             {
                 status.text = "No game is running. Add a PurrRunner to the scene.";
                 return;
             }
-            var session = runner.Status;
-            switch (runner.State)
+            var session = runner.status;
+            switch (runner.state)
             {
             case PurrSessionState.Connecting:
                 status.text = "Joining...";
                 break;
             case PurrSessionState.Connected when session.server != 0 && session.open != 0:
-                status.text = runner.Room.Length > 0 ? "Hosting. Others join with: " + runner.Room : "Opening the match...";
+                status.text = runner.room.Length > 0 ? "Hosting. Others join with: " + runner.room : "Opening the match...";
                 break;
             case PurrSessionState.Connected when session.server != 0:
                 status.text = "Playing alone.";
                 break;
             case PurrSessionState.Connected:
-                status.text = "In the match at " + runner.Room + ", " + session.pingMs + " ms.";
+                status.text = "In the match at " + runner.room + ", " + session.pingMs + " ms.";
                 break;
             default:
                 var why = (PurrDisconnect)session.reason;
-                status.text = runner.Message.Length > 0 ? runner.Message : why == PurrDisconnect.Left ? "Not in a match." : "The match ended: " + why + ".";
+                status.text = runner.message.Length > 0 ? runner.message : why == PurrDisconnect.Left ? "Not in a match." : "The match ended: " + why + ".";
                 break;
             }
         }
