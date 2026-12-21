@@ -68,6 +68,8 @@ namespace PurrNet.Cheetah.Editor
         static bool due;             // Something may have changed: looked at when the editor is at rest
         static double dueAt;
         static int task = -1;
+        static double nextReport;
+        static long reportedBytes;
         static readonly List<PurrMessage> messages = new List<PurrMessage>();
         static bool leavingPlay;     // Play is ending: what changed is built once it has
         static bool unityCompiles;   // Unity's compile of the scripts is going on, between its two events
@@ -416,6 +418,7 @@ namespace PurrNet.Cheetah.Editor
                 // In Play the running match can take each build, and the next build may be held.
                 if (BuildDone() || ElapsedSeconds() > LimitSeconds)
                     FinishBackground();
+                else ReportBuild();
                 return;
             }
             // While the game plays, Unity says it compiles (isCompiling) from a script's change until the scripts are
@@ -715,6 +718,43 @@ namespace PurrNet.Cheetah.Editor
 
         static bool BuildDone() => runningLog != null && (File.Exists(runningLog + ".done") || process == null || process.HasExited);
 
+        // A task without reports looks stuck in Background Tasks. Report real output
+        // from purr, even across a script reload. A silent process stays silent.
+        static void ReportBuild()
+        {
+            var now = EditorApplication.timeSinceStartup;
+            if (now < nextReport || task < 0) return;
+            nextReport = now + 0.5;
+            if (!Progress.Exists(task)) return;
+            try
+            {
+                var log = new FileInfo(runningLog);
+                if (!log.Exists || log.Length == reportedBytes) return;
+                using (var stream = new FileStream(runningLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    // Only inspect a short tail. Never forward diagnostics into the task description.
+                    var end = stream.Length;
+                    var size = (int)Math.Min(end, 2048);
+                    stream.Position = end - size;
+                    var bytes = new byte[size];
+                    var lines = Encoding.UTF8.GetString(bytes, 0, stream.Read(bytes, 0, size)).Split('\n');
+                    for (int i = lines.Length - 2; i >= 0; i--)
+                    {
+                        var line = lines[i].TrimEnd('\r');
+                        if (!(line.StartsWith("purr: compiled [", StringComparison.Ordinal)
+                              || line.StartsWith("purr: compiling ", StringComparison.Ordinal)
+                              || line == "purr: resolving packages" || line == "purr: linking" || line == "purr: preparing build")) continue;
+                        Progress.Report(task, 0f, line.Substring(6));
+                        reportedBytes = end;
+                        return;
+                    }
+                    reportedBytes = end;
+                }
+            }
+            catch (IOException) { } // Finish still reads the complete log.
+            catch (UnauthorizedAccessException) { }
+        }
+
         static string WantedStamp()
         {
             var path = Path.Combine(PurrLibrary.BuildFolder, "meshes", "wanted.txt");
@@ -830,6 +870,8 @@ namespace PurrNet.Cheetah.Editor
                 return false;
             }
             runningLog = logPath;
+            reportedBytes = 0;
+            nextReport = 0;
             building = stamp;
             generatedBefore = GeneratedStamp();
             startedTicks = DateTime.UtcNow.Ticks;
@@ -857,9 +899,8 @@ namespace PurrNet.Cheetah.Editor
         {
             if (!Building) return false;
             var logPath = runningLog;
-            var donePath = logPath + ".done";
             var lines = new List<string>();
-            int code = -1;
+            int? exitCode = null;
             if (process != null)
             {
                 try
@@ -868,47 +909,24 @@ namespace PurrNet.Cheetah.Editor
                     if (process.WaitForExit((int)(Math.Max(1, left) * 1000)))
                     {
                         process.WaitForExit();
-                        code = process.ExitCode;
+                        exitCode = process.ExitCode;
                     }
                     else
                     {
                         process.Kill();
-                        code = 1;
+                        exitCode = 1;
                         lines.Add($"purr: error: the build was stopped after {LimitSeconds} seconds. Run `purr unity Assets -o Library/Purr --assets Assets --once` in the project folder to see where it hangs");
                     }
                 }
                 catch (Exception e)
                 {
-                    code = 1;
+                    exitCode = 1;
                     lines.Add("purr: error: the build ended unexpectedly: " + e.Message);
                 }
                 process.Dispose();
                 process = null;
             }
-            if (File.Exists(donePath))
-            {
-                try
-                {
-                    if (int.TryParse(File.ReadAllText(donePath).Trim(), out var parsed)) code = parsed;
-                }
-                catch (IOException) { }
-            }
-            if (code < 0) code = 1;
-            if (File.Exists(logPath))
-            {
-                try
-                {
-                    using (var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                    using (var reader = new StreamReader(stream))
-                    {
-                        string line;
-                        while ((line = reader.ReadLine()) != null) lines.Add(line);
-                    }
-                }
-                catch (IOException) { }
-            }
-            try { if (File.Exists(logPath)) File.Delete(logPath); } catch (IOException) { }
-            try { if (File.Exists(donePath)) File.Delete(donePath); } catch (IOException) { }
+            var code = ReadBuildResult(logPath, exitCode, lines);
             runningLog = null;
             ClearRunningState();
             if (task >= 0 && Progress.Exists(task))
@@ -938,6 +956,50 @@ namespace PurrNet.Cheetah.Editor
                 EndedInPlay(generated && !PurrRemotePlay.Active);
             }
             return true;
+        }
+
+        internal static int ReadBuildResult(string logPath, int? exitCode, List<string> lines)
+        {
+            var donePath = logPath + ".done";
+            bool completed = false;
+            if (File.Exists(donePath))
+            {
+                try
+                {
+                    if (int.TryParse(File.ReadAllText(donePath).Trim(), out var parsed))
+                    {
+                        exitCode = parsed;
+                        completed = true;
+                    }
+                }
+                catch (IOException) { }
+            }
+            // purr writes .done atomically on a normal exit, including a rejected game.
+            // Keep the original process status and log if it died before that point.
+            if (!completed && exitCode != 0 && lines.Count == 0)
+            {
+                var status = !exitCode.HasValue ? "without an exit code"
+                    : exitCode.Value < 0 ? $"with exit code 0x{exitCode.Value:X8}" : $"with exit code {exitCode.Value}";
+                var log = File.Exists(logPath) ? $" See the build log at {logPath}." : " See Unity's Editor.log.";
+                lines.Add($"purr: error: the build process ended unexpectedly {status}.{log}");
+                return exitCode ?? 1;
+            }
+            if (File.Exists(logPath))
+            {
+                try
+                {
+                    using (var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (var reader = new StreamReader(stream))
+                    {
+                        string line;
+                        while ((line = reader.ReadLine()) != null) lines.Add(line);
+                    }
+                }
+                catch (IOException) { }
+            }
+            try { if (File.Exists(logPath)) File.Delete(logPath); } catch (IOException) { }
+            try { if (File.Exists(donePath)) File.Delete(donePath); } catch (IOException) { }
+            return exitCode ?? 1;
         }
 
         // What a build that ended while the game plays means for the match that plays, in a line: only where that

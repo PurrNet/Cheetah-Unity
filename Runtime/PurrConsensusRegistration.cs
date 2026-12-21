@@ -29,7 +29,7 @@ namespace PurrNet.Cheetah.Unity
         const string SignIn = "Sign in to PurrNet under Project Settings > PurrNet Cheetah as a member of this project and try again.";
         const string Setup = "Link a PurrNet project under Project Settings > PurrNet Cheetah, or for a PurrTransport under Tools > PurrNet > PurrServices. Its public key starts with pk_pub_.";
         const string Unavailable = "Could not register the simulation build with purrnet.dev. Check the connection and try again.";
-        const string ReplayUnavailable = "Could not read the replay setting. Check the project and the connection to purrnet.dev, then refresh.";
+        const string ReplayUnavailable = "Could not read replay status. Check the project and the connection to purrnet.dev, then refresh.";
         readonly Uri endpoint;
         readonly string[] sessions; // What signs this editor in, each tried after the one before is refused
         readonly string project;
@@ -241,7 +241,7 @@ namespace PurrNet.Cheetah.Unity
         bool Another(HttpStatusCode refused, int tried) =>
             (refused == HttpStatusCode.Unauthorized || refused == HttpStatusCode.Forbidden) && tried + 1 < sessions.Length;
 
-        // Read by the optional PurrTransport Inspector only. The preference
+        // Read by the optional PurrTransport Inspector only. The status
         // never authorizes an upload or affects registration or room admission.
         internal static async Task<(bool? enabled, string url, string message)> ReadReplay(string project)
         {
@@ -278,13 +278,11 @@ namespace PurrNet.Cheetah.Unity
                             return (null, null, ReplayUnavailable);
                     var url = new Uri(editor.endpoint, "/dashboard/" + policy.projectId + "/relay#independent-replay");
                     if (!policy.independentReplay)
-                        return (false, url.AbsoluteUri, "Only build metadata is registered. New rooms are not recorded. " +
-                            "Existing recordings can finish. Access and verification stay paused until the owner turns replay back on.");
-                    const string description = "Independent replay uses a private headless build, simulation assets and match records. " +
-                        "The owner can opt out in project settings. ";
+                        return (false, url.AbsoluteUri, "Replay storage is suspended for this project. Only build metadata is registered. Hosted rooms can still open.");
+                    const string description = "Hosted Consensus stores private match inputs for replay. ";
                     return (true, url.AbsoluteUri, description + (policy.uploadsAvailable
-                        ? "Only player builds can upload. Play Mode registers metadata only. Rooms can start while the build is being prepared. Results stay unverified until replay succeeds."
-                        : "Private uploads are unavailable. Only build metadata is registered."));
+                        ? "Windows player builds upload the simulation and its assets. Play Mode registers metadata only. Rooms can start while the build is being prepared. Results remain unverified."
+                        : "Private build uploads are unavailable for this account or project. Only build metadata is registered."));
                 }
             }
             catch (Exception) { return (null, null, ReplayUnavailable); }

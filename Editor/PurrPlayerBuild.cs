@@ -565,7 +565,7 @@ namespace PurrNet.Cheetah.Editor
                     !TrySendPlayer(editor, folder, target, build, capacity, development))
                 {
                     Debug.LogWarning("Purr: the player is registered. Independent replay is waiting for a private build. " +
-                        "Check the project's replay settings and connection, then rebuild. Replay supports " +
+                        "Check the project's replay status and connection, then rebuild. Replay supports " +
                         (wasm ? "Windows simulations with WebAssembly-compatible dependencies." :
                         "Windows simulations without external assets or native extensions."));
                     return; // A later player build can request a new offer.
