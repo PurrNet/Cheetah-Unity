@@ -21,8 +21,6 @@ namespace PurrNet.Cheetah.Editor
         internal static bool CanHost(PurrRunner runner) => Takes(runner) && runner.state == PurrSessionState.Connected && runner.status.server == 1;
         internal static bool CanJoin(PurrRunner runner) => Takes(runner) && !Hosting(runner);
 
-        internal static bool Named(PurrRunner runner) => runner.HostsNamed;
-
         internal static void Host(PurrRunner runner)
         {
             if (Hosting(runner)) runner.Ask(PurrRequest.Close, "Close", null, 0);
@@ -30,10 +28,13 @@ namespace PurrNet.Cheetah.Editor
             else runner.Ask(PurrRequest.Open, "Open", null, PurrRunner.HostingOf(runner.hostingMode) == PurrHostingMode.Consensus ? 0u : runner.port);
         }
 
+        static bool Meets(PurrRunner runner) => runner.OpensNamed && PurrRunner.HostingOf(runner.hostingMode) == PurrHostingMode.Consensus;
+
         internal static void Join(PurrRunner runner)
         {
             if (Joined(runner)) runner.Ask(PurrRequest.Leave, "Leave", null, 0);
-            else if (Named(runner)) runner.Ask(PurrRequest.Join, "Join", PurrRunner.RoomCode(runner.roomName), 0);
+            else if (Meets(runner)) Host(runner); // Whoever comes first makes the room
+            else if (runner.JoinsNamed) runner.Ask(PurrRequest.Join, "Join", PurrRunner.RoomCode(runner.roomName), 0);
             else runner.Ask(PurrRequest.Connect, "Connect", runner.address, runner.port);
         }
 
@@ -181,7 +182,7 @@ namespace PurrNet.Cheetah.Editor
             Tint(host, hosting ? Color.green : on && runner.status.consensus == 1 ? Color.yellow : (Color?)null);
             Tint(join, joined ? Color.green : connecting ? Color.yellow : (Color?)null);
             host.tooltip = hosting ? "Stop hosting: the others leave, and you play on alone" : "Host: let others join this match";
-            join.tooltip = joined ? "Leave the match" : on ? PurrStatusGUI.Named(runner) ? $"Join the room \"{runner.roomName.Trim()}\"" : $"Join the match at {runner.address}:{runner.port}" : "Join a match";
+            join.tooltip = joined ? "Leave the match" : on ? !string.IsNullOrWhiteSpace(runner.roomName) ? $"Join the room \"{runner.roomName.Trim()}\"" : $"Join the match at {runner.address}:{runner.port}" : "Join a match";
         }
 
         static string Short(PurrRunner runner)

@@ -74,13 +74,21 @@ The flags are for testing. A runner Cheetah makes by itself (a scene with none) 
 for a game whose menu or lobby decides. Where Lion's NetworkManager carries the match, its own start flags apply
 and the runner's are not used.
 
-**Local Discovery**, on for a new runner, is what has games on one computer find each other. To test with someone on
-another computer, turn it off: the **Room Name** under it is filled in already. The start flags then host and join that
-room through PurrNet's relay, with no address or code to pass on, from any copy of the project or build that has the
-same name. From a menu, `Session.Join(PurrRunner.RoomCode("friday"))` joins the runner that hosts with the name
-`friday`. A player who calls `Session.Open()` in a build still gets a room code of their own.
+Where they meet is the **Room Name**, filled in for a new runner and the same in every copy of the project and every
+build of it. So a build finds your editor on this computer, and on someone else's:
 
-The runner's Inspector says what pressing Play does in this editor: **HOST**, **CLIENT** or **ALONE**. While
+- **Player Hosted**: a game that joins looks on this computer first, then for the room of that name on PurrNet's relay.
+  One player can host the name at a time. A second one is told so in the Console, and still hosts for this computer.
+- **Consensus**: whoever starts first opens the room, and everyone else joins it, in any order. If it is running another
+  build of the game, yours meets in a room of its own and the Console says to rebuild.
+
+Teammates who test at the same time share the name too, so give yours another one to stay apart. With no name, games
+meet on this computer alone. From a menu, `Session.Join(PurrRunner.RoomCode("friday"))` joins the
+room named `friday`. Clear the flags before you release: every player's build has the same name, so with them on they
+would all go to one room. Without them, `Session.Open()` gives each game a room code of its own.
+
+The runner's Inspector says what pressing Play does in this editor: **HOST**, **CLIENT**,
+**CONSENSUS** or **ALONE**. While
 it plays, it and the editor's toolbar say whether you host, joined or are alone, and have buttons to host, join and
 leave. An object of the match shows its **Owner** under its name. For ping, bandwidth and desyncs on the screen, add the
 **Cheetah Statistics** component.
