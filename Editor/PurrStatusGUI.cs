@@ -21,7 +21,7 @@ namespace PurrNet.Cheetah.Editor
         internal static bool CanHost(PurrRunner runner) => Takes(runner) && runner.state == PurrSessionState.Connected && runner.status.server == 1;
         internal static bool CanJoin(PurrRunner runner) => Takes(runner) && !Hosting(runner);
 
-        internal static bool Named(PurrRunner runner) => !string.IsNullOrWhiteSpace(runner.roomName);
+        internal static bool Named(PurrRunner runner) => runner.HostsNamed;
 
         internal static void Host(PurrRunner runner)
         {

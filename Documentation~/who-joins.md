@@ -48,7 +48,7 @@ accepts them.
   before anyone can join. If refused, you hear a denied disconnect with the reason. Your solo match keeps
   running and you can try again. Without an authenticator, opening skips this step.
 
-On a `NetworkManager` it's PurrNet that asks, before it gives the player a `PlayerID`. The package gives the manager this
+On a `NetworkManager` it's Lion that asks, before it gives the player a `PlayerID`. The package gives the manager this
 check by itself, unless you put an authenticator of your own on it. There the host's own player is asked too.
 
 ## Recovering a player after host migration

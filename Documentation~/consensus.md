@@ -12,8 +12,9 @@ Use a **fresh Unity 6 project** with Unity UI installed. The sample sets the who
 to 60 Hz and player limit to two.
 
 1. In **Window → Package Manager → + → Install package from git URL**, install
-   `https://github.com/PurrNet/Cheetah-Unity.git`. Consensus uses PurrNet's transport. If you don't have
-   **PurrNet 1.27.0-beta.13** or newer, use the same menu to install
+   `https://github.com/PurrNet/Cheetah-Unity.git`. The sample uses the transport of
+   [PurrNet Lion](index.md#cheetah-and-lion). If you don't have Lion **1.27.0-beta.13** or newer (the package is
+   called **PurrNet**), use the same menu to install
    `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
    Use a Cheetah release that includes **Consensus Sprint**.
 2. In Package Manager, select **PurrNet Cheetah → Samples → Consensus Sprint → Import**.
@@ -75,7 +76,7 @@ networkManager.StartClient();
 ```
 
 A PurrTransport saved before Local Discovery keeps its Room Name until you check the box. If the
-Inspector shows no **Local Discovery**, update PurrNet or set room names as above.
+Inspector shows no **Local Discovery**, update Lion or set room names as above.
 
 In `SprintRace.cs`, the clock is already running when the first player joins. The race waits for both
 players before accepting a step. Each `[Command]` uses the caller's `[Sender]` to select the lane, so a
@@ -97,7 +98,7 @@ has applied the relay's closed tick. Competitive rewards still need independent 
 
 ## Without a NetworkManager
 
-A game with no NetworkManager can use Consensus through `Session`, and needs nothing of PurrNet installed.
+A game with no NetworkManager can use Consensus through `Session`, and doesn't need PurrNet Lion installed.
 
 1. Link a PurrNet project in **Project Settings → PurrNet Cheetah**: **Sign In & Link Free Project** makes one. Consensus
    always needs it.
@@ -128,14 +129,14 @@ This path connects over secure WebSockets only.
 
 ## When a room won't open
 
-- **Missing Hosting Mode** — PurrNet 1.26 still runs Player Hosted games. To use
-  Consensus, update PurrNet as described above. If an earlier beta shows a separate
+- **Missing Hosting Mode** — Lion 1.26 still runs Player Hosted games. To use
+  Consensus, update Lion as described above. If an earlier beta shows a separate
   **PurrLay URL**, check that it points to `https://purrtransport.purrservers.com/`.
 
 - **Missing project** — only Consensus needs one. Link it, or set **Hosting Mode** to **Player Hosted** to test on the
   shared test relay without one. With PurrTransport, check the active Editor and Player Builds links. A public
   `transport.projectKey` override takes precedence. Keep private credentials out of the game.
-- **Unregistered build** — sign in as a project member, on the PurrRunner's Inspector or, with PurrNet
+- **Unregistered build** — sign in as a project member, on the PurrRunner's Inspector or, with Lion
   installed, under **Tools → PurrNet → PurrBackend**.
   Creating a room in Play Mode registers a missing simulation ID. Building a player registers the
   simulation when a scene includes a hosted transport or a PurrRunner uses Consensus. Both send

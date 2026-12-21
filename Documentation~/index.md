@@ -9,9 +9,29 @@ class that derives from `SimulatedIdentity` is part of the match, and the rest o
 New here? Make [your first game](getting-started.md): install, a first simulated script, Play, and a second machine
 joining. Then read [Simulated scripts](scripts.md).
 
-Already using PurrNet? [Keep your NetworkManager and lobby](network.md#a-player-hosted-game-with-networkmanager).
-For a standalone game, `Session.Open()` gives a [room code](getting-started.md#online-with-a-room-code) and
-`Session.Join(code)` joins it, with no account or linked project while you test.
+## Cheetah and Lion
+
+PurrNet has two ways to make a Unity game multiplayer:
+
+- **PurrNet Cheetah**, this package, runs your gameplay as one match, the same on every machine. Prediction and
+  rollback are done for you.
+- **PurrNet Lion** syncs the objects and values you choose, with a `NetworkManager`, RPCs and SyncVars. It is the
+  library long known simply as PurrNet, and its package, menus and code are still called `PurrNet`.
+
+Cheetah doesn't need Lion. The two setups differ only in who connects the players, and your simulated code is the same
+in both:
+
+- **Standalone**: Cheetah on its own connects the players. `Session.Open()` gives a
+  [room code](getting-started.md#online-with-a-room-code) and `Session.Join(code)` joins it, with no account or linked
+  project while you test. Start here for a new game.
+- **With Lion**: Lion's `NetworkManager` connects the players, and the match runs over that connection.
+  [Keep your NetworkManager and lobby](network.md#a-player-hosted-game-with-networkmanager), with your RPCs and SyncVars
+  beside the match.
+
+In these pages, **Lion** is that library, and **PurrNet** is the family both belong to, with the relay and services
+they share.
+
+## Samples
 
 - The **Arena** sample (Package Manager > PurrNet Cheetah > Samples) is a shooter for up to four players to open and
   play, with walls, a host and join menu, and each script commented.

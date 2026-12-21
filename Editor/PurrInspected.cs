@@ -34,6 +34,7 @@ namespace PurrNet.Cheetah.Editor
                 editedAt = -1; // Frames are counted from the start in each Play
                 if (change != PlayModeStateChange.ExitingPlayMode) return;
                 editors.Clear();
+                owners.Clear();
                 greying.Clear();
                 Greyed();
             };
@@ -45,6 +46,25 @@ namespace PurrNet.Cheetah.Editor
         {
             // One newly shown is filled before its components are drawn, which is after its header
             if (editor.target is GameObject && editors.Add(editor) && Application.isPlaying) Fill(editor);
+            Owned(editor);
+        }
+
+        // Who owns the object, under its name, as a NetworkIdentity's Inspector says it. Decided as the layout is
+        static readonly Dictionary<UnityEditor.Editor, string> owners = new Dictionary<UnityEditor.Editor, string>();
+
+        static void Owned(UnityEditor.Editor editor)
+        {
+            if (!Application.isPlaying) return;
+            if (Event.current.type == EventType.Layout) owners[editor] = editor.targets.Length == 1 ? Owner(editor.target as GameObject) : null;
+            if (owners.TryGetValue(editor, out var owner) && owner != null) EditorGUILayout.LabelField("Owner", owner);
+        }
+
+        /// <summary>The player who owns the match's entity the object shows, null where it shows none.</summary>
+        internal static string Owner(GameObject go)
+        {
+            if (go == null || !go.TryGetComponent<PurrEntity>(out var view) || !view.showing || view.local) return null;
+            var place = view.runner.OwnerPlaceOf(view.Row);
+            return place == 0 ? "None" : $"Player {place}" + (view.entity.mine ? " (this machine)" : "");
         }
 
         static void Update()
@@ -52,7 +72,7 @@ namespace PurrNet.Cheetah.Editor
             if ((editors.Count == 0 && greyed.Count == 0) || !Application.isPlaying || EditorApplication.timeSinceStartup - lookedAt < Every) return;
             if (editedAt == Time.frameCount) return;
             lookedAt = EditorApplication.timeSinceStartup;
-            editors.RemoveWhere(editor => editor == null);
+            if (editors.RemoveWhere(editor => editor == null) > 0) owners.Clear();
             foreach (var editor in editors) Fill(editor);
             Greyed();
         }

@@ -190,7 +190,7 @@ public class Round : SimulatedIdentity
 - `isOwner` says whether this machine's player owns it: read it in a `[View]`, an `[On<T>, Local]` or plain C#. In the
   match's code it is refused (PCS0587), since every machine runs that code: compare `owner` with a player there.
 - Write `using PurrNet;` for `PlayerID` in both setups. Cheetah supplies the type in standalone projects and
-  uses PurrNet's own type when installed. Match code can store and compare players. Read `sender.id` only in
+  uses PurrNet Lion's own type when it's installed. Match code can store and compare players. Read `sender.id` only in
   a view or plain C# (PCS0586). For a seat or a color, keep a field of your own.
 - `[Simulate, With<Owner>]` runs a method only for objects a player owns.
 

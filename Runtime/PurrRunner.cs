@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace PurrNet.Cheetah.Unity
 {
@@ -60,6 +61,7 @@ namespace PurrNet.Cheetah.Unity
     [DefaultExecutionOrder(-10000)]
     [DisallowMultipleComponent]
     [Icon(PurrIcon.Purr)]
+    [HelpURL("https://purrnet.dev/docs/cheetah/multiplayer/where-a-match-is-played")]
     public sealed unsafe partial class PurrRunner : MonoBehaviour
     {
         [Tooltip("Where this game hosts the match by itself as it starts, on the port below, as a NetworkManager's Start Server Flags. A game both flags name hosts and plays. Not used where PurrNet's NetworkManager carries the match.")]
@@ -68,8 +70,40 @@ namespace PurrNet.Cheetah.Unity
         [Tooltip("Where this game joins the match at the address and port below by itself as it starts, as a NetworkManager's Start Client Flags. A game both flags name hosts.")]
         public PurrStartFlags startClientFlags;
 
-        [Tooltip("Players whose game has the same Room Name meet over the internet, with no code to pass on: the start flags host and join that room on PurrLay. Leave empty to join on this computer.")]
-        public string roomName = "";
+        // Off in the file, so a runner saved with a Room Name before this was there keeps meeting in it
+        [SerializeField, Tooltip("Games started on this computer find each other with no room name. Turn it off to set a Room Name for playing across computers.")]
+        bool _localDiscovery;
+
+        [SerializeField, FormerlySerializedAs("roomName"), Tooltip("Players whose game has the same Room Name meet over the internet, with no code to pass on: the start flags host and join that room on PurrLay.")]
+        string _roomName = "";
+
+        /// <summary>
+        /// Whether games started on this computer find each other with no room name, as on PurrNet's PurrTransport.
+        /// Setting <see cref="roomName"/> turns it off. On while there is no name.
+        /// </summary>
+        public bool localDiscovery
+        {
+            get => _localDiscovery || string.IsNullOrWhiteSpace(_roomName);
+            set => _localDiscovery = value;
+        }
+
+        /// <summary>
+        /// The room the start flags host and join on PurrLay, in place of this computer. Session.Open() still gives
+        /// each game a room code of its own.
+        /// </summary>
+        public string roomName
+        {
+            get => _roomName;
+            set
+            {
+                _roomName = value ?? "";
+                if (!string.IsNullOrWhiteSpace(value)) _localDiscovery = false;
+            }
+        }
+
+        // Whether hosting takes the named room: where the start flags host, and in the editor where they say anything,
+        // for its Host button. In no other game: players who each open a room from a menu would all ask for this one.
+        internal bool HostsNamed => !localDiscovery && (PurrStartContext.Has(startServerFlags) || (Application.isEditor && PurrStartContext.Has(startClientFlags)));
 
         [Tooltip("The host's address, for a game that joins by itself. 127.0.0.1 is this computer. Set from code.")]
         public string address = "127.0.0.1";
@@ -671,7 +705,7 @@ namespace PurrNet.Cheetah.Unity
         /// </summary>
         public string StartWords()
         {
-            var named = !string.IsNullOrWhiteSpace(roomName);
+            var named = !localDiscovery;
             if (PurrStartContext.Has(startServerFlags))
             {
                 // (With a port, a Consensus runner would host on this machine and in no Consensus room)
@@ -868,7 +902,7 @@ namespace PurrNet.Cheetah.Unity
             }
             // ...and what carries them where no network does, or once it's taken away
             HostingWords(words);
-            if (networkNow == null && !string.IsNullOrWhiteSpace(roomName) && !words.Contains("--room"))
+            if (networkNow == null && HostsNamed && !words.Contains("--room"))
             {
                 words.Add("--room");
                 words.Add(RoomCode(roomName));

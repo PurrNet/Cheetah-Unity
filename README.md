@@ -26,16 +26,22 @@ In Window > Package Manager, press **+** > **Install package from git URL...** a
 https://github.com/PurrNet/Cheetah-Unity.git
 ```
 
-**With PurrNet** — Keep your [NetworkManager](Documentation~/network.md#a-player-hosted-game-with-networkmanager),
-transport and lobby. Cheetah detects the PurrNet package (1.26 or newer) and uses the manager's connection.
-If you're starting a new PurrNet project, install PurrNet through the same Package Manager menu.
-One version that also supports [Consensus](Documentation~/consensus.md) is
-`https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
-Use the package version of PurrNet. A copy under `Assets/` can cause duplicate player types.
+Then choose who connects the players. Your simulated code is the same either way, and you can switch later. If you're not
+sure, or have never used [PurrNet Lion](Documentation~/index.md#cheetah-and-lion), choose standalone.
 
-**Standalone** — Install just Cheetah. Leave the manager and transport out of the scene for solo play,
-[relay rooms](Documentation~/network.md#rooms-on-purrnets-relay), [direct UDP](Documentation~/network.md#your-own-network-no-relay)
-or [dedicated servers](Documentation~/network.md#dedicated-servers). Cheetah never installs or updates PurrNet for you.
+**Standalone**: Cheetah on its own connects the players. Install just Cheetah, and leave any `NetworkManager` and
+transport out of the scene. That covers solo play, [relay rooms](Documentation~/network.md#rooms-on-purrnets-relay),
+[direct UDP](Documentation~/network.md#your-own-network-no-relay) and [dedicated servers](Documentation~/network.md#dedicated-servers).
+
+**With Lion**: you also use PurrNet Lion, the library with the `NetworkManager`, RPCs and SyncVars. Keep your
+[NetworkManager](Documentation~/network.md#a-player-hosted-game-with-networkmanager), transport and lobby. Cheetah detects the Lion package
+(called **PurrNet** in the Package Manager, 1.26 or newer) and uses the manager's connection.
+
+- If you don't have Lion yet, install it through the same Package Manager menu. Cheetah never installs or updates it
+  for you.
+- One version that also supports [Consensus](Documentation~/consensus.md) is
+  `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
+- Use the package version of Lion. A copy under `Assets/` can cause duplicate player types.
 
 To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
 

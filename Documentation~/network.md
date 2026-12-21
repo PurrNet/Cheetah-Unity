@@ -4,7 +4,8 @@
 
 ## A player-hosted game with NetworkManager
 
-Keep your PurrNet lobby and transport. Cheetah uses the connection of the scene's `NetworkManager`.
+This is the setup [with PurrNet Lion](index.md#cheetah-and-lion). Keep your Lion lobby and transport: Cheetah uses the
+connection of the scene's `NetworkManager`.
 If your menu starts and stops the connection, each button calls the corresponding method below.
 For a new project, follow the [two-player setup](getting-started.md#3-set-up-the-scene).
 
@@ -14,10 +15,10 @@ networkManager.StartClient();  // Join button on the second machine
 networkManager.StopClient();   // Leave button on the client
 ```
 
-- **The match waits for the connection.** The server starts the match, and each client joins once PurrNet
+- **The match waits for the connection.** The server starts the match, and each client joins once Lion
   assigns its player ID. With the standard editor start flags, pressing Play starts the host automatically.
-- **Leave with `StopClient()`.** Calling `Session.Leave()` while PurrNet is connected makes the client join again.
-- **Players keep their PurrNet IDs.** You can compare a simulated object's `owner` directly with
+- **Leave with `StopClient()`.** Calling `Session.Leave()` while Lion is connected makes the client join again.
+- **Players keep their Lion IDs.** You can compare a simulated object's `owner` directly with
   `networkManager.localPlayer` in a view. Your `NetworkIdentity` objects, RPCs and SyncVars share the connection.
 
 ## Consensus on PurrTransport
@@ -70,15 +71,19 @@ port 5000, and one that joins connects to this computer at that port. Another co
 
 The flags are for testing. A runner Cheetah makes by itself (a scene with none) has neither and starts alone, and
 `Session.Open`, `Session.Join` and `Session.Connect` work whatever they say. Clear the flags, or leave the runner out,
-for a game whose menu or lobby decides. Where PurrNet's NetworkManager carries the match, its own start flags apply
+for a game whose menu or lobby decides. Where Lion's NetworkManager carries the match, its own start flags apply
 and the runner's are not used.
 
-To test with someone on another network, type the same **Room Name** on both sides. The start flags then host and join
-that room through PurrNet's relay, with no address or code to pass on. From a menu, `Session.Join(PurrRunner.RoomCode("friday"))`
-joins the runner that hosts with the name `friday`.
+**Local Discovery**, on for a new runner, is what has games on one computer find each other. To test with someone on
+another computer, turn it off: the **Room Name** under it is filled in already. The start flags then host and join that
+room through PurrNet's relay, with no address or code to pass on, from any copy of the project or build that has the
+same name. From a menu, `Session.Join(PurrRunner.RoomCode("friday"))` joins the runner that hosts with the name
+`friday`. A player who calls `Session.Open()` in a build still gets a room code of their own.
 
-While it plays, the runner's Inspector and the editor's toolbar say whether you host, joined or are alone, and have
-buttons to host, join and leave. For ping, bandwidth and desyncs on the screen, add the **Cheetah Statistics** component.
+The runner's Inspector says what pressing Play does in this editor: **HOST**, **CLIENT** or **ALONE**. While
+it plays, it and the editor's toolbar say whether you host, joined or are alone, and have buttons to host, join and
+leave. An object of the match shows its **Owner** under its name. For ping, bandwidth and desyncs on the screen, add the
+**Cheetah Statistics** component.
 
 Pressing Play starts a match on this machine, with this machine as its host. `Session` opens that match to others,
 joins theirs and leaves. These are plain calls, made from a menu's buttons:
@@ -188,10 +193,10 @@ Ports and IP addresses are for a local network and for your own servers. To play
 With no transport in the scene, call `Session.Open(9000)` on the host and
 `Session.Connect("192.168.1.20", 9000)` on the client, using the host's address. This works with Cheetah alone.
 
-If you have PurrNet installed, you can also use its **UDP Transport** without a `NetworkManager`.
+If you have PurrNet Lion installed, you can also use its **UDP Transport** without a `NetworkManager`.
 
 1. Add the **UDP Transport** component to a GameObject of the scene.
-2. The same calls: `Session.Open()` listens on the transport's **Server Port** (5000 as PurrNet ships it;
+2. The same calls: `Session.Open()` listens on the transport's **Server Port** (5000 as Lion ships it;
    `Session.Open(9000)` on another), and the room is this machine's address on its network, `192.168.1.20:5000`.
 3. Another machine joins with that address: `Session.Join("192.168.1.20:5000")`, or a name (`host.example`), or an
    address with no port for the transport's own.
@@ -253,7 +258,7 @@ No player holds the whole world in a game that hides state from players, so host
 
 A dedicated server runs the match with no engine and no player in it, where players reach it.
 
-The server runs without Unity or PurrNet. Clients connect directly with `Session.Connect` even if their
+The server runs without Unity or Lion. Clients connect directly with `Session.Connect` even if their
 project has a `NetworkManager` waiting to start.
 
 Build it with **Tools > PurrNet Cheetah > Build Dedicated Server...**. Choose whether **Built players (release)** or

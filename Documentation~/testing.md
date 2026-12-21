@@ -68,7 +68,7 @@ Check the final result before treating an early `Tundra build failed` as a faile
 test starts the match with, and which a plain script of the game reads too (`PurrRunner.current.room`, a menu's room
 code). Standalone projects get `PlayerID` from `PurrNet.Cheetah.Runtime`. You can omit `PurrNet.Runtime` from
 both lists, but scripts that name `PlayerID` still need `using PurrNet;`. Include `PurrNet.Runtime` when
-PurrNet supplies `PlayerID`. Omit `UnityEngine.UI` if neither
+PurrNet Lion supplies `PlayerID`. Omit `UnityEngine.UI` if neither
 assembly uses it. The scenes a test loads are in the
 build's scene list (File > Build Profiles).
 
@@ -450,7 +450,7 @@ The editor's test hosts, and a built player of the same project, started from th
 joins it on this machine. Put this plain script on its **own root GameObject** in the game's first scene.
 Joining can replace the scene. Keep the bot alive through the load and have the new copy skip the join.
 Keep simulated identities off the bot's root and its children, or a scene search can find an old solo copy.
-The example uses a scene without a transport. For PurrNet's UDP Transport, use the changes below.
+The example uses a scene without a transport. For Lion's UDP Transport, use the changes below.
 With `-report`, the guest waits for its owned player, holds D and writes a verified tick and hash.
 
 ```csharp
@@ -611,7 +611,7 @@ public class TwoMachineTests
   Then run the two-process test.
 - **`Session.Open(port)` needs no transport**: with nothing else in the scene it listens on that port, and
   `Session.Connect("127.0.0.1", port)` joins it with no relay.
-- **With PurrNet's UDP Transport**, set `Port` to the transport's Server Port (default 5000).
+- **With Lion's UDP Transport**, set `Port` to the transport's Server Port (default 5000).
   Use `Session.Open()` on the host. In the bot replace the `Session.Connect` line with
   `Session.Join("127.0.0.1:" + args[at + 1]);` so both machines use the same transport.
   See [Where a match is played](network.md).

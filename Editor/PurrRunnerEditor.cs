@@ -14,7 +14,8 @@ namespace PurrNet.Cheetah.Editor
     sealed class PurrRunnerEditor : UnityEditor.Editor
     {
         const string AdvancedKey = "PurrNet.Cheetah.RunnerAdvanced";
-        bool consensus;
+        bool consensus, local;
+        string starts;
         PurrStatusGUI.Box status;
         double drawnAt;
 
@@ -42,10 +43,20 @@ namespace PurrNet.Cheetah.Editor
         {
             if (!(added is PurrRunner runner) || Application.isPlaying) return;
             if (runner.startServerFlags != PurrStartFlags.None || runner.startClientFlags != PurrStartFlags.None) return;
-            runner.startServerFlags = PurrRunner.DefaultServerFlags;
-            runner.startClientFlags = PurrRunner.DefaultClientFlags;
+            Defaults(runner);
             EditorUtility.SetDirty(runner);
         }
+
+        // A NetworkManager's start flags, and PurrTransport's Local Discovery with a room name ready under it
+        static void Defaults(PurrRunner runner)
+        {
+            runner.startServerFlags = PurrRunner.DefaultServerFlags;
+            runner.startClientFlags = PurrRunner.DefaultClientFlags;
+            runner.roomName = NewRoom();
+            runner.localDiscovery = true;
+        }
+
+        static string NewRoom() => Guid.NewGuid().ToString("N");
 
         [MenuItem("GameObject/PurrNet Cheetah/Runner", false, 10)]
         static void Add(MenuCommand command)
@@ -59,8 +70,7 @@ namespace PurrNet.Cheetah.Editor
             }
             var made = new GameObject("Purr");
             var runner = made.AddComponent<PurrRunner>();
-            runner.startServerFlags = PurrRunner.DefaultServerFlags;
-            runner.startClientFlags = PurrRunner.DefaultClientFlags;
+            Defaults(runner);
             GameObjectUtility.SetParentAndAlign(made, command.context as GameObject);
             Undo.RegisterCreatedObjectUndo(made, "Create Cheetah Runner");
             Selection.activeGameObject = made;
@@ -71,7 +81,8 @@ namespace PurrNet.Cheetah.Editor
             serializedObject.Update();
             var server = serializedObject.FindProperty(nameof(PurrRunner.startServerFlags));
             var client = serializedObject.FindProperty(nameof(PurrRunner.startClientFlags));
-            var room = serializedObject.FindProperty(nameof(PurrRunner.roomName));
+            var room = serializedObject.FindProperty("_roomName");
+            var discovery = serializedObject.FindProperty("_localDiscovery");
             var address = serializedObject.FindProperty(nameof(PurrRunner.address));
             var port = serializedObject.FindProperty(nameof(PurrRunner.port));
             var mode = serializedObject.FindProperty(nameof(PurrRunner.hostingMode));
@@ -91,14 +102,19 @@ namespace PurrNet.Cheetah.Editor
             if (Event.current.type == EventType.Layout)
             {
                 consensus = !onNetwork && !mode.hasMultipleDifferentValues && PurrRunner.HostingOf((PurrHostingMode)mode.intValue) == PurrHostingMode.Consensus;
+                local = targets.All(t => ((PurrRunner)t).localDiscovery);
+                starts = onNetwork || Application.isPlaying || targets.Length > 1 ? null : Starts((PurrRunner)target);
             }
+
+            if (starts != null) Starting(starts);
 
             // How the game starts: as a NetworkManager's start flags
             using (new EditorGUI.DisabledScope(onNetwork))
             {
                 EditorGUILayout.PropertyField(server, new GUIContent("Start Server Flags", server.tooltip));
                 EditorGUILayout.PropertyField(client, new GUIContent("Start Client Flags", client.tooltip));
-                EditorGUILayout.PropertyField(room);
+                Discovery(discovery, room);
+                if (!local) EditorGUILayout.PropertyField(room);
             }
 
             // Consensus rooms: the project's region, as a list, and its linked project with what it still needs.
@@ -124,10 +140,45 @@ namespace PurrNet.Cheetah.Editor
             {
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, room.name, address.name, port.name, mode.name, region.name, key.name, relay.name, nameof(PurrRunner.arguments));
+                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, room.name, discovery.name, address.name, port.name, mode.name, region.name, key.name, relay.name, nameof(PurrRunner.arguments));
                 }
             }
             serializedObject.ApplyModifiedProperties();
+        }
+
+        // What pressing Play does in this editor, as a NetworkManager's Inspector says it
+        internal static string Starts(PurrRunner runner) =>
+            PurrStartContext.Has(runner.startServerFlags) ? "HOST" : PurrStartContext.Has(runner.startClientFlags) ? "CLIENT" : "NONE";
+
+        static GUIStyle rich;
+
+        static void Starting(string starts)
+        {
+            var was = GUI.color;
+            GUI.color = starts == "HOST" ? Color.green : starts == "CLIENT" ? Color.blue : Color.white;
+            using (new EditorGUILayout.VerticalScope("box"))
+            {
+                GUI.color = was;
+                EditorGUILayout.LabelField(starts == "NONE" ? "During play mode this instance will start <b>ALONE</b>" : $"During play mode this instance will start as a <b>{starts}</b>",
+                    rich ??= new GUIStyle(EditorStyles.label) { richText = true });
+            }
+        }
+
+        // On too where there is no name yet: turning it off then makes one up, ready to use
+        void Discovery(SerializedProperty discovery, SerializedProperty room)
+        {
+            var line = EditorGUILayout.GetControlRect();
+            var label = EditorGUI.BeginProperty(line, new GUIContent("Local Discovery", discovery.tooltip), discovery);
+            EditorGUI.showMixedValue = discovery.hasMultipleDifferentValues;
+            EditorGUI.BeginChangeCheck();
+            var on = EditorGUI.Toggle(line, label, local);
+            if (EditorGUI.EndChangeCheck())
+            {
+                discovery.boolValue = on;
+                if (!on && !room.hasMultipleDifferentValues && string.IsNullOrWhiteSpace(room.stringValue)) room.stringValue = NewRoom();
+            }
+            EditorGUI.showMixedValue = false;
+            EditorGUI.EndProperty();
         }
     }
 

@@ -15,16 +15,22 @@ In Window > Package Manager, press **+** > **Install package from git URL...** a
 https://github.com/PurrNet/Cheetah-Unity.git
 ```
 
-**With PurrNet** — Keep your [NetworkManager](network.md#a-player-hosted-game-with-networkmanager),
-transport and lobby. Cheetah detects the PurrNet package (1.26 or newer) and uses the manager's connection.
-If you're starting a new PurrNet project, install PurrNet through the same Package Manager menu.
-One version that also supports [Consensus](consensus.md) is
-`https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
-Use the package version of PurrNet. A copy under `Assets/` can cause duplicate player types.
+Then choose who connects the players. Your simulated code is the same either way, and you can switch later. If you're not
+sure, or have never used [PurrNet Lion](index.md#cheetah-and-lion), choose standalone.
 
-**Standalone** — Install just Cheetah. Leave the manager and transport out of the scene for solo play,
-[relay rooms](network.md#rooms-on-purrnets-relay), [direct UDP](network.md#your-own-network-no-relay)
-or [dedicated servers](network.md#dedicated-servers). Cheetah never installs or updates PurrNet for you.
+**Standalone**: Cheetah on its own connects the players. Install just Cheetah, and leave any `NetworkManager` and
+transport out of the scene. That covers solo play, [relay rooms](network.md#rooms-on-purrnets-relay),
+[direct UDP](network.md#your-own-network-no-relay) and [dedicated servers](network.md#dedicated-servers).
+
+**With Lion**: you also use PurrNet Lion, the library with the `NetworkManager`, RPCs and SyncVars. Keep your
+[NetworkManager](network.md#a-player-hosted-game-with-networkmanager), transport and lobby. Cheetah detects the Lion package
+(called **PurrNet** in the Package Manager, 1.26 or newer) and uses the manager's connection.
+
+- If you don't have Lion yet, install it through the same Package Manager menu. Cheetah never installs or updates it
+  for you.
+- One version that also supports [Consensus](consensus.md) is
+  `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
+- Use the package version of Lion. A copy under `Assets/` can cause duplicate player types.
 
 To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
 
@@ -110,10 +116,10 @@ Fields are the match's state. They are the same on every machine, rolled back wi
 2. Make an empty GameObject, add `Spawner`, and set its **Player Prefab** to the cube's prefab.
 3. Save the scene.
 
-### With PurrNet
+### With Lion
 
 If your scene already has a configured `NetworkManager`, keep it and go to step 4.
-For a new project, set up two players on one computer with PurrNet's UDP transport.
+For a new project, set up two players on one computer with Lion's UDP transport.
 
 1. Create an empty GameObject. Add **UDP Transport** first, then **Network Manager**.
 2. In the Project window, choose **Create > PurrNet > Network Rules**. Drag the new asset into
@@ -128,7 +134,7 @@ manager and transport out of the scene.
 
 ## 4. Press Play
 
-Press **Play**. With PurrNet, the match waits for the manager to connect. The standard editor start flags
+Press **Play**. With Lion, the match waits for the manager to connect. The standard editor start flags
 start a host automatically. If your lobby controls startup, use its **Host** button or call
 `networkManager.StartHost()` for a player-hosted match. Standalone play starts a local match immediately.
 
@@ -188,7 +194,7 @@ moves a new project from **Player Hosted** to **Consensus**, where the match goe
 Ports and IP addresses are for a local network and for your own servers: `Session.Open(7777)` and
 `Session.Connect("192.168.1.5", 7777)` ([Your own network, no relay](network.md#your-own-network-no-relay)).
 
-### Through PurrNet's NetworkManager
+### Through Lion's NetworkManager
 
 1. In **File > Build Profiles**, add the scene to the scene list and make a **Development Build**.
 2. Start the host in the editor as in step 4, then launch the built player on the same computer.

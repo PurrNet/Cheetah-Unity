@@ -8,6 +8,7 @@ namespace PurrNet.Cheetah.Unity
 {
     /// <summary>Shows the match's ping, bandwidth and resimulated ticks on the screen.</summary>
     [AddComponentMenu("PurrNet Cheetah/Cheetah Statistics")]
+    [HelpURL("https://purrnet.dev/docs/cheetah/multiplayer/where-a-match-is-played")]
     public sealed class CheetahStatistics : MonoBehaviour
     {
         public enum Placement { None, TopLeft, TopRight, BottomLeft, BottomRight }
