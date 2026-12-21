@@ -113,6 +113,10 @@ bounce. A body moves in x and y and turns about z; its object's z stays where yo
 disabled collider are left out, and a body that isn't **Simulated** is out of the physics until its code puts it in.
 An object with `UnityOnlyPhysics` or a `Rigidbody2D` of Unity's own, and everything under it, stays Unity's own.
 
+A prefab spawned at another scale than its own (`transform.localScale = ...` on the lines right after its
+`Instantiate`) has its colliders sized by that scale, as Unity sizes them; an **Edge Radius** keeps its size. A scale
+set once it's in the match doesn't resize them.
+
 **Not carried yet, and said as a warning of the object when the game is built** (the rest of the game still builds
 and plays):
 

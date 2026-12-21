@@ -15,6 +15,10 @@ namespace PurrNet.Cheetah.Unity
         delegate bool BindRouted(NetworkManager manager, out Func<(int serial, bool create, string room, int port)> request,
             out Action<int, uint, uint> applied, out Action<int, DisconnectReason> close,
             out Func<(Uri balancer, string project, string region)> route);
+        // Its players and the ones returning are a bit each in 32 bits. The two above have eight of each in one number.
+        delegate bool BindWide(NetworkManager manager, out Func<(int serial, bool create, string room, int port)> request,
+            out Action<int, uint, uint, uint> applied, out Action<int, DisconnectReason> close,
+            out Func<(Uri balancer, string project, string region)> route);
 
         // Older PurrNet packages have no mode selector. Discover the optional
         // hook once and use typed delegates for the lifetime of the manager.
@@ -27,26 +31,39 @@ namespace PurrNet.Cheetah.Unity
             ?.CreateDelegate(typeof(Action<PurrTransport, int>));
         static readonly BindRouted routed = (BindRouted)typeof(NetworkManager)
             .GetMethod("BindConsensusRouted", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindRouted));
+        static readonly BindWide wide = (BindWide)typeof(NetworkManager)
+            .GetMethod("BindConsensusWide", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindWide));
+        // How many players the installed PurrNet can be told of
+        static readonly uint seatsMost = wide != null ? 32u : extended != null || routed != null ? 8u : 2u;
 
         internal static bool TryBind(NetworkManager manager, out IPurrNetwork network)
         {
             network = null;
             Func<(Uri, string, string)> route = null;
             Func<(int, bool, string, int)> request;
-            Action<int, uint, uint> applied;
+            Action<int, uint, uint, uint> applied;
             Action<int, DisconnectReason> close;
-            if (routed != null)
+            if (wide != null)
             {
-                if (!routed(manager, out request, out applied, out close, out route)) return false;
+                if (!wide(manager, out request, out applied, out close, out route)) return false;
             }
-            else if (bind == null || !bind(manager, out request, out applied, out close)) return false;
+            else
+            {
+                Action<int, uint, uint> narrow;
+                if (routed != null)
+                {
+                    if (!routed(manager, out request, out narrow, out close, out route)) return false;
+                }
+                else if (bind == null || !bind(manager, out request, out narrow, out close)) return false;
+                applied = (attempt, player, roster, returning) => narrow(attempt, player, roster | returning << 8);
+            }
             network = new PurrConsensusNetwork(manager, request, applied, close, route);
             return true;
         }
 
         readonly NetworkManager manager;
         readonly Func<(int serial, bool create, string room, int port)> request;
-        readonly Action<int, uint, uint> applied;
+        readonly Action<int, uint, uint, uint> applied;
         readonly Action<int, DisconnectReason> close;
         readonly Func<(Uri balancer, string project, string region)> route;
         readonly byte[] packet = new byte[1208];
@@ -56,7 +73,7 @@ namespace PurrNet.Cheetah.Unity
         uint serial;
         // Even when several changes arrive together, deliver each after the
         // runner has refreshed its views. At most one update per closed tick.
-        ushort[] rosters = new ushort[8];
+        (uint active, uint returning)[] rosters = new (uint, uint)[8];
         int rosterCount;
         bool detached, farewell;
         string start;
@@ -98,13 +115,13 @@ namespace PurrNet.Cheetah.Unity
                 saved.Add(seat);
             }
             socket = new PurrConsensusSocket(room.port, room.room, room.create, simulation, seat.reservation,
-                Math.Min(capacity, extended == null && routed == null ? 2u : 8u), runner.ConsensusSnapshotBytes,
-                region, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin);
+                capacity, runner.ConsensusSnapshotBytes,
+                region, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate);
             return true;
         }
 
         PurrConsensusNetwork(NetworkManager manager, Func<(int, bool, string, int)> request,
-            Action<int, uint, uint> applied, Action<int, DisconnectReason> close, Func<(Uri, string, string)> route)
+            Action<int, uint, uint, uint> applied, Action<int, DisconnectReason> close, Func<(Uri, string, string)> route)
         {
             this.manager = manager;
             this.request = request;
@@ -192,6 +209,8 @@ namespace PurrNet.Cheetah.Unity
                 runner.NetworkFailed(serial, PurrDisconnect.Failed, error);
         }
 
+        static uint Word(byte* at) => at[0] | (uint)at[1] << 8 | (uint)at[2] << 16 | (uint)at[3] << 24;
+
         bool Flush(PurrRunner runner, uint capacity)
         {
             var bytes = runner.NetworkOut(out uint size);
@@ -210,12 +229,11 @@ namespace PurrNet.Cheetah.Unity
                     fixed (byte* dest = simulation) Buffer.MemoryCopy(data + 1, dest, 32, 32);
                     if (!Open(runner, simulation, capacity)) return false;
                 }
-                else if (data[0] == 2 && (length == 2 || length == 3))
+                else if (data[0] == 2 && (length == 9 || length == 2 || length == 3))
                 {
-                    // This local notification never goes over the socket.
+                    // This local notification never goes over the socket. A game built before it had 32 bits says 8.
                     if (rosterCount == rosters.Length) Array.Resize(ref rosters, rosters.Length * 2);
-                    int returning = length == 3 ? data[2] : 0;
-                    rosters[rosterCount++] = (ushort)(data[1] | (returning << 8));
+                    rosters[rosterCount++] = length == 9 ? (Word(data + 1), Word(data + 5)) : (data[1], length == 3 ? data[2] : 0u);
                 }
                 else
                 {
@@ -251,6 +269,12 @@ namespace PurrNet.Cheetah.Unity
             if (attempt == 0) return;
             runner.NetworkState(out var state);
             detached = state.Ask != PurrNetworkAsk.Join;
+            if (socket == null && !detached && state.port > seatsMost)
+            {
+                runner.NetworkFailed(serial, PurrDisconnect.Failed, $"This game takes up to {state.port} players and the installed PurrNet " +
+                    $"plays Consensus with up to {seatsMost}. Update PurrNet, or set maxPlayers to {seatsMost} or fewer in [assembly: Settings].");
+                return;
+            }
             if (!Flush(runner, state.port) && Current)
                 runner.NetworkFailed(serial, PurrDisconnect.Failed, socket?.Error ??
                     "Unable to send consensus data. Check the PurrLay service and rebuild the simulation.");
@@ -275,7 +299,7 @@ namespace PurrNet.Cheetah.Unity
                 var count = rosterCount;
                 rosterCount = 0;
                 for (int i = 0; i < count && Current; ++i)
-                    applied(attempt, status.player, rosters[i]);
+                    applied(attempt, status.player, rosters[i].active, rosters[i].returning);
             }
         }
 

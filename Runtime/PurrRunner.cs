@@ -62,6 +62,18 @@ namespace PurrNet.Cheetah.Unity
     [Icon(PurrIcon.Purr)]
     public sealed unsafe partial class PurrRunner : MonoBehaviour
     {
+        [Tooltip("Where this game hosts a match by itself as it starts, for testing: others join it at this machine's address and the port below. As a NetworkManager's Start Server Flags. Not used where PurrNet's NetworkManager carries the match.")]
+        public PurrStartFlags startHostFlags;
+
+        [Tooltip("Where this game joins the match at the address and port below by itself as it starts, for testing. As a NetworkManager's Start Client Flags. Where both flags name this game, it hosts.")]
+        public PurrStartFlags startClientFlags;
+
+        [Tooltip("The host's address, for a game that joins by itself. 127.0.0.1 is this computer.")]
+        public string address = "127.0.0.1";
+
+        [Tooltip("The port a game that hosts by itself listens on, and one that joins by itself connects to.")]
+        public ushort port = 5000;
+
         [Tooltip("Command line options: --host [port], --join <code>, --connect <address>, --seed <n>, --data-dir <folder>, --stats")]
         public string arguments = "";
 
@@ -643,6 +655,25 @@ namespace PurrNet.Cheetah.Unity
         IPurrNetwork waitingNetwork; // Stashed IPurrNetwork (e.g. PurrManagerNetwork) restored when leaving dedicatedConnect
         string pendingConnect; // Formatted `--connect` argument queued when `Session.Connect` wakes a waiting runner
 
+        /// <summary>The start flags a runner made for testing has: the editor hosts, clones and built players join.</summary>
+        public const PurrStartFlags TestingHostFlags = PurrStartFlags.Editor;
+        public const PurrStartFlags TestingClientFlags = PurrStartFlags.Clone | PurrStartFlags.ClientBuild;
+
+        /// <summary>
+        /// How the start flags start this game: "--host 5000" to host, "--connect 127.0.0.1:5000" to join, null to
+        /// start alone. What the Inspector says of them too.
+        /// </summary>
+        public string StartWords()
+        {
+            if (PurrStartContext.Has(startHostFlags)) return "--host " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!PurrStartContext.Has(startClientFlags)) return null;
+            var where = string.IsNullOrWhiteSpace(address) ? "127.0.0.1" : address.Trim();
+            return "--connect " + FormatConnectArgument(where, port);
+        }
+
+        static bool HasSessionArgument(List<string> words) =>
+            words.Contains("--host") || words.Contains("--join") || words.Contains("--connect");
+
         internal static bool HasConnectArgument(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return false;
@@ -804,6 +835,13 @@ namespace PurrNet.Cheetah.Unity
             }
             // ...and what carries them where no network does, or once it's taken away
             HostingWords(words);
+            // ...and how the game starts by itself, where no network carries its matches and its Arguments say nothing
+            // of it: hosting on its port or joining the address, by its start flags (a NetworkManager has its own)
+            if (Application.isPlaying && networkNow == null && !dedicatedConnect && !HasSessionArgument(words))
+            {
+                var start = StartWords();
+                if (start != null) words.AddRange(start.Split(' '));
+            }
             // ...and how the game starts, where the network says: hosting its match, or in another machine's
             if (Application.isPlaying && networkNow is IPurrNetworkStart how)
             {
@@ -4728,6 +4766,7 @@ namespace PurrNet.Cheetah.Unity
         internal uint ConsensusSnapshotBytes => library?.ConsensusSnapshotBytes() ?? 0;
         internal bool ConsensusReady => library?.ConsensusReady() == true;
         internal bool ConsensusMargin => library?.ConsensusMargin() == true;
+        internal uint ConsensusRate => library?.ConsensusRate() ?? 0;
 
         // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.
         public void NetworkState(out PurrEmbedNetwork state)

@@ -117,7 +117,8 @@ namespace PurrNet.Cheetah.Editor
                 // instead of waiting until after the scripts finish loading.
                 if (!EditorApplication.isPlayingOrWillChangePlaymode && !BuildPipeline.isBuildingPlayer
                     && !compileFailed && !EditorUtility.scriptCompilationFailed
-                    && PurrSettings.instance.buildWhileEditing && !Building && !PurrToolchain.Coming() && Stale())
+                    && PurrSettings.instance.buildWhileEditing && !Building && PurrCSharp.HasLowered
+                    && !PurrToolchain.Coming() && Stale())
                 {
                     Start(exportAssets: false);
                 }
@@ -210,7 +211,7 @@ namespace PurrNet.Cheetah.Editor
                 && !EditorApplication.isUpdating && !unityCompiles && !PurrToolchain.Coming() && !PurrLive.Compiling)
             {
                 due = false;
-                if (Stale() && PurrLive.Fits()) Start(exportAssets: false);
+                if (AutomaticBuild() && NeedsBuild() && PurrLive.Fits()) Start(exportAssets: false);
             }
         }
 
@@ -264,6 +265,8 @@ namespace PurrNet.Cheetah.Editor
         static readonly List<string> missingLibraries = new List<string>();
         static double retryLibrariesAt;
         static int libraryChanged;
+        static readonly string assetsRoot = Application.dataPath.TrimEnd('/') + "/";
+        static volatile string savedSource;
         const string Dependencies = "Library/Purr/shared-deps.json";
 
         [Serializable]
@@ -283,7 +286,7 @@ namespace PurrNet.Cheetah.Editor
         // watches even on a failed check so saving the fix wakes the editor up again.
         static void RefreshWatches()
         {
-            var assets = Application.dataPath.TrimEnd('/') + "/";
+            var assets = assetsRoot;
             var roots = new HashSet<string> { assets };
             try
             {
@@ -357,6 +360,10 @@ namespace PurrNet.Cheetah.Editor
 
         static void LibraryChanged(object sender, FileSystemEventArgs change)
         {
+            // A new .purr file saved from the IDE may not be in Unity's asset index yet.
+            if (change.ChangeType != WatcherChangeTypes.Deleted && LibrarySource(change.Name)
+                && change.FullPath.Replace('\\', '/').StartsWith(assetsRoot, StringComparison.OrdinalIgnoreCase))
+                savedSource = change.FullPath;
             if (LibrarySource(change.Name) || (change is RenamedEventArgs moved && LibrarySource(moved.OldName)))
                 System.Threading.Interlocked.CompareExchange(ref libraryChanged, 1, 0);
         }
@@ -388,7 +395,12 @@ namespace PurrNet.Cheetah.Editor
                     changed = 1;
                 }
             }
-            if (changed != 0) Changed();
+            if (changed != 0)
+            {
+                // A save with the IDE focused can come before Unity sees the new source.
+                savedGame = null;
+                Changed();
+            }
             if (EditorApplication.isPlaying)
             {
                 if (!PurrRemotePlay.Active) FollowMap(); // With others in the match, it keeps the layout and scenes it has
@@ -422,7 +434,7 @@ namespace PurrNet.Cheetah.Editor
                 if (!due || EditorApplication.timeSinceStartup - dueAt < 0.05) return;
                 due = false;
                 // ...and nothing is built of C# that changed more than the loaded scripts can go on with
-                if (Stale() && PurrLive.Fits()) Start();
+                if (AutomaticBuild() && NeedsBuild() && PurrLive.Fits()) Start();
                 return;
             }
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
@@ -440,9 +452,9 @@ namespace PurrNet.Cheetah.Editor
             }
             if (!due || EditorApplication.timeSinceStartup - dueAt < 0.1) return;
             due = false;
-            if (!PurrSettings.instance.buildWhileEditing) return;
+            if (!PurrSettings.instance.buildWhileEditing || !AutomaticBuild()) return;
             Unsaved();
-            if (Stale()) Start();
+            if (NeedsBuild()) Start();
         }
 
         // The copies of the scenes the editor shows with changes it hasn't saved, written for the build to read
@@ -512,6 +524,7 @@ namespace PurrNet.Cheetah.Editor
         // since is waited for, and one that's owed made.
         internal static void ForPlay()
         {
+            if (!Building && !AutomaticBuild()) return;
             // The package's own purr is waited for where it is still being fetched, so that Play plays or says why
             // not: where it can't be fetched, the build below says so and Play is refused
             PurrToolchain.Wait();
@@ -520,6 +533,68 @@ namespace PurrNet.Cheetah.Editor
             Finish(Outdated, deferIfOwed: true);
             if (Stale() && Start()) Finish(deferIfOwed: true);
             BuildOwed();
+        }
+
+        // Unity colliders are scenery in a match, but installing the package in an existing project
+        // doesn't make it a match. Most games take just the lowered C# check. A scene-only project
+        // can also start a game, even if its first scene is a menu. Ask Unity's dependency index,
+        // without loading those assets or reading their YAML. Build now and Batch remain explicit.
+        static bool? savedGame;
+        static readonly HashSet<string> changedAssets = new HashSet<string>();
+
+        internal static void AssetsChanged(string[] imported, string[] moved)
+        {
+            if (savedGame != false)
+            {
+                savedGame = null;
+                return;
+            }
+            // While there's no game, only a new or changed asset can introduce one.
+            foreach (var path in imported) changedAssets.Add(path);
+            foreach (var path in moved) changedAssets.Add(path);
+        }
+
+        static bool UsesCheetah(IEnumerable<string> paths)
+        {
+            var assets = new List<string>();
+            foreach (var path in paths)
+            {
+                if (!path.StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                if (LibrarySource(path) || path.EndsWith(".tprefab", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".purrgraph", StringComparison.OrdinalIgnoreCase)) return true;
+                if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)) assets.Add(path);
+            }
+            if (assets.Count == 0) return false;
+            foreach (var path in AssetDatabase.GetDependencies(assets.ToArray(), false))
+            {
+                if (path.StartsWith("Packages/dev.purrnet.cheetah/Runtime/", StringComparison.Ordinal)
+                    || path.StartsWith("Packages/dev.purrnet.cheetah.generated/", StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        static bool AutomaticBuild()
+        {
+            PurrCSharp.RemoveGone();
+            if (PurrCSharp.HasLowered || PurrGenerated.Fails || PurrRunner.current != null || File.Exists(savedSource))
+            {
+                savedGame = null;
+                changedAssets.Clear();
+                return true;
+            }
+            if (!savedGame.HasValue) savedGame = UsesCheetah(AssetDatabase.GetAllAssetPaths());
+            else if (!savedGame.Value && changedAssets.Count > 0) savedGame = UsesCheetah(changedAssets);
+            changedAssets.Clear();
+            if (savedGame.Value || PurrUnsaved.HasSimulation()) return true;
+            // The last simulated source may have been deleted to fix a broken build.
+            if (HasErrors || SessionState.GetString(SaidKey, "").Length != 0)
+            {
+                SessionState.EraseString(ErrorsKey);
+                SessionState.EraseString(StateKey);
+                Say(Array.Empty<string>(), false);
+            }
+            return false;
         }
 
         // The builds a build asked for: with the meshes and animators it named that weren't exported (PurrMeshes), and
@@ -595,6 +670,11 @@ namespace PurrNet.Cheetah.Editor
         internal static bool Stale()
         {
             PurrCSharp.RemoveGone(); // The Purr of assemblies that are gone is no build's
+            return NeedsBuild();
+        }
+
+        static bool NeedsBuild()
+        {
             return SessionState.GetBool(ChangedKey, false) || SessionState.GetString(BuiltKey, "") != Stamp();
         }
 
@@ -1233,7 +1313,7 @@ namespace PurrNet.Cheetah.Editor
     // nothing to purr.
     sealed class PurrChanges : AssetPostprocessor
     {
-        static readonly string[] gameFiles = { ".purr", ".packages", ".prefab", ".unity" }; // And the game's ScriptableObject assets (Row)
+        static readonly string[] gameFiles = { ".purr", ".packages", ".tprefab", ".purrgraph", ".prefab", ".unity" }; // And the game's ScriptableObject assets (Row)
         static readonly string[] packageFiles =
             { ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".inl", ".a", ".lib", ".so", ".dll", ".dylib" };
 
@@ -1243,7 +1323,11 @@ namespace PurrNet.Cheetah.Editor
                 PurrCSharp.Invalidate();
             if (NonScriptAssetChanged(imported) || NonScriptAssetChanged(deleted) || NonScriptAssetChanged(moved) || NonScriptAssetChanged(movedFrom))
                 PurrBuild.MarkAssetsDirty();
-            if (Matters(imported, true) || Matters(deleted, false) || Matters(moved, false) || Matters(movedFrom, false)) PurrBuild.Changed();
+            if (Matters(imported, true) || Matters(deleted, false) || Matters(moved, false) || Matters(movedFrom, false))
+            {
+                PurrBuild.AssetsChanged(imported, moved);
+                PurrBuild.Changed();
+            }
             if (EditorApplication.isPlaying) PurrLive.Scripts(imported, deleted, moved, movedFrom);
         }
 

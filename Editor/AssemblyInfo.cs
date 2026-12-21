@@ -10,3 +10,5 @@ using System.Runtime.CompilerServices;
 // The Android build step (Editor/Android), which is compiled only while Android is the build target, asks the
 // player's build processor which CPUs purr builds for
 [assembly: InternalsVisibleTo("PurrNet.Cheetah.Editor.Android")]
+// unity/tests/consensus/runner.mjs's editor steps
+[assembly: InternalsVisibleTo("RunnerRooms.Editor")]

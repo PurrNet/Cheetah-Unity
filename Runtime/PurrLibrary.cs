@@ -427,9 +427,11 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern uint PurrWebConsensusSnapshotBytes();
         [DllImport("__Internal")] static extern int PurrWebConsensusReady();
         [DllImport("__Internal")] static extern int PurrWebConsensusMargin();
+        [DllImport("__Internal")] static extern uint PurrWebConsensusRate();
         internal uint ConsensusSnapshotBytes() => PurrWebConsensusSnapshotBytes();
         internal bool ConsensusReady() => PurrWebConsensusReady() == 1;
         internal bool ConsensusMargin() => PurrWebConsensusMargin() == 1;
+        internal uint ConsensusRate() => PurrWebConsensusRate();
 #else
         internal uint ConsensusSnapshotBytes()
         {
@@ -450,6 +452,14 @@ namespace PurrNet.Cheetah.Unity
             if (handle == IntPtr.Zero) return false;
             var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_margin");
             return version != null && version() == 1;
+        }
+
+        // 0 for a game from before rooms had a rate and inputs of over 64 bytes
+        internal uint ConsensusRate()
+        {
+            if (handle == IntPtr.Zero) return 0;
+            var rate = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_rate");
+            return rate == null ? 0u : rate();
         }
 #endif
 

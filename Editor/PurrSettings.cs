@@ -266,11 +266,13 @@ namespace PurrNet.Cheetah.Editor
             {
                 project.region = EditorGUILayout.DelayedTextField(new GUIContent("Region", "PurrLay region for new Consensus rooms, such as france. Leave empty for the region that answers first."), project.region);
                 PurrHostingGUI.Needs(project.projectKey);
+                PurrHostingGUI.Account();
             }
-            project.projectKey = EditorGUILayout.DelayedTextField(new GUIContent("PurrLay project key", "PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Saved in ProjectSettings and included in player builds. Leave empty to use PurrServices' linked key, or the shared test relay."), project.projectKey);
+            var key = EditorGUILayout.DelayedTextField(new GUIContent("PurrLay project key", "PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Saved in ProjectSettings and included in player builds. Leave empty to use PurrServices' linked key, or the shared test relay."), project.projectKey);
             if (EditorGUI.EndChangeCheck())
             {
                 project.Hosting = consensus ? PurrHostingMode.Consensus : PurrHostingMode.PlayerHosted;
+                if (key != project.projectKey) (project.projectKey, project.projectName) = (key, "");
                 project.Save();
             }
             if (string.IsNullOrWhiteSpace(project.projectKey))

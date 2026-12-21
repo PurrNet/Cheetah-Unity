@@ -34,6 +34,28 @@ PurrRunner, or in **Project Settings → PurrNet Cheetah**, says how `Session.Op
 **Player Hosted** opens the match you're playing. The rest of this page is about Player Hosted. For a
 [native dedicated server](#dedicated-servers), connect directly with `Session.Connect`.
 
+### Start flags, for testing
+
+A runner can host or join by itself as the game starts, so you test two players with no menu. Add one with
+**GameObject > PurrNet Cheetah > Runner**. Its **Start Host Flags** and **Start Client Flags** work as a
+NetworkManager's start flags, by the same names:
+
+| Flag | Where it applies |
+|---|---|
+| **Editor** | The editor, when you press Play |
+| **Clone** | Another editor on a copy of the project (ParrelSync, Multiplayer Play Mode) |
+| **Client Build** | A built player with a window |
+| **Server Build** | A server build, or a built player run with `-batchmode` |
+
+A runner from that menu has the editor host and clones and built players join it: press Play, start a built player
+on the same computer, and it is in the editor's match. A game that hosts listens on **Port** (5000), and one that
+joins connects to **Address** (`127.0.0.1`, this computer) at that port. Where both flags name a game, it hosts.
+
+The flags are for testing. A runner Cheetah makes by itself (a scene with none) has neither and starts alone, and
+`Session.Open`, `Session.Join` and `Session.Connect` work whatever they say. Clear the flags, or leave the runner out,
+for a game whose menu or lobby decides. Where PurrNet's NetworkManager carries the match, its own start flags apply
+and the runner's are not used.
+
 Pressing Play starts a match on this machine, with this machine as its host. `Session` opens that match to others,
 joins theirs and leaves. These are plain calls, made from a menu's buttons:
 

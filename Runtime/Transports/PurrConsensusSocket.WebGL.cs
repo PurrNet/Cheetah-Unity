@@ -18,7 +18,7 @@ namespace PurrNet.Cheetah.Unity
 
         readonly string room, build, region;
         readonly bool create;
-        readonly uint capacity, snapshotBytes;
+        readonly uint capacity, rate, snapshotBytes;
         byte[] claim;
         readonly byte[] scratch = new byte[Mtu];
         PurrWebClient client;
@@ -32,7 +32,7 @@ namespace PurrNet.Cheetah.Unity
 
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
-            bool offerReady = false, bool offerMargin = false)
+            bool offerReady = false, bool offerMargin = false, uint rate = 0)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -43,6 +43,7 @@ namespace PurrNet.Cheetah.Unity
             this.room = room;
             this.create = create;
             this.capacity = capacity;
+            this.rate = rate;
             this.snapshotBytes = snapshotBytes;
             this.region = region;
             build = Hex(simulation);
@@ -146,7 +147,7 @@ namespace PurrNet.Cheetah.Unity
             if (closing || error != null) return;
             Protocol = client.isWebRtc ? 3 : 2;
             var ticket = reservation.lastTicket;
-            var hello = Hello(room, build, create, capacity, snapshotBytes, offerBatch,
+            var hello = Hello(room, build, create, capacity, rate, snapshotBytes, offerBatch,
                 ticket == null ? "" : ",\"ticket\":\"" + ticket + "\"", claim);
             client.Send(new ArraySegment<byte>(hello), 2);
         }
@@ -190,10 +191,8 @@ namespace PurrNet.Cheetah.Unity
             if (message[0] == 0x84) { Fail("Received a duplicate seat token."); return; }
             if (message[0] == 0x80 && size >= 20)
             {
-                uint ticks = BitConverter.ToUInt32(message.Array, message.Offset + 8);
                 if (message[1] == 2) reservation.validForMs = 120000u;
-                if (message[1] == 3 && ticks > 0 && ticks <= 216000)
-                    reservation.validForMs = 120000u + (ticks + 59u) / 60u * 1000u;
+                if (message[1] == 3 && SeatMs(message.Array, message.Offset) is var ms && ms != 0) reservation.validForMs = ms;
             }
             if (!incoming.Push(message.Array, message.Offset, size))
                 Fail("The consensus input queue is full. Rejoin the room.");

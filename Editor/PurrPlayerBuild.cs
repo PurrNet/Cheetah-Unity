@@ -66,8 +66,7 @@ namespace PurrNet.Cheetah.Editor
         {
             get
             {
-                var lowered = Path.Combine(PurrSettings.ProjectFolder, PurrCSharp.Folder);
-                if (Directory.Exists(lowered) && Directory.EnumerateFiles(lowered, "*.purr").Any()) return true;
+                if (PurrCSharp.HasLowered) return true;
                 // A game written as Purr alone: looked for only where no C# was lowered, once a player build
                 return Directory.EnumerateFiles(Application.dataPath, "*.purr", SearchOption.AllDirectories).Any();
             }
@@ -508,7 +507,6 @@ namespace PurrNet.Cheetah.Editor
         {
             foreach (var project in PurrConsensusBuild.RunnerProjects(folder, scenes))
             {
-#if PURR_PURRNET
                 string why = null;
                 try
                 {
@@ -518,9 +516,6 @@ namespace PurrNet.Cheetah.Editor
                 {
                     why = failed.Message;
                 }
-#else
-                var why = "Install PurrNet and sign in under Tools > PurrNet > PurrBackend, then build again.";
-#endif
                 if (why == null) continue;
                 Debug.LogWarning("Purr: this build isn't registered for Consensus, so Session.Open() will be refused in it. " +
                                  (why.StartsWith("Purr: ", StringComparison.Ordinal) ? why.Substring(6) : why) +
@@ -542,6 +537,7 @@ namespace PurrNet.Cheetah.Editor
             }
             RegisterConsensus(project, folder, target, development);
         }
+#endif
 
         static void RegisterConsensus(string project, string folder, BuildTarget target, bool development)
         {
@@ -560,13 +556,16 @@ namespace PurrNet.Cheetah.Editor
                 var error = PurrConsensusRegistration.RegisterPlayer(editor, build, capacity, platform).GetAwaiter().GetResult();
                 if (error != null) throw new BuildFailedException("Purr: " + error);
                 var wasm = editor.WasmOffer;
+                // A publisher or project can be enabled in the same Editor
+                // session. Only cache a Windows upload after it succeeds.
+                if (target == BuildTarget.StandaloneWindows64 && editor.CanUpload && !editor.HasOffer) return;
                 // WebGL and mobile register only metadata, even on a service
                 // returning an unsolicited private replay upload offer.
                 if (target == BuildTarget.StandaloneWindows64 && editor.HasOffer &&
                     !TrySendPlayer(editor, folder, target, build, capacity, development))
                 {
                     Debug.LogWarning("Purr: the player is registered. Independent replay is waiting for a private build. " +
-                        "Check the project's replay settings and connection, then rebuild. The local trial supports " +
+                        "Check the project's replay settings and connection, then rebuild. Replay supports " +
                         (wasm ? "Windows simulations with WebAssembly-compatible dependencies." :
                         "Windows simulations without external assets or native extensions."));
                     return; // A later player build can request a new offer.
@@ -625,7 +624,6 @@ namespace PurrNet.Cheetah.Editor
             pack?.CopyTo(output);
             return path;
         }
-#endif
 
         // A WebGL player's page gets Purr's program (purr-game.js: purr.js, the game's WebAssembly and its pack),
         // loaded before Unity's. Its threads need the page cross-origin isolated, as any Purr page's do: served with

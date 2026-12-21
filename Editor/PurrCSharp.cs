@@ -18,6 +18,15 @@ namespace PurrNet.Cheetah.Editor
     static class PurrCSharp
     {
         internal const string Folder = "Library/Purr/csharp";
+
+        internal static bool HasLowered
+        {
+            get
+            {
+                var folder = Path.Combine(PurrSettings.ProjectFolder, Folder);
+                return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*.purr").Any();
+            }
+        }
         const string AskedKey = "PurrNet.Cheetah.CSharpCompiledAgain";
         const string NamesKey = "PurrNet.Cheetah.GameAssemblies";
         const string DirsKey = "PurrNet.Cheetah.GameAssemblyDirs";

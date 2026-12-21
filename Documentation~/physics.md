@@ -115,6 +115,10 @@ clicks).
 An inactive object or a disabled collider is left out. An object with `UnityOnlyPhysics` or a `Rigidbody` of Unity's
 own, and everything under it, stays Unity's own.
 
+A prefab spawned at another scale than its own (`transform.localScale = ...` on the lines right after its
+`Instantiate`) has its box, sphere and capsule colliders sized by that scale, as Unity sizes them. A scale set once
+it's in the match doesn't resize them, and a `MeshCollider` keeps the prefab's size.
+
 **Not carried yet, and said as a warning of the object when the game is built** (the rest of the game still builds and
 plays): a `MeshCollider` that isn't **Convex** on or under a `PurrRigidbody`, a terrain's trees, `WheelCollider`,
 `ArticulationBody`, `Cloth`, `ConstantForce`, and a `BoxCollider` turned under an object scaled unevenly (a parent

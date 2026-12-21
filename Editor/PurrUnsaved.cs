@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -107,6 +108,36 @@ namespace PurrNet.Cheetah.Editor
                 copies?.Add(new KeyValuePair<Scene, string>(scene, name));
             }
             return names;
+        }
+
+        // A newly added component in an unsaved scene isn't in the asset database yet. Only
+        // checked when no game source or saved scene/prefab already calls for a build.
+        internal static bool HasSimulation()
+        {
+            if (playing) return false;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (!scene.isLoaded || (!scene.isDirty && !string.IsNullOrEmpty(scene.path))) continue;
+                var objects = new List<GameObject>(scene.rootCount + 1);
+                var scripts = new List<MonoBehaviour>();
+                var seen = new HashSet<System.Reflection.Assembly>();
+                scene.GetRootGameObjects(objects);
+                foreach (var root in objects)
+                {
+                    root.GetComponentsInChildren(true, scripts);
+                    foreach (var script in scripts)
+                    {
+                        if (!script) continue;
+                        var assembly = script.GetType().Assembly;
+                        if (!seen.Add(assembly)) continue;
+                        if (assembly == typeof(PurrEntity).Assembly) return true;
+                        var name = assembly.GetName().Name;
+                        if (name == "PurrNet.Cheetah.Api" || name == "PurrNet.Cheetah.Game") return true;
+                    }
+                }
+            }
+            return false;
         }
 
         // Removes the copies not in `keep`: true where one went

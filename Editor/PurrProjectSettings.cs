@@ -15,6 +15,9 @@ namespace PurrNet.Cheetah.Editor
         [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use PurrServices' linked key, or the shared test relay.")]
         public string projectKey = "";
 
+        // What the linked project is called on purrnet.dev (PurrAccount), "" for a key typed in
+        [SerializeField] internal string projectName = "";
+
         // Not decided (ProjectDefault) in a project from before the setting: its matches stay Player Hosted
         [SerializeField] PurrHostingMode hostingMode;
 

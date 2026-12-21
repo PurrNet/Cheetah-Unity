@@ -1,6 +1,6 @@
 // Consensus rooms with no PurrNet network: the runner's Hosting Mode, handed to the embed, whose room client carries
 // them on desktop and the web (platform/src/consensus.c, notes/standalone-consensus.md). In the editor, the build a
-// project doesn't know is registered here as its first room opens, with the account signed in to PurrBackend.
+// project doesn't know is registered here as its first room opens, with the account this editor is signed in to.
 
 using System;
 using System.Collections.Generic;
@@ -92,18 +92,13 @@ namespace PurrNet.Cheetah.Unity
 
         Task<string> RegisterBuild(byte* simulation, uint players, CancellationToken token)
         {
-#if PURR_PURRNET
             var build = new StringBuilder(64);
             for (var i = 0; i < 32; i++) build.Append(simulation[i].ToString("x2"));
             // A relay on this machine is a test's, whose registry its fixture names: no signed-in account goes to it
             var address = string.IsNullOrEmpty(relay) ? Environment.GetEnvironmentVariable("PURR_RELAY") : relay;
             var local = address != null && address.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
             var editor = PurrConsensusRegistration.Capture(effectiveProjectKey, local);
-            return PurrConsensusRegistration.Register(editor, build.ToString(), (int)Math.Min(players, 8u), token);
-#else
-            return Task.FromResult("This build isn't registered for Consensus, which takes PurrNet's editor tools. Install PurrNet, sign in under " +
-                                   "Tools > PurrNet > PurrBackend and open the room again, or set Hosting Mode to Player Hosted on the PurrRunner.");
-#endif
+            return PurrConsensusRegistration.Register(editor, build.ToString(), (int)Math.Min(players, 32u), token);
         }
 #else
         void ConsensusStart() { }

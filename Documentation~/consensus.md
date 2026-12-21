@@ -34,9 +34,9 @@ to 60 Hz and player limit to two.
 
 ## Use it in your game
 
-Consensus runs at **60 Hz**. Unity's usual 0.02 second Fixed Timestep gives you 50 Hz.
-Set the tick rate in your game's existing settings or declare them once, above your classes.
-For a two-player game use the same settings as the sample.
+A room runs at your game's own tick rate. Unity's usual 0.02 second Fixed Timestep gives you 50 Hz.
+To pick another, or the most players, use your game's existing settings or declare them once, above your
+classes. For a two-player game use the same settings as the sample.
 
 ```csharp
 using PurrNet.Cheetah;
@@ -97,7 +97,8 @@ has applied the relay's closed tick. Competitive rewards still need independent 
 
 ## Without a NetworkManager
 
-A game with no NetworkManager can use Consensus through `Session`. Select your **PurrRunner** and set
+A game with no NetworkManager can use Consensus through `Session`, and needs nothing of PurrNet installed.
+Select your **PurrRunner** and set
 **Hosting Mode → Consensus**, or set it for the whole project in **Project Settings → PurrNet Cheetah**.
 New projects start with it. A project from before this setting stays **Player Hosted** until you change it.
 
@@ -111,7 +112,8 @@ Session.Leave();
 - Your current match keeps running until the room lets you in. If the room can't open, you stay in it and
   the Console says what to fix.
 - Leave **Region** empty for the region that answers first.
-- The PurrRunner's Inspector shows the linked project, or a button to link one.
+- The PurrRunner's Inspector shows the linked project. With none, **Sign In & Link Free Project** makes one and
+  **Use Existing...** lists yours.
 - `Session.Open(7777)` and `Session.Connect(address)` are always Player Hosted.
 - After a lost connection, call `Session.Join` with the same code to get your seat back.
 
@@ -125,7 +127,8 @@ This path connects over secure WebSockets only.
 
 - **Missing project** — check the active Editor and Player Builds links. A public
   `transport.projectKey` override takes precedence. Keep private credentials out of the game.
-- **Unregistered build** — sign in under **Tools → PurrNet → PurrBackend** as a project member.
+- **Unregistered build** — sign in as a project member, on the PurrRunner's Inspector or, with PurrNet
+  installed, under **Tools → PurrNet → PurrBackend**.
   Creating a room in Play Mode registers a missing simulation ID. Building a player registers the
   simulation when a scene includes a hosted transport or a PurrRunner uses Consensus. Both send
   metadata only. Joining and running an exported player cannot register a build.
@@ -140,3 +143,17 @@ This path connects over secure WebSockets only.
 - **Join refused** — check the room code and project, rebuild after a simulation or scene change,
   and run the same build on both machines. A restarted app loses its private seat token. A room
   that everyone left has closed. Create it again with `StartHost()`.
+
+## What a room takes
+
+- 2 to 32 players, at 1 to 120 ticks a second.
+- Up to 254 bytes of input from each player every tick.
+- Nothing that needs a host: [hiding state](visibility.md), [endless worlds](chunks.md),
+  [hitting what a player saw](physics.md#hitting-what-a-player-saw) and
+  [your own check of who joins](who-joins.md) need a Player Hosted game or a dedicated server.
+- No [native functions](native-functions.md) while the match starts.
+- Every player's machine has the whole match, so a changed game could read what another player should not see.
+
+A game that asks for more hears which limit it met when it opens a room.
+
+While you're in a room, a change you save waits until you leave it. The match you're in plays on.

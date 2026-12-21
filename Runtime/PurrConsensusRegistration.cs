@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -23,24 +24,27 @@ namespace PurrNet.Cheetah.Unity
     internal sealed class PurrConsensusRegistration
     {
         internal const string PublisherVariable = "PURR_CONSENSUS_PUBLISHER_TOKEN";
-#if PURR_PURRNET
         const string Website = "https://purrnet.dev";
         const string PublisherSetup = "Set PURR_CONSENSUS_PUBLISHER_TOKEN to an active CI publisher credential for the Player Builds project.";
-        const string SignIn = "Sign in under Tools > PurrNet > PurrBackend as a member of this project and try again.";
-        const string Setup = "Check the PurrServices website URL and link a valid public project key under Tools > PurrNet > PurrServices.";
-        const string Unavailable = "Could not register the simulation build. Check the PurrServices connection and try again.";
-        const string ReplayUnavailable = "Could not read the replay setting. Check the project and PurrServices connection, then refresh.";
+        const string SignIn = "Sign in to PurrNet under Project Settings > PurrNet Cheetah as a member of this project and try again.";
+        const string Setup = "Link a PurrNet project under Project Settings > PurrNet Cheetah, or for a PurrTransport under Tools > PurrNet > PurrServices. Its public key starts with pk_pub_.";
+        const string Unavailable = "Could not register the simulation build with purrnet.dev. Check the connection and try again.";
+        const string ReplayUnavailable = "Could not read the replay setting. Check the project and the connection to purrnet.dev, then refresh.";
         readonly Uri endpoint;
-        readonly string session;
+        readonly string[] sessions; // What signs this editor in, each tried after the one before is refused
         readonly string project;
         readonly string publisherId;
         bool LocalTrial => endpoint.Scheme == "http" && endpoint.Host == "127.0.0.1";
+        // A custom PurrServices URL may register metadata. Only the canonical
+        // HTTPS website and the disposable loopback test may receive a build.
+        internal bool CanUpload => LocalTrial || endpoint.GetLeftPart(UriPartial.Authority) == Website;
+        bool AcceptsFormat(string format) => CanUpload && (format == "wasm-v1" || (LocalTrial && format == null));
         internal string Scope => endpoint.AbsoluteUri + "/" + project + (publisherId == null ? "" : "/ci/" + publisherId);
 
-        PurrConsensusRegistration(string origin, string session, string project, string publisherId)
+        PurrConsensusRegistration(string origin, string[] sessions, string project, string publisherId)
         {
             endpoint = new Uri(origin + "/api/editor/consensus/builds");
-            this.session = session;
+            this.sessions = sessions;
             this.project = project;
             this.publisherId = publisherId;
         }
@@ -53,6 +57,64 @@ namespace PurrNet.Cheetah.Unity
             return true;
         }
 
+        internal static bool IsProject(string key) => Key(key, "pk_pub_");
+        internal static bool IsAccount(string key) => Key(key, "pk_");
+
+        // A batch test's run, whose website is its fixture on this machine. It never reads or writes the user's sign-in
+        static string TrialProject => Application.isBatchMode ? Environment.GetEnvironmentVariable("PURR_CONSENSUS_TEST_PROJECT") : null;
+        static bool TrialSite(out string origin)
+        {
+            var known = int.TryParse(Environment.GetEnvironmentVariable("PURR_CONSENSUS_TEST_REGISTRY"), out int port) && port >= 1 && port <= 65535;
+            origin = known ? "http://127.0.0.1:" + port : null;
+            return known;
+        }
+
+        // Where an account signs in and has its projects (Editor/PurrAccount.cs), or null for a test with no fixture
+        internal static string Site => string.IsNullOrEmpty(TrialProject) ? Website : TrialSite(out var origin) ? origin : null;
+
+        // The account key purrnet.dev gives an editor that signs in, "" for none. PurrNet's own windows keep it in the
+        // same place, so one sign-in is both's. It goes to purrnet.dev alone
+        const string AccountPreference = "PurrNet_PackageManager_ApiKey";
+        static string trialAccount;
+        internal static string Account
+        {
+            get => string.IsNullOrEmpty(TrialProject) ? EditorPrefs.GetString(AccountPreference, "")
+                : trialAccount ?? Environment.GetEnvironmentVariable("PURR_CONSENSUS_TEST_SESSION") ?? "";
+            set
+            {
+                if (!string.IsNullOrEmpty(TrialProject)) trialAccount = value;
+                else if (value.Length == 0) EditorPrefs.DeleteKey(AccountPreference);
+                else EditorPrefs.SetString(AccountPreference, value);
+            }
+        }
+
+        // Whether this editor can register builds: signed in here or in one of PurrNet's windows
+        internal static bool SignedIn => string.IsNullOrEmpty(TrialProject) ? Sessions(Origin).Length > 0 : Sessions(null).Length > 0;
+
+        // PurrServices may name another website for its own sessions, which are kept by website
+        static string Origin
+        {
+            get
+            {
+#if PURR_PURRNET
+                if (ApplicationConstants.TryGet("PurrServices.serverUrl", out var value) && !string.IsNullOrWhiteSpace(value)) return value.TrimEnd('/');
+#endif
+                return Website;
+            }
+        }
+
+        // The sign-ins there are for a website, or a test's (null)
+        static string[] Sessions(string origin)
+        {
+            var found = new List<string>();
+            var session = origin == null ? null : EditorPrefs.GetString("PurrServices.editorSession:" + origin, null);
+            if (Key(session, "pes_")) found.Add(session);
+            var account = origin == null || origin == Website ? Account : null;
+            if (IsAccount(account) || origin == null && Key(account, "pes_")) found.Add(account);
+            return found.ToArray();
+        }
+
+#if PURR_PURRNET
         // The build profile is independent of the Editor's Play Mode link.
         // Older PurrNet installations have no hosting mode on the transport.
         internal static string BuildProject => ApplicationConstants.TryGet("PurrServices.build.apiKey", out var value)
@@ -82,6 +144,7 @@ namespace PurrNet.Cheetah.Unity
             }
             return false;
         }
+#endif
 
         // Called on Unity's main thread. The private batch fixture uses only
         // its own one-run credentials and never reads the user's EditorPrefs.
@@ -107,22 +170,18 @@ namespace PurrNet.Cheetah.Unity
                 using var sha = SHA256.Create();
                 publisherId = BitConverter.ToString(sha.ComputeHash(Encoding.ASCII.GetBytes(publisher))).Replace("-", "").ToLowerInvariant();
             }
-            var testProject = Application.isBatchMode ? Environment.GetEnvironmentVariable("PURR_CONSENSUS_TEST_PROJECT") : null;
+            var testProject = TrialProject;
             if (trial || !string.IsNullOrEmpty(testProject))
             {
-                if (project != testProject ||
-                    !int.TryParse(Environment.GetEnvironmentVariable("PURR_CONSENSUS_TEST_REGISTRY"), out int port) ||
-                    port < 1 || port > 65535) return null;
+                if (project != testProject || !TrialSite(out var fixture)) return null;
                 // Never route an inherited publisher secret to a fixture.
                 if (publisherId != null && publisherId != Environment.GetEnvironmentVariable("PURR_CONSENSUS_TEST_PUBLISHER_SHA256"))
                     return null;
                 error = null;
-                return new PurrConsensusRegistration("http://127.0.0.1:" + port,
-                    publisher ?? Environment.GetEnvironmentVariable("PURR_CONSENSUS_TEST_SESSION"), project, publisherId);
+                return new PurrConsensusRegistration(fixture, publisher != null ? new[] { publisher } : Sessions(null), project, publisherId);
             }
 
-            var origin = ApplicationConstants.TryGet("PurrServices.serverUrl", out var value) && !string.IsNullOrWhiteSpace(value)
-                ? value.TrimEnd('/') : Website;
+            var origin = Origin;
             if (publisher != null && origin != Website)
             {
                 error = "CI publisher credentials require the PurrServices website https://purrnet.dev.";
@@ -132,8 +191,7 @@ namespace PurrNet.Cheetah.Unity
                 !url.IsWellFormedOriginalString() || url.UserInfo.Length != 0 || url.AbsolutePath != "/" ||
                 url.Query.Length != 0 || url.Fragment.Length != 0) return null;
             error = null;
-            return new PurrConsensusRegistration(origin, publisher ?? EditorPrefs.GetString("PurrServices.editorSession:" + origin, null),
-                project, publisherId);
+            return new PurrConsensusRegistration(origin, publisher != null ? new[] { publisher } : Sessions(origin), project, publisherId);
         }
 
         [Serializable]
@@ -155,11 +213,12 @@ namespace PurrNet.Cheetah.Unity
         }
 
         Offer offer;
+        string offered; // The sign-in it was made to
         string playerBuild;
         internal bool HasOffer => offer != null;
         internal bool WasmOffer => offer?.format == "wasm-v1";
 
-        HttpClient Client()
+        static HttpClient Client(string session)
         {
             var client = new HttpClient(new HttpClientHandler
             {
@@ -178,47 +237,55 @@ namespace PurrNet.Cheetah.Unity
             public bool uploadsAvailable;
         }
 
+        // Whether another of this editor's sign-ins may still be a member: the last one's answer is said
+        bool Another(HttpStatusCode refused, int tried) =>
+            (refused == HttpStatusCode.Unauthorized || refused == HttpStatusCode.Forbidden) && tried + 1 < sessions.Length;
+
         // Read by the optional PurrTransport Inspector only. The preference
         // never authorizes an upload or affects registration or room admission.
         internal static async Task<(bool? enabled, string url, string message)> ReadReplay(string project)
         {
             var editor = Capture(project);
             if (editor == null) return (null, null, Setup);
-            if (!Key(editor.session, "pes_")) return (null, null, SignIn);
+            if (editor.sessions.Length == 0) return (null, null, SignIn);
             try
             {
-                using var client = editor.Client();
-                client.DefaultRequestHeaders.Add("project_key", project);
-                using var response = await client.GetAsync(new Uri(editor.endpoint, "/api/editor/consensus/replay")).ConfigureAwait(false);
-                if (response.StatusCode != HttpStatusCode.OK)
-                    return (null, null, (int)response.StatusCode switch
-                    {
-                        401 => SignIn,
-                        403 => "Check project membership, the linked project key and relay access, then refresh.",
-                        429 => "Wait a minute before refreshing replay settings.",
-                        _ => ReplayUnavailable
-                    });
-                var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                var json = new UTF8Encoding(false, true).GetString(bytes);
-                // Missing fields must not be presented as a project opting out.
-                var policy = JsonUtility.FromJson<Replay>(json);
-                var check = new Replay { independentReplay = true, uploadsAvailable = true };
-                JsonUtility.FromJsonOverwrite(json, check);
-                if (policy == null || policy.independentReplay != check.independentReplay || policy.uploadsAvailable != check.uploadsAvailable ||
-                    string.IsNullOrEmpty(policy.projectId) || policy.projectId.Length > 128)
-                    return (null, null, ReplayUnavailable);
-                foreach (char c in policy.projectId)
-                    if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' || c == '_'))
+                for (int i = 0; ; ++i)
+                {
+                    using var client = Client(editor.sessions[i]);
+                    client.DefaultRequestHeaders.Add("project_key", project);
+                    using var response = await client.GetAsync(new Uri(editor.endpoint, "/api/editor/consensus/replay")).ConfigureAwait(false);
+                    if (editor.Another(response.StatusCode, i)) continue;
+                    if (response.StatusCode != HttpStatusCode.OK)
+                        return (null, null, (int)response.StatusCode switch
+                        {
+                            401 => SignIn,
+                            403 => "Check project membership, the linked project key and relay access, then refresh.",
+                            429 => "Wait a minute before refreshing replay settings.",
+                            _ => ReplayUnavailable
+                        });
+                    var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    var json = new UTF8Encoding(false, true).GetString(bytes);
+                    // Missing fields must not be presented as a project opting out.
+                    var policy = JsonUtility.FromJson<Replay>(json);
+                    var check = new Replay { independentReplay = true, uploadsAvailable = true };
+                    JsonUtility.FromJsonOverwrite(json, check);
+                    if (policy == null || policy.independentReplay != check.independentReplay || policy.uploadsAvailable != check.uploadsAvailable ||
+                        string.IsNullOrEmpty(policy.projectId) || policy.projectId.Length > 128)
                         return (null, null, ReplayUnavailable);
-                var url = new Uri(editor.endpoint, "/dashboard/" + policy.projectId + "/relay#independent-replay");
-                if (!policy.independentReplay)
-                    return (false, url.AbsoluteUri, "Only build metadata is registered. New rooms are not recorded. " +
-                        "Existing recordings can finish. Access and verification stay paused until the owner turns replay back on.");
-                const string description = "Independent replay uses a private headless build, simulation assets and match records. " +
-                    "The owner can opt out in project settings. ";
-                return (true, url.AbsoluteUri, description + (policy.uploadsAvailable
-                    ? "Only player builds can upload. Play Mode registers metadata only. Rooms can start while the build is being prepared. Results stay unverified until replay succeeds."
-                    : "Private uploads are unavailable. Only build metadata is registered."));
+                    foreach (char c in policy.projectId)
+                        if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '-' || c == '_'))
+                            return (null, null, ReplayUnavailable);
+                    var url = new Uri(editor.endpoint, "/dashboard/" + policy.projectId + "/relay#independent-replay");
+                    if (!policy.independentReplay)
+                        return (false, url.AbsoluteUri, "Only build metadata is registered. New rooms are not recorded. " +
+                            "Existing recordings can finish. Access and verification stay paused until the owner turns replay back on.");
+                    const string description = "Independent replay uses a private headless build, simulation assets and match records. " +
+                        "The owner can opt out in project settings. ";
+                    return (true, url.AbsoluteUri, description + (policy.uploadsAvailable
+                        ? "Only player builds can upload. Play Mode registers metadata only. Rooms can start while the build is being prepared. Results stay unverified until replay succeeds."
+                        : "Private uploads are unavailable. Only build metadata is registered."));
+                }
             }
             catch (Exception) { return (null, null, ReplayUnavailable); }
         }
@@ -230,9 +297,7 @@ namespace PurrNet.Cheetah.Unity
 
         internal static Task<string> RegisterPlayer(PurrConsensusRegistration editor, string build, int maxPlayers, string platform)
         {
-            // CI registration identifies the player platform even while the
-            // hosted service supports only metadata registration.
-            var player = editor?.publisherId != null || (editor?.LocalTrial == true && platform == "windows") ||
+            var player = editor?.publisherId != null || (editor?.CanUpload == true && platform == "windows") ||
                          platform is "web" or "android" or "ios";
             return Register(editor, build, maxPlayers, default, player ? platform : null);
         }
@@ -245,47 +310,51 @@ namespace PurrNet.Cheetah.Unity
             var ci = editor.publisherId != null;
             if (ci && platform is not ("windows" or "macos" or "linux" or "web" or "android" or "ios"))
                 return "Use a CI publisher credential only for a supported Unity player build.";
-            if (!ci && !Key(editor.session, "pes_")) return SignIn;
-            if (maxPlayers > 8)
-                return "Consensus takes up to 8 players. Set the player limit to 8 or fewer and rebuild the game, or use a game server.";
+            if (editor.sessions.Length == 0) return SignIn;
+            if (maxPlayers > 32)
+                return "Consensus takes up to 32 players. Set the player limit to 32 or fewer and rebuild the game, or use a game server.";
             if (!Key(build, "") || maxPlayers < 2)
                 return "Rebuild the simulation with room for at least two players.";
             try
             {
-                using var client = editor.Client();
-                using var request = new HttpRequestMessage(HttpMethod.Post, editor.endpoint);
-                if (platform != null) request.Headers.Add("x-purr-platform", platform);
-                if (editor.LocalTrial && platform == "windows") request.Headers.Add("x-purr-replay-accept", "wasm-v1");
-                request.Content = new StringContent("{\"projectKey\":\"" + editor.project + "\",\"build\":\"" + build +
-                    "\",\"maxPlayers\":" + maxPlayers + "}", Encoding.UTF8, "application/json");
-                using var response = await client.SendAsync(request, token).ConfigureAwait(false);
-                if (response.StatusCode != HttpStatusCode.OK)
-                    return (int)response.StatusCode switch
-                    {
-                        401 => ci ? PublisherSetup : SignIn,
-                        403 when ci => PublisherSetup + " Check the project and relay access.",
-                        403 => "Check that the signed-in account can register builds for this project and that relay access is enabled.",
-                        409 => "This simulation was registered with a different player limit. Check maxPlayers and rebuild.",
-                        429 => "Build registration is rate limited. Wait before trying again.",
-                        _ => Unavailable
-                    };
-                var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                var json = new UTF8Encoding(false, true).GetString(bytes);
-                var approval = JsonUtility.FromJson<Approval>(json);
-                if (approval == null || approval.build != build || approval.maxPlayers != maxPlayers) return Unavailable;
-                // No network response can enable a hosted private upload.
-                if (editor.LocalTrial && platform == "windows")
+                for (int i = 0; ; ++i)
                 {
-                    var candidate = JsonUtility.FromJson<Offer>(json);
-                    if (candidate != null && candidate.independentReplay && candidate.uploadsAvailable &&
-                        (candidate.format == null || candidate.format == "wasm-v1") &&
-                        candidate.platform == platform && candidate.uploadLimit > 0 && Key(candidate.uploadToken, ""))
+                    using var client = Client(editor.sessions[i]);
+                    using var request = new HttpRequestMessage(HttpMethod.Post, editor.endpoint);
+                    if (platform != null) request.Headers.Add("x-purr-platform", platform);
+                    if (editor.CanUpload && platform == "windows") request.Headers.Add("x-purr-replay-accept", "wasm-v1");
+                    request.Content = new StringContent("{\"projectKey\":\"" + editor.project + "\",\"build\":\"" + build +
+                        "\",\"maxPlayers\":" + maxPlayers + "}", Encoding.UTF8, "application/json");
+                    using var response = await client.SendAsync(request, token).ConfigureAwait(false);
+                    if (editor.Another(response.StatusCode, i)) continue;
+                    if (response.StatusCode != HttpStatusCode.OK)
+                        return (int)response.StatusCode switch
+                        {
+                            401 => ci ? PublisherSetup : SignIn,
+                            403 when ci => PublisherSetup + " Check the project and relay access.",
+                            403 => "Check that the signed-in account can register builds for this project and that relay access is enabled.",
+                            409 => "This simulation was registered with a different player limit. Check maxPlayers and rebuild.",
+                            429 => "Build registration is rate limited. Wait before trying again.",
+                            _ => Unavailable
+                        };
+                    var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                    var json = new UTF8Encoding(false, true).GetString(bytes);
+                    var approval = JsonUtility.FromJson<Approval>(json);
+                    if (approval == null || approval.build != build || approval.maxPlayers != maxPlayers) return Unavailable;
+                    if (editor.CanUpload && platform == "windows")
                     {
-                        editor.offer = candidate;
-                        editor.playerBuild = build;
+                        var candidate = JsonUtility.FromJson<Offer>(json);
+                        if (candidate != null && candidate.independentReplay && candidate.uploadsAvailable &&
+                            editor.AcceptsFormat(candidate.format) &&
+                            candidate.platform == platform && candidate.uploadLimit > 0 && Key(candidate.uploadToken, ""))
+                        {
+                            editor.offer = candidate;
+                            editor.offered = editor.sessions[i];
+                            editor.playerBuild = build;
+                        }
                     }
+                    return null;
                 }
-                return null;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception) { return Unavailable; }
@@ -295,13 +364,14 @@ namespace PurrNet.Cheetah.Unity
         {
             var grant = offer;
             offer = null;
-            if (grant == null) return false;
+            if (grant == null || !AcceptsFormat(grant.format)) return false;
             using var stream = new FileStream(library, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (stream.Length == 0 || stream.Length > grant.uploadLimit) return false;
             using var sha = SHA256.Create();
             var digest = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
             stream.Position = 0;
-            using var client = Client();
+            using var client = Client(offered);
+            client.Timeout = TimeSpan.FromSeconds(90);
             using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "/api/editor/consensus/player"));
             request.Headers.Add("project_key", project);
             request.Headers.Add("build", playerBuild);
@@ -316,7 +386,6 @@ namespace PurrNet.Cheetah.Unity
             return response.StatusCode == HttpStatusCode.Created &&
                 await response.Content.ReadAsStringAsync().ConfigureAwait(false) == digest;
         }
-#endif
     }
 }
 #endif

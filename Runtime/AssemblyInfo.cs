@@ -21,6 +21,8 @@ using System.Runtime.CompilerServices;
 // The porter's and the transports' tests make their own runners (PurrRunner.LaterRunners)
 [assembly: InternalsVisibleTo("Porter.Tests")]
 [assembly: InternalsVisibleTo("MatchTransport.Tests")]
+// unity/tests/consensus/runner.mjs's editor steps
+[assembly: InternalsVisibleTo("RunnerRooms.Editor")]
 // A player's build goes through this assembly whatever names it, and keeps what Unity calls of it as a player starts
 // (Runtime/CSharp/AssemblyInfo.cs says why)
 [assembly: UnityEngine.Scripting.AlwaysLinkAssembly]

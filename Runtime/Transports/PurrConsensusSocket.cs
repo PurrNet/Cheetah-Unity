@@ -27,16 +27,17 @@ namespace PurrNet.Cheetah.Unity
         // Each native record has an address and length, then a padded payload.
         // Only combine complete consecutive inputs and reports from this flush.
         // A lone packet goes straight out in its original format.
-        internal const int BatchWindow = 8 * (8 + 72);
+        internal const int LongestInput = 255, BatchWindow = 8 * (8 + 5 + LongestInput);
         internal static int PackBatch(ReadOnlySpan<byte> records, Span<byte> packet, out int size)
         {
             int read = 0, count = 0;
             size = 2;
+            if (packet.Length > 1200) packet = packet.Slice(0, 1200); // A message goes whole in one packet
             while (count < 8 && records.Length - read >= 8)
             {
                 var next = records.Slice(read);
                 uint length = BitConverter.ToUInt32(next.Slice(4));
-                if (length < 6 || length > 69) break;
+                if (length < 6 || length > 5 + LongestInput) break;
                 int stride = 8 + (((int)length + 3) & ~3);
                 if (next.Length < stride || packet.Length - size < length - 1 || next[12] != 0 ||
                     !next.Slice(0, 4).SequenceEqual(records.Slice(0, 4))) break;
@@ -169,7 +170,7 @@ namespace PurrNet.Cheetah.Unity
         internal string Error { get { lock (gate) return error; } }
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
-            bool offerReady = false, bool offerMargin = false)
+            bool offerReady = false, bool offerMargin = false, uint rate = 0)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -193,19 +194,28 @@ namespace PurrNet.Cheetah.Unity
             ready = new SemaphoreSlim(0);
             space = new SemaphoreSlim(0, 1);
             lifetime = new CancellationTokenSource(reservation.balancer?.Scheme == "https" ? 30000 : 5000);
-            reservation.closed = Task.Run(() => Run(port, room, create, build, capacity, snapshotBytes, previous, region));
+            reservation.closed = Task.Run(() => Run(port, room, create, build, capacity, rate, snapshotBytes, previous, region));
         }
 
 #endif
 
         static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
 
-        byte[] Hello(string room, string build, bool create, uint capacity, uint snapshotBytes,
+        // How long a seat lasts from its admission: the match, and two minutes more
+        static uint SeatMs(byte[] welcome, int at)
+        {
+            uint ticks = BitConverter.ToUInt32(welcome, at + 8), rate = BitConverter.ToUInt32(welcome, at + 12);
+            return ticks == 0 || rate == 0 ? 0 : 120000u + (uint)Math.Min(ticks * 1000ul / rate + 1000ul, 1000000000ul);
+        }
+
+        byte[] Hello(string room, string build, bool create, uint capacity, uint rate, uint snapshotBytes,
             bool offerBatch, string ticket, byte[] claim)
         {
             return Encoding.UTF8.GetBytes("{\"protocol\":2,\"room\":\"" + room + "\",\"build\":\"" + build
                 + "\",\"create\":" + (create ? "true" : "false")
                 + (capacity == 0 ? "" : ",\"recovery\":3,\"capacity\":" + capacity.ToString(CultureInfo.InvariantCulture))
+                + (capacity == 0 || rate == 0 ? "" : ",\"inline\":" + LongestInput.ToString(CultureInfo.InvariantCulture)
+                    + ",\"rate\":" + rate.ToString(CultureInfo.InvariantCulture))
                 + (capacity == 0 || snapshotBytes == 0 ? "" : ",\"snapshotBytes\":" + snapshotBytes.ToString(CultureInfo.InvariantCulture))
                 + (OffersReady ? ",\"ready\":1" : "")
                 + (OffersMargin ? ",\"margin\":1" : "")
@@ -481,7 +491,7 @@ namespace PurrNet.Cheetah.Unity
             catch { socket.Dispose(); throw; }
         }
 
-        async Task Run(int port, string room, bool create, string build, uint capacity, uint snapshotBytes, Task previous, string region)
+        async Task Run(int port, string room, bool create, string build, uint capacity, uint rate, uint snapshotBytes, Task previous, string region)
         {
             try
             {
@@ -520,7 +530,7 @@ namespace PurrNet.Cheetah.Unity
                 // After the route, which drops a seat saved for a room on another relay
                 var claim = create ? null : reservation.token;
                 bool offerBatch = reservation.project != null && address.Scheme == "wss" && capacity != 0;
-                var hello = Hello(room, build, create, capacity, snapshotBytes, offerBatch, ticket, claim);
+                var hello = Hello(room, build, create, capacity, rate, snapshotBytes, offerBatch, ticket, claim);
                 using var socket = await Connect(address, lifetime.Token);
                 // Mono's SslStream may keep reading its underlying stream
                 // after cancellation. Abort wakes it even on a silent link.
@@ -592,7 +602,7 @@ namespace PurrNet.Cheetah.Unity
                 Buffer.BlockCopy(packet, 1, reservation.token, 0, 32);
                 reservation.issued = Environment.TickCount;
                 // The socket might close between the token and the welcome.
-                // Keep the proof through the longest possible service lifetime.
+                // Keep the proof for an hour, until the welcome says how long the match is.
                 reservation.validForMs = 3720000u;
             }
             Batches = batch;
@@ -665,10 +675,8 @@ namespace PurrNet.Cheetah.Unity
                     {
                         // Legacy services stop after two minutes. Extended ones
                         // add the negotiated play time. Never renew on a retry.
-                        uint ticks = (uint)(packet[8] | packet[9] << 8 | packet[10] << 16 | packet[11] << 24);
                         if (packet[1] == 2) reservation.validForMs = 120000u;
-                        if (packet[1] == 3 && ticks > 0 && ticks <= 216000)
-                            reservation.validForMs = 120000u + (ticks + 59u) / 60u * 1000u;
+                        if (packet[1] == 3 && SeatMs(packet, 0) is var ms && ms != 0) reservation.validForMs = ms;
                     }
                     // History can be several times larger than the queue. Pause
                     // WebSocket reads, leaving the Unity thread free to drain it.
@@ -691,7 +699,7 @@ namespace PurrNet.Cheetah.Unity
 #else
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
-            bool offerReady = false, bool offerMargin = false) { }
+            bool offerReady = false, bool offerMargin = false, uint rate = 0) { }
         internal int Protocol => 0;
         internal static void Departed(Reservation from, string room) { }
         internal string Error => "Use the Unity Editor, a desktop, Android, iOS or WebGL player for Consensus.";
