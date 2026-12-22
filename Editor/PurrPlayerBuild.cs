@@ -545,18 +545,25 @@ namespace PurrNet.Cheetah.Editor
                                  (why.StartsWith("Purr: ", StringComparison.Ordinal) ? why.Substring(6) : why) +
                                  " If the game doesn't use Consensus, set Hosting Mode to Player Hosted in Project Settings > PurrNet Cheetah.");
             }
-            if (unlinked) NoProject();
+            if (unlinked) NoProject(target);
         }
 
         // A build whose hosting mode is Consensus, with no PurrNet project linked: it plays, and joins by address, but
         // its Session.Open() is refused. Said in the Console each build, and once an editor session in a window that
-        // leads to the setting, since the Console's line is easy to miss in a build's own.
+        // leads to the setting, since the Console's line is easy to miss in a build's own. A web build has rooms in a
+        // temporary link, which is the way to try it with others: no window stops that.
         const string NoProjectSaid = "PurrNet.Cheetah.NoProjectSaid";
 
-        static void NoProject()
+        static void NoProject(BuildTarget target)
         {
+            if (target == BuildTarget.WebGL)
+            {
+                Debug.LogWarning("Purr: this web build has no PurrNet project, so it can open and join rooms only while it is published to a temporary link: node publish-game.mjs \"<build folder>\" " +
+                                 "(https://purrnet.dev/publish-game.mjs), no account needed. For any other site, link a free project in Project Settings > PurrNet Cheetah and build again.");
+                return;
+            }
             const string what = "This build's hosting mode is Consensus, but no PurrNet project is linked, so it can't open or join rooms online: Session.Open() and Session.Join() will be refused in it. " +
-                                "Rooms without a project work in the editor only. Playing alone and joining by address still work.";
+                                "Rooms without a project work only in the editor and in a web build published to a temporary link. Playing alone and joining by address still work.";
             Debug.LogWarning("Purr: " + what + " Link a project in Project Settings > PurrNet Cheetah and build again, or set Hosting Mode to Player Hosted there.");
             if (Application.isBatchMode || SessionState.GetBool(NoProjectSaid, false)) return;
             SessionState.SetBool(NoProjectSaid, true);

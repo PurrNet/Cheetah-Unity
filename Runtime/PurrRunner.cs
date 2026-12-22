@@ -128,7 +128,7 @@ namespace PurrNet.Cheetah.Unity
         [Tooltip("PurrLay region for new Consensus rooms, such as france. Leave empty for the region that answers first. Joining always uses the room's own region.")]
         public string region = "";
 
-        [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use the project's linked key. Without either, Consensus rooms work in the editor only.")]
+        [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use the project's linked key. Without either, Consensus rooms work only in the editor and in a web build published to a temporary link.")]
         public string projectKey = "";
 
         [Tooltip("Keep the GameObject of a removed entity, inactive, and reuse it for the next one from the same prefab. Reset Animators, particles and similar in OnDisable or OnEnable.")]

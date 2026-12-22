@@ -58,8 +58,11 @@ namespace PurrNet.Cheetah.Editor
         // The Inspector's box. What it shows is decided as the layout is, as the fields below it are
         internal struct Box
         {
+            static readonly GUIContent JoinCode = new GUIContent("Join Code", "The code of the room this match is in. Others join it with Session.Join(code). Games started by the start flags don't need it: they meet by the Room Name.");
+            static readonly GUIContent Room = new GUIContent("Room", "What others join this match by, on the transport that carries it.");
+
             string said, why, room;
-            bool canHost, canJoin, hosting, joined, alone;
+            bool canHost, canJoin, hosting, joined, alone, code;
 
             internal void Draw(PurrRunner runner)
             {
@@ -67,6 +70,7 @@ namespace PurrNet.Cheetah.Editor
                 {
                     said = Describe(runner);
                     room = runner.running ? runner.room : "";
+                    code = runner.network == null; // PurrNet's own transports have a room name or an address there
                     // Why it's in no match, or why the one it hosts has no room
                     why = runner.running && (runner.state == PurrSessionState.Offline || room.Length == 0 && Hosting(runner)) ? runner.message : "";
                     alone = Alone(runner);
@@ -80,7 +84,7 @@ namespace PurrNet.Cheetah.Editor
                     {
                         using (new EditorGUILayout.HorizontalScope())
                         {
-                            EditorGUILayout.PrefixLabel("Room");
+                            EditorGUILayout.PrefixLabel(code ? JoinCode : Room);
                             EditorGUILayout.SelectableLabel(room, GUILayout.Height(EditorGUIUtility.singleLineHeight), GUILayout.MinWidth(0));
                             if (GUILayout.Button("Copy", GUILayout.ExpandWidth(false))) EditorGUIUtility.systemCopyBuffer = room;
                         }

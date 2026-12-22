@@ -149,8 +149,8 @@ error that says so: make the prefab, and the next build has it.
 ### Online, with a room code
 
 With no `NetworkManager` in the scene, this is how a game goes online: one player opens a room and the others type its
-code. In the editor it works in a new project as it is, with no account, no linked project and no setting to change. A
-built game needs a linked project, which is free.
+code. In the editor it works in a new project as it is, with no account, no linked project and no setting to change. So
+does a web build [published to a temporary link](share-link.md). Any other build needs a linked project, which is free.
 
 ```csharp
 using PurrNet.Cheetah;
@@ -175,6 +175,11 @@ public class OnlineMenu : MonoBehaviour
 }
 ```
 
+**Joining loads the match's scene again**, and a menu in that scene is made again with it. This one reads the runner
+each frame, so nothing is lost. A menu that holds something (a typed name, which screen is shown, a handler on
+`PurrRunner.editInput`) calls `DontDestroyOnLoad` on its own root object, destroys the copy a loaded scene brings, and
+removes its handlers in `OnDestroy`. The sample's `HostJoinMenu.cs` shows how.
+
 The **Host and Join** sample is this menu, ready made. It uses Unity UI: in a minimal Unity 6 project, install
 **Unity UI** (`com.unity.ugui` 2.0.0) by package name first.
 
@@ -183,13 +188,16 @@ The **Host and Join** sample is this menu, ready made. It uses Unity UI: in a mi
 2. Press Play and press **Host**. After a moment the menu shows a room code: rooms work in the editor with nothing set
    up.
 3. For a second player, link a project: in **Project Settings > PurrNet Cheetah**, press **Sign In & Link Free
-   Project**. A built game can't open or join rooms without one.
+   Project**. A desktop build can't open or join rooms without one.
 4. In **File > Build Profiles**, add your scene to the scene list and make a **Development Build**.
 5. Press Play, press **Host**, start the player, type the code and press **Join**. A second cube joins.
 
 The same works between two computers anywhere, and nobody opens a port or passes on an IP address. Both need the same
 build of the game. No player's machine runs the match, so it goes on when whoever opened it leaves:
 [Hosting Mode](network.md#hosting-mode) has the other choice.
+
+**To play with friends now, share a link.** Build for the web and publish it with one command, no account needed:
+[A link anyone can play](share-link.md). Adding `?join=` and a room's code to the link puts whoever opens it in that room.
 
 Ports and IP addresses are for a local network and for your own servers: `Session.Open(7777)` and
 `Session.Connect("192.168.1.5", 7777)` ([Your own network, no relay](network.md#your-own-network-no-relay)).

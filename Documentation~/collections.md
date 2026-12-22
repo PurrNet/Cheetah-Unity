@@ -92,7 +92,8 @@ that only returns the field. A property whose code does more (`=> full ? slots :
 with that said.
 
 **A list of your own class** works as you'd write it: an element you loop over, index, sort out or look for is the one
-in the list, and changing it changes the list's.
+in the list, and changing it changes the list's. An object is in one place at a time: to move it to another list, take it
+out of the first, then add it.
 
 ```csharp
 using System;
@@ -108,7 +109,7 @@ public class Threat
 
 public class Threats : SimulatedIdentity
 {
-    public List<Threat> threats = new List<Threat>();
+    public List<Threat> threats = new List<Threat>(), left = new List<Threat>();
     public int target;
 
     [Simulate]
@@ -122,13 +123,20 @@ public class Threats : SimulatedIdentity
         target = worst != null ? worst.id : 0;
 
         var calm = threats.Find(t => t.anger <= 0);
-        if (calm != null) threats.Remove(calm);
+        if (calm != null)
+        {
+            threats.Remove(calm);
+            left.Add(calm);
+        }
 
         var top = threats.OrderByDescending(t => t.anger).Take(2).ToList();
         foreach (var threat in top) threat.anger *= 0.5f;
     }
 }
 ```
+
+A dictionary's values work the same way: `foreach (var pair in stocks) pair.Value.count--;`, a loop over `stocks.Values`,
+and `if (stocks.TryGetValue(id, out var stock)) stock.count--;` change the one in the dictionary.
 
 A list you pick from another like `top` holds the same objects, as in C#. Finish with it before you remove from or sort
 the one it came from.

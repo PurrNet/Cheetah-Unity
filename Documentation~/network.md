@@ -30,8 +30,8 @@ to try the setup, join and reconnect. A built game needs a linked project for it
 ## Standalone with Session
 
 With no manager or transport in the scene, Cheetah handles the connection. `Session.Open()` gives a room code and
-`Session.Join(code)` joins it from anywhere. In the editor that needs no account, linked project or setting. A built
-game needs a linked project, which is free.
+`Session.Join(code)` joins it from anywhere. In the editor that needs no account, linked project or setting, and neither
+does a web build published to a [temporary link](share-link.md). Any other build needs a linked project, which is free.
 For a [native dedicated server](#dedicated-servers), connect directly with `Session.Connect`.
 
 ### Hosting Mode
@@ -41,7 +41,7 @@ the same in both.
 
 | Mode | Who runs the match | Needs a linked project |
 |---|---|---|
-| [**Consensus**](consensus.md#without-a-networkmanager), the default | No player: it goes on when any of them leaves. `Session.Open()` starts a new match in the room | In a build. The editor's rooms work without one |
+| [**Consensus**](consensus.md#without-a-networkmanager), the default | No player: it goes on when any of them leaves. `Session.Open()` starts a new match in the room | In a build. The editor and a [temporary link](share-link.md) have rooms without one |
 | **Player Hosted** | The player who opened it. `Session.Open()` opens the match they're playing | Before you release. Until then rooms are on the shared test relay |
 
 Pick **Player Hosted** for a game that needs a host: one that [checks who joins](who-joins.md),
@@ -75,7 +75,7 @@ and `Session.Connect` work whatever the flags say. Clear the flags, or leave the
 for a game whose menu or lobby decides. Where Lion's NetworkManager carries the match, its own start flags apply
 and the runner's are not used.
 
-Where they meet is the **Room Name**, filled in for a new runner and the same in every copy of the project and every
+Where they meet is the **Room Name**, filled in for a new runner (like `brave-otter-4821`) and the same in every copy of the project and every
 build of it. So a build finds your editor on this computer, and on someone else's:
 
 - **Player Hosted**: a game that joins looks on this computer first, then for the room of that name on PurrNet's relay.
@@ -87,6 +87,9 @@ Teammates who test at the same time share the name too, so give yours another on
 meet on this computer alone. From a menu, `Session.Join(PurrRunner.RoomCode("friday"))` joins the
 room named `friday`. Clear the flags before you release: every player's build has the same name, so with them on they
 would all go to one room. Without them, `Session.Open()` gives each game a room code of its own.
+
+In Play, the runner shows the running room's **Join Code**, like `K7QF2M`. That is what `Session.Join` takes, and what one
+player gives another. The **Room Name** field takes a name, not a code.
 
 **Multiplayer Play Mode**: turn on a player in Unity's window and press Play. With the default flags it joins the main editor's match. Virtual
 players play the main editor's build, so there is nothing to build in them. If one shows an error about a missing

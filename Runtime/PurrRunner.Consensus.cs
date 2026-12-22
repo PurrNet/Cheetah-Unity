@@ -24,7 +24,7 @@ namespace PurrNet.Cheetah.Unity
         static bool testRelaySaid;
 
         // A room with no project's key is for testing: a Player Hosted one is on PurrNet's shared test relay, and a Consensus
-        // one opens in the editor alone. Said once a run. A runner with a relay of its own set isn't on PurrNet's
+        // one opens in the editor and a temporary link's page alone. Said once a run. A runner with a relay of its own set isn't on PurrNet's
         void SayTestRelay()
         {
             if (testRelaySaid || statusNow.room[0] == 0 || statusNow.consensus == 1 || networkNow != null) return;
@@ -33,8 +33,8 @@ namespace PurrNet.Cheetah.Unity
             testRelaySaid = true;
             if (statusNow.consensus == 2)
             {
-                UnityEngine.Debug.LogWarning("Purr: this Consensus room has no PurrNet project, which works in the editor only. " +
-                                             "A build can't open or join rooms until you link one, which is free, in Project Settings > PurrNet Cheetah.", this);
+                UnityEngine.Debug.LogWarning("Purr: this Consensus room has no PurrNet project, which works only in the editor and in a web build published to a temporary link. " +
+                                             "Any other build can't open or join rooms until you link one, which is free, in Project Settings > PurrNet Cheetah.", this);
                 return;
             }
             UnityEngine.Debug.LogWarning("Purr: this room is on PurrNet's shared test relay, which is for testing only. " +

@@ -1,11 +1,14 @@
-// A minimal menu with Host, Join and Leave buttons, an address field and a status line.
+// A minimal menu with Host, Join, Leave and Copy Invite buttons, an address field and a status line.
 // The button methods are plain C#. Session calls run at the start of the next frame and return nothing:
 // read PurrRunner's State, Room and Message to see what happened, or add a handler to Session.Disconnected.
 //
-// Copy this scene's Menu object into your own scene (a player starts with that scene alone), or add this scene to the
-// Scene List and load it with SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive). A scene you load this
-// way isn't part of the match, so the menu stays when you join or leave one.
+// Copy this scene's Host and Join object into your own scene (a player starts with that scene alone), or add this scene
+// to the Scene List and load it with SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive).
+// Joining a match loads its scene again. The menu keeps itself through that (Awake), so what was typed and the status
+// line stay.
 
+using System;
+using System.Runtime.InteropServices;
 using PurrNet.Cheetah.Unity;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -22,10 +25,29 @@ namespace HostAndJoin
         public InputField address;
         public Button join;
         public Button leave;
+        public Button invite;
         public Text status;
+
+        static HostJoinMenu kept;
+
+        // Keeps the first menu when its scene is loaded again, and drops the new one the scene brings. A menu under
+        // another object can't be kept by itself: it goes and comes back with its scene.
+        void Awake()
+        {
+            if (transform.parent != null) return;
+            if (kept != null)
+            {
+                gameObject.SetActive(false);
+                Destroy(gameObject);
+                return;
+            }
+            kept = this;
+            DontDestroyOnLoad(gameObject);
+        }
 
         void OnEnable()
         {
+            invite.onClick.AddListener(Invite);
             host.onClick.AddListener(Host);
             join.onClick.AddListener(Join);
             leave.onClick.AddListener(Leave);
@@ -62,6 +84,7 @@ namespace HostAndJoin
             host.onClick.RemoveListener(Host);
             join.onClick.RemoveListener(Join);
             leave.onClick.RemoveListener(Leave);
+            invite.onClick.RemoveListener(Invite);
         }
 
         // Lets others join this machine's match, through a PurrNet transport in the scene or PurrNet's relay and port.
@@ -79,15 +102,41 @@ namespace HostAndJoin
             var where = address.text.Trim();
             if (where.Length == 0)
             {
-                status.text = "Type the address shown in the host's menu, then press Join.";
-                hintUntil = Time.unscaledTime + 3; // The line is the session's again after that
+                Hint("Type the address shown in the host's menu, then press Join.");
                 return;
             }
             hintUntil = 0;
             Session.Join(where);
         }
 
+        // Copies what others need to join this match: in a web build a link that puts them in the room as it opens
+        // (?join=, which the page reads by itself), elsewhere the room's code or address to type
+        public void Invite()
+        {
+            var room = PurrRunner.current != null ? PurrRunner.current.room : "";
+            if (room.Length == 0) return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            HostAndJoinCopy(new Uri(Application.absoluteURL).GetLeftPart(UriPartial.Path) + "?join=" + Uri.EscapeDataString(room));
+            Hint("Invite link copied. Send it to your friends.");
+#else
+            GUIUtility.systemCopyBuffer = room;
+            Hint("Room code copied. Others type it here and press Join.");
+#endif
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")]
+        static extern void HostAndJoinCopy(string text); // HostAndJoinInvite.jslib
+#endif
+
         float hintUntil;
+
+        // Shown for three seconds. The line is the session's again after that
+        void Hint(string text)
+        {
+            status.text = text;
+            hintUntil = Time.unscaledTime + 3;
+        }
 
         // Leaves the match, or ends it for everyone if this machine hosts it, and starts a new one
         public void Leave()
@@ -98,8 +147,9 @@ namespace HostAndJoin
 
         void Update()
         {
-            if (Time.unscaledTime < hintUntil) return;
             var runner = PurrRunner.current;
+            invite.gameObject.SetActive(runner != null && runner.running && runner.room.Length > 0);
+            if (Time.unscaledTime < hintUntil) return;
             if (runner == null || !runner.running)
             {
                 status.text = "No match to play here. Put this menu in a scene with a simulated object.";

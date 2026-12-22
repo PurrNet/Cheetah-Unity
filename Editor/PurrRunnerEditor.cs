@@ -50,12 +50,23 @@ namespace PurrNet.Cheetah.Editor
             EditorUtility.SetDirty(runner);
         }
 
-        // A NetworkManager's start flags, and a room name made up, as PurrTransport's
+        // A NetworkManager's start flags, and a room name made up
         static void Defaults(PurrRunner runner)
         {
             runner.startServerFlags = PurrRunner.DefaultServerFlags;
             runner.startClientFlags = PurrRunner.DefaultClientFlags;
-            runner.roomName = Guid.NewGuid().ToString("N");
+            runner.roomName = MadeUpName();
+        }
+
+        static readonly string[] Kinds = { "amber", "bold", "brave", "bright", "calm", "clever", "cosmic", "cozy", "daring", "eager", "fancy", "fuzzy", "gentle", "golden", "happy", "jolly", "keen", "kind", "lively", "lucky", "mellow", "mighty", "nimble", "polite", "quick", "quiet", "shiny", "silver", "sleepy", "sunny", "swift", "witty" };
+        static readonly string[] Animals = { "badger", "bear", "beaver", "cat", "cheetah", "crane", "deer", "dolphin", "falcon", "ferret", "finch", "fox", "gecko", "hare", "heron", "koala", "lemur", "lion", "lynx", "marten", "moose", "otter", "owl", "panda", "panther", "puffin", "rabbit", "raven", "seal", "tiger", "turtle", "wolf" };
+
+        // Like "brave-otter-4821": a name to read out and to edit, one of about ten million. The game's own name goes
+        // into the room's code with it (PurrRunner.RoomCode), so only games of one name could ever meet by chance
+        static string MadeUpName()
+        {
+            var random = Guid.NewGuid().ToByteArray();
+            return $"{Kinds[random[0] % Kinds.Length]}-{Animals[random[1] % Animals.Length]}-{BitConverter.ToUInt32(random, 2) % 10000:0000}";
         }
 
         [MenuItem("GameObject/PurrNet Cheetah/Runner", false, 10)]
@@ -308,7 +319,7 @@ namespace PurrNet.Cheetah.Editor
             if (key == null)
             {
                 if (!consensus) EditorGUILayout.LabelField(new GUIContent("Project", "Rooms on PurrLay belong to a PurrNet project. Without one they're on the shared test relay, for testing."), new GUIContent("None (shared test relay)"));
-                else EditorGUILayout.HelpBox("No PurrNet project is linked. Rooms work in the editor without one, but not in builds: Session.Open() and Session.Join() are refused in a build until you link one. It's free.", MessageType.Warning);
+                else EditorGUILayout.HelpBox("No PurrNet project is linked. Without one, rooms work in the editor and in a web build published to a temporary link. Any other build refuses Session.Open() and Session.Join() until you link one. It's free.", MessageType.Warning);
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     using (new EditorGUI.DisabledScope(PurrAccount.Busy != null))
