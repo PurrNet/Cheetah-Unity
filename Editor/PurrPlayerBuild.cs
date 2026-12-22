@@ -615,7 +615,7 @@ namespace PurrNet.Cheetah.Editor
                 if (PurrConsensusBuild.Read(scratch) != (build, capacity) ||
                     File.ReadAllText(Path.Combine(scratch, PurrLibrary.MadeByFile)) !=
                     File.ReadAllText(Path.Combine(folder, PurrLibrary.MadeByFile))) return false;
-                var file = editor.WasmOffer ? PackageReplay(scratch) : Path.Combine(scratch, "replay.dll");
+                var file = editor.WasmOffer ? PackageReplay(scratch, editor.UploadLimit) : Path.Combine(scratch, "replay.dll");
                 return editor.SendPlayer(file).GetAwaiter().GetResult();
             }
             catch (Exception) { return false; }
@@ -628,14 +628,16 @@ namespace PurrNet.Cheetah.Editor
 
         // Only the two private compiler outputs. Never enumerate Assets, the
         // player, the generated C or the contents of the scratch directory.
-        static string PackageReplay(string scratch)
+        static string PackageReplay(string scratch, long uploadLimit)
         {
             var path = Path.Combine(scratch, "replay.prw");
             var assets = Path.Combine(scratch, "replay.pack");
             using var code = File.OpenRead(Path.Combine(scratch, "replay.wasm"));
             using var pack = File.Exists(assets) ? File.OpenRead(assets) : null;
             var length = pack?.Length ?? 0;
-            if (code.Length < 8 || code.Length > 16 * 1024 * 1024 || length > 64 * 1024 * 1024 - code.Length - 12)
+            // PRW1 has two uint32 lengths. The hosting site supplies the total budget with the offer.
+            if (code.Length < 8 || code.Length > uint.MaxValue || length > uint.MaxValue ||
+                12 + code.Length + length > uploadLimit)
                 throw new InvalidDataException();
             using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             using var writer = new BinaryWriter(output);

@@ -217,6 +217,7 @@ namespace PurrNet.Cheetah.Unity
         string playerBuild;
         internal bool HasOffer => offer != null;
         internal bool WasmOffer => offer?.format == "wasm-v1";
+        internal long UploadLimit => offer?.uploadLimit ?? 0;
 
         static HttpClient Client(string session)
         {
