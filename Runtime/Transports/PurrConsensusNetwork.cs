@@ -163,6 +163,8 @@ namespace PurrNet.Cheetah.Unity
             }
         }
 
+        public bool Opens => manager != null && request().create;
+
         bool Current => manager != null && manager.transport is PurrTransport && attempt != 0 &&
                         request().serial == attempt;
 
@@ -230,6 +232,7 @@ namespace PurrNet.Cheetah.Unity
         {
             var bytes = runner.NetworkOut(out uint size);
             uint at = 0;
+            bool opening = socket == null; // What comes with the simulation's ID
             while (at < size)
             {
                 if (size - at < 8) return false;
@@ -261,7 +264,7 @@ namespace PurrNet.Cheetah.Unity
                     if (socket.OffersWorlds)
                     {
                         fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
-                        if (!socket.ClaimWorld(packet, (int)length)) return false;
+                        if (!socket.SendFirst(packet, (int)length)) return false;
                     }
                 }
                 else
@@ -285,7 +288,8 @@ namespace PurrNet.Cheetah.Unity
                         }
                     }
                     fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
-                    if (!socket.Send(packet, 0, (int)length)) return false;
+                    // The room's opening goes right behind the hello, for its first tick to have it
+                    if (!(data[0] == 0x11 && opening ? socket.SendFirst(packet, (int)length) : socket.Send(packet, 0, (int)length))) return false;
                     if (packet[0] == 0x19) farewell = true;
                 }
                 at += (length + 3u) & ~3u;

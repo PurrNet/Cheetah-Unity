@@ -654,13 +654,14 @@ namespace PurrNet.Cheetah
 
         /// <summary>
         /// Lets others join this machine's match with the code in <c>Session.room</c>, or directly on the default port
-        /// (7777, or the Unity transport's Server Port). The web has no port.
+        /// (7777, or the Unity transport's Server Port). The web has no port. With no match running, starts one that
+        /// others can join, in the scenes loaded or loading.
         /// </summary>
         public static void Open() => PlainCSharp.Ask(PlainCSharp.Open, "Session.Open", null, PlainCSharp.NoPort);
 
         /// <summary>
         /// Lets others join this machine's match with the code in <c>Session.room</c>, or directly on <c>port</c>. The
-        /// web has no port.
+        /// web has no port. With no match running, starts one that others can join, in the scenes loaded or loading.
         /// </summary>
         public static void Open(int port) => PlainCSharp.Ask(PlainCSharp.Open, "Session.Open", null, port);
 

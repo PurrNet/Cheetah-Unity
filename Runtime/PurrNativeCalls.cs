@@ -48,7 +48,7 @@ namespace PurrNet.Cheetah.Unity
 #if UNITY_ANDROID && !UNITY_EDITOR
                 string path = PurrLibrary.AndroidLibrary;
 #else
-                string folder = PurrLibrary.BuildFolder;
+                string folder = PurrLibrary.PlayFolder;
                 string suffix = PurrLibrary.LibrarySuffix;
 #if UNITY_EDITOR
                 int newest = -1;

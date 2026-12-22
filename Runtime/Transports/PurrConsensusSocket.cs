@@ -256,7 +256,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // The queue goes out after the hello
-        internal bool ClaimWorld(byte[] data, int size) => Send(data, 0, size);
+        internal bool SendFirst(byte[] data, int size) => Send(data, 0, size);
 
         internal bool TryRead(byte[] destination, int offset, out int size)
         {

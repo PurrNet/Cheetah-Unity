@@ -54,6 +54,13 @@ namespace PurrNet.Cheetah.Unity
                     $"{member} must be called on Unity's main thread, like from Update or a button's handler.");
             }
             var runner = PurrRunner.current;
+            // In a menu before the first level: with the match that level brings
+            if (runner == null && (kind == (int)PurrRequest.Open || kind == (int)PurrRequest.Join))
+            {
+                PurrRunner.AskEarly((PurrRequest)kind, member, text, number);
+                return;
+            }
+            if (runner == null && kind == (int)PurrRequest.Leave && PurrRunner.ForgetEarly()) return;
             var connectWaiting = runner != null && runner.waiting && kind == (int)PurrRequest.Connect;
             if (runner == null || (!runner.running && !connectWaiting))
             {

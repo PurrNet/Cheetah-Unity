@@ -20,7 +20,9 @@ namespace PurrNet.Cheetah.Unity
         readonly bool create;
         readonly uint capacity, rate, snapshotBytes;
         byte[] claim;
-        byte[] world; // The world this player had before a lost connection (0x1a), said after each hello
+        // Said right after each hello: the world this player had before a lost connection (0x1a), or what the room it
+        // creates opens with (0x11)
+        readonly System.Collections.Generic.List<byte[]> first = new();
         bool opened;
         readonly byte[] scratch = new byte[Mtu];
         PurrWebClient client;
@@ -156,15 +158,16 @@ namespace PurrNet.Cheetah.Unity
                 ticket == null ? "" : ",\"ticket\":\"" + ticket + "\"", claim);
             client.Send(new ArraySegment<byte>(hello), 2);
             opened = true;
-            if (world != null) client.Send(new ArraySegment<byte>(world), 2);
+            foreach (var one in first) client.Send(new ArraySegment<byte>(one), 2);
         }
 
-        internal bool ClaimWorld(byte[] data, int size)
+        internal bool SendFirst(byte[] data, int size)
         {
             if (closing || error != null) return false;
-            world = new byte[size];
-            Buffer.BlockCopy(data, 0, world, 0, size);
-            if (opened && client.isConnected) client.Send(new ArraySegment<byte>(world), 2);
+            var one = new byte[size];
+            Buffer.BlockCopy(data, 0, one, 0, size);
+            first.Add(one);
+            if (opened && client.isConnected) client.Send(new ArraySegment<byte>(one), 2);
             return true;
         }
 

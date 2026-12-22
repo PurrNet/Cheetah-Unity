@@ -123,13 +123,41 @@ namespace PurrNet.Cheetah.Editor
         // The toolbar takes an element of one's own by a class that is public from 6000.7 on, and internal under
         // another name before it
         [UnityEditor.Toolbars.MainToolbarElement(Path, defaultDockPosition = UnityEditor.Toolbars.MainToolbarDockPosition.Right)]
-        static UnityEditor.Toolbars.MainToolbarElement Create()
+        static UnityEditor.Toolbars.MainToolbarElement Create() => Element(Make);
+
+        // Beside Unity's own Play controls
+        [UnityEditor.Toolbars.MainToolbarElement(PurrPlayButton.Path, defaultDockPosition = UnityEditor.Toolbars.MainToolbarDockPosition.Middle, defaultDockIndex = 1)]
+        static UnityEditor.Toolbars.MainToolbarElement CreatePlay() => Element(() => new PurrPlayButton());
+
+        // Unity keeps an element a package brings hidden until its user finds it in the toolbar's menu. This one is
+        // shown once in a project; hidden after that, it stays hidden.
+        [InitializeOnLoadMethod]
+        static void ShowPlay()
+        {
+            if (Application.isBatchMode || PurrSettings.OnlyReads || PurrSettings.instance.playButtonShown) return;
+            EditorApplication.update += Look;
+
+            static void Look()
+            {
+                foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
+                {
+                    if (window.GetType().Name != "MainToolbarWindow" || !window.TryGetOverlay(PurrPlayButton.Path, out var overlay)) continue;
+                    overlay.displayed = true;
+                    EditorApplication.update -= Look;
+                    PurrSettings.instance.playButtonShown = true;
+                    PurrSettings.instance.Save();
+                    return;
+                }
+            }
+        }
+
+        static UnityEditor.Toolbars.MainToolbarElement Element(Func<VisualElement> make)
         {
             var assembly = typeof(UnityEditor.Toolbars.MainToolbarButton).Assembly;
             var type = assembly.GetType("UnityEditor.Toolbars.MainToolbarCustomElement") ?? assembly.GetType("UnityEditor.Toolbars.MainToolbarCustom");
             if (type == null) return null;
             const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
-            return (UnityEditor.Toolbars.MainToolbarElement)Activator.CreateInstance(type, any, null, new object[] { (Func<VisualElement>)Make }, null);
+            return (UnityEditor.Toolbars.MainToolbarElement)Activator.CreateInstance(type, any, null, new object[] { make }, null);
         }
 #else
         static ScriptableObject toolbar;
@@ -146,6 +174,7 @@ namespace PurrNet.Cheetah.Editor
                 toolbar = (ScriptableObject)found[0];
                 var root = type.GetField("m_Root", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(toolbar) as VisualElement;
                 root?.Q("ToolbarZoneRightAlign")?.Add(Make());
+                root?.Q("ToolbarZonePlayMode")?.Add(new PurrPlayButton());
             };
         }
 #endif

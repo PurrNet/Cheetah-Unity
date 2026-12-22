@@ -34,7 +34,7 @@ namespace PurrNet.Cheetah.Unity
 
         internal PurrWorkQueue()
         {
-            ownLibrary = PurrLibrary.Open(PurrLibrary.BuildFolder);
+            ownLibrary = PurrLibrary.Open(PurrLibrary.PlayFolder);
             ownEmbed = ownLibrary?.OpenWorkers() ?? IntPtr.Zero;
             if (ownEmbed != IntPtr.Zero)
             {

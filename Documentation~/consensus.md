@@ -59,6 +59,9 @@ networkManager.StartHost();    // Create a new room and enter as a client.
 networkManager.StartClient();  // Join the room this machine hosts, or reclaim this player's seat.
 ```
 
+The room starts in the scenes loaded where `StartHost()` was called, and everyone who joins gets those. From a menu, call
+`networkManager.StartHost(); SceneManager.LoadScene("Race");`, with the NetworkManager kept across scenes.
+
 Each `StartHost()` makes up a new room, and `StartClient()` joins the one this machine hosts now. A
 client started first waits up to a minute for it. A build looks for the rooms of the machine that
 built it, so your Editor and your builds find each other, on a phone or in a browser too.
@@ -115,9 +118,11 @@ Session.Join(code);    // Join it, or return to the seat you left.
 Session.Leave();
 ```
 
-- `Session.Open()` starts a **new match** in the room. What you played alone before it isn't kept.
-- Your current match keeps running until the room lets you in. If the room can't open, you stay in it and
-  the Console says what to fix.
+- **With no match running**, `Session.Open()` starts one in the room. Call it as the game starts, or in a menu [with the
+  level it loads](scenes.md#a-menu-before-the-match). If the room can't open, you play alone and the Console says what to fix.
+- **While you play**, it starts a **new match** in the room, in the scenes you have loaded. What you played alone isn't
+  kept. Your current match runs until the room lets you in, and goes on if the room can't open.
+- Everyone who joins gets the room's scenes.
 - Leave **Region** empty for the region that answers first.
 - The PurrRunner's Inspector shows the linked project. With none, **Sign In & Link Free Project** makes one and
   **Use Existing...** lists yours.

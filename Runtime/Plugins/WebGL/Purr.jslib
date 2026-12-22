@@ -108,13 +108,13 @@ var PurrWebLibrary = {
             purr.start();
         } else if (args.indexOf('--consensus') >= 0) {
             // The page keeps the embed across Unity runner restarts. A new
-            // StartClient must explicitly ask it to join again.
+            // StartClient must explicitly ask it to join again, and a StartHost says its room is one it opens.
             var x = PurrWeb.program(), join = args.lastIndexOf('--join');
             if (!x || join < 0 || !args[join + 1]) return 0;
             var text = HEAP32[(argv >> 2) + join + 2], n = 0;
             while (HEAPU8[text + n]) n++;
             var at = PurrWeb.copyIn(x, text, n + 1);
-            if (!at || !x.purr_page_request(2, at, 0)) return 0;
+            if (!at || !x.purr_page_request(2, at, args.indexOf('--opens') >= 0 ? 1 : 0)) return 0;
         }
         return 1;
     },

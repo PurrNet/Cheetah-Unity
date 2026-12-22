@@ -20,7 +20,7 @@ namespace PurrNet.Cheetah.Editor
     {
         internal const int Limit = 8 * 1024 * 1024;
         const string Began = "PurrNet.Cheetah.PlayBegan", Lowered = "Library/Purr/csharp";
-        static string Local => PurrLibrary.BuildFolder;
+        static string Local => PurrLibrary.PlayFolder;
         // This editor's: a virtual player's build folder is the main editor's, which has matches of its own there
         static string Scratch => Path.Combine(PurrLibrary.OwnFolder, "Library", "Purr");
         readonly string root = Path.Combine(Scratch, "play-" + Guid.NewGuid().ToString("N"));
@@ -123,7 +123,7 @@ namespace PurrNet.Cheetah.Editor
         {
             layout = running?.hash ?? Layout(Local);
             // Unknown while a build is on its way or the last one failed: what is there then isn't what the match runs
-            active = PurrBuild.Building || PurrBuild.HasErrors ? "" : Identity(Local);
+            active = PurrBuild.Building || PurrOptimizedPlay.Building || PurrBuild.HasErrors ? "" : Identity(Local);
             Directory.CreateDirectory(Watch);
             var opening = pack = Pack(Local);
             packHash = Task.Run(() => Hash(opening));
@@ -251,7 +251,7 @@ namespace PurrNet.Cheetah.Editor
             var info = new ProcessStartInfo
             {
                 FileName = purr,
-                Arguments = "unity Assets -o \"" + Staging + "\" --assets Assets --once --dev",
+                Arguments = "unity Assets -o \"" + Staging + "\" --assets Assets --once --dev" + PurrOptimizedPlay.Flags,
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,

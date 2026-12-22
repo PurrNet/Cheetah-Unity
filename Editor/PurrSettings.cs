@@ -68,6 +68,9 @@ namespace PurrNet.Cheetah.Editor
         [Tooltip("Run every tick twice in Play and report fields that differ, to find code that would desync players.")]
         public bool desyncCheck;
 
+        // The toolbar's Play Optimized was shown in this project once (PurrToolbar): hidden since, it stays so
+        [SerializeField] internal bool playButtonShown;
+
         [InitializeOnLoadMethod]
         static void HookDesync()
         {

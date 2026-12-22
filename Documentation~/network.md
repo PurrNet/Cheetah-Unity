@@ -42,7 +42,7 @@ the same in both.
 | Mode | Who runs the match | Needs a linked project |
 |---|---|---|
 | [**Consensus**](consensus.md#without-a-networkmanager), the default | No player: it goes on when any of them leaves. `Session.Open()` starts a new match in the room | In a build. The editor and a [temporary link](share-link.md) have rooms without one |
-| **Player Hosted** | The player who opened it. `Session.Open()` opens the match they're playing | Before you release. Until then rooms are on the shared test relay |
+| **Player Hosted** | The player who opened it. `Session.Open()` opens the match they're playing, or starts one | Before you release. Until then rooms are on the shared test relay |
 
 Pick **Player Hosted** for a game that needs a host: one that [checks who joins](who-joins.md),
 [hides state](visibility.md) or has [endless worlds](chunks.md). `Session.Open()` says so where a game does.

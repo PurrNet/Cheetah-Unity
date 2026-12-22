@@ -273,6 +273,21 @@ before granting control again. A reused player number cannot identify a returnin
   `System.IO.Path` and `System.IO.Directory` to avoid `CS0104`. You can also alias each name, as in
   `using File = System.IO.File;`.
 
+## Play at a build's speed
+
+Play compiles your simulated code for quick edits, so it can run slower than in the finished game. To see how fast the
+match really is, press the orange button beside Unity's Play button, **Play Optimized**. It fills while the game
+compiles, then Play starts, and it keeps moving for as long as you're playing optimized. Press it again to stop.
+
+- Code that calls a lot of your own medium-sized methods gains the most: two to three times in our measurements. Code
+  that is already fast in Play stays the same.
+- A change to your code takes several seconds longer to compile, so use Unity's own Play button while you work on the
+  game.
+- Views and other scripts still run in the editor. Make a build to measure those.
+
+If you can't see the button in Unity 6000.3 or newer, right-click the main toolbar and turn on **Cheetah > Play
+Optimized**.
+
 ## Recording, replaying and going back in time
 
 On the machine that runs the match, the runner can record every tick, show an earlier one again, and replay a

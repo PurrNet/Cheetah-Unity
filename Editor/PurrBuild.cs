@@ -52,6 +52,7 @@ namespace PurrNet.Cheetah.Editor
         const string RunningGeneratedKey = "PurrNet.Cheetah.RunningGenerated";
         const string RunningWantedKey = "PurrNet.Cheetah.RunningWanted";
         const string RunningStartedKey = "PurrNet.Cheetah.RunningStarted";
+        const string SerialKey = "PurrNet.Cheetah.BuildSerial"; // How many builds have succeeded
         const string AssetsDirtyKey = "PurrNet.Cheetah.AssetsDirty";
         const char Separator = '\u001e';
         const string TaskName = "PurrNet Cheetah";
@@ -181,6 +182,12 @@ namespace PurrNet.Cheetah.Editor
 
         /// <summary>How many builds have finished since the scripts loaded.</summary>
         public static int Builds { get; private set; }
+
+        /// <summary>A number of its own for each build that succeeded, kept through script reloads.</summary>
+        internal static int Serial => SessionState.GetInt(SerialKey, 0);
+
+        // Whether a build holds the project to the files of the Inspector's listeners it has (--batch)
+        internal static bool HoldsFiles => Application.isBatchMode && !AsEditor;
 
         // A test's batch run that builds as the editor does: the files of the Inspector's listeners are written again
         // where they are out of date, not held to (no --batch)
@@ -322,7 +329,7 @@ namespace PurrNet.Cheetah.Editor
         {
             if (EditorApplication.timeSinceStartup - mapLookedAt < 0.25) return;
             mapLookedAt = EditorApplication.timeSinceStartup;
-            var written = File.GetLastWriteTimeUtc(Path.Combine(PurrLibrary.BuildFolder, "unity.json")).Ticks;
+            var written = File.GetLastWriteTimeUtc(Path.Combine(PurrLibrary.PlayFolder, "unity.json")).Ticks;
             if (written == mapWritten) return;
             mapWritten = written;
             PurrRunner.MapSerial++;
@@ -541,7 +548,7 @@ namespace PurrNet.Cheetah.Editor
 
         // The copies of the scenes the editor shows with changes it hasn't saved, written for the build to read
         // (PurrUnsaved): a build is owed where they changed
-        static void Unsaved()
+        internal static void Unsaved()
         {
             if (PurrUnsaved.Write())
             {
@@ -580,14 +587,17 @@ namespace PurrNet.Cheetah.Editor
                 leavingPlay = false;
                 LetScriptsLoad();
                 followed = null;
+                PurrOptimizedPlay.Ended();
                 OweRepair();
                 due = true; // What changed while it played and wasn't built
                 dueAt = EditorApplication.timeSinceStartup;
             }
             if (change != PlayModeStateChange.ExitingEditMode) return;
+            PurrOptimizedPlay.Entering();
             ForPlay();
             if (HasErrors)
             {
+                PurrOptimizedPlay.Refused(false);
                 EditorApplication.isPlaying = false;
                 Say(SessionState.GetString(ErrorsKey, "").Split(Separator), true);
                 foreach (SceneView view in SceneView.sceneViews) view.ShowNotification(new GUIContent("Fix the game's errors before Play. See the Console."));
@@ -596,9 +606,16 @@ namespace PurrNet.Cheetah.Editor
                 return;
             }
             // A batch run has Play as it asks: its game was built, and its C# compiled, by the run before it
-            if (!SessionState.GetBool(RefreshKey, false) || Application.isBatchMode) return;
+            if (!SessionState.GetBool(RefreshKey, false) || Application.isBatchMode)
+            {
+                if (PurrOptimizedPlay.ForPlay()) return;
+                EditorApplication.isPlaying = false;
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                return;
+            }
             EditorApplication.isPlaying = false;
-            SessionState.SetBool(PlayKey, true);
+            if (PurrOptimizedPlay.Playing) PurrOptimizedPlay.Refused(true); // It starts Play again itself
+            else SessionState.SetBool(PlayKey, true);
         }
 
         // The build Play makes before it starts, of the project as the editor shows it: its scenes' changes that
@@ -664,7 +681,7 @@ namespace PurrNet.Cheetah.Editor
             return savedGame.Value;
         }
 
-        static bool AutomaticBuild()
+        internal static bool AutomaticBuild()
         {
             PurrCSharp.RemoveGone();
             if (PurrCSharp.HasProjectCode || PurrGenerated.Fails || PurrRunner.current != null || File.Exists(savedSource))
@@ -908,6 +925,7 @@ namespace PurrNet.Cheetah.Editor
         {
             if (PurrLibrary.IsVirtualPlayer) return false;
             if (Building) return true;
+            PurrOptimizedPlay.Stop(); // Of what was, and purr builds a project one build at a time
             due = false;
             PurrCSharp.RemoveGone();
             var stamp = Stamp();
@@ -937,7 +955,7 @@ namespace PurrNet.Cheetah.Editor
                 // A batch run (a build server's, a test's) holds the project to the files of the Inspector's listeners
                 // it has, where the editor writes them again (--batch, notes/unity.md, The Inspector's listeners).
                 // The editor always plays a development build, which has what is [Dev] (--dev, notes/csharp/dev.md).
-                Arguments = "unity Assets -o Library/Purr --assets Assets --once --dev --bindings-deps " + Dependencies + (Application.isBatchMode && !AsEditor ? " --batch" : ""),
+                Arguments = "unity Assets -o Library/Purr --assets Assets --once --dev --bindings-deps " + Dependencies + (HoldsFiles ? " --batch" : ""),
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -1041,7 +1059,7 @@ namespace PurrNet.Cheetah.Editor
             if (!unsaid && !repaired && !(deferIfOwed && PurrMeshes.Owed)) Ended(building, lines, code);
             if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
             {
-                if (code == 0) PurrRemotePlay.Built();
+                if (code == 0 && !PurrOptimizedPlay.Follow()) PurrRemotePlay.Built();
                 // With others in the match, one that wrote the types' C# again isn't taken in: PurrRemotePlay says so
                 EndedInPlay(generated && !PurrRemotePlay.Active);
             }
@@ -1171,6 +1189,7 @@ namespace PurrNet.Cheetah.Editor
         static void Ended(string stamp, List<string> lines, int code)
         {
             Builds++;
+            if (code == 0) SessionState.SetInt(SerialKey, Serial + 1);
             SessionState.SetString(BuiltKey, stamp);
             // A message's own lines are indented: its source line, its caret and its notes
             var said = new List<string>();

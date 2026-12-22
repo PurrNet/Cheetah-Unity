@@ -714,6 +714,11 @@ namespace PurrNet.Cheetah.Unity
                 networkNow = null;
             }
             waitingNow = Application.isPlaying && !dedicatedConnect && networkNow is IPurrNetworkStart when && when.Start == null;
+            if (waitingNow && askedEarly.Count > 0)
+            {
+                Debug.LogError($"Purr: {askedEarly[0].member} was called before the level loaded, and this level's match starts with its NetworkManager. Start the host or client on the NetworkManager instead.", this);
+                askedEarly.Clear();
+            }
             if (!waitingNow) Begin();
         }
 
@@ -864,7 +869,7 @@ namespace PurrNet.Cheetah.Unity
             handLoaded.Clear();
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += SceneLoaded;
             UnityEngine.SceneManagement.SceneManager.sceneUnloaded += SceneUnloaded;
-            library = PurrLibrary.Open(PurrLibrary.BuildFolder);
+            library = PurrLibrary.Open(PurrLibrary.PlayFolder);
             if (library == null)
             {
                 enabled = false;
@@ -896,6 +901,8 @@ namespace PurrNet.Cheetah.Unity
 #endif
             OpenWithStartScenes();
             KeepTicks();
+            sessionAsked.AddRange(askedEarly); // Asked in a menu, before this level: with its match, which is no match alone first
+            askedEarly.Clear();
             if (Application.isPlaying) Started?.Invoke(this);
             if (runInBackground && Application.isPlaying) Application.runInBackground = true;
         }
@@ -955,7 +962,11 @@ namespace PurrNet.Cheetah.Unity
             {
                 words.Add("--network");
                 words.Add(Carries(networkNow).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                if (networkNow is IConsensusNetwork) words.Add("--consensus");
+                if (networkNow is IConsensusNetwork relay)
+                {
+                    words.Add("--consensus");
+                    if (relay.Opens) words.Add("--opens");
+                }
             }
             // ...and what carries them where no network does, or once it's taken away
             HostingWords(words);
@@ -1016,9 +1027,9 @@ namespace PurrNet.Cheetah.Unity
                     pack = library.Pack,
                     packSize = (UIntPtr)library.PackSize,
 #if UNITY_EDITOR
-                    libraryDir = Str(PurrLibrary.BuildFolder),
+                    libraryDir = Str(PurrLibrary.PlayFolder),
 #else
-                    libraryDir = library.Game != IntPtr.Zero ? IntPtr.Zero : Str(PurrLibrary.BuildFolder),
+                    libraryDir = library.Game != IntPtr.Zero ? IntPtr.Zero : Str(PurrLibrary.PlayFolder),
 #endif
                     projectKey = string.IsNullOrEmpty(key) ? IntPtr.Zero : Str(key),
                     startHeld = (byte)(holdsStarts ? 1 : 0), // For the scenes open (OpenWithStartScenes)
@@ -1279,7 +1290,7 @@ namespace PurrNet.Cheetah.Unity
             // player's first scene (PurrBuilt), and a file beside the game only where the build left neither
             var built = Application.isEditor ? null : PurrBuilt.Map;
             if (!string.IsNullOrEmpty(built)) map = PurrUnityMap.Parse(built);
-            else if (PurrUnityMap.Read(PurrLibrary.BuildFolder, out var why) is PurrUnityMap read)
+            else if (PurrUnityMap.Read(PurrLibrary.PlayFolder, out var why) is PurrUnityMap read)
             {
                 map = read;
                 mapTries = 0;
@@ -1308,7 +1319,7 @@ namespace PurrNet.Cheetah.Unity
             mapSeen = MapSerial - 1; // Not seen yet: the frames come to FollowMap until it is
             if (mapWarned || now - mapFailed < 1.0) return;
             mapWarned = true;
-            Debug.LogWarning($"Purr: can't read {System.IO.Path.Combine(PurrLibrary.BuildFolder, "unity.json")}: {why}. The match keeps the last build's prefabs and scenes and tries again. If this stays, close programs using the file, or build the game again.", this);
+            Debug.LogWarning($"Purr: can't read {System.IO.Path.Combine(PurrLibrary.PlayFolder, "unity.json")}: {why}. The match keeps the last build's prefabs and scenes and tries again. If this stays, close programs using the file, or build the game again.", this);
         }
 
         // The build's map may be another than the one in hand (the editor's half counted MapSerial up), or the last
@@ -1317,7 +1328,7 @@ namespace PurrNet.Cheetah.Unity
         {
             if (mapTries > 0 && Time.realtimeSinceStartupAsDouble < mapAgain) return;
             mapSeen = MapSerial;
-            if (map.Stale(PurrLibrary.BuildFolder)) LoadMap(); // The prefabs and scenes were built again
+            if (map.Stale(PurrLibrary.PlayFolder)) LoadMap(); // The prefabs and scenes were built again
             else mapTries = 0;
         }
 
@@ -1490,6 +1501,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 if (networkNow is UnityEngine.Object went && went == null) networkNow = null;
                 if (networkNow is IPurrNetworkStart when && when.Start == null) return;
+                if (networkNow is IConsensusNetwork { Opens: true } && SceneLoading()) return; // The level its room starts in
                 waitingNow = false;
                 Begin();
                 if (!enabled) return;
@@ -3620,7 +3632,7 @@ namespace PurrNet.Cheetah.Unity
             PurrEmbedStatus now;
             library.Status(embed, &now);
             if (now.consensus != 0 && !matchHad) return;
-            if (now.startHeld != 0 ? !asked : (PurrSessionState)now.state != PurrSessionState.Offline) return;
+            if (now.startHeld == 1 ? !asked : (PurrSessionState)now.state != PurrSessionState.Offline) return;
             var scenes = new List<string>();
             foreach (var scene in handLoaded)
             {
@@ -3632,6 +3644,7 @@ namespace PurrNet.Cheetah.Unity
             if (scenes.Count == 0) return;
             startScenes = scenes;
             Request(PurrRequest.Start);
+            if (now.consensus == 1) Request(PurrRequest.Open); // The room asked for before the level: one with it, in its place
         }
 
         bool matchHad; // This game has been in a match since it was created
@@ -3677,7 +3690,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // Whether a match this machine starts is on its way: one held for its opening
-        bool MatchComing => statusNow.startHeld != 0;
+        bool MatchComing => statusNow.startHeld == 1;
 
         // What's left that the next match didn't take goes: once a match shows (its first frame has its scenes), or
         // as none is on its way. One that is the only scene loaded, which Unity wouldn't unload, stays the next
@@ -3967,13 +3980,13 @@ namespace PurrNet.Cheetah.Unity
         bool holdsStarts; // This runner's embed holds its starts for them
 
         // The scenes the match's starts open with, read as the runner first begins: a game it begins again (its
-        // network's next) starts with them too, not with what the last match had loaded, unless the network loads the
-        // scenes and has none of them any more. Whether starts are held for them: always in Play, as which scenes they
+        // network's next) starts with them too, not with what the last match had loaded, unless none of them is open any
+        // more: the network or a menu loaded others. Whether starts are held for them: always in Play, as which scenes they
         // are can change while the game runs, and one held and given none starts as it would have.
         bool ReadStartScenes()
         {
             if (!Application.isPlaying) return false;
-            if (startScenes != null && networkNow is IPurrNetworkScenes && !startScenes.Exists(scenesOpen.Contains)) startScenes = null;
+            if (startScenes != null && networkNow is IPurrNetworkStart && !startScenes.Exists(scenesOpen.Contains)) startScenes = null;
             startScenes ??= new List<string>(scenesOpen);
             return true;
         }
@@ -4000,11 +4013,31 @@ namespace PurrNet.Cheetah.Unity
             return openingScenes.Count > 0;
         }
 
+        // The scenes of the match running, by its build's numbers: what the match of a Consensus room opened from it
+        // starts with. The active one first, which the others come beside.
+        bool MatchScenes()
+        {
+            openingScenes.Clear();
+            if (map == null) return false;
+            var active = AssetOfScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
+            foreach (var pair in sceneRoots)
+            {
+                if (pair.Key.local || openingScenes.Contains(pair.Value)) continue;
+                if (pair.Value == active) openingScenes.Insert(0, pair.Value);
+                else openingScenes.Add(pair.Value);
+            }
+            if (openingScenes.Count == 1 && openingScenes[0] == AssetOfScene(map, StartScenePath())) openingScenes.Clear();
+            return openingScenes.Count > 0;
+        }
+
         // A start held for them (PurrEmbedStatus.startHeld) takes the scenes, by the running build's numbers: then the
-        // next frame, or request, starts it
+        // next frame, or request, starts it. One of a room this machine's match is opened in takes that match's
         void OpenWithStartScenes()
         {
-            if (!holdsStarts || embed == IntPtr.Zero || schema == null || !OpeningScenes(map)) return;
+            if (!holdsStarts || embed == IntPtr.Zero || schema == null) return;
+            PurrEmbedStatus now;
+            library.Status(embed, &now);
+            if (now.startHeld == 0 || !(now.startHeld == 2 ? MatchScenes() : OpeningScenes(map))) return;
             var type = schema.TypeIndex("UnityEngine.OpenScene");
             var t = type >= 0 ? schema.Type(type) : null;
             var assetField = t?.Field("asset");
@@ -4775,6 +4808,8 @@ namespace PurrNet.Cheetah.Unity
         public bool Request(PurrRequest kind, string text = null, uint number = 0)
         {
             if (embed == IntPtr.Zero) return false;
+            PurrEmbedStatus before = default;
+            if (kind == PurrRequest.Open) library.Status(embed, &before); // A start held already has its scenes
             bool done;
             if (text == null) done = library.Request(embed, (uint)kind, null, number) != 0;
             else
@@ -4782,7 +4817,8 @@ namespace PurrNet.Cheetah.Unity
                 var bytes = Encoding.UTF8.GetBytes(text + "\0");
                 fixed (byte* p = bytes) done = library.Request(embed, (uint)kind, p, number) != 0;
             }
-            if (done && kind == PurrRequest.Start) OpenWithStartScenes(); // Held for them, where it's Main's
+            // Held for them, where it's Main's, or a Consensus room's
+            if (done && (kind == PurrRequest.Start || (kind == PurrRequest.Open && before.startHeld == 0))) OpenWithStartScenes();
             if (done && dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
             return done;
         }
@@ -4833,6 +4869,53 @@ namespace PurrNet.Cheetah.Unity
             sessionAsked.Add(new Asked { kind = kind, member = member, text = text, number = number });
         }
 
+        // Session.Open() or Session.Join() in a menu, before the first level: there is no runner yet, so it waits for the
+        // one the level brings (LaterScene), whose first match it is. The last of them, as each is instead of the other.
+        static readonly List<Asked> askedEarly = new List<Asked>();
+
+        internal static void AskEarly(PurrRequest kind, string member, string text, uint number)
+        {
+            if (askedEarly.Count == 0)
+            {
+                var watch = new GameObject("Purr") { hideFlags = HideFlags.HideAndDontSave };
+                watch.AddComponent<PurrEarlyAsk>();
+                DontDestroyOnLoad(watch);
+            }
+            askedEarly.Clear();
+            askedEarly.Add(new Asked { kind = kind, member = member, text = text, number = number });
+        }
+
+        // Session.Leave() before the level: whether there was one to take back
+        internal static bool ForgetEarly()
+        {
+            var had = askedEarly.Count > 0;
+            askedEarly.Clear();
+            return had;
+        }
+
+        internal static string AskedEarly => askedEarly.Count > 0 ? askedEarly[0].member : null;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetAskedEarly() => askedEarly.Clear(); // An editor that keeps its domain keeps statics
+
+        internal static bool SceneLoading()
+        {
+            for (var i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            {
+                if (!UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).isLoaded) return true;
+            }
+            return false;
+        }
+
+        // An open asked for in no match while a scene loads waits for it: the match is started with that level
+        bool WaitsForLevel()
+        {
+            if (networkNow is IPurrNetworkScenes || !SceneLoading()) return false;
+            PurrEmbedStatus now;
+            library.Status(embed, &now);
+            return now.startHeld == 0 && now.consensus == 0 && (PurrSessionState)now.state == PurrSessionState.Offline;
+        }
+
         // The frame's turn: Frame calls it before anything else of a frame
         void TakeAsked()
         {
@@ -4840,6 +4923,11 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < sessionAsked.Count; i++)
             {
                 var one = sessionAsked[i];
+                if (one.kind == PurrRequest.Open && WaitsForLevel())
+                {
+                    sessionAsked.RemoveRange(0, i);
+                    return;
+                }
                 if (Request(one.kind, one.text, one.number)) continue;
                 Debug.LogError(
                     $"Purr: the game refused {one.member}. Either it isn't running yet (check PurrRunner.current.running), or the player isn't in the match.", this);

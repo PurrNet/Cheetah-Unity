@@ -205,6 +205,15 @@ namespace PurrNet.Cheetah.Unity
             Path.Combine(Application.streamingAssetsPath, "Purr");
 #endif
 
+        // The folder whose build Play runs: BuildFolder, but for the editor's optimized Play, whose build is beside it
+        // (Editor/PurrOptimizedPlay.cs)
+#if UNITY_EDITOR
+        internal static Func<string> FindPlayFolder;
+        internal static string PlayFolder => FindPlayFolder?.Invoke() ?? BuildFolder;
+#else
+        internal static string PlayFolder => BuildFolder;
+#endif
+
         // Where a missing build is made
         internal const string BuildNow = "press Build now in Project Settings > PurrNet Cheetah and fix the errors in the Console";
 #if UNITY_EDITOR

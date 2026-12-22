@@ -39,34 +39,35 @@ A game can open in a menu, a scene with no simulated objects. Load a level from 
 starts with that level by itself:
 
 ```csharp
-using System.Collections;
 using UnityEngine.SceneManagement;
 
 public class TitleMenu : MonoBehaviour
 {
-    void Awake() => DontDestroyOnLoad(gameObject); // the coroutines go on once the menu's scene is gone
-
     public void Play() => SceneManager.LoadScene("Race"); // a match of this machine's own
 
-    public void Host() => StartCoroutine(Load(null));
-    public void Join(string code) => StartCoroutine(Load(code));
-
-    IEnumerator Load(string code)
+    public void Host()
     {
-        yield return SceneManager.LoadSceneAsync("Race");
-        if (code == null) Session.Open(); // others can join
-        else Session.Join(code);          // the host's match, in place of this machine's own
-        Destroy(gameObject);
+        Session.Open(); // others can join
+        SceneManager.LoadScene("Race");
+    }
+
+    public void Join(string code)
+    {
+        Session.Join(code); // the host's match
+        SceneManager.LoadScene("Race");
     }
 }
 ```
 
 - **Put the menu first** in File > Build Profiles > Scene List, and every level after it.
-- **Call `Session` once the level has loaded.** Before the first level there is no game to host or join with.
+- **`Session.Open()` and `Session.Join()` wait for the level** while it loads. The match then starts once, already open
+  or joined, and none is played alone before it. With no level on its way, the Console says after 5 seconds what they
+  wait for, and `Session.Leave()` takes the call back.
+- **The room plays the level it was opened with.** Players who join get that level, whichever one their menu loaded.
 - **To go back to the menu**, leave the match, then load it: `Session.Leave(); SceneManager.LoadScene("Menu");`. The next
   level it loads starts the next match. Without the `Leave`, the match goes on and loads its level again.
-- **With Lion's `NetworkManager`**, the match starts when the manager does. Load the level on the server with
-  `networkManager.sceneModule`.
+- **With Lion's `NetworkManager`**, the match starts when the manager does. In Player Hosted, load the level on the server
+  with `networkManager.sceneModule`. In Consensus, load it as above: `networkManager.StartHost(); SceneManager.LoadScene("Race");`.
 - **A dedicated server opens no menu**: it starts in the list's first scene, so its build needs a level there.
 
 ## A menu over the match

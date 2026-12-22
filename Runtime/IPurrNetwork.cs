@@ -74,6 +74,8 @@ namespace PurrNet.Cheetah.Unity
     internal interface IConsensusNetwork : IPurrNetwork, IPurrNetworkStart
     {
         void Applied(in PurrEmbedStatus status);
+        // Whether what Start says is a room this machine opens: it starts in the scenes loaded here
+        bool Opens { get; }
     }
 
     // A network that loads Unity's scenes too: PurrNet's scene module, which numbers each scene for the networked
