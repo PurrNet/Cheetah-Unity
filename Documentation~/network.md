@@ -87,6 +87,12 @@ meet on this computer alone. From a menu, `Session.Join(PurrRunner.RoomCode("fri
 room named `friday`. Clear the flags before you release: every player's build has the same name, so with them on they
 would all go to one room. Without them, `Session.Open()` gives each game a room code of its own.
 
+**Multiplayer Play Mode**: turn on a player in Unity's window and press Play. With the default flags it joins the main editor's match. Virtual
+players play the main editor's build, so there is nothing to build in them. If one shows an error about a missing
+build, press **Build now** in the main editor's **Project Settings → PurrNet Cheetah**.
+In the Unity 7000.0 alpha, virtual players can stop the project's scripts from compiling, with an error that a
+`.gen.csproj` could not be loaded. That is Unity's own bug: close the editors and delete `Library/VP`.
+
 The runner's Inspector says what pressing Play does in this editor: **HOST**, **CLIENT**,
 **CONSENSUS** or **ALONE**. While
 it plays, it and the editor's toolbar say whether you host, joined or are alone, and have buttons to host, join and

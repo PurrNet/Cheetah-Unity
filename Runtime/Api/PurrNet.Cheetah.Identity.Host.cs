@@ -28,7 +28,7 @@ namespace PurrNet.Cheetah
         [NonSerialized] internal SimulatedIdentity[] beside;
 
         // The package's components on this object a [View] or [On<T>, Local] of this class is handed (its PurrRigidbody,
-        // PurrRigidbody2D or PurrAnimator: IdentityWeave.Own), each found once and kept: the object keeps them while
+        // PurrWheelCollider or PurrAnimator, say: IdentityWeave.Own), each found once and kept: the object keeps them while
         // the runner shows one entity through it after another
         [NonSerialized] internal global::UnityEngine.Component[] owns;
 
@@ -76,7 +76,7 @@ namespace PurrNet.Cheetah
     // What the running game answers an identity's questions with: one while a game runs, set and taken away by the
     // runtime. Its questions are by the schema's type number, which IdentityType<T> keeps for each type asked, so a
     // call makes nothing and looks nothing up by name.
-    internal abstract class IdentityHost
+    internal abstract partial class IdentityHost
     {
         internal static IdentityHost Current;
 
@@ -87,6 +87,10 @@ namespace PurrNet.Cheetah
 
         // Moves when the running game's types are numbered anew (another build of the game, another game)
         internal int Generation;
+
+        // Which reading of the frame's packet a PurrWheelCollider keeps what it read by: another each time the frame's
+        // entities are placed, and 0, which nothing is kept by, from where the packet or what shows it changes until then
+        internal int WheelsAt;
 
         // The schema's type of the component a C# type is (a simulated class, or a struct that is a component), -1
         // for none of the running game's
@@ -107,6 +111,11 @@ namespace PurrNet.Cheetah
             beside = Beside(entity);
             return null;
         }
+
+        // The PurrRigidbody, PurrRigidbody2D or PurrWheelCollider on the GameObject that shows `entity` this frame, null where
+        // none shows it; and the entity the object of one shows, none where no match has it
+        internal virtual T BodyOn<T>(Entity entity) where T : global::UnityEngine.Component => null;
+        internal virtual Entity EntityOf(global::UnityEngine.Component body) => default;
 
         // The player PurrNet has at a place of the match (PurrNet's server for none), and a PurrNet player's place in
         // the match (0 for none): what plain C# reads of a simulated PlayerID, and what it hands the match
@@ -1046,7 +1055,7 @@ namespace PurrNet.Cheetah
         public const int AsWhole = 1;     // A whole number of the schema's own width: an enum
         public const int AsText = 2;      // The packet's handle of a text: a string
         public const int AsNone = 3;      // What plain C# isn't shown and a call can't pass
-        public const int AsReference = 4; // An entity: the simulated class of that type on the GameObject showing it
+        public const int AsReference = 4; // An entity: the simulated class, or the body or wheel, of that type on the GameObject showing it
         public const int AsRow = 5;       // A row of a data type, of the schema's own width: the ScriptableObject asset the build baked it from
         public const int AsPlayer = 6;    // A player's place in the match: the PlayerID PurrNet has for it
         public const int AsFields = 7;    // A struct of the game's own, a list's element: its values follow, each `list[].field`
@@ -1180,6 +1189,18 @@ namespace PurrNet.Cheetah
             if (had is SimulatedIdentity was && was.shown.birth == birth && was.shown.lineage == lineage) return was.lost ? null : had;
             var beside = IdentityHost.Current?.Beside(new Entity(birth, lineage));
             return beside == null ? null : Implementer<T>(beside);
+        }
+
+        /// <summary>
+        /// Finds the physics body or wheel that a reference points to, or null if no object shows it.
+        /// </summary>
+        public static T ReferBody<T>(IntPtr row, int at, T had) where T : global::UnityEngine.Component
+        {
+            var birth = (ulong)Marshal.ReadInt64(row, at);
+            var lineage = (ulong)Marshal.ReadInt64(row, at + 8);
+            if ((birth | lineage) == 0) return null;
+            var host = IdentityHost.Current;
+            return host == null ? had : host.BodyOn<T>(new Entity(birth, lineage));
         }
 
         /// <summary>Finds the ScriptableObject asset a field refers to, or null for none.</summary>
@@ -1417,6 +1438,15 @@ namespace PurrNet.Cheetah
         public static void Name(IntPtr bytes, int at, SimulatedIdentity named)
         {
             var entity = ReferenceEquals(named, null) ? default : named.shown;
+            Marshal.WriteInt64(bytes, at, (long)entity.birth);
+            Marshal.WriteInt64(bytes, at + 8, (long)entity.lineage);
+        }
+
+        /// <summary>Writes which entity the object of a physics body or wheel shows, or none.</summary>
+        public static void NameBody(IntPtr bytes, int at, global::UnityEngine.Component named)
+        {
+            var host = IdentityHost.Current;
+            var entity = host == null || named == null ? default : host.EntityOf(named);
             Marshal.WriteInt64(bytes, at, (long)entity.birth);
             Marshal.WriteInt64(bytes, at + 8, (long)entity.lineage);
         }

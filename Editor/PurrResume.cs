@@ -38,7 +38,7 @@ namespace PurrNet.Cheetah.Editor
         const string SavedKey = "PurrNet.Cheetah.Resume.Saved";
 
         /// <summary>The folder of the saved match: Library/Purr/resume.</summary>
-        public static string Folder => Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "resume");
+        public static string Folder => Path.Combine(PurrLibrary.OwnFolder, "Library", "Purr", "resume");
 
         static string SavedFile => Path.Combine(Folder, Name + ".checkpoint");
         static string WithFile => Path.Combine(Folder, Name + ".with");

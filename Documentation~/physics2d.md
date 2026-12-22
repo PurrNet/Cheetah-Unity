@@ -236,7 +236,6 @@ before the physics step, as one that changes its own does.
 | A change to another object's body inside a larger expression (PCS0528) | A line of its own, with the value in a local first |
 | `other.TryGetComponent(out PurrRigidbody2D body)` (PCS0504) | `var body = other.GetComponent<PurrRigidbody2D>(); if (body != null) ...` |
 | `new PurrRigidbody2D()` (PCS0533) | Give the object one in the Inspector |
-| `GetComponentInParent<PurrRigidbody2D>()` asked of other than a collider (PCS0533) | An object's own body is `GetComponent<PurrRigidbody2D>()` |
 
 #### Unity's own `Rigidbody2D` and joints in simulated code
 

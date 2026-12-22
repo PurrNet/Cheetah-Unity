@@ -31,7 +31,7 @@ namespace PurrNet.Cheetah.Editor
         {
             get
             {
-                if (hostingMode == PurrHostingMode.ProjectDefault && !consensusOnceLinked && IsNew())
+                if (hostingMode == PurrHostingMode.ProjectDefault && !consensusOnceLinked && !PurrSettings.OnlyReads && IsNew())
                 {
                     consensusOnceLinked = true;
                     Save();
@@ -71,7 +71,7 @@ namespace PurrNet.Cheetah.Editor
         {
             PurrNet.Cheetah.Unity.PurrRunner.FindProjectKey = () => instance.projectKey;
             PurrNet.Cheetah.Unity.PurrRunner.FindHosting = () => (instance.Hosting, instance.region);
-            EditorApplication.delayCall += () => _ = instance.Hosting; // Before the project's first class is written
+            if (!PurrSettings.OnlyReads) EditorApplication.delayCall += () => _ = instance.Hosting; // Before the project's first class is written
         }
     }
 }

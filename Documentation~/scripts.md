@@ -154,7 +154,8 @@ A method nothing in the match calls is plain C#, this machine's.
 - `Vector2`, `Vector3`, `Vector4`, `Quaternion`, `Color` and Unity's other values, with their usual methods, as
   `Mathf`'s functions.
 - `PlayerID`, a player of the match (see [Spawning](spawning.md)). Add `using PurrNet;` even in a standalone Unity project.
-- Another simulated object: a field of a simulated script's type, a `GameObject` or a `Transform`; a prefab (see
+- Another simulated object: a field of a simulated script's type, a `GameObject`, a `Transform`, or its
+  `PurrRigidbody`, `PurrRigidbody2D` or `PurrWheelCollider`; a prefab (see
   [Spawning](spawning.md)); a `ScriptableObject` asset (see [ScriptableObjects](scriptable-objects.md)).
 - `List<T>`, arrays, `Dictionary<K, V>`, `HashSet<T>`, `Queue<T>` and `Stack<T>` of those (see
   [Collections](collections.md)), and LINQ over them ([LINQ](linq.md)).

@@ -232,7 +232,7 @@ namespace PurrNet.Cheetah.CodeGen
                             break;
                         case AsReference:
                             Current(il, null, leaf);
-                            il.Emit(OpCodes.Call, Generic("Refer", 3, leaf.Type));
+                            il.Emit(OpCodes.Call, Referring(leaf.Type));
                             break;
                         case AsPlayer:
                             il.Emit(OpCodes.Call, Api("Player", 2));

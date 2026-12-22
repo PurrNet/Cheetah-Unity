@@ -52,7 +52,7 @@ namespace PurrNet.Cheetah.CodeGen
         const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsFields = 7, AsList = 16, InLocal = 32;
         const int AsCollection = 8;
         const string ListName = "System.Collections.Generic.List`1";
-        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, simulated class references, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
+        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, references to simulated classes and to a PurrRigidbody, PurrRigidbody2D or PurrWheelCollider, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
 
         // A field of a simulated class that is the simulation's: the match's state, or this machine's ([Local])
         sealed class State
@@ -433,7 +433,7 @@ namespace PurrNet.Cheetah.CodeGen
         {
             var leaf = new Leaf { Of = state, Path = path.ToArray(), Name = name, Type = type, In = within };
             leaf.Kind = Laid(type, out leaf.Size, out leaf.Whole);
-            if (leaf.Kind == AsNone && IsIdentity(type)) leaf.Kind = AsReference;
+            if (leaf.Kind == AsNone && (IsIdentity(type) || IsBody(type))) leaf.Kind = AsReference;
             if (leaf.Kind == AsNone && IsRow(type)) leaf.Kind = AsRow;
             if (leaf.Kind != AsNone)
             {
@@ -478,7 +478,7 @@ namespace PurrNet.Cheetah.CodeGen
                     return false;
                 }
                 leaf.Kind = Laid(element, out leaf.Size, out leaf.Whole);
-                if (leaf.Kind == AsNone && IsIdentity(element)) leaf.Kind = AsReference;
+                if (leaf.Kind == AsNone && (IsIdentity(element) || IsBody(element))) leaf.Kind = AsReference;
                 if (leaf.Kind == AsNone && IsRow(element)) leaf.Kind = AsRow;
                 // A list of structs of the game's own: each element's values, found inside the game's element
                 var own = leaf.Kind == AsNone && element.IsValueType && !element.IsGenericParameter && !element.IsGenericInstance ? Resolve(element) : null;
@@ -546,10 +546,12 @@ namespace PurrNet.Cheetah.CodeGen
             var field = type?.Fields.FirstOrDefault(f => f.Name == reference.Name && !f.IsStatic);
             if (field == null) return null;
             if (states.TryGetValue(field, out var state) || type.Module == module) return state;
-            if (Local(type, field) && !(UnityObject(field.FieldType) && !IsIdentity(field.FieldType) && !IsRow(field.FieldType)))
+            var lowered = elsewhere?.Lowered(type.FullName.Replace('/', '+'), field.Name);
+            // (A body only plain code uses is Unity's own component to it, which no facts call a [Local] field)
+            if (Local(type, field) && (IsBody(field.FieldType) ? lowered != null : !UnityObject(field.FieldType) || IsIdentity(field.FieldType) || IsRow(field.FieldType)))
             {
                 state = new State { Field = field, Name = Named(field), Local = true, Bit = LocalBit(field) };
-                Uses(state, elsewhere?.Lowered(type.FullName.Replace('/', '+'), field.Name));
+                Uses(state, lowered);
                 Lay(state);
             }
             states[field] = state;
@@ -596,6 +598,21 @@ namespace PurrNet.Cheetah.CodeGen
             known = found != null && !found.HasGenericParameters && (found.IsInterface ? Through(found) : found.IsClass && Simulated(found));
             identityByName[type.FullName] = known;
             return known;
+        }
+
+        // Whether a type is one of the package's components a field of a simulated class holds as the entity of the object
+        // it is on (the lowering's IsKeptBody): plain C# is handed the component on the object showing that entity
+        static bool IsBody(TypeReference type) =>
+            type != null && !type.IsArray && !type.IsByReference && type.Namespace == Space && (type.Name == "PurrRigidbody" || type.Name == "PurrRigidbody2D" || type.Name == "PurrWheelCollider");
+
+        // IdentityWeave's that finds the object of type `of` a reference names, and its that writes which entity one is
+        MethodReference Referring(TypeReference of) => Generic(IsBody(of) ? "ReferBody" : IsThrough(of) ? "ReferThrough" : "Refer", 3, of);
+
+        void Naming(ILProcessor il, TypeReference of)
+        {
+            // An interface's value is one of the simulated classes that implement it
+            if (IsThrough(of)) il.Emit(OpCodes.Castclass, module.ImportReference(api.GetType(Base)));
+            il.Emit(OpCodes.Call, Api(IsBody(of) ? "NameBody" : "Name", 3));
         }
 
         // Whether a type is an interface of the game's simulated classes, which a value of is an entity
@@ -1144,7 +1161,7 @@ namespace PurrNet.Cheetah.CodeGen
         {
             foreach (var leaf in state.Leaves)
             {
-                if (leaf.Kind != AsReference) continue;
+                if (leaf.Kind != AsReference || IsBody(leaf.Type)) continue;
                 var named = module.ImportReference(leaf.Type);
                 if (askedSeen.Add(named.FullName)) asked.Add(named);
             }
@@ -1321,7 +1338,7 @@ namespace PurrNet.Cheetah.CodeGen
                             break;
                         case AsReference:
                             Current(il, one, leaf);
-                            il.Emit(OpCodes.Call, Generic(IsThrough(leaf.Type) ? "ReferThrough" : "Refer", 3, leaf.Type));
+                            il.Emit(OpCodes.Call, Referring(leaf.Type));
                             break;
                         case AsRow:
                             il.Emit(OpCodes.Call, Generic("Row", 2, leaf.Type));
@@ -1562,7 +1579,7 @@ namespace PurrNet.Cheetah.CodeGen
                 il.Emit(OpCodes.Ldc_I4_0);
                 if (had != null) had();
                 else il.Emit(OpCodes.Ldnull);
-                il.Emit(OpCodes.Call, Generic(IsThrough(leaf.Type) ? "ReferThrough" : "Refer", 3, type));
+                il.Emit(OpCodes.Call, Referring(type));
                 break;
             }
         }
@@ -1595,7 +1612,7 @@ namespace PurrNet.Cheetah.CodeGen
             case AsReference:
                 Holder();
                 il.Emit(OpCodes.Ldfld, last);
-                il.Emit(OpCodes.Call, Generic(IsThrough(sub.Type) ? "ReferThrough" : "Refer", 3, of));
+                il.Emit(OpCodes.Call, Referring(of));
                 break;
             case AsRow:
                 il.Emit(OpCodes.Call, Generic("Row", 2, of));
@@ -1687,9 +1704,7 @@ namespace PurrNet.Cheetah.CodeGen
                         il.Emit(OpCodes.Call, Api("Whole", 3));
                         break;
                     case AsReference:
-                        // An interface's value is one of the simulated classes that implement it
-                        if (IsThrough(leaf.Type)) il.Emit(OpCodes.Castclass, module.ImportReference(api.GetType(Base)));
-                        il.Emit(OpCodes.Call, Api("Name", 3));
+                        Naming(il, leaf.Type);
                         break;
                     case AsRow:
                         il.Emit(OpCodes.Call, Generic("RowOf", 1, leaf.Type));
@@ -2024,7 +2039,8 @@ namespace PurrNet.Cheetah.CodeGen
                 // object's PurrRigidbody (Lowerer.Unity.Physics.cs), which the bake makes it from: the package's class
                 // is the one to require, and never Unity's Rigidbody, which is Unity's physics' own. Box2D's Body is
                 // its PurrRigidbody2D, the same way (Lowerer.Unity.Physics2D.cs), and Box3D's CharacterController
-                // Unity's (Lowerer.Unity.Controller.cs), whose capsule and filter the bake writes with it
+                // Unity's (Lowerer.Unity.Controller.cs), whose capsule and filter the bake writes with it. Box3D's Wheel
+                // is its PurrWheelCollider (Lowerer.Unity.Physics.Wheels.cs)
                 string name;
                 if (needed == "Box3D.Body")
                 {
@@ -2033,6 +2049,8 @@ namespace PurrNet.Cheetah.CodeGen
                 }
                 else if (needed == "Box2D.Body")
                     name = PurrBody2DType;
+                else if (needed == "Box3D.Wheel")
+                    name = PurrWheelType;
                 else if (needed == "Box3D.CharacterController")
                     name = UsesPurrController(type) ? "PurrNet.Cheetah.PurrCharacterController" : "UnityEngine.CharacterController";
                 else if (!facts.ClassOfComponent.TryGetValue(needed, out name))
@@ -2121,7 +2139,7 @@ namespace PurrNet.Cheetah.CodeGen
         }
 
         const string PurrBodyType = "PurrNet.Cheetah.PurrRigidbody", PurrBody2DType = "PurrNet.Cheetah.PurrRigidbody2D";
-        const string PurrControllerType = "PurrNet.Cheetah.PurrCharacterController";
+        const string PurrControllerType = "PurrNet.Cheetah.PurrCharacterController", PurrWheelType = "PurrNet.Cheetah.PurrWheelCollider";
 
         static bool UsesPurrController(TypeDefinition type)
         {

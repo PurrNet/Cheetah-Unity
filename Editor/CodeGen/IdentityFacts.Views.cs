@@ -16,8 +16,8 @@ namespace PurrNet.Cheetah.CodeGen
             public string Event;   // ...its event, as metadata names it (Arena.Hit, PurrNet.Cheetah.PlayerJoined, or Changed<Owner.field>)
             public bool Verified;  // ...heard once the server confirmed the tick
             // What each parameter is handed, in order: "event", "component" (a struct the entity has), "singleton",
-            // "identity" (another class on its object), "own" (its PurrRigidbody, PurrRigidbody2D or PurrAnimator),
-            // "entity"; a component or a singleton "verified " where it is the server's confirmed value ([Verified]);
+            // "identity" (another class on its object), "own" (its PurrRigidbody, PurrRigidbody2D, PurrWheelCollider,
+            // PurrCharacterController or PurrAnimator), "entity"; a component or a singleton "verified " where it is the server's confirmed value ([Verified]);
             // each "in " where it is taken `in`
             public readonly List<string> Takes = new List<string>();
             public int Pass; // A [View]'s plain pass: 0 the first, after the frame's own native views (notes/csharp/views.md, Passes)

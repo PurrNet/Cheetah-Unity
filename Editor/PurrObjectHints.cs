@@ -407,7 +407,7 @@ namespace PurrNet.Cheetah.Editor
         // Rigidbody, Rigidbody2D and joints are Unity's physics', and none of the match's
         static readonly string[] PurrTwins =
         {
-            "PurrRigidbody", "PurrCharacterController", "PurrHingeJoint", "PurrFixedJoint", "PurrSpringJoint", "PurrCharacterJoint", "PurrConfigurableJoint",
+            "PurrRigidbody", "PurrWheelCollider", "PurrCharacterController", "PurrHingeJoint", "PurrFixedJoint", "PurrSpringJoint", "PurrCharacterJoint", "PurrConfigurableJoint",
             "PurrRigidbody2D", "PurrHingeJoint2D", "PurrFixedJoint2D", "PurrDistanceJoint2D", "PurrSpringJoint2D",
             "PurrSliderJoint2D", "PurrWheelJoint2D", "PurrFrictionJoint2D",
         };

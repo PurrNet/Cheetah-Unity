@@ -30,7 +30,7 @@ namespace PurrNet.Cheetah.Editor
 
         static PurrJoystickAxes()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrSettings.OnlyReads) return;
             EditorApplication.playModeStateChanged += state =>
             {
                 if (state == PlayModeStateChange.ExitingEditMode) Ensure();

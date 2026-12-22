@@ -172,7 +172,7 @@ namespace PurrNet.Cheetah.Editor
 
         // A follower's
         readonly MemoryStream incoming = new MemoryStream();
-        bool asked, asking, accepted;
+        bool asked, asking, accepted, mains;
 
         PurrRemotePlay(PurrRunner runner, IPlayLink link, uint serial, bool host)
         {
@@ -315,7 +315,7 @@ namespace PurrNet.Cheetah.Editor
                 }
                 else if (!other.accepted)
                 {
-                    if (!other.asked) Send(other.peer, Kind.Ask);
+                    if (!other.asked) Send(other.peer, Kind.Ask, build.Expected, 0, build.Expected.Length);
                     other.asked = true;
                     waits = (waits == null ? "" : waits + ", ") + link.Who(other.peer);
                 }
@@ -359,7 +359,8 @@ namespace PurrNet.Cheetah.Editor
                 case Kind.Ask:
                     if (!held || asked) return;
                     asked = true;
-                    if (PurrSettings.instance.takeHostEdits) Say(true);
+                    mains = !PurrSettings.instance.takeHostEdits && PurrPlayBuild.IsMains(body);
+                    if (mains || PurrSettings.instance.takeHostEdits) Say(true);
                     else
                     {
                         asking = true;
@@ -400,7 +401,7 @@ namespace PurrNet.Cheetah.Editor
             if (asked && !asking && !accepted && PurrSettings.instance.takeHostEdits) Say(true);
             if (phase == Phase.Receiving && incoming.Length == size)
             {
-                build.Start(incoming);
+                build.Start(incoming, mains && !PurrSettings.instance.takeHostEdits);
                 phase = Phase.Building;
             }
             if (phase == Phase.Building && build.Built())

@@ -48,7 +48,7 @@ namespace PurrNet.Cheetah.Editor
             for (var i = 0; i < modifications.Length; i++)
             {
                 var now = modifications[i].currentValue;
-                if (now?.target is Component body && body != null && PurrInspectedBodies.Is(body) && now.propertyPath != "m_Enabled"
+                if (now?.target is Component body && body != null && PurrInspectedBodies.Takes(body, now.propertyPath)
                     && body.TryGetComponent<PurrEntity>(out var of) && of.showing && of.runner == PurrRunner.current)
                 {
                     Took(i);
@@ -159,7 +159,7 @@ namespace PurrNet.Cheetah.Editor
             if (bytes.AsSpan().SequenceEqual(had)) return true;
             var done = mine ? now.runner.SetLocalField(type, f.offset, view.local ? view.entity.localId.birth : view.entity.id.birth, view.local ? view.entity.localId.lineage : view.entity.id.lineage, bytes)
                             : now.runner.SetMatchField(type, f.offset, view.entity.id, bytes);
-            why = "the field can't hold that value";
+            why = done ? null : WithNoPlace(now, value) ?? "the field can't hold that value";
             if (done)
             {
                 written[key] = value;
@@ -167,6 +167,24 @@ namespace PurrNet.Cheetah.Editor
             }
             else written.Remove(key);
             return done;
+        }
+
+        // Why the match refused a reference: the build keeps the Transform of the objects the scene and the prefabs name
+        // in a field it reads the place of, and the one named here it made without. Null for another reason
+        static string WithNoPlace(PurrInspection now, PurrValue value)
+        {
+            foreach (var item in value.items ?? new List<PurrValue>())
+            {
+                if (WithNoPlace(now, item) is string said) return said;
+            }
+            if (value.type.kind != PurrValueType.Kind.Entity || value.type.name != "Entity") return null;
+            var id = new PurrEntityId { birth = BitConverter.ToUInt64(value.bytes, 0), lineage = BitConverter.ToUInt64(value.bytes, 8) };
+            var place = now.PlaceOf(id);
+            var transform = now.runner.schema.TypeIndex("Transform");
+            if (place < 0 || now.entities[place].Exists(part => part.type == transform)) return null;
+            var shown = now.runner.GameObjectOf(id);
+            return $"{(shown != null ? shown.name : "that object")} has no position in this build, because no field named it when the game was built. " +
+                   "Set the field outside Play, and the next build gives it one";
         }
 
         // A path's first name, and what is after it

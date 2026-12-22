@@ -96,6 +96,11 @@ namespace PurrNet.Cheetah.Editor
         static PurrToolchain()
         {
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrNet.Cheetah.Unity.PurrLibrary.IsVirtualPlayer)
+            {
+                Read(); // Where the main editor's is, which fetches it
+                return;
+            }
             foreach (var item in Progress.EnumerateItems())
             {
                 if (item.name == TaskName) Progress.Remove(item.id); // One a script reload left

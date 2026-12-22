@@ -90,7 +90,8 @@ match puts in the player who sent the command.
 
 ## What a command can carry
 
-Numbers, bools, enums, text, vectors, an entity, and your game's `ScriptableObject` assets. From plain C# you can
+Numbers, bools, enums, text, vectors, an entity, a simulated script or a physics component on another object
+(`PurrRigidbody`, `PurrRigidbody2D`, `PurrWheelCollider`), and your game's `ScriptableObject` assets. From plain C# you can
 also send a struct, a list or an array. For example, send several orders as a `List<Order>` with a public item ID
 and quantity per order. Keep the elements plain. They can't contain text or another list. Maps and sets can't be sent.
 

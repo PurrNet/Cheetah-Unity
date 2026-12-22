@@ -9,22 +9,23 @@ using UnityEngine.SceneManagement;
 namespace PurrNet.Cheetah.Editor
 {
     // "Make bodies simulated": a right-click on an object in the Hierarchy (PurrNet Cheetah > Make Bodies Simulated,
-    // which Unity lists in its GameObject menu too), and a right-click on a Rigidbody, a Rigidbody2D or a joint of
-    // Unity's in the Inspector (Make Simulated (PurrRigidbody)), which makes that object's alone. The match's body
-    // is the package's PurrRigidbody (PurrRigidbody2D), and what holds one the package's joint of Unity's name
-    // (PurrHingeJoint...): Unity's own Rigidbody and joints are Unity's physics'. This makes an object's, and those of
-    // the objects under it, the package's: each of Unity's is replaced by the package's of its name with its values,
-    // a joint's Connected Body the body's replacement. What is on an object with UnityOnlyPhysics, or under one, is left
-    // Unity's. A rig is made whole: the body a joint holds its own to and the joints of the scene that hold to a body
-    // made are made with them, so a Connected Body is never lost. A field of a script that names a Rigidbody replaced is
-    // not followed: its type is Unity's, and the code that reads it is to name the PurrRigidbody.
-    // notes/unity/purr-joints.md.
+    // which Unity lists in its GameObject menu too), and a right-click on a Rigidbody, a Rigidbody2D, a WheelCollider or
+    // a joint of Unity's in the Inspector (Make Simulated (PurrRigidbody)), which makes that object's alone. The match's
+    // body is the package's PurrRigidbody (PurrRigidbody2D), its wheel the PurrWheelCollider, and what holds a body the
+    // package's joint of Unity's name (PurrHingeJoint...): Unity's own are Unity's physics'. This makes an object's, and
+    // those of the objects under it, the package's: each of Unity's is replaced by the package's of its name with its
+    // values, a joint's Connected Body the body's replacement. What is on an object with UnityOnlyPhysics, or under one,
+    // is left Unity's. A rig is made whole: the body a joint holds its own to, the joints of the scene that hold to a
+    // body made, a wheel's body and a body's wheels are made with them, so a Connected Body is never lost and a car never
+    // left on half its wheels. A field of a script that names a Rigidbody or a WheelCollider replaced is not followed:
+    // its type is Unity's, and the code that reads it is to name the package's. notes/unity/make-bodies-simulated.md.
     public static class PurrBodies
     {
         const string ObjectMenu = "GameObject/PurrNet Cheetah/Make Bodies Simulated";
 
         // Unity's kinds that have one of the package's of the name, the bodies first: a joint requires its body
         static readonly string[] Bodies = { "Rigidbody", "Rigidbody2D" };
+        static readonly string[] Wheels = { "WheelCollider" };
         static readonly string[] Joints =
         {
             "HingeJoint", "FixedJoint", "SpringJoint", "CharacterJoint", "ConfigurableJoint",
@@ -47,17 +48,18 @@ namespace PurrNet.Cheetah.Editor
             if (command.context != null && Selection.objects.Length > 1 && command.context != Selection.objects[0]) return;
             var made = MakeSimulated(Selection.gameObjects, true);
             Debug.Log(made == 0
-                ? "Purr: the selection has no Rigidbody, Rigidbody2D or joint to convert outside UnityOnlyPhysics."
-                : $"Purr: converted {made} bodies and joints on the selected and connected objects. Undo to revert.");
+                ? "Purr: the selection has no Rigidbody, Rigidbody2D, WheelCollider or joint to convert outside UnityOnlyPhysics."
+                : $"Purr: converted {made} bodies, wheels and joints on the selected and connected objects. Undo to revert.");
         }
 
         [MenuItem(ObjectMenu, true)]
         static bool CanMakeSelected() => Selection.gameObjects.Length > 0;
 
-        // One component's own menu in the Inspector (a right-click on its header): its object's bodies and joints, and
-        // what those joints hold it to, and nothing under it
+        // One component's own menu in the Inspector (a right-click on its header): its object's bodies, wheels and
+        // joints, what those joints hold it to and the car those wheels are on, and nothing else under it
         [MenuItem("CONTEXT/Rigidbody/Make Simulated (PurrRigidbody)")]
         [MenuItem("CONTEXT/Rigidbody2D/Make Simulated (PurrRigidbody2D)")]
+        [MenuItem("CONTEXT/WheelCollider/Make Simulated (PurrWheelCollider)")]
         [MenuItem("CONTEXT/HingeJoint/Make Simulated (PurrHingeJoint)")]
         [MenuItem("CONTEXT/FixedJoint/Make Simulated (PurrFixedJoint)")]
         [MenuItem("CONTEXT/SpringJoint/Make Simulated (PurrSpringJoint)")]
@@ -77,11 +79,12 @@ namespace PurrNet.Cheetah.Editor
             var name = of.name;
             var made = MakeSimulatedOn(of.gameObject, true);
             if (made > 0)
-                Debug.Log($"Purr: converted {made} bodies and joints on {name} and its connected objects. Undo to revert.");
+                Debug.Log($"Purr: converted {made} bodies, wheels and joints on {name} and its connected objects. Undo to revert.");
         }
 
         [MenuItem("CONTEXT/Rigidbody/Make Simulated (PurrRigidbody)", true)]
         [MenuItem("CONTEXT/Rigidbody2D/Make Simulated (PurrRigidbody2D)", true)]
+        [MenuItem("CONTEXT/WheelCollider/Make Simulated (PurrWheelCollider)", true)]
         [MenuItem("CONTEXT/HingeJoint/Make Simulated (PurrHingeJoint)", true)]
         [MenuItem("CONTEXT/FixedJoint/Make Simulated (PurrFixedJoint)", true)]
         [MenuItem("CONTEXT/SpringJoint/Make Simulated (PurrSpringJoint)", true)]
@@ -97,9 +100,10 @@ namespace PurrNet.Cheetah.Editor
         static bool CanMakeThis(MenuCommand command) => command.context is Component of && of != null && TwinOf(of.GetType()) != null && !Kept(of);
 
         /// <summary>
-        /// Replaces Unity's Rigidbody, Rigidbody2D and joints on <paramref name="root"/> and its children with the Purr
-        /// components, keeping their values. Skips objects under a UnityOnlyPhysics, and includes connected bodies and
-        /// joints elsewhere in the scene. Returns how many it replaced.
+        /// Replaces Unity's Rigidbody, Rigidbody2D, WheelColliders and joints on <paramref name="root"/> and its children
+        /// with the Purr components, keeping their values. Skips objects under a UnityOnlyPhysics, and includes connected
+        /// bodies and joints elsewhere in the scene, and the rest of a car one of its wheels is on. Returns how many it
+        /// replaced.
         /// </summary>
         public static int MakeSimulated(GameObject root, bool undo = false) => MakeSimulated(new[] { root }, undo);
 
@@ -111,18 +115,20 @@ namespace PurrNet.Cheetah.Editor
 
         static int Make(IReadOnlyList<GameObject> roots, bool undo, bool under)
         {
-            List<Component> bodies = new List<Component>(), joints = new List<Component>();
+            List<Component> bodies = new List<Component>(), wheels = new List<Component>(), joints = new List<Component>();
             foreach (var root in roots)
             {
                 if (root == null) continue;
                 Of(root, Bodies, bodies, under);
+                Of(root, Wheels, wheels, under);
                 Of(root, Joints, joints, under);
             }
-            if (bodies.Count == 0 && joints.Count == 0) return 0;
-            Joined(roots, bodies, joints);
+            if (bodies.Count == 0 && wheels.Count == 0 && joints.Count == 0) return 0;
+            Joined(roots, bodies, wheels, joints);
             // Each body's replacement first, so a joint's Connected Body finds the one it is to name
             var replaced = new Dictionary<UnityEngine.Object, Component>();
             foreach (var body in bodies) replaced[body] = Replacement(body, undo, true);
+            foreach (var wheel in wheels) replaced[wheel] = Replacement(wheel, undo, true);
             foreach (var joint in joints) replaced[joint] = Replacement(joint, undo, false);
             var made = 0;
             foreach (var pair in replaced)
@@ -136,7 +142,7 @@ namespace PurrNet.Cheetah.Editor
                                      "Change the colliders to adjust it.", pair.Value.gameObject);
             }
             // The joints go before the bodies they require
-            foreach (var old in joints.Concat(bodies))
+            foreach (var old in joints.Concat(wheels).Concat(bodies))
             {
                 if (replaced[old] == null) continue;
                 var blocking = RequiredBy(old);
@@ -189,11 +195,27 @@ namespace PurrNet.Cheetah.Editor
             return (read.FindProperty("m_ConnectedBody") ?? read.FindProperty("m_ConnectedRigidBody"))?.objectReferenceValue as Component;
         }
 
-        // With them, what joints tie to them, until nothing more is: the body a joint among them holds to, each joint
-        // of their scenes that holds to a body among them with its own body, and every joint on a body's object. A rig
-        // is made whole: a joint of the package's names no body of Unity's, and one of Unity's whose Connected Body is
-        // removed would hold to the world without a word. What UnityOnlyPhysics keeps is not brought, and is said
-        static void Joined(IReadOnlyList<GameObject> roots, List<Component> bodies, List<Component> joints)
+        // The body of Unity's a wheel of Unity's holds up: the nearest above it, or null where that is the package's
+        static Component HeldUp(Component wheel)
+        {
+            for (var at = wheel.transform; at != null; at = at.parent)
+            {
+                foreach (var c in at.GetComponents<Component>())
+                {
+                    if (c is Rigidbody) return c;
+                    if (c != null && c.GetType() == TwinOf(typeof(Rigidbody))) return null;
+                }
+            }
+            return null;
+        }
+
+        // With them, what joints and wheels tie to them, until nothing more is: the body a joint among them holds to,
+        // each joint of their scenes that holds to a body among them with its own body, every joint on a body's object,
+        // the body a wheel among them holds up and every wheel of a body among them. A rig is made whole: a joint of the
+        // package's names no body of Unity's, and one of Unity's whose Connected Body is removed would hold to the world
+        // without a word, as a wheel of Unity's under a PurrRigidbody holds up nothing. What UnityOnlyPhysics keeps is
+        // not brought, and is said
+        static void Joined(IReadOnlyList<GameObject> roots, List<Component> bodies, List<Component> wheels, List<Component> joints)
         {
             var others = new List<Component>(); // Unity's joints of the objects' scenes that aren't among them
             var scenes = new List<Scene>();
@@ -209,6 +231,7 @@ namespace PurrNet.Cheetah.Editor
                     }
                 }
             }
+            var left = new HashSet<Component>(); // The wheels UnityOnlyPhysics keeps, said once
             for (var more = true; more;)
             {
                 more = false;
@@ -219,8 +242,28 @@ namespace PurrNet.Cheetah.Editor
                     bodies.Add(to);
                     more = true;
                 }
+                foreach (var wheel in wheels)
+                {
+                    var holds = HeldUp(wheel);
+                    if (holds == null || bodies.Contains(holds) || Kept(holds)) continue;
+                    bodies.Add(holds);
+                    more = true;
+                }
                 for (var i = 0; i < bodies.Count; i++)
                 {
+                    foreach (var c in bodies[i].GetComponentsInChildren<Component>(true))
+                    {
+                        if (c == null || !Is(c, Wheels) || wheels.Contains(c) || HeldUp(c) != bodies[i]) continue;
+                        if (Kept(c))
+                        {
+                            if (!left.Add(c)) continue;
+                            Debug.LogWarning($"Purr: {c.name}'s WheelCollider holds nothing up now: it stays Unity's (UnityOnlyPhysics), but {bodies[i].name}'s Rigidbody is simulated. " +
+                                             $"Add UnityOnlyPhysics to {bodies[i].name} too, or remove it above {c.name}.", c.gameObject);
+                            continue;
+                        }
+                        wheels.Add(c);
+                        more = true;
+                    }
                     foreach (var c in bodies[i].GetComponents<Component>())
                     {
                         if (c == null || !Is(c, Joints) || joints.Contains(c)) continue;
@@ -324,7 +367,8 @@ namespace PurrNet.Cheetah.Editor
                 }
             }
             target.ApplyModifiedPropertiesWithoutUndo();
-            if (from is Behaviour was && to is Behaviour now) now.enabled = was.enabled;
+            // (Unity's wheel is a collider, which has its own enabled)
+            if (to is Behaviour now && source.FindProperty("m_Enabled") is SerializedProperty on) now.enabled = on.boolValue;
         }
 
         static bool Whole(SerializedProperty p) =>

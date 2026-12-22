@@ -34,7 +34,8 @@ namespace PurrNet.Cheetah.Unity
 
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
-            bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false)
+            bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
+            bool offerOmit = false)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -53,6 +54,7 @@ namespace PurrNet.Cheetah.Unity
             OffersReady = capacity != 0 && offerReady;
             OffersMargin = capacity != 0 && offerMargin;
             OffersWorlds = capacity != 0 && offerWorlds;
+            OffersOmit = capacity != 0 && rate != 0 && offerOmit;
             incoming = new Packets();
             var balancer = reservation.balancer;
             deadline = UnityEngine.Time.realtimeSinceStartupAsDouble + (balancer == null ? 5 : 30);

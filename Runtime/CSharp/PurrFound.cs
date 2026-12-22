@@ -100,6 +100,8 @@ namespace PurrNet.Cheetah.Unity
             {
                 case "PurrRigidbody": return schema.TypeIndex("Box3D.Body");
                 case "PurrRigidbody2D": return schema.TypeIndex("Box2D.Body");
+                case "PurrWheelCollider": return schema.TypeIndex("Box3D.Wheel");
+                case "PurrCharacterController": return schema.TypeIndex("Box3D.CharacterController");
                 case "PurrAnimator": return schema.TypeIndex("Animator.Animated");
                 default: return -1;
             }

@@ -51,7 +51,7 @@ namespace PurrNet.Cheetah.Editor
 
         static PurrLocalUses()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrSettings.OnlyReads) return;
             // When Play ends, what a build said while the game played is asked for
             EditorApplication.playModeStateChanged += change =>
             {

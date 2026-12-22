@@ -157,9 +157,10 @@ namespace PurrNet.Cheetah.Unity
         //     such collider and the part is the one entity under the object's that no GameObject shows: the packet
         //     doesn't keep the order the bake made two parts in, nor say which of such entities is a part.
         // From the packet's entities and what shows them alone: nothing here asks for a type the packet doesn't carry.
-        static C PartOf<C>(PurrRunner runner, byte* bytes, uint at) where C : Component
+        static C PartOf<C>(PurrRunner runner, byte* bytes, uint at) where C : Component => PartOf<C>(runner, Birth(bytes, at), Lineage(bytes, at));
+
+        internal static C PartOf<C>(PurrRunner runner, ulong birth, ulong lineage) where C : Component
         {
-            ulong birth = Birth(bytes, at), lineage = Lineage(bytes, at);
             var view = runner.ShownAs(birth, lineage);
             if (!ReferenceEquals(view, null)) return Only<C>(view.gameObject, false);
             var place = runner.PlaceOf(birth, lineage);

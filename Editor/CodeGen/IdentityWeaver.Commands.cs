@@ -70,8 +70,7 @@ namespace PurrNet.Cheetah.CodeGen
                 il.Emit(OpCodes.Stobj, module.ImportReference(leaf.Type));
                 return;
             case AsReference:
-                if (IsThrough(leaf.Type)) il.Emit(OpCodes.Castclass, module.ImportReference(api.GetType(Base)));
-                il.Emit(OpCodes.Call, Api("Name", 3));
+                Naming(il, leaf.Type);
                 return;
             case AsWhole:
                 il.Emit(leaf.Whole == MetadataType.Byte || leaf.Whole == MetadataType.UInt16 || leaf.Whole == MetadataType.UInt32 || leaf.Whole == MetadataType.UInt64 ? OpCodes.Conv_U8 : OpCodes.Conv_I8);

@@ -38,7 +38,7 @@ namespace PurrNet.Cheetah.Editor
 
         static PurrCSharp()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrSettings.OnlyReads) return;
             // CompilationPipeline.GetAssemblies() is ~110-250 ms on every domain reload (notes/unity/editor-cost.md):
             // cache the game assembly names and asmdef folders in SessionState until an .asmdef, .asmref or csc.rsp
             // changes (PurrChanges.InvalidateAssemblies).

@@ -85,6 +85,25 @@ namespace PurrNet.Cheetah.Unity
                 return view;
             }
 
+            // The body or wheel on the GameObject showing the entity, asked of Unity once an object
+            internal override T BodyOn<T>(Entity entity)
+            {
+                var view = Runner != null ? Runner.ShownAs(entity.birth, entity.lineage) : null;
+                if (ReferenceEquals(view, null)) return null;
+                if (view.Body is T kept && kept != null) return kept;
+                if (view.Beside is T beside && beside != null) return beside;
+                if (!view.TryGetComponent<T>(out var found)) return null;
+                if (view.Body == null) view.Body = found;
+                else view.Beside = found;
+                return found;
+            }
+
+            internal override Entity EntityOf(global::UnityEngine.Component body)
+            {
+                return body.TryGetComponent<PurrEntity>(out var view) && view.runner == Runner && view.Row >= 0 && !view.local
+                    ? new Entity(view.entity.birth, view.entity.lineage) : default;
+            }
+
             // A component that is a struct of the game's, read as PurrEntity.Get<T> reads it
             internal override bool Find<T>(Entity entity, ref T value)
             {
@@ -604,6 +623,7 @@ namespace PurrNet.Cheetah.Unity
             PurrRunner.ViewDestroyed = Destroyed;
             PurrRunner.SchemaBound = Numbered;
             PurrRunner.Stopped = Stopped;
+            PurrRunner.PacketMoved = PacketMoved;
             PurrRunner.ViewsPlaced = Placed;
             PurrRunner.BeforeFrame = Send;
             PurrRunner.Simulates = Simulates;
@@ -646,6 +666,16 @@ namespace PurrNet.Cheetah.Unity
             new global::UnityEngine.GameObject("Purr").AddComponent<PurrRunner>();
         }
 
+        // Moves as an object comes to show an entity: a wheel's mesh with no PurrEntity is asked for one again by it
+        // (PurrWheelsShown)
+        internal static int Binds = 1;
+
+        // The rows a PurrWheelCollider reads are other ones, until the frame's entities are placed (Placed)
+        static void PacketMoved(PurrRunner runner)
+        {
+            if (ReferenceEquals(host.Runner, runner)) host.WheelsAt = 0;
+        }
+
         // The running game's types are numbered (anew): what was kept of another numbering is asked again, and each
         // class the post-processor said is found in this game
         static void Numbered(PurrRunner runner)
@@ -653,6 +683,7 @@ namespace PurrNet.Cheetah.Unity
             host.Collections.Clear();
             host.Runner = runner;
             host.Generation++;
+            host.WheelsAt = 0;
             host.MapSeen = runner.map;
             host.Baked++;
             IdentityHost.Current = host;
@@ -680,6 +711,7 @@ namespace PurrNet.Cheetah.Unity
             host.WorkStopped(); // What waits for a [Worker] waits for nothing now (PurrIdentities.Workers.cs)
             host.Runner = null;
             host.Generation++;
+            host.WheelsAt = 0;
             IdentityHost.Current = null;
             // What is still listed is on objects that go with the game: they are let go as they are
             foreach (var c in IdentityWeave.All) Empty(c, false);
@@ -763,6 +795,8 @@ namespace PurrNet.Cheetah.Unity
         // machine's local entities is no Entity, so the classes on its object show none.
         static void Bound(PurrEntity view)
         {
+            Binds++;
+            host.WheelsAt = 0;
             if (view.entity.local) return;
             view.GetComponents(found);
             if (found.Count == 0) return;
@@ -884,6 +918,7 @@ namespace PurrNet.Cheetah.Unity
         // ...and no more: what plain C# wrote of its [Local] fields and wasn't sent was that entity's, and goes with it
         static void Unbound(PurrEntity view)
         {
+            host.WheelsAt = 0;
             listing++;
             view.Identities = null;
             view.GetComponents(found);
@@ -918,6 +953,7 @@ namespace PurrNet.Cheetah.Unity
         // would find them to be
         static void Destroyed(PurrEntity view)
         {
+            host.WheelsAt = 0;
             if (!(view.Identities is SimulatedIdentity[] beside)) return;
             for (var i = 0; i < beside.Length; i++)
             {
@@ -977,6 +1013,11 @@ namespace PurrNet.Cheetah.Unity
         // filled, in one more round.
         static void Placed(PurrRunner runner)
         {
+            if (ReferenceEquals(host.Runner, runner))
+            {
+                if (++wheelsAt == 0) wheelsAt = 1;
+                host.WheelsAt = wheelsAt;
+            }
             if (!Timed)
             {
                 Pass(runner);
@@ -987,6 +1028,8 @@ namespace PurrNet.Cheetah.Unity
             TimedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
             TimedPasses++;
         }
+
+        static int wheelsAt; // The last IdentityHost.WheelsAt that wasn't 0
 
         // What the package's tests time the frame's pass with: off, a frame tests one bool for it
         internal static bool Timed;

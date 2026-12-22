@@ -21,7 +21,9 @@ namespace PurrNet.Cheetah.Editor
         internal const int Limit = 8 * 1024 * 1024;
         const string Began = "PurrNet.Cheetah.PlayBegan", Lowered = "Library/Purr/csharp";
         static string Local => PurrLibrary.BuildFolder;
-        readonly string root = Path.Combine(Local, "play-" + Guid.NewGuid().ToString("N"));
+        // This editor's: a virtual player's build folder is the main editor's, which has matches of its own there
+        static string Scratch => Path.Combine(PurrLibrary.OwnFolder, "Library", "Purr");
+        readonly string root = Path.Combine(Scratch, "play-" + Guid.NewGuid().ToString("N"));
         internal string Watch => Path.Combine(root, "watch");
         string Staging => Path.Combine(root, "build");
         string Inputs => Path.Combine(Staging, "inputs");
@@ -37,6 +39,10 @@ namespace PurrNet.Cheetah.Editor
         string active, expected;
         int number;
         Process process;
+        bool taken; // The edit is the main editor's build, staged with none made here
+
+        // A source by its path from the project's folder, which a virtual player doesn't run in
+        static string Full(string name) => Path.Combine(PurrSettings.ProjectFolder, name);
 
         sealed class Source
         {
@@ -53,8 +59,8 @@ namespace PurrNet.Cheetah.Editor
         // What matches before this one left: their libraries were open until the match let go of them
         internal static void Sweep()
         {
-            if (!Directory.Exists(Local)) return;
-            foreach (var folder in Directory.GetDirectories(Local, "play-*"))
+            if (!Directory.Exists(Scratch)) return;
+            foreach (var folder in Directory.GetDirectories(Scratch, "play-*"))
             {
                 try { Directory.Delete(folder, true); }
                 catch (IOException) { }
@@ -125,15 +131,15 @@ namespace PurrNet.Cheetah.Editor
             foreach (var path in AssetDatabase.GetAllAssetPaths())
                 if (path.StartsWith("Assets/", StringComparison.Ordinal) && path.EndsWith(".purr", StringComparison.Ordinal)
                     && File.Exists(path)) names.Add(path);
-            if (Directory.Exists(Lowered))
-                foreach (var path in Directory.EnumerateFiles(Lowered, "*.purr")) names.Add(path.Replace('\\', '/'));
+            if (Directory.Exists(Full(Lowered)))
+                foreach (var path in Directory.EnumerateFiles(Full(Lowered), "*.purr")) names.Add(Lowered + "/" + Path.GetFileName(path));
             if (!host)
             {
                 joined = Task.Run(() =>
                 {
                     var sources = new Dictionary<string, Source>();
                     foreach (var name in names)
-                        sources[name] = new Source { written = File.GetLastWriteTimeUtc(name), bytes = Read(name) };
+                        sources[name] = new Source { written = File.GetLastWriteTimeUtc(Full(name)), bytes = Read(Full(name)) };
                     return sources;
                 });
             }
@@ -185,9 +191,31 @@ namespace PurrNet.Cheetah.Editor
             return stream.ToArray();
         }
 
-        // A follower builds what the host sent: the host's files over its own as they were when it joined
-        internal void Start(Stream stream)
+        // The simulation the edit makes, as it is asked about (PurrRemotePlay, Ask)
+        internal byte[] Expected => Encoding.ASCII.GetBytes(expected ?? "");
+
+        // Whether the edit asked about is this virtual player's own main editor's: the same project on the same
+        // machine, so nobody has to be asked, and what runs is the build that editor made
+        internal static bool IsMains(ArraySegment<byte> identity)
         {
+            if (!PurrLibrary.IsVirtualPlayer || identity.Count != 64) return false;
+            try { return Identity(Local) == Encoding.ASCII.GetString(identity.Array, identity.Offset, identity.Count); }
+            catch (Exception e) when (e is IOException || e is InvalidDataException || e is UnauthorizedAccessException) { return false; }
+        }
+
+        // The main editor's last build, where it is the edit: false where it isn't, or a newer one is being written
+        bool TakeMains()
+        {
+            if (!PurrLibrary.IsVirtualPlayer || Identity(Local) != expected) return false;
+            Stage(Local);
+            return Identity(Local) == expected;
+        }
+
+        // A follower builds what the host sent: the host's files over its own as they were when it joined. `mains`: it
+        // was accepted as the main editor's own (IsMains), so nothing else is built or run.
+        internal void Start(Stream stream, bool mains = false)
+        {
+            taken = false;
             if (Directory.Exists(Inputs)) Directory.Delete(Inputs, true);
             Directory.CreateDirectory(Inputs);
             var sources = joined.GetAwaiter().GetResult();
@@ -195,6 +223,12 @@ namespace PurrNet.Cheetah.Editor
             using var zip = new DeflateStream(stream, CompressionMode.Decompress, true);
             using var reader = new BinaryReader(zip, Encoding.UTF8);
             expected = Encoding.ASCII.GetString(reader.ReadBytes(64));
+            if (TakeMains())
+            {
+                taken = true;
+                return;
+            }
+            if (mains) throw new InvalidDataException("the main editor has a newer build. Save again to send that one");
             var left = Limit;
             var seen = new HashSet<string>();
             for (var length = reader.ReadUInt16(); length != 0; length = reader.ReadUInt16())
@@ -210,7 +244,7 @@ namespace PurrNet.Cheetah.Editor
                 Overlay(name, text);
             }
             foreach (var source in sources)
-                if (!seen.Contains(source.Key) && File.GetLastWriteTimeUtc(source.Key) != source.Value.written)
+                if (!seen.Contains(source.Key) && File.GetLastWriteTimeUtc(Full(source.Key)) != source.Value.written)
                     Overlay(source.Key, source.Value.bytes);
             var purr = PurrSettings.Find(out var why);
             if (purr == null) throw new InvalidOperationException(why);
@@ -237,6 +271,11 @@ namespace PurrNet.Cheetah.Editor
 
         internal bool Built()
         {
+            if (taken)
+            {
+                taken = false;
+                return true;
+            }
             if (process == null || !process.HasExited) return false;
             var code = process.ExitCode;
             Stop();
@@ -262,6 +301,7 @@ namespace PurrNet.Cheetah.Editor
 
         internal void Stop()
         {
+            taken = false;
             if (process == null) return;
             try { if (!process.HasExited) process.Kill(); }
             catch (InvalidOperationException) { } // Exited between checking and stopping.

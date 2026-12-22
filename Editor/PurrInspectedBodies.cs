@@ -1,7 +1,7 @@
-// A PurrRigidbody's and a PurrRigidbody2D's own fields in an Inspector in Play: what the match has of the body, as the
-// bake wrote each from them (compiler/cli/unity_physics.inc and unity_physics2d.inc, which the table here is the other
-// way round), and one changed there written into the match. A field the bake only reads as it makes the body is put
-// back where it was, and said. notes/unity/inspect.md.
+// A PurrRigidbody's, a PurrRigidbody2D's and a PurrWheelCollider's own fields in an Inspector in Play: what the match has
+// of the body or the wheel, as the bake wrote each from them (compiler/cli/unity_physics.inc and unity_physics2d.inc,
+// which the table here is the other way round), and one changed there written into the match. A field the bake only reads
+// as it makes the body is put back where it was, and said. notes/unity/inspect.md.
 
 using System;
 using System.Collections.Generic;
@@ -21,7 +21,9 @@ namespace PurrNet.Cheetah.Editor
             public string path;
             public int bit;            // The bit of it that this is, 0 for all of it
             public string type, field; // The match's
-            public int axis;           // ...a vector's
+            public int axis;           // ...a vector's, or which of a struct's fields
+            public bool long_;         // A length of the object's, which the match has as large as the object is
+            public bool placed;        // A point of the object's, which the match has from its body
             public Func<PurrValue, double, double> shown;   // What Unity saves for the match's value, from what is saved now
             public Func<PurrValue, double, double> written; // The match's value for what Unity saves
         }
@@ -43,6 +45,18 @@ namespace PurrNet.Cheetah.Editor
             shown = (v, had) => Get(v, 0) != 0 ? fast : had == fast ? 0 : had, written = (v, now) => now == fast ? 1 : 0,
         };
 
+        static Setting Length(string path, string type, string field) => new Setting
+        {
+            path = path, type = type, field = field, long_ = true, shown = (v, had) => Get(v, 0), written = (v, now) => now,
+        };
+
+        // One axis of a wheel's center, which lies on its object as the match has it on its body
+        static Setting Center(string path, int axis) => new Setting
+        {
+            path = path, type = Wheel, field = "center", axis = axis, placed = true, shown = (v, had) => Get(v, axis), written = (v, now) => now,
+        };
+
+        const string Wheel = "Box3D.Wheel";
         const string Body = "Box3D.Body", Locks = "Box3D.BodySettings", Body2D = "Box2D.Body";
 
         static readonly Dictionary<string, Setting[]> Settings = new Dictionary<string, Setting[]>
@@ -83,9 +97,71 @@ namespace PurrNet.Cheetah.Editor
                 Bit("m_Constraints", 4, Body2D, "fixedRotation"),
                 Same("m_Rewind", Body2D, "rewind"),
             },
+            ["PurrNet.Cheetah.PurrWheelCollider"] = new[]
+            {
+                Same(Enabled, Wheel, "enabled"),
+                Same("m_Mass", Wheel, "mass"),
+                Length("m_Radius", Wheel, "radius"),
+                Same("m_WheelDampingRate", Wheel, "dampingRate"),
+                Length("m_SuspensionDistance", Wheel, "suspensionDistance"),
+                Length("m_ForceAppPointDistance", Wheel, "forceAppPointDistance"),
+                Center("m_Center.x", 0),
+                Center("m_Center.y", 1),
+                Center("m_Center.z", 2),
+                Same("m_SuspensionSpring.spring", Wheel, "spring"),
+                Same("m_SuspensionSpring.damper", Wheel, "damper"),
+                Same("m_SuspensionSpring.targetPosition", Wheel, "targetPosition"),
+                Same("m_ForwardFriction.m_ExtremumSlip", Wheel, "forwardFriction"),
+                Same("m_ForwardFriction.m_ExtremumValue", Wheel, "forwardFriction", 1),
+                Same("m_ForwardFriction.m_AsymptoteSlip", Wheel, "forwardFriction", 2),
+                Same("m_ForwardFriction.m_AsymptoteValue", Wheel, "forwardFriction", 3),
+                Same("m_ForwardFriction.m_Stiffness", Wheel, "forwardFriction", 4),
+                Same("m_SidewaysFriction.m_ExtremumSlip", Wheel, "sidewaysFriction"),
+                Same("m_SidewaysFriction.m_ExtremumValue", Wheel, "sidewaysFriction", 1),
+                Same("m_SidewaysFriction.m_AsymptoteSlip", Wheel, "sidewaysFriction", 2),
+                Same("m_SidewaysFriction.m_AsymptoteValue", Wheel, "sidewaysFriction", 3),
+                Same("m_SidewaysFriction.m_Stiffness", Wheel, "sidewaysFriction", 4),
+                // The layers it doesn't stand on, where the match has those it does (its bits past the layers' are kept on)
+                new Setting { path = "m_ExcludeLayers.m_Bits", type = Wheel, field = "mask", shown = (v, had) => (uint)~(long)Get(v, 0), written = (v, now) => ~(long)(uint)(long)now },
+            },
         };
 
+        const string Enabled = "m_Enabled";
+
         internal static bool Is(Component one) => Settings.ContainsKey(one.GetType().FullName);
+
+        // Whether a change of what Unity saves at `path` is the match's to take: a wheel's checkbox is, which a body has
+        // none of; its Wheel Mesh is this machine's own
+        internal static bool Takes(Component one, string path) =>
+            Settings.TryGetValue(one.GetType().FullName, out var settings) && path != "m_WheelMesh" && (path != Enabled || settings[0].path == Enabled);
+
+        static readonly Type BodyClass = Type.GetType("PurrNet.Cheetah.PurrRigidbody, PurrNet.Cheetah.Api");
+
+        // How large an object is along its suspension, which its lengths are sized by in the match (PurrWheelCollider)
+        static double Size(Component one) => Mathf.Abs(one.transform.lossyScale.y);
+
+        // The object's body, the nearest above it, whose frame the match has a center in, by the size that is in the world
+        static Transform On(Component one)
+        {
+            var body = BodyClass != null ? one.GetComponentInParent(BodyClass, true) : null;
+            return body != null ? body.transform : one.transform;
+        }
+
+        static Vector3 FromBody(Component one, Vector3 at)
+        {
+            var on = On(one);
+            var size = on.lossyScale;
+            for (var i = 0; i < 3; i++) at[i] = size[i] == 0 ? 0 : at[i] / size[i];
+            return one.transform.InverseTransformPoint(on.TransformPoint(at));
+        }
+
+        static Vector3 ToBody(Component one, Vector3 at)
+        {
+            var on = On(one);
+            return Vector3.Scale(on.InverseTransformPoint(one.transform.TransformPoint(at)), on.lossyScale);
+        }
+
+        static Vector3 Point(PurrValue v) => new Vector3((float)Get(v, 0), (float)Get(v, 1), (float)Get(v, 2));
 
         static double Get(PurrValue v, int axis)
         {
@@ -93,6 +169,8 @@ namespace PurrNet.Cheetah.Editor
             {
                 case PurrValueType.Kind.Float: return BitConverter.ToSingle(v.bytes, axis * 4);
                 case PurrValueType.Kind.Bool: return v.bytes[0];
+                case PurrValueType.Kind.Long: return BitConverter.ToInt64(v.bytes, axis * 8);
+                case PurrValueType.Kind.Struct: return Get(v.fields[axis].value, 0);
                 default: // An enum
                     var whole = 0;
                     for (var i = v.bytes.Length - 1; i >= 0; i--) whole = (whole << 8) | v.bytes[i];
@@ -103,6 +181,8 @@ namespace PurrNet.Cheetah.Editor
         static void Set(PurrValue v, int axis, double to)
         {
             if (v.type.kind == PurrValueType.Kind.Float) BitConverter.GetBytes((float)to).CopyTo(v.bytes, axis * 4);
+            else if (v.type.kind == PurrValueType.Kind.Long) BitConverter.GetBytes((long)to).CopyTo(v.bytes, axis * 8);
+            else if (v.type.kind == PurrValueType.Kind.Struct) Set(v.fields[axis].value, 0, to);
             else
             {
                 for (var i = 0; i < v.bytes.Length; i++) v.bytes[i] = (byte)((int)to >> (i * 8));
@@ -116,14 +196,14 @@ namespace PurrNet.Cheetah.Editor
         }
 
         // What a setting is saved as, as a number
-        static double Saved(SerializedProperty p) => p.propertyType == SerializedPropertyType.Boolean ? p.boolValue ? 1 : 0 : p.propertyType == SerializedPropertyType.Float ? p.floatValue : p.intValue;
+        static double Saved(SerializedProperty p) => p.propertyType == SerializedPropertyType.Boolean ? p.boolValue ? 1 : 0 : p.propertyType == SerializedPropertyType.Float ? p.floatValue : p.longValue;
 
         static void Save(SerializedProperty p, double to)
         {
             if (Saved(p) == to) return;
             if (p.propertyType == SerializedPropertyType.Boolean) p.boolValue = to != 0;
             else if (p.propertyType == SerializedPropertyType.Float) p.floatValue = (float)to;
-            else p.intValue = (int)to;
+            else p.longValue = (long)to;
         }
 
         static PurrValueTypes types;
@@ -145,7 +225,12 @@ namespace PurrNet.Cheetah.Editor
                 // The build gives a body what locks it only where something does: without it, nothing is locked
                 if (row < 0 && setting.bit == 0) continue;
                 double to = 0;
-                if (row >= 0) to = setting.shown(PurrValue.Read(types, types.Of(f), runner.packet.Row((uint)type, row, out _) + f.offset, runner.packet), Saved(p));
+                if (row >= 0)
+                {
+                    var v = PurrValue.Read(types, types.Of(f), runner.packet.Row((uint)type, row, out _) + f.offset, runner.packet);
+                    to = setting.placed ? FromBody(one, Point(v))[setting.axis] : setting.shown(v, Saved(p));
+                    if (setting.long_) to = Size(one) == 0 ? 0 : to / Size(one);
+                }
                 if (setting.bit != 0)
                 {
                     var bits = (int)Saved(p);
@@ -173,7 +258,15 @@ namespace PurrNet.Cheetah.Editor
                 {
                     var now = Saved(p);
                     if (setting.bit != 0) now = ((int)now & setting.bit) != 0 ? 1 : 0;
-                    Set(v, setting.axis, setting.written(v, now));
+                    if (setting.long_) now *= Size(one);
+                    if (setting.placed)
+                    {
+                        var at = FromBody(one, Point(v));
+                        at[setting.axis] = (float)now;
+                        at = ToBody(one, at);
+                        for (var i = 0; i < 3; i++) Set(v, i, at[i]);
+                    }
+                    else Set(v, setting.axis, setting.written(v, now));
                     return null;
                 }, out why)) continue;
                 break;

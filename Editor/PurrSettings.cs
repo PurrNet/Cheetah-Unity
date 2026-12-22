@@ -79,7 +79,12 @@ namespace PurrNet.Cheetah.Editor
             Save(true);
         }
 
-        public static string ProjectFolder => Path.GetDirectoryName(Application.dataPath) ?? ".";
+        /// <summary>The project's folder. In a virtual player of Multiplayer Play Mode, the main editor's.</summary>
+        public static string ProjectFolder => PurrLibrary.ProjectFolder;
+
+        // An editor process that never compiles, builds or changes the project, whose Library another has: Unity's
+        // import workers, and the virtual players of Multiplayer Play Mode (PurrLibrary.IsVirtualPlayer)
+        internal static bool OnlyReads => AssetDatabase.IsAssetImportWorkerProcess() || PurrLibrary.IsVirtualPlayer;
 
         static string ExecutableName => Application.platform == RuntimePlatform.WindowsEditor ? "purr.exe" : "purr";
 
@@ -302,7 +307,8 @@ namespace PurrNet.Cheetah.Editor
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.LabelField("Build", PurrBuild.Describe());
-                if (GUILayout.Button("Build now", GUILayout.ExpandWidth(false))) PurrBuild.Now();
+                using (new EditorGUI.DisabledScope(PurrLibrary.IsVirtualPlayer))
+                    if (GUILayout.Button("Build now", GUILayout.ExpandWidth(false))) PurrBuild.Now();
             }
         }
 

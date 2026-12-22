@@ -41,7 +41,7 @@ namespace PurrNet.Cheetah.Editor
 
         static PurrUnsaved()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrSettings.OnlyReads) return;
             playing = EditorApplication.isPlaying;
             EditorApplication.playModeStateChanged += change =>
             {

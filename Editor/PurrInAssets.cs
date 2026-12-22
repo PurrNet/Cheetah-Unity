@@ -43,7 +43,7 @@ namespace PurrNet.Cheetah.Editor
         [InitializeOnLoadMethod]
         static void Ask()
         {
-            if (Application.isBatchMode || SessionState.GetBool(Asked, false)) return;
+            if (Application.isBatchMode || PurrSettings.OnlyReads || SessionState.GetBool(Asked, false)) return;
             EditorApplication.delayCall += () =>
             {
                 var folder = Folder;

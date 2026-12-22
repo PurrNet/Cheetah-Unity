@@ -80,6 +80,12 @@ namespace PurrNet.Cheetah.Editor
         {
             // An asset import worker is a Unity process of its own, which loads this too: the editor builds, not it
             if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrLibrary.IsVirtualPlayer)
+            {
+                EditorApplication.update += FollowMain;
+                EditorApplication.playModeStateChanged += WaitForMain;
+                return;
+            }
             foreach (var item in Progress.EnumerateItems())
             {
                 if (item.name == TaskName) Progress.Remove(item.id); // One a script reload left
@@ -185,6 +191,7 @@ namespace PurrNet.Cheetah.Editor
 
         public static string Describe()
         {
+            if (PurrLibrary.IsVirtualPlayer) return "the main editor's";
             return Building ? "building the game" : SessionState.GetString(StateKey, "not built yet");
         }
 
@@ -227,6 +234,11 @@ namespace PurrNet.Cheetah.Editor
         /// </summary>
         public static bool Now()
         {
+            if (PurrLibrary.IsVirtualPlayer)
+            {
+                WaitForMain();
+                return File.Exists(Path.Combine(PurrLibrary.BuildFolder, PurrLibrary.LibraryName));
+            }
             PurrToolchain.Wait(); // The package's own purr, where it is still being fetched (PurrToolchain)
             Finish(true);
             PurrUnsaved.Write(); // The scenes as the editor shows them (PurrUnsaved)
@@ -243,6 +255,61 @@ namespace PurrNet.Cheetah.Editor
         public static void Batch()
         {
             if (!Now()) EditorApplication.Exit(1);
+        }
+
+        // ---- A virtual player of Multiplayer Play Mode's, which plays the main editor's build and makes none ----
+
+        // The process that builds the project now, for the virtual players to wait for: its number, while it runs
+        static string RunningFile => Path.Combine(PurrLibrary.BuildFolder, "building");
+
+        static void Running(int pid)
+        {
+            try
+            {
+                if (pid != 0) File.WriteAllText(RunningFile, pid.ToString());
+                else File.Delete(RunningFile);
+            }
+            catch (IOException) { } // A virtual player reads it: it then finds the process ended
+            catch (UnauthorizedAccessException) { }
+        }
+
+        static void WaitForMain(PlayModeStateChange change)
+        {
+            if (change != PlayModeStateChange.ExitingEditMode) return;
+            WaitForMain();
+            PurrNative.Built(); // The main editor may have built since the last Play here
+            mainTaken = 0;
+        }
+
+        // Play starts here as it does in the main editor, which may be building for it. One it starts later is taken in
+        // by the match as any build made while it plays.
+        static void WaitForMain()
+        {
+            try
+            {
+                if (!File.Exists(RunningFile) || !int.TryParse(File.ReadAllText(RunningFile), out var pid)) return;
+                using var builds = Process.GetProcessById(pid);
+                // A number an editor that was ended left there may be another program's since
+                if (builds.ProcessName.StartsWith("purr", StringComparison.OrdinalIgnoreCase)) builds.WaitForExit(LimitSeconds * 1000);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (ArgumentException) { } // It ended
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+        }
+
+        static int mainTaken;
+
+        static void FollowMain()
+        {
+            if (!EditorApplication.isPlaying) return;
+            if (!PurrRemotePlay.Active) FollowMap();
+            FollowRunner();
+            var runner = PurrRunner.current;
+            if (ReferenceEquals(runner, null) || runner.buildsTaken == mainTaken) return;
+            mainTaken = runner.buildsTaken;
+            PurrNative.Built();
         }
 
         static double mapLookedAt;
@@ -785,6 +852,7 @@ namespace PurrNet.Cheetah.Editor
 
         static void ClearRunningState()
         {
+            Running(0);
             SessionState.EraseInt(RunningPidKey);
             SessionState.EraseString(RunningLogKey);
             SessionState.EraseString(RunningStampKey);
@@ -838,6 +906,7 @@ namespace PurrNet.Cheetah.Editor
         // Starts a build of the project as it is. False where none started, which the Console says why.
         internal static bool Start(bool exportAssets = true)
         {
+            if (PurrLibrary.IsVirtualPlayer) return false;
             if (Building) return true;
             due = false;
             PurrCSharp.RemoveGone();
@@ -895,6 +964,7 @@ namespace PurrNet.Cheetah.Editor
             building = stamp;
             generatedBefore = GeneratedStamp();
             startedTicks = DateTime.UtcNow.Ticks;
+            Running(process.Id);
             SessionState.SetInt(RunningPidKey, process.Id);
             SessionState.SetString(RunningLogKey, runningLog);
             SessionState.SetString(RunningStampKey, building);

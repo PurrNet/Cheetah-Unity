@@ -186,7 +186,7 @@ namespace PurrNet.Cheetah.Editor
         [InitializeOnLoadMethod]
         static void Loaded()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrSettings.OnlyReads) return;
             CompilationPipeline.compilationStarted += CompileBegan;
             CompilationPipeline.compilationFinished += CompileEnded;
             if (SessionState.GetString(SaidKey, "").Length == 0) return;

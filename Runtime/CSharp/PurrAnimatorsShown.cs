@@ -38,7 +38,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 for (var i = 0; i < entities.Length; i++)
                 {
-                    if (entities[i] != null) entities[i].PosedByAnimator = false;
+                    if (entities[i] != null) entities[i].Posed = false;
                 }
                 a.BoneEntities = null;
             }
@@ -387,7 +387,7 @@ namespace PurrNet.Cheetah.Unity
                 bones[b] = bone;
                 if (bone != null && bone.TryGetComponent<PurrEntity>(out var pe))
                 {
-                    pe.PosedByAnimator = true;
+                    pe.Posed = true;
                     if (boneEntities == null) boneEntities = new PurrEntity[count];
                     boneEntities[boneEntityCount++] = pe;
                 }

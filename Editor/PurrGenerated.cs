@@ -30,7 +30,7 @@ namespace PurrNet.Cheetah.Editor
 
         static PurrGenerated()
         {
-            if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+            if (PurrSettings.OnlyReads) return;
             failing = SessionState.GetString(FailsKey, "").Length > 0;
             // The scripts load after a compile that succeeded, which needn't have compiled the folder again: one written
             // back as it was when it last compiled is Unity's compiled already, and says nothing of itself

@@ -149,7 +149,8 @@ A simulated array such as `int[] switches` works inside the simulation. Plain C#
 or expose just the count or value the HUD needs in a simulated field.
 
 Plain C# (`MonoBehaviour` HUDs, `[View]` methods) can read simulated lists of numbers, booleans, enums, vectors,
-`Entity`, simulated class references, `ScriptableObject` assets, and structs of them. A HUD can also read a
+`Entity`, simulated class references, `PurrRigidbody`, `PurrRigidbody2D` and `PurrWheelCollider` references,
+`ScriptableObject` assets, and structs of them. A HUD can also read a
 `List<string>` event log, `Dictionary<int, int>` resource counts or `HashSet<int>` of discovered IDs directly.
 The same collection object is filled from the frame, so a HUD that keeps a reference sees changes and clears.
 To change the match from the HUD, send a [command](commands.md). Editing a displayed collection only changes

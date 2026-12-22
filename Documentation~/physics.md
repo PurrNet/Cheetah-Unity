@@ -59,10 +59,12 @@ under [Your object's `PurrRigidbody` in simulated code](#your-objects-purrrigidb
 
 - **On the object in the Hierarchy, PurrNet Cheetah > Make Bodies Simulated** (Unity's GameObject menu has it
   too): the objects selected and everything under them.
-- **On the `Rigidbody` or the joint itself in the Inspector, Make Simulated (PurrRigidbody)**: that object alone.
+- **On the `Rigidbody`, `WheelCollider` or joint itself in the Inspector, Make Simulated (PurrRigidbody)**: that object
+  alone.
 
-Each `Rigidbody` and joint of Unity's becomes the package's of its name (`PurrRigidbody`, `PurrHingeJoint`...) with
-its values, and so does what a joint holds them to, so a rig is made whole; Undo brings them back. From an editor
+Each `Rigidbody`, `WheelCollider` and joint of Unity's becomes the package's of its name (`PurrRigidbody`,
+`PurrWheelCollider`, `PurrHingeJoint`...) with its values, and so does what a joint holds them to and the rest of a
+car's wheels, so a rig is made whole; Undo brings them back. From an editor
 script, `PurrBodies.MakeSimulated(gameObject)`. What it leaves, each said in the Console with what to do: an object
 `UnityOnlyPhysics` keeps, and a `Rigidbody` another component on the object requires (Unity's `ConstantForce`, a
 script with `[RequireComponent(typeof(Rigidbody))]`), which stays beside the `PurrRigidbody` until that component is
@@ -107,6 +109,7 @@ clicks).
 | **Material** (a Physics Material) | Its **Dynamic Friction** and **Bounciness**, the collider's friction and bounce (without one, Unity's default: 0.6 and 0). How two mix differs from Unity's (below) |
 | **Is Trigger** | A sensor: bodies pass through it, queries meet it, and it sends `OnTriggerEnter` and `OnTriggerExit` (below) |
 | A collider on a child of a `PurrRigidbody`'s object, at any depth | A part of that body, placed and turned as the child and the objects between put it |
+| `PurrWheelCollider` on a `PurrRigidbody`'s object or a child of it | A wheel of that body ([Cars and wheels](cars.md)) |
 | A collider with no `PurrRigidbody` on or above it | Scenery: a static body, the match's and Unity's both. Where your code moves its object (`transform.position += ...`), the body goes where the Transform is at each step, as Unity moves the collider |
 | **Fixed Timestep** (Project Settings > Time) | The match rounds the reciprocal to whole ticks per second. Unity's default 0.02 seconds gives 50 Hz. `[assembly: Settings(tickRate = 60)]` overrides it for the match |
 | **Gravity** and **Bounce Threshold** (Project Settings > Physics) | The same, set as the match starts |
@@ -120,7 +123,7 @@ A prefab spawned at another scale than its own (`transform.localScale = ...` on 
 it's in the match doesn't resize them, and a `MeshCollider` keeps the prefab's size.
 
 **Not carried yet, and said as a warning of the object when the game is built** (the rest of the game still builds and
-plays): a `MeshCollider` that isn't **Convex** on or under a `PurrRigidbody`, a terrain's trees, `WheelCollider`,
+plays): a `MeshCollider` that isn't **Convex** on or under a `PurrRigidbody`, a terrain's trees,
 `ArticulationBody`, `Cloth`, `ConstantForce`, and a `BoxCollider` turned under an object scaled unevenly (a parent
 scaled (2, 1, 1) with a child turned 45 degrees), which shears it out of being a box: scale the parent the same on
 every axis, or don't turn the child. A dynamic `PurrRigidbody` with no collider is said too: it falls and is pushed
@@ -223,10 +226,10 @@ The same rule applies to `PurrRigidbody2D`. Assigning `null` to a body reference
 
 A change to another object's body is a statement of its own (`target.useGravity = false;`, not inside a larger
 expression), and `other.TryGetComponent(out PurrRigidbody body)` is written `var body =
-other.GetComponent<PurrRigidbody>(); if (body != null) ...`. `GetComponentInParent<PurrRigidbody>()` is asked of a
-collider; asked of anything else it is refused (PCS0533): an object's own body is `GetComponent<PurrRigidbody>()`. A
-method that reads a `PurrRigidbody` and changes one through a reference keeps to one thread, since the two may be
-one object, and the build says so where it costs (PCS0902). Read the body as the tick started instead,
+other.GetComponent<PurrRigidbody>(); if (body != null) ...`. `GetComponentInParent<PurrRigidbody>()` of a collider is
+the body it is on; of any other object it is the nearest body from that object up, as in Unity. A method that reads a
+`PurrRigidbody` and changes one through a reference keeps to one thread, since the two may be one object, and the
+build says so where it costs (PCS0902). Read the body as the tick started instead,
 `target.Previous()`, and the method keeps its threads: no method of the tick changes what is read through it, so
 there is nothing to wait for. A body made this tick has none (`target.Previous() == null`), and it can't be changed
 itself (PCS0528). A `PurrRigidbody2D` has it too.
@@ -258,6 +261,7 @@ member of Unity's, is refused with the line to write:
 | `GetComponent<Rigidbody>()`, and `GetComponentInParent`, `GetComponentInChildren`, `TryGetComponent`, `AddComponent`, `FindObjectsOfType` of it (PCS0510) | `GetComponent<PurrRigidbody>()` |
 | A field, a local or a parameter of type `Rigidbody`, `new Rigidbody()`, `typeof(Rigidbody)` (PCS0533) | `PurrRigidbody` |
 | `HingeJoint`, `FixedJoint`, `SpringJoint`, `CharacterJoint`, `ConfigurableJoint`, the same ways (PCS0510, PCS0533) | `PurrHingeJoint` and the others: `GetComponent<PurrHingeJoint>()` |
+| `WheelCollider`, the same ways (PCS0510, PCS0533) | `PurrWheelCollider` ([Cars and wheels](cars.md)) |
 | `collision.rigidbody`, `collision.body` (PCS0533) | `collision.gameObject.GetComponent<PurrRigidbody>()` |
 | `hit.rigidbody` (PCS0533) | `hit.transform.GetComponent<PurrRigidbody>()` |
 | `other.attachedRigidbody`, of any collider (PCS0533) | `other.GetComponentInParent<PurrRigidbody>()` |
@@ -963,7 +967,9 @@ public class Walker : SimulatedIdentity
 
 A `CharacterController` on your object is the simulation's, with the Inspector's Height, Radius, Center, Slope Limit,
 Step Offset, Skin Width and Min Move Distance, and your code moves it as Unity's tutorials do (above). The package's
-`PurrCharacterController` is the same, with a **Rewind** toggle (Hitting what a player saw, below).
+`PurrCharacterController` is the same, with a **Rewind** toggle (Hitting what a player saw, below), and it is the one
+to use where plain C# (a HUD, a landing sound, a `[View]`) reads `isGrounded`, `velocity` or `collisionFlags`: Unity's own
+is off while the match moves the object, and tells plain C# it never touches the ground.
 
 `Move` moves it at the call: the next line reads the new `transform.position` and `isGrounded`. It climbs ground up to
 Slope Limit and a step up to Step Offset, slides along what it meets, and stays Skin Width from what it touches.

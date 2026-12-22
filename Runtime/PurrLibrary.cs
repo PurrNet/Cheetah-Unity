@@ -154,9 +154,64 @@ namespace PurrNet.Cheetah.Unity
         // The folder of what purr builds for the project: in the editor Library/Purr, beside Assets, where a new
         // build of the game is swapped in as it comes; in a player, the build's StreamingAssets/Purr, where Purr's
         // build processor put the embed, the game's library ("game") and its pack.
-        public static string BuildFolder => Application.isEditor
-            ? Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Library", "Purr")
-            : Path.Combine(Application.streamingAssetsPath, "Purr");
+        public static string BuildFolder =>
+#if UNITY_EDITOR
+            Path.Combine(ProjectFolder, "Library", "Purr");
+
+        // This editor's own folder and the project's, the same but in a virtual player of Multiplayer Play Mode's.
+        // Unity opens one in <project>/Library/VP/<id> with the project's Assets by a link and its Library by
+        // -library-redirect, read only: it compiles no script and imports nothing, so it has no C# to lower and can't
+        // build the game. It plays the main editor's build, which is what makes it the same game
+        // (notes/unity/virtual-players.md). What it writes goes in its own folder.
+        static string own, project;
+
+        internal static string OwnFolder
+        {
+            get
+            {
+                if (own == null) FindProject();
+                return own;
+            }
+        }
+
+        internal static string ProjectFolder
+        {
+            get
+            {
+                if (project == null) FindProject();
+                return project;
+            }
+        }
+
+        internal static bool IsVirtualPlayer => ProjectFolder != OwnFolder;
+
+        static void FindProject()
+        {
+            var folder = Path.GetDirectoryName(Application.dataPath) ?? ".";
+            project = ProjectOf(folder, Environment.GetCommandLineArgs());
+            own = folder;
+        }
+
+        // The project the editor started with `args` in `folder` is of
+        internal static string ProjectOf(string folder, string[] args)
+        {
+            var at = Array.IndexOf(args, "-library-redirect");
+            if (at < 0 || at + 1 >= args.Length) return folder;
+            // From the virtual player's folder to the project's Library
+            var library = Path.GetFullPath(Path.Combine(folder, args[at + 1])).TrimEnd('/', '\\');
+            return Path.GetDirectoryName(library) ?? folder;
+        }
+#else
+            Path.Combine(Application.streamingAssetsPath, "Purr");
+#endif
+
+        // Where a missing build is made
+        internal const string BuildNow = "press Build now in Project Settings > PurrNet Cheetah and fix the errors in the Console";
+#if UNITY_EDITOR
+        internal static string BuildHint => IsVirtualPlayer ? "this virtual player plays the main editor's build: in the main editor, " + BuildNow : BuildNow;
+#else
+        internal static string BuildHint => BuildNow;
+#endif
 
         // A player's game, linked in by hand: purr_host_library of its library, and its pack's bytes (unmanaged,
         // for the process's life, as the library is). Zero in the editor, whose embed loads the game's builds itself.
@@ -177,7 +232,7 @@ namespace PurrNet.Cheetah.Unity
             if (!File.Exists(built))
             {
                 Debug.LogError(Application.isEditor
-                    ? $"Purr: {built} is missing, so the game isn't built. Press Build now in Project Settings > PurrNet Cheetah and fix the errors in the Console."
+                    ? $"Purr: {built} is missing, so the game isn't built. To build it, {BuildHint}."
                     : $"Purr: {built} isn't in this player, so the game can't run. {Rebuild}");
                 return null;
             }
@@ -185,7 +240,11 @@ namespace PurrNet.Cheetah.Unity
             if (Application.isEditor)
             {
                 // A copy of its own, named for when it was built, so purr can write the next one meanwhile
+#if UNITY_EDITOR
+                var loaded = Path.Combine(OwnFolder, "Library", "Purr", "loaded");
+#else
                 var loaded = Path.Combine(folder, "loaded");
+#endif
                 Directory.CreateDirectory(loaded);
                 var stamp = File.GetLastWriteTimeUtc(built).Ticks;
                 load = Path.Combine(loaded, Path.GetFileNameWithoutExtension(LibraryName) + "-" + stamp + LibrarySuffix);
@@ -428,11 +487,13 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebConsensusReady();
         [DllImport("__Internal")] static extern int PurrWebConsensusMargin();
         [DllImport("__Internal")] static extern int PurrWebConsensusWorlds();
+        [DllImport("__Internal")] static extern int PurrWebConsensusOmit();
         [DllImport("__Internal")] static extern uint PurrWebConsensusRate();
         internal uint ConsensusSnapshotBytes() => PurrWebConsensusSnapshotBytes();
         internal bool ConsensusReady() => PurrWebConsensusReady() == 1;
         internal bool ConsensusMargin() => PurrWebConsensusMargin() == 1;
         internal bool ConsensusWorlds() => PurrWebConsensusWorlds() == 1;
+        internal bool ConsensusOmit() => PurrWebConsensusOmit() == 1;
         internal uint ConsensusRate() => PurrWebConsensusRate();
 #else
         internal uint ConsensusSnapshotBytes()
@@ -462,6 +523,14 @@ namespace PurrNet.Cheetah.Unity
         {
             if (handle == IntPtr.Zero) return false;
             var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_worlds");
+            return version != null && version() == 1;
+        }
+
+        // Accepts compact decisions where unchanged inputs are left out (same_mask)
+        internal bool ConsensusOmit()
+        {
+            if (handle == IntPtr.Zero) return false;
+            var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_omit");
             return version != null && version() == 1;
         }
 

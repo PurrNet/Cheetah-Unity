@@ -471,6 +471,10 @@ var PurrWebLibrary = {
         var x = PurrWeb.program();
         return x && x.purr_page_consensus_worlds ? x.purr_page_consensus_worlds() : 0;
     },
+    PurrWebConsensusOmit: function () {
+        var x = PurrWeb.program();
+        return x && x.purr_page_consensus_omit ? x.purr_page_consensus_omit() : 0;
+    },
     PurrWebConsensusRate: function () {
         var x = PurrWeb.program();
         return x && x.purr_page_consensus_rate ? x.purr_page_consensus_rate() : 0;

@@ -191,6 +191,7 @@ namespace PurrNet.Cheetah.Unity
         internal static Action<PurrEntity> ViewDestroyed; // ...or it is destroyed for showing none, and isn't told so
         internal static Action<PurrRunner> SchemaBound; // The running game's types are numbered, or numbered anew
         internal static Action<PurrRunner> Stopped;     // The game ended
+        internal static Action<PurrRunner> PacketMoved; // The packet in hand is another one or written again, or a view of it was lost
         // Each frame, once the frame's entities have their GameObjects, each where it is, and before one made this
         // frame wakes: where the classes' fields plain C# reads are stored, so every Awake, OnEnable and Update of
         // the frame reads this frame's values
@@ -198,6 +199,8 @@ namespace PurrNet.Cheetah.Unity
         // Each frame, once the frame's entities' GameObjects are where they are: the bones of each object with a
         // PurrAnimator set to the pose this machine worked out of what the match plays (PurrAnimatorsShown)
         internal static Action<PurrRunner> AnimatorsPlaced;
+        // ...and each PurrWheelCollider's Wheel Mesh where the match's wheel is (PurrWheelsShown)
+        internal static Action<PurrRunner> WheelsPlaced;
         // Each frame, once every [View] and the frame's other plain C# views ran (ViewsShown): where what they asked of
         // the game for the same frame is given to it, and the game's [Embed] views run on it (LateViews). The
         // PurrAnimators' IK goals of a [View] (PurrAnimatorsShown.Late); with none set it returns at once.
@@ -563,7 +566,17 @@ namespace PurrNet.Cheetah.Unity
         bool placeTabled;
 
         // A GameObject that showed an entity was destroyed by something else
-        internal void ViewLost() => settled = false;
+        internal void ViewLost()
+        {
+            settled = false;
+            PacketMoved?.Invoke(this);
+        }
+
+        void MovePacket()
+        {
+            packetSerial++;
+            PacketMoved?.Invoke(this);
+        }
 
         // Whether the packet's `count` entities are the ones Show last went through, row for row, each with the
         // UnityEngine.Source it had; they are what the next frame's are compared with. `carry`: they are not, and the
@@ -970,7 +983,7 @@ namespace PurrNet.Cheetah.Unity
 #endif
                     projectKey = string.IsNullOrEmpty(key) ? IntPtr.Zero : Str(key),
                     startHeld = (byte)(holdsStarts ? 1 : 0), // For the scenes open (OpenWithStartScenes)
-                    buildHint = Str("press Build now in Project Settings > PurrNet Cheetah and fix the errors in the Console"),
+                    buildHint = Str(PurrLibrary.BuildHint),
                 };
                 return library.Create(&desc);
             }
@@ -1336,7 +1349,7 @@ namespace PurrNet.Cheetah.Unity
                     view.Row = -1;
                     view.Placed = false;
                     view.PlacedUnder = null;
-                    view.PosedByAnimator = false;
+                    view.Posed = false;
                     // As Release: one that stays (a scene's, a spawner's) shows none from here, one destroyed knows
                     // its entity to its end
                     if (spawner != null && view.MadeFrom != null)
@@ -1778,7 +1791,7 @@ namespace PurrNet.Cheetah.Unity
             uint size = 0;
             var bytes = library.View(embed, &size);
             frames++;
-            packetSerial++;
+            MovePacket();
             written = false;
             if (!packet.Read(bytes, size))
             {
@@ -1924,6 +1937,7 @@ namespace PurrNet.Cheetah.Unity
             if (!same || found || count != shownWas)
                 ShownMoved(count, carried && !carriedWhole ? carriedBelow : 0);
             AnimatorsPlaced?.Invoke(this); // Each PurrAnimator's bones in the match's pose (PurrAnimatorsShown)
+            WheelsPlaced?.Invoke(this); // Each wheel's mesh on its suspension, steered and turning (PurrWheelsShown)
             showUnitys.End();
             showPlaced.Begin();
             ViewsPlaced?.Invoke(this);
@@ -2307,7 +2321,7 @@ namespace PurrNet.Cheetah.Unity
             written = false; // Written again from the game's local state, what was written since included
             uint size = 0;
             var bytes = library.View(embed, &size);
-            packetSerial++;
+            MovePacket();
             var valid = packet.Read(bytes, size) && schema != null && packet.SchemaHash == schema.Hash;
             timeRead.End();
             if (!valid) return false;
@@ -2326,7 +2340,7 @@ namespace PurrNet.Cheetah.Unity
             if (late) written = false; // Written again from the game's local state, what was written since included
             uint size = 0;
             var bytes = library.View(embed, &size);
-            packetSerial++;
+            MovePacket();
             if (!packet.Read(bytes, size) || schema == null || packet.SchemaHash != schema.Hash) return false;
             TakeSent();
             return true;
@@ -2766,7 +2780,7 @@ namespace PurrNet.Cheetah.Unity
             view.runner = null;
             view.Placed = false; // Where it goes from here isn't where the runner put it
             view.PlacedUnder = null;
-            view.PosedByAnimator = false;
+            view.Posed = false;
             // Kept from a scene that went (KeepStaying), or by plain C#'s DontDestroyOnLoad as it woke: no copy of its
             // scene is its home now. A scene's object alone: one inside a prefab's instance is in DontDestroyOnLoad
             // where its instance is (the runner's own scene, say), and goes with its instance to the pool
@@ -2894,7 +2908,7 @@ namespace PurrNet.Cheetah.Unity
             view.PlacedAt = -1;
             view.Placed = false;
             view.PlacedUnder = null;
-            view.PosedByAnimator = false;
+            view.Posed = false;
             view.ActiveKnown = false; // (PurrRunner.Active.cs)
             return view;
         }
@@ -3108,7 +3122,7 @@ namespace PurrNet.Cheetah.Unity
         // that is written, with nothing else asked. Any other object goes the long way.
         void PlaceRow(PurrEntity view, int row, byte* value, byte* last)
         {
-            if (view.PosedByAnimator)
+            if (view.Posed)
             {
                 view.PlacedAt = frames;
                 return;
@@ -3174,10 +3188,11 @@ namespace PurrNet.Cheetah.Unity
             var parent = over < (uint)packet.EntityCount ? byRow[over] : null;
             if (parent != null) Place(parent, (int)over);
             else parent = null; // (One that was destroyed is none)
-            if (view.PosedByAnimator)
+            if (view.Posed)
             {
-                // A bone of a PurrAnimator above it: PurrAnimatorsShown sets its Transform each frame, so don't
-                // overwrite it with the baked child entity's Transform first
+                // A bone of a PurrAnimator above it, or a wheel's mesh: its Transform is set each frame once every object
+                // is placed (PurrAnimatorsShown, PurrWheelsShown), so don't overwrite it with the baked child entity's
+                // Transform first
                 view.Placed = true;
                 view.PlacedRow = false;
                 view.PlacedUnder = parent;
@@ -4845,6 +4860,7 @@ namespace PurrNet.Cheetah.Unity
         internal bool ConsensusReady => library?.ConsensusReady() == true;
         internal bool ConsensusMargin => library?.ConsensusMargin() == true;
         internal bool ConsensusWorlds => library?.ConsensusWorlds() == true;
+        internal bool ConsensusOmit => library?.ConsensusOmit() == true;
         internal uint ConsensusRate => library?.ConsensusRate() ?? 0;
 
         // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.

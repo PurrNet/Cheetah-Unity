@@ -56,10 +56,10 @@ They are this machine's own settings (kept in `UserSettings`), so turning one of
 ## From the command line
 
 `purr unity --kinds` reads names of Unity's components, a name a line, and prints as JSON what the build does with
-each: simulated and what it becomes, Unity's, or not taken with why and what to do. The package's body and joints are
-asked by their class's name (`PurrRigidbody`, `PurrHingeJoint`); Unity's own `Rigidbody` and joints are answered
-Unity's, with what the match's is. It reads no project and writes nothing:
+each: simulated and what it becomes, Unity's, or not taken with why and what to do. The package's body, wheel and joints are
+asked by their class's name (`PurrRigidbody`, `PurrWheelCollider`, `PurrHingeJoint`); Unity's own `Rigidbody`,
+`WheelCollider` and joints are answered Unity's, with what the match's is. It reads no project and writes nothing:
 
 ```
-echo WheelCollider | purr unity --kinds
+echo PurrWheelCollider | purr unity --kinds
 ```
