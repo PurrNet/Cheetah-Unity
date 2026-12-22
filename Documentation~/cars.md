@@ -60,7 +60,9 @@ public class Car : SimulatedIdentity
 ```
 
 Every setting of a wheel can be read and set in simulated code: `radius`, `suspensionDistance`, `suspensionSpring`, the
-two friction curves, `enabled` and the rest. As in Unity, a curve or a spring is read, changed and set again:
+two friction curves, `enabled` and the rest.
+
+As in Unity, a curve or a spring is read, changed and set again:
 
 ```csharp
 public class IcyRoad : SimulatedIdentity

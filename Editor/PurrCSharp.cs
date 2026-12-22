@@ -44,7 +44,8 @@ namespace PurrNet.Cheetah.Editor
             // changes (PurrChanges.InvalidateAssemblies).
             // The csc.rsp generic attributes need is written inside the compile, by the one that knows the compiler
             // (compiler/csharp/Analyzer/LanguageVersionFile.cs), so nothing here writes one.
-            GetGameAssemblies(out var names, out _);
+            GetGameAssemblies(out var names, out var dirs);
+            if (!UnityEngine.Application.isBatchMode) EditorApplication.delayCall += () => PurrResponseFiles.Show(dirs);
             // As the scripts load, so a batch run (a build server's, a test run) compiles again before its work
             Check(names);
             CompilationPipeline.compilationFinished += _ => EditorApplication.delayCall += () => Check(null);

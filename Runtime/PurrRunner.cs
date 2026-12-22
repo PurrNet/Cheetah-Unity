@@ -128,7 +128,7 @@ namespace PurrNet.Cheetah.Unity
         [Tooltip("PurrLay region for new Consensus rooms, such as france. Leave empty for the region that answers first. Joining always uses the room's own region.")]
         public string region = "";
 
-        [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use the project's linked key, or the shared test relay.")]
+        [Tooltip("PurrNet project public key for matches on PurrLay that don't use a PurrNet transport. Leave empty to use the project's linked key. Without either, Consensus rooms work in the editor only.")]
         public string projectKey = "";
 
         [Tooltip("Keep the GameObject of a removed entity, inactive, and reuse it for the next one from the same prefab. Reset Animators, particles and similar in OnDisable or OnEnable.")]
@@ -278,7 +278,8 @@ namespace PurrNet.Cheetah.Unity
         public event Action quitAsked;
 
         // Why the last match ended, as the host or the session said it: a kick's or a ban's message, or what differs
-        // between the host's build and this one's when a Join was refused (notes/refused-joins.md)
+        // between the host's build and this one's when a Join was refused (notes/refused-joins.md). In a
+        // match, why it has no room for others to join
         public string message
         {
             get
@@ -636,9 +637,17 @@ namespace PurrNet.Cheetah.Unity
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void RunnerForOpenScenes()
         {
-            if (!Application.isEditor || FindAnyObjectByType<PurrRunner>() != null || FindAnyObjectByType<PurrEntity>() == null) return;
-            new GameObject("Purr").AddComponent<PurrRunner>();
+            if (!Application.isEditor || FindAnyObjectByType<PurrRunner>() != null) return;
+            var entity = FindAnyObjectByType<PurrEntity>();
+            if (entity != null) MakeFor(entity.gameObject.scene);
         }
+
+        // The scene this runner was made for by itself, by its path ("" for one not saved yet), or null for a runner
+        // somebody added: its Inspector says so, and offers to add one to that scene (Editor/PurrRunnerEditor.cs)
+        internal string madeFor { get; private set; }
+
+        internal static void MakeFor(UnityEngine.SceneManagement.Scene scene) =>
+            new GameObject("Purr").AddComponent<PurrRunner>().madeFor = scene.path ?? "";
 
         // A project that starts in a scene with no simulated object (a menu) has no runner as Play starts: one is made
         // as the first scene with simulated objects is loaded, in the editor and in a player, and its match starts with
@@ -670,7 +679,7 @@ namespace PurrNet.Cheetah.Unity
                 foreach (var root in laterRoots) simulated |= root.GetComponentInChildren<PurrEntity>(true) != null;
                 laterRoots.Clear();
             }
-            if (simulated) new GameObject("Purr").AddComponent<PurrRunner>();
+            if (simulated) MakeFor(scene);
         }
 
         void OnEnable()

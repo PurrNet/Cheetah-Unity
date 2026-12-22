@@ -45,6 +45,18 @@ namespace HostAndJoin
             }
         }
 
+        // This scene played by itself has nothing to look at: a plain background, where your game has no camera
+        void Start()
+        {
+            if (Camera.allCamerasCount > 0) return;
+            var background = new GameObject("Background", typeof(Camera)).GetComponent<Camera>();
+            background.clearFlags = CameraClearFlags.SolidColor;
+            background.backgroundColor = new Color(0.16f, 0.18f, 0.22f);
+            background.cullingMask = 0;
+            background.depth = -100;
+            background.transform.SetParent(transform, false);
+        }
+
         void OnDisable()
         {
             host.onClick.RemoveListener(Host);
@@ -58,7 +70,7 @@ namespace HostAndJoin
         {
             var runner = PurrRunner.current;
             if (runner != null && runner.state == PurrSessionState.Offline) Session.Start();
-            Session.Open(); // With no runner in the scene, this says so in the Console
+            Session.Open(); // With no match in the scene, this says so in the Console
         }
 
         // Leaves the current match and joins the one at the typed address. If that fails, the status line says why.
@@ -90,7 +102,7 @@ namespace HostAndJoin
             var runner = PurrRunner.current;
             if (runner == null || !runner.running)
             {
-                status.text = "No game is running. Add a PurrRunner to the scene.";
+                status.text = "No match to play here. Put this menu in a scene with a simulated object.";
                 return;
             }
             var session = runner.status;
@@ -100,13 +112,14 @@ namespace HostAndJoin
                 status.text = "Joining...";
                 break;
             case PurrSessionState.Connected when session.server != 0 && session.open != 0:
-                status.text = runner.room.Length > 0 ? "Hosting. Others join with: " + runner.room : "Opening the match...";
+                status.text = runner.room.Length > 0 ? "Hosting. Others join with: " + runner.room
+                    : runner.message.Length > 0 ? runner.message : "Opening the match..."; // The message: why it has no room
                 break;
             case PurrSessionState.Connected when session.server != 0:
                 status.text = "Playing alone.";
                 break;
             case PurrSessionState.Connected:
-                status.text = "In the match at " + runner.room + ", " + session.pingMs + " ms.";
+                status.text = (runner.room.Length > 0 ? "In the match at " + runner.room : "In the match") + ", " + session.pingMs + " ms.";
                 break;
             default:
                 var why = (PurrDisconnect)session.reason;

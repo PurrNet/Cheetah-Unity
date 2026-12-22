@@ -18,19 +18,25 @@ namespace PurrNet.Cheetah.Unity
             if (own != PurrHostingMode.ProjectDefault) return own;
             var mode = PurrBuilt.HostingMode;
             if (mode == PurrHostingMode.ProjectDefault && FindHosting != null) mode = FindHosting().mode;
-            return mode == PurrHostingMode.Consensus ? mode : PurrHostingMode.PlayerHosted;
+            return mode == PurrHostingMode.PlayerHosted ? mode : PurrHostingMode.Consensus;
         }
 
         static bool testRelaySaid;
 
-        // A room with no project's key is on PurrNet's shared test relay: said once a run. A runner with a relay of its own
-        // set isn't on it
+        // A room with no project's key is for testing: a Player Hosted one is on PurrNet's shared test relay, and a Consensus
+        // one opens in the editor alone. Said once a run. A runner with a relay of its own set isn't on PurrNet's
         void SayTestRelay()
         {
-            if (testRelaySaid || statusNow.room[0] == 0 || statusNow.consensus != 0 || networkNow != null) return;
+            if (testRelaySaid || statusNow.room[0] == 0 || statusNow.consensus == 1 || networkNow != null) return;
             if (effectiveProjectKey.Length > 0 || !string.IsNullOrEmpty(relay)) return;
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PURR_PROJECT_KEY"))) return;
             testRelaySaid = true;
+            if (statusNow.consensus == 2)
+            {
+                UnityEngine.Debug.LogWarning("Purr: this Consensus room has no PurrNet project, which works in the editor only. " +
+                                             "A build can't open or join rooms until you link one, which is free, in Project Settings > PurrNet Cheetah.", this);
+                return;
+            }
             UnityEngine.Debug.LogWarning("Purr: this room is on PurrNet's shared test relay, which is for testing only. " +
                                          "Before you release, link a PurrNet project in Project Settings > PurrNet Cheetah.", this);
         }

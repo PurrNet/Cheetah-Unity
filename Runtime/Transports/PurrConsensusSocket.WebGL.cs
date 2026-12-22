@@ -101,7 +101,7 @@ namespace PurrNet.Cheetah.Unity
                 // The room this player just left is still closing. Ask again.
                 if (create && status == 409 && JustLeft(reservation, room))
                     retryAt = UnityEngine.Time.realtimeSinceStartupAsDouble + DepartureRetryMs / 1000.0;
-                else Fail(Declined((HttpStatusCode)status, create, room, reservation.balancer));
+                else Fail(Declined((HttpStatusCode)status, create, room, reservation.balancer, reservation.project.Length == 0));
                 return;
             }
             Grant grant = null;

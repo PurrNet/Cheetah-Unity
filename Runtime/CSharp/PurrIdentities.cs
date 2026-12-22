@@ -662,8 +662,8 @@ namespace PurrNet.Cheetah.Unity
         internal static void RunnerForOpenScenes()
         {
             if (global::UnityEngine.Object.FindAnyObjectByType<PurrRunner>() != null) return;
-            if (global::UnityEngine.Object.FindAnyObjectByType<SimulatedIdentity>() == null) return;
-            new global::UnityEngine.GameObject("Purr").AddComponent<PurrRunner>();
+            var simulated = global::UnityEngine.Object.FindAnyObjectByType<SimulatedIdentity>();
+            if (simulated != null) PurrRunner.MakeFor(simulated.gameObject.scene);
         }
 
         // Moves as an object comes to show an entity: a wheel's mesh with no PurrEntity is asked for one again by it

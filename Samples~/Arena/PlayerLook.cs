@@ -22,8 +22,7 @@ namespace Arena
         {
             var color = colors[player.color % colors.Length];
             if (player.hurt < 0.15f) color = Color.white; // a flash as a shot lands
-            block.SetColor("_BaseColor", color); // URP's Lit
-            block.SetColor("_Color", color); // the built-in pipeline's Standard
+            block.SetColor("_BaseColor", color); // Arena.shader's
             body.SetPropertyBlock(block);
         }
     }

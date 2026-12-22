@@ -145,6 +145,7 @@ namespace PurrNet.Cheetah.Editor
             }
             var scenes = (options.scenes ?? Array.Empty<string>()).Where(s => !string.IsNullOrEmpty(s)).ToArray();
             WarnOfScenesLeftOut(folder, scenes);
+            PlaceAgain(folder);
             if (kind == Kind.Desktop) context.AddAdditionalPathToStreamingAssets(Stage(folder, options.target), "Purr");
             going = new Going { kind = kind, folder = folder, firstScene = scenes.Length > 0 ? scenes[0].Replace('\\', '/') : null,
                 scenes = scenes.Length > 0 ? scenes : EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray() };
@@ -427,6 +428,27 @@ namespace PurrNet.Cheetah.Editor
             return staged;
         }
 
+        // What PurrBuilt has in the player besides the scenes' own: the map, and the project's settings for its rooms
+        static string BuiltOf(string folder)
+        {
+            var map = Path.Combine(folder, "unity.json");
+            var settings = PurrProjectSettings.instance;
+            return Hash128.Compute(string.Join("\n", (int)settings.Hosting, PurrProjectKey.ResolveForBuild(settings.projectKey) ?? "", settings.region ?? "",
+                File.Exists(map) ? File.ReadAllText(map) : "")).ToString();
+        }
+
+        // Unity keeps the last build's scenes when none of their files changed, and calls no OnProcessScene. A project
+        // linked since, another Hosting Mode or another map would then not be in the player, so where one changed Unity
+        // forgets what the kept scenes were built of, and builds them again.
+        static void PlaceAgain(string folder)
+        {
+            var stamp = Path.Combine(folder, "built");
+            if (File.Exists(stamp) && File.ReadAllText(stamp) == BuiltOf(folder)) return;
+            var cache = Path.Combine(PurrSettings.ProjectFolder, "Library", "PlayerDataCache");
+            if (!Directory.Exists(cache)) return;
+            foreach (var file in Directory.GetFiles(cache, "DataBuildDirtyInfo.json", SearchOption.AllDirectories)) File.Delete(file);
+        }
+
         // Each scene of a player build as Unity builds it: the build's first gets what a player can't ask the
         // project for (PurrBuilt). Play in the editor comes here too, with no report, and reads the project itself.
         public void OnProcessScene(Scene scene, BuildReport report)
@@ -480,6 +502,7 @@ namespace PurrNet.Cheetah.Editor
                     if (asset != null) built.assets.Add(new PurrAssetLink { guid = row.guid, file = row.file, asset = asset });
                 }
             }
+            File.WriteAllText(Path.Combine(build.folder, "built"), BuiltOf(build.folder));
             LastSeconds += watch.Elapsed.TotalSeconds;
         }
 
@@ -532,8 +555,8 @@ namespace PurrNet.Cheetah.Editor
 
         static void NoProject()
         {
-            const string what = "This build's hosting mode is Consensus, but no PurrNet project is linked, so it can't open rooms online: Session.Open() will be refused in it. " +
-                                "Playing alone and joining by address still work.";
+            const string what = "This build's hosting mode is Consensus, but no PurrNet project is linked, so it can't open or join rooms online: Session.Open() and Session.Join() will be refused in it. " +
+                                "Rooms without a project work in the editor only. Playing alone and joining by address still work.";
             Debug.LogWarning("Purr: " + what + " Link a project in Project Settings > PurrNet Cheetah and build again, or set Hosting Mode to Player Hosted there.");
             if (Application.isBatchMode || SessionState.GetBool(NoProjectSaid, false)) return;
             SessionState.SetBool(NoProjectSaid, true);

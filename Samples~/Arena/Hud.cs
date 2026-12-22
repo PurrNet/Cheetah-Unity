@@ -74,11 +74,12 @@ namespace Arena
             case PurrSessionState.Connecting:
                 return "Joining...";
             case PurrSessionState.Connected when session.server != 0 && session.open != 0:
-                return runner.room.Length > 0 ? "Hosting. Others join with: " + runner.room : "Opening the match...";
+                return runner.room.Length > 0 ? "Hosting. Others join with: " + runner.room
+                    : runner.message.Length > 0 ? runner.message : "Opening the match..."; // The message: why it has no room
             case PurrSessionState.Connected when session.server != 0:
                 return "Playing alone. Host to let others in.";
             case PurrSessionState.Connected:
-                return "In the match " + runner.room + ", " + session.pingMs + " ms.";
+                return (runner.room.Length > 0 ? "In the match at " + runner.room : "In the match") + ", " + session.pingMs + " ms.";
             default:
                 return runner.message;
             }

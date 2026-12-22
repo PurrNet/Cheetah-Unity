@@ -62,8 +62,8 @@ Session.Open();         // Opens a room. PurrRunner.current.room is its code, on
 Session.Join(code);     // Joins it, from anywhere
 ```
 
-This works in a new project with no account and no linked project, on PurrNet's shared test relay. Before you release,
-link a PurrNet project in Project Settings > PurrNet Cheetah. Ports and IP addresses (`Session.Open(7777)`,
+In the editor this works in a new project with no account and no linked project. Before you build the game, link a free
+PurrNet project in Project Settings > PurrNet Cheetah: a build can't open or join rooms without one. Ports and IP addresses (`Session.Open(7777)`,
 `Session.Connect(address)`) are for a local network or your own servers. More in
 [your first game](Documentation~/getting-started.md#online-with-a-room-code).
 

@@ -23,7 +23,7 @@ in both:
 
 - **Standalone**: Cheetah on its own connects the players. `Session.Open()` gives a
   [room code](getting-started.md#online-with-a-room-code) and `Session.Join(code)` joins it, with no account or linked
-  project while you test. Start here for a new game.
+  project while you play in the editor. Start here for a new game.
 - **With Lion**: Lion's `NetworkManager` connects the players, and the match runs over that connection.
   [Keep your NetworkManager and lobby](network.md#a-player-hosted-game-with-networkmanager), with your RPCs and SyncVars
   beside the match.

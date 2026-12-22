@@ -25,12 +25,13 @@ networkManager.StopClient();   // Leave button on the client
 
 With **Hosting Mode → Consensus**, `NetworkManager.StartHost()` creates the room and joins as a client.
 Everyone plays as a client, and the creator can leave. [Run the two-player race](consensus.md)
-to try the setup, join and reconnect. Hosted Consensus requires a linked project.
+to try the setup, join and reconnect. A built game needs a linked project for it.
 
 ## Standalone with Session
 
 With no manager or transport in the scene, Cheetah handles the connection. `Session.Open()` gives a room code and
-`Session.Join(code)` joins it from anywhere, in a new project too: no account, linked project or setting is needed.
+`Session.Join(code)` joins it from anywhere. In the editor that needs no account, linked project or setting. A built
+game needs a linked project, which is free.
 For a [native dedicated server](#dedicated-servers), connect directly with `Session.Connect`.
 
 ### Hosting Mode
@@ -40,12 +41,11 @@ the same in both.
 
 | Mode | Who runs the match | Needs a linked project |
 |---|---|---|
+| [**Consensus**](consensus.md#without-a-networkmanager), the default | No player: it goes on when any of them leaves. `Session.Open()` starts a new match in the room | In a build. The editor's rooms work without one |
 | **Player Hosted** | The player who opened it. `Session.Open()` opens the match they're playing | Before you release. Until then rooms are on the shared test relay |
-| [**Consensus**](consensus.md#without-a-networkmanager) | No player: it goes on when any of them leaves. `Session.Open()` starts a new match in the room | Always |
 
-- **A new project is Player Hosted until you link a PurrNet project**, and Consensus from then on.
-- Once you pick a mode in the settings, linking doesn't change it.
-- An older project keeps the mode it has.
+Pick **Player Hosted** for a game that needs a host: one that [checks who joins](who-joins.md),
+[hides state](visibility.md) or has [endless worlds](chunks.md). `Session.Open()` says so where a game does.
 
 The rest of this page is about Player Hosted.
 
@@ -69,8 +69,9 @@ in the editor's match. This goes straight between the two, not through the relay
 port 5000, and one that joins connects to this computer at that port. Another computer or port is set from code,
 `PurrRunner.address` and `PurrRunner.port`, before the runner is enabled.
 
-The flags are for testing. A runner Cheetah makes by itself (a scene with none) has neither and starts alone, and
-`Session.Open`, `Session.Join` and `Session.Connect` work whatever they say. Clear the flags, or leave the runner out,
+The flags are for testing. A runner Cheetah makes by itself (a scene with none) has neither and starts alone. Select it
+while you play and press **Add Runner to Scene** to have one in the scene when you stop. `Session.Open`, `Session.Join`
+and `Session.Connect` work whatever the flags say. Clear the flags, or leave the runner out,
 for a game whose menu or lobby decides. Where Lion's NetworkManager carries the match, its own start flags apply
 and the runner's are not used.
 
@@ -190,11 +191,13 @@ Call `Session.Open()` with the default transport to open a room on PurrNet's rel
 
 A player anywhere can join with the room code. Nobody needs to forward a port.
 
-Until you link your PurrNet project, rooms are on PurrNet's shared test relay, which is not for a released game.
+Until you link your PurrNet project, Player Hosted rooms are on PurrNet's shared test relay, which is not for a released
+game.
 
 Link it in **Project Settings > PurrNet Cheetah**. The Console reminds you when a room opens on the test relay.
 
-If the room can't open, the Console says why and what to do. The match you're playing goes on.
+If the room can't open, `PurrRunner.current.message` and the Console say why and what to do. While this machine's port
+is open, the match goes on, and a new match tries for a room again.
 
 `Session.Open()` also listens on port 7777 (except on the web): a machine on the same network, or a player on this one,
 joins it directly with `Session.Connect("192.168.1.20")` (`"127.0.0.1"`), with no relay between them.

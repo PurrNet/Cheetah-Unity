@@ -17,7 +17,11 @@ namespace PurrNet.Cheetah.Editor
         static bool Busy(PurrRunner runner) => runner.state == PurrSessionState.Connecting || runner.status.consensus == 1;
 
         // Pressed here, a match PurrNet carries would be opened beside its NetworkManager, whose own buttons do it
-        static bool Takes(PurrRunner runner) => runner != null && runner.running && runner.network == null && !Busy(runner);
+        static bool Takes(PurrRunner runner) => runner != null && runner.running && runner.network == null && !Busy(runner) && !Alone(runner);
+
+        // A runner made for a scene with none has no Room Name for others to meet in: it plays alone. A match the
+        // game's own code opened or joined can still be closed and left here.
+        internal static bool Alone(PurrRunner runner) => runner.madeFor != null && !Hosting(runner) && !Joined(runner);
         internal static bool CanHost(PurrRunner runner) => Takes(runner) && runner.state == PurrSessionState.Connected && runner.status.server == 1;
         internal static bool CanJoin(PurrRunner runner) => Takes(runner) && !Hosting(runner);
 
@@ -55,15 +59,17 @@ namespace PurrNet.Cheetah.Editor
         internal struct Box
         {
             string said, why, room;
-            bool canHost, canJoin, hosting, joined;
+            bool canHost, canJoin, hosting, joined, alone;
 
             internal void Draw(PurrRunner runner)
             {
                 if (Event.current.type == EventType.Layout)
                 {
                     said = Describe(runner);
-                    why = runner.running && runner.state == PurrSessionState.Offline ? runner.message : "";
                     room = runner.running ? runner.room : "";
+                    // Why it's in no match, or why the one it hosts has no room
+                    why = runner.running && (runner.state == PurrSessionState.Offline || room.Length == 0 && Hosting(runner)) ? runner.message : "";
+                    alone = Alone(runner);
                     (canHost, canJoin, hosting, joined) = (CanHost(runner), CanJoin(runner), runner.running && Hosting(runner), runner.running && Joined(runner));
                 }
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
@@ -79,6 +85,7 @@ namespace PurrNet.Cheetah.Editor
                             if (GUILayout.Button("Copy", GUILayout.ExpandWidth(false))) EditorGUIUtility.systemCopyBuffer = room;
                         }
                     }
+                    if (alone) return;
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         using (new EditorGUI.DisabledScope(!canHost))
@@ -182,7 +189,8 @@ namespace PurrNet.Cheetah.Editor
             Tint(host, hosting ? Color.green : on && runner.status.consensus == 1 ? Color.yellow : (Color?)null);
             Tint(join, joined ? Color.green : connecting ? Color.yellow : (Color?)null);
             host.tooltip = hosting ? "Stop hosting: the others leave, and you play on alone" : "Host: let others join this match";
-            join.tooltip = joined ? "Leave the match" : on ? !string.IsNullOrWhiteSpace(runner.roomName) ? $"Join the room \"{runner.roomName.Trim()}\"" : $"Join the match at {runner.address}:{runner.port}" : "Join a match";
+            if (on && PurrStatusGUI.Alone(runner)) host.tooltip = join.tooltip = "This scene has no runner, so you're playing alone. Add one with GameObject > PurrNet Cheetah > Runner.";
+            else join.tooltip = joined ? "Leave the match" : on ? !string.IsNullOrWhiteSpace(runner.roomName) ? $"Join the room \"{runner.roomName.Trim()}\"" : $"Join the match at {runner.address}:{runner.port}" : "Join a match";
         }
 
         static string Short(PurrRunner runner)

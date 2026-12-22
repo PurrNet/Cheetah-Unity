@@ -72,7 +72,18 @@ namespace PurrNet.Cheetah.Unity
 
     internal sealed class PurrComponentCodec<T> : PurrReferenceCodec<T> where T : Component
     {
-        static readonly bool body = typeof(T) == typeof(PurrRigidbody) || typeof(T) == typeof(PurrRigidbody2D) || typeof(T) == typeof(PurrWheelCollider);
+        // Each with its Unity module: a project may have none of them
+        static readonly bool body = false
+#if PURR_UNITY_PHYSICS
+            || typeof(T) == typeof(PurrRigidbody)
+#endif
+#if PURR_UNITY_PHYSICS2D
+            || typeof(T) == typeof(PurrRigidbody2D)
+#endif
+#if PURR_UNITY_PHYSICS && PURR_UNITY_VEHICLES
+            || typeof(T) == typeof(PurrWheelCollider)
+#endif
+            ;
 
         [Preserve]
         public PurrComponentCodec()

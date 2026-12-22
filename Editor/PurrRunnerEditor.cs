@@ -6,6 +6,7 @@ using System.Linq;
 using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace PurrNet.Cheetah.Editor
 {
@@ -37,6 +38,8 @@ namespace PurrNet.Cheetah.Editor
         {
             ObjectFactory.componentWasAdded -= Added;
             ObjectFactory.componentWasAdded += Added;
+            EditorApplication.playModeStateChanged -= Stopped;
+            EditorApplication.playModeStateChanged += Stopped;
         }
 
         static void Added(Component added)
@@ -73,6 +76,49 @@ namespace PurrNet.Cheetah.Editor
             Selection.activeGameObject = made;
         }
 
+        // The scene to add a runner to once Play stops, by its path: what's added while it plays is gone with it
+        const string AddToKey = "PurrNet.Cheetah.AddRunnerTo";
+        const string NoScene = "\n";
+        string wanted;
+
+        static void Stopped(PlayModeStateChange change)
+        {
+            if (change != PlayModeStateChange.EnteredEditMode) return;
+            var path = SessionState.GetString(AddToKey, NoScene);
+            SessionState.EraseString(AddToKey);
+            if (path != NoScene) AddTo(path);
+        }
+
+        internal static void AddTo(string path)
+        {
+            for (var i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (scene.path != path || !scene.isLoaded) continue;
+                var active = SceneManager.GetActiveScene();
+                SceneManager.SetActiveScene(scene);
+                Add(new MenuCommand(null));
+                SceneManager.SetActiveScene(active);
+                return;
+            }
+            Debug.LogWarning($"Cheetah: no runner was added, as the scene that needs one isn't open. Open {path} and choose GameObject > PurrNet Cheetah > Runner.");
+        }
+
+        // A runner made for a scene with none: its settings were read as it started and go as Play stops, so there is
+        // the way to have one in their place
+        void Made(string scene)
+        {
+            if (Event.current.type == EventType.Layout) wanted = SessionState.GetString(AddToKey, NoScene);
+            EditorGUILayout.Space(4);
+            EditorGUILayout.HelpBox("This scene has no runner, so Cheetah made one for this Play. Add one to the scene to host and join automatically.", MessageType.Info);
+            if (wanted == scene)
+            {
+                EditorGUILayout.LabelField("A runner is added when you stop playing.");
+                if (GUILayout.Button("Cancel")) SessionState.EraseString(AddToKey);
+            }
+            else if (GUILayout.Button(new GUIContent("Add Runner to Scene", "Adds one when you stop playing, with its start flags and Room Name filled in"))) SessionState.SetString(AddToKey, scene);
+        }
+
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
@@ -87,6 +133,11 @@ namespace PurrNet.Cheetah.Editor
             var relay = serializedObject.FindProperty(nameof(PurrRunner.relay));
             if (Application.isPlaying && targets.Length == 1 && target == PurrRunner.current) status.Draw((PurrRunner)target);
             var onNetwork = targets.Any(t => PurrHostingGUI.OnNetwork((PurrRunner)t));
+            if (!onNetwork && targets.Length == 1 && ((PurrRunner)target).madeFor is string madeFor)
+            {
+                Made(madeFor);
+                return;
+            }
 
             if (onNetwork)
             {
@@ -104,6 +155,7 @@ namespace PurrNet.Cheetah.Editor
             if (starts != null) Starting(starts);
 
             // How the game starts: as a NetworkManager's start flags
+            Header("Auto Start Settings");
             using (new EditorGUI.DisabledScope(onNetwork))
             {
                 EditorGUILayout.PropertyField(server, new GUIContent("Start Server Flags", server.tooltip));
@@ -115,6 +167,7 @@ namespace PurrNet.Cheetah.Editor
             // Both are the project's own (Project Settings), shown here where a game is set up.
             if (consensus)
             {
+                Header("Relay Settings");
                 var project = PurrProjectSettings.instance;
                 EditorGUI.BeginChangeCheck();
                 var picked = PurrHostingGUI.Region(new GUIContent("Region", "PurrLay's region for new Consensus rooms, for the whole project. Fastest takes the one that answers first."), project.region);
@@ -128,7 +181,8 @@ namespace PurrNet.Cheetah.Editor
 
             // The rest, folded. The address and port the start flags use (this computer, 5000), hosting mode, arguments,
             // relay and a key of the runner's own are set from code.
-            var open = EditorGUILayout.Foldout(SessionState.GetBool(AdvancedKey, false), "Advanced", true);
+            EditorGUILayout.Space(Gap);
+            var open = EditorGUILayout.Foldout(SessionState.GetBool(AdvancedKey, false), "Advanced Settings", true, bold ??= new GUIStyle(EditorStyles.foldout) { fontStyle = FontStyle.Bold });
             SessionState.SetBool(AdvancedKey, open);
             if (open)
             {
@@ -145,10 +199,20 @@ namespace PurrNet.Cheetah.Editor
             runner.OpensNamed && PurrRunner.HostingOf(runner.hostingMode) == PurrHostingMode.Consensus ? "CONSENSUS" :
             PurrStartContext.Has(runner.startServerFlags) ? "HOST" : PurrStartContext.Has(runner.startClientFlags) ? "CLIENT" : "NONE";
 
-        static GUIStyle rich;
+        // The space Unity leaves over a [Header]
+        const float Gap = 10;
+        static GUIStyle rich, bold;
+
+        // As a field's [Header], which is what parts a NetworkManager's Inspector
+        static void Header(string text)
+        {
+            EditorGUILayout.Space(Gap);
+            EditorGUILayout.LabelField(text, EditorStyles.boldLabel);
+        }
 
         static void Starting(string starts)
         {
+            EditorGUILayout.Space(4);
             var was = GUI.color;
             GUI.color = starts == "HOST" || starts == "CONSENSUS" ? Color.green : starts == "CLIENT" ? Color.blue : Color.white;
             using (new EditorGUILayout.VerticalScope("box"))
@@ -244,7 +308,7 @@ namespace PurrNet.Cheetah.Editor
             if (key == null)
             {
                 if (!consensus) EditorGUILayout.LabelField(new GUIContent("Project", "Rooms on PurrLay belong to a PurrNet project. Without one they're on the shared test relay, for testing."), new GUIContent("None (shared test relay)"));
-                else EditorGUILayout.HelpBox("No PurrNet project is linked. Testing works without one. Consensus rooms need one: Session.Open() is refused until you link it.", MessageType.Warning);
+                else EditorGUILayout.HelpBox("No PurrNet project is linked. Rooms work in the editor without one, but not in builds: Session.Open() and Session.Join() are refused in a build until you link one. It's free.", MessageType.Warning);
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     using (new EditorGUI.DisabledScope(PurrAccount.Busy != null))

@@ -327,8 +327,12 @@ namespace PurrNet.Cheetah.Unity
             return true;
         }
 
-        static string Declined(HttpStatusCode code, bool create, string room, Uri balancer) => (int)code switch
+        static string Declined(HttpStatusCode code, bool create, string room, Uri balancer, bool unlinked) => (int)code switch
         {
+            401 when unlinked => "This Master Server takes Consensus rooms of a linked project only. Link a free one in Tools/PurrNet/PurrServices.",
+            404 when unlinked && !create => "No room named '" + room + "' is running among games with no project linked. Check Room Name, that the machine that " +
+                "created it has no project linked either, and create the room first with StartHost(). A room closes when its last player leaves.",
+            429 when unlinked => "The region is full, or this network has too many rooms open with no project linked. Close one, or link a free project in Tools/PurrNet/PurrServices.",
             401 => "Check the linked project in Tools/PurrNet/PurrServices or update PurrTransport.projectKey with its public key.",
             403 => "Check that the project has relay access and has not exceeded its usage limits.",
             404 => create ? "The Master Server " + balancer?.GetLeftPart(UriPartial.Authority) + " has no hosted Consensus. " +
@@ -376,7 +380,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 while (true)
                 {
-                    var answer = await GrantRequest(room, create, build, region, token, register);
+                    var answer = await GrantRequest(room, create, build, region, capacity, token, register);
                     if (answer.again == 0) return (answer.address, answer.ticket);
                     // Neither answer requested a ticket or charged for the attempt.
                     if (answer.again == 409)
@@ -402,7 +406,7 @@ namespace PurrNet.Cheetah.Unity
             catch (OperationCanceledException) when (waited)
             {
                 // The connection's own time ran out before the name came free.
-                Fail(Declined(HttpStatusCode.Conflict, true, room, reservation.balancer));
+                Fail(Declined(HttpStatusCode.Conflict, true, room, reservation.balancer, reservation.project.Length == 0));
                 throw;
             }
         }
@@ -410,7 +414,7 @@ namespace PurrNet.Cheetah.Unity
         // `again` is 0 for a final answer, 428 for a build to register first
         // and 409 for a name that this player's own departure is freeing.
         async Task<(Uri address, string ticket, int again)> GrantRequest(string room, bool create, string build,
-            string region, CancellationToken token, bool allowRegistration)
+            string region, uint capacity, CancellationToken token, bool allowRegistration)
         {
             var balancer = reservation.balancer;
             if (balancer.Scheme != "https"
@@ -424,7 +428,8 @@ namespace PurrNet.Cheetah.Unity
             }) { MaxResponseContentBufferSize = 4096 };
             var url = new Uri(balancer, create ? "/consensus/allocate" : "/consensus/join");
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add("project_key", reservation.project);
+            if (reservation.project.Length != 0) request.Headers.Add("project_key", reservation.project);
+            else request.Headers.Add("unlinked_players", Math.Min(capacity, 64u).ToString(System.Globalization.CultureInfo.InvariantCulture));
             request.Headers.Add("protocol", "3");
             request.Headers.Add("build", build);
             request.Headers.Add("name", room);
@@ -434,7 +439,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 if (allowRegistration && (int)response.StatusCode == 428) return (null, null, 428);
                 if (create && (int)response.StatusCode == 409 && JustLeft(reservation, room)) return (null, null, 409);
-                Fail(Declined(response.StatusCode, create, room, reservation.balancer));
+                Fail(Declined(response.StatusCode, create, room, reservation.balancer, reservation.project.Length == 0));
                 return default;
             }
             var bytes = await response.Content.ReadAsByteArrayAsync();

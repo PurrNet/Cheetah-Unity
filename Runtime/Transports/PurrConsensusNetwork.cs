@@ -108,7 +108,8 @@ namespace PurrNet.Cheetah.Unity
             var room = request();
             // PurrNet captured the endpoint and active project before raising Connecting.
             var (balancer, project, region) = route == null ? default : route();
-            if (balancer != null && (string.IsNullOrEmpty(project) || capacity < 2)) return false;
+            // PurrNet gives an empty project in the editor alone: rooms of no project, which a build can't have
+            if (balancer != null && (project == null || project.Length == 0 && !UnityEngine.Application.isEditor || capacity < 2)) return false;
             var saved = seats.GetOrCreateValue(manager);
             for (int i = saved.Count - 1; i >= 0; i--)
             {

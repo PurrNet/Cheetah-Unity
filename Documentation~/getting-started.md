@@ -149,7 +149,8 @@ error that says so: make the prefab, and the next build has it.
 ### Online, with a room code
 
 With no `NetworkManager` in the scene, this is how a game goes online: one player opens a room and the others type its
-code. It works in a new project as it is, with no account, no linked project and no setting to change.
+code. In the editor it works in a new project as it is, with no account, no linked project and no setting to change. A
+built game needs a linked project, which is free.
 
 ```csharp
 using PurrNet.Cheetah;
@@ -179,17 +180,16 @@ The **Host and Join** sample is this menu, ready made. It uses Unity UI: in a mi
 
 1. In the Package Manager, select **PurrNet Cheetah**, open **Samples** and import **Host and Join**. Open its
    `HostAndJoin` scene, copy its **Host and Join** object (Ctrl+C), open your own scene, paste it (Ctrl+V) and save.
-2. In **File > Build Profiles**, add your scene to the scene list and make a **Development Build**.
-3. Press Play in the editor and press **Host**. After a moment the menu shows a room code.
-4. Start the player, type that code and press **Join**. A second cube joins.
+2. Press Play and press **Host**. After a moment the menu shows a room code: rooms work in the editor with nothing set
+   up.
+3. For a second player, link a project: in **Project Settings > PurrNet Cheetah**, press **Sign In & Link Free
+   Project**. A built game can't open or join rooms without one.
+4. In **File > Build Profiles**, add your scene to the scene list and make a **Development Build**.
+5. Press Play, press **Host**, start the player, type the code and press **Join**. A second cube joins.
 
 The same works between two computers anywhere, and nobody opens a port or passes on an IP address. Both need the same
-build of the game.
-
-**Before you release**, link a PurrNet project in **Project Settings > PurrNet Cheetah**. Until then rooms are on
-PurrNet's shared test relay, which isn't for a released game, and the Console says so when a room opens. Linking also
-moves a new project from **Player Hosted** to **Consensus**, where the match goes on when its host leaves:
-[Hosting Mode](network.md#hosting-mode) has both.
+build of the game. No player's machine runs the match, so it goes on when whoever opened it leaves:
+[Hosting Mode](network.md#hosting-mode) has the other choice.
 
 Ports and IP addresses are for a local network and for your own servers: `Session.Open(7777)` and
 `Session.Connect("192.168.1.5", 7777)` ([Your own network, no relay](network.md#your-own-network-no-relay)).
