@@ -135,6 +135,12 @@ namespace PurrNet.Cheetah
 
     [AttributeUsage(AttributeTargets.Method)] public sealed class UnorderedAttribute : Attribute { }
 
+    /// <summary>
+    /// Keeps a [Command] on the server. No other player gets what it was called with, even one who sees its target.
+    /// They get its results, of what they can see. In a game that hides nothing it changes nothing.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)] public sealed class SecretAttribute : Attribute { }
+
     // An extern function's C name, when it differs: or DllImport's EntryPoint.
     [AttributeUsage(AttributeTargets.Method)]
     public sealed class NativeNameAttribute : Attribute
