@@ -75,7 +75,8 @@ what it did; the rest runs after the tick's `[Simulate]` methods, as Unity's cor
 the match's time (whole ticks, and at least one, as Unity waits a frame at least); `new WaitUntil(() => ready)` and
 `new WaitWhile(() => busy)` test once a tick; `yield return Other();` runs another coroutine in this one and goes on
 when it ends; `yield return routine;` waits for one started before (what `StartCoroutine` returned); `yield break`
-ends it. Refused, each with what to write: `WaitForSecondsRealtime` (this machine's clock, which no two machines
+ends it. A `WaitForSeconds` can be kept: in a local, or in a field made with a constant
+(`readonly WaitForSeconds beat = new WaitForSeconds(0.5f);`). Refused, each with what to write: `WaitForSecondsRealtime` (this machine's clock, which no two machines
 agree on) and `WaitForEndOfFrame` (the simulation draws nothing). In a game whose code sets `Match.timeScale`
 ([The match clock](time-scale.md)), `WaitForSeconds` waits the match's scaled time, and
 `WaitForSecondsRealtime` is taken: it waits the ticks' own time, through a pause.

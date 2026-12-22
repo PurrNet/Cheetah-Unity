@@ -148,6 +148,30 @@ another object's methods through a reference (see [Spawning](spawning.md)).
 
 A method nothing in the match calls is plain C#, this machine's.
 
+A helper can sit inside the method that uses it. It may use the class's fields and change the method's locals:
+
+```csharp
+public class Purse : SimulatedIdentity
+{
+    public int gold = 10, spent;
+
+    [Simulate]
+    void Shop()
+    {
+        int left = 5;
+        void Buy(int price)
+        {
+            if (left < price || gold < price) return;
+            left -= price;
+            gold -= price;
+            spent += price;
+        }
+        Buy(3);
+        Buy(2);
+    }
+}
+```
+
 ## The types a field may have
 
 - Numbers (`int`, `float`, ...), `bool`, `string` (see [Text](text.md)) and enums, `[Flags]` ones too.
