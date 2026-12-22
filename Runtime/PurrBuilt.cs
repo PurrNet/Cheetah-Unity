@@ -30,6 +30,7 @@ namespace PurrNet.Cheetah.Unity
         [HideInInspector] public string projectKey = "";
         [HideInInspector] public PurrHostingMode hostingMode;
         [HideInInspector] public string region = "";
+        [HideInInspector] public string testRoom = ""; // The building computer's, used by a development build (PurrRunner.TestRoom)
         [SerializeField, HideInInspector] internal Object consolePanel;
 
 #if UNITY_EDITOR
@@ -48,6 +49,7 @@ namespace PurrNet.Cheetah.Unity
         internal static string ProjectKey;
         internal static PurrHostingMode HostingMode;
         internal static string Region;
+        internal static string TestRoom;
         static Dictionary<(string, long), Object> assetByKey; // Assets by GUID and ID, made as the first is asked for
 
         void Awake()
@@ -59,6 +61,7 @@ namespace PurrNet.Cheetah.Unity
             ProjectKey = projectKey;
             HostingMode = hostingMode;
             Region = region;
+            TestRoom = testRoom;
 #if PURR_HAS_DEV_CONSOLE && !UNITY_EDITOR
             ConsolePanel = consolePanel as UnityEngine.UIElements.PanelSettings;
 #endif

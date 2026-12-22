@@ -75,21 +75,25 @@ and `Session.Connect` work whatever the flags say. Clear the flags, or leave the
 for a game whose menu or lobby decides. Where Lion's NetworkManager carries the match, its own start flags apply
 and the runner's are not used.
 
-Where they meet is the **Room Name**, filled in for a new runner (like `brave-otter-4821`) and the same in every copy of the project and every
-build of it. So a build finds your editor on this computer, and on someone else's:
+They meet in your own **test room**, with nothing to set:
 
-- **Player Hosted**: a game that joins looks on this computer first, then for the room of that name on PurrNet's relay.
-  One player can host the name at a time. A second one is told so in the Console, and still hosts for this computer.
-- **Consensus**: whoever starts first opens the room, and everyone else joins it, in any order. If it is running another
-  build of the game, yours meets in a room of its own and the Console says to rebuild.
+- your editor, its clones and builds you run on the same computer;
+- a **development build** you made, on any device: it finds the editor of the computer that built it.
+  Phone and web builds need **Development Build** on for this, even on the same computer.
 
-Teammates who test at the same time share the name too, so give yours another one to stay apart. With no name, games
-meet on this computer alone. From a menu, `Session.Join(PurrRunner.RoomCode("friday"))` joins the
-room named `friday`. Clear the flags before you release: every player's build has the same name, so with them on they
-would all go to one room. Without them, `Session.Open()` gives each game a room code of its own.
+A teammate's editor has a test room of its own, so you can both press Play without ending up in one match. To play with
+them, copy the **Join Code** from the runner while you play (like `K7QF2M`) and send it. They press **Leave** (or
+**Stop Hosting**) on their runner, paste it in **Join Code** and press **Join**. `Session.Join("K7QF2M")` does the same from a game's menu. Both of
+you need the same version of the game.
 
-In Play, the runner shows the running room's **Join Code**, like `K7QF2M`. That is what `Session.Join` takes, and what one
-player gives another. The **Room Name** field takes a name, not a code.
+- **Player Hosted**: a game that joins looks on this computer first, then for the test room on PurrNet's relay.
+- **Consensus**: whoever starts first opens the room, and the others join it, in any order. If it is running another
+  build of the game, yours meets in a room of its own and the Console says to rebuild. The match starts once the room
+  is open, usually in about a second. If it can't open, you play alone and the Console says why. To start at once with
+  no room, set both flags to **None**.
+
+Clear the flags before you release, so that your menu decides: `Session.Open()` then gives each match a room code of its
+own. A release build with them on tests by itself, in a room for the device it runs on.
 
 **Multiplayer Play Mode**: turn on a player in Unity's window and press Play. With the default flags it joins the main editor's match. Virtual
 players play the main editor's build, so there is nothing to build in them. If one shows an error about a missing

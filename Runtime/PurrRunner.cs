@@ -10,7 +10,6 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
-using UnityEngine.Serialization;
 
 namespace PurrNet.Cheetah.Unity
 {
@@ -70,21 +69,17 @@ namespace PurrNet.Cheetah.Unity
         [Tooltip("Where this game joins the match at the address and port below by itself as it starts, as a NetworkManager's Start Client Flags. A game both flags name hosts.")]
         public PurrStartFlags startClientFlags;
 
-        // (0.24 saved it as _roomName)
-        [FormerlySerializedAs("_roomName"), Tooltip("The games the start flags start meet in the room of this name, on this computer or over the internet, with no code to pass on. Everyone with the same project or build has the same name. Leave empty to join on this computer alone.")]
-        public string roomName = "";
+        // Whether the start flags start any game, which then meet in the test room (TestRoom)
+        internal bool HasTestRoom => (startServerFlags | startClientFlags) != PurrStartFlags.None;
 
-        bool Named => !string.IsNullOrWhiteSpace(roomName);
-
-        // Whether opening the match takes the named room: where the start flags host, in a Consensus game where they
+        // Whether opening the match takes the test room: where the start flags host, in a Consensus game where they
         // join too (whoever comes first makes the room), and in the editor where they say anything, for its Host button.
-        // In no other game: players who each open a room from a menu would all ask for this one.
-        internal bool OpensNamed => Named && (PurrStartContext.Has(startServerFlags)
-            || (PurrStartContext.Has(startClientFlags) && (Application.isEditor || HostingOf(hostingMode) == PurrHostingMode.Consensus)));
+        internal bool OpensTestRoom => PurrStartContext.Has(startServerFlags)
+            || (PurrStartContext.Has(startClientFlags) && (Application.isEditor || HostingOf(hostingMode) == PurrHostingMode.Consensus));
 
-        // Whether joining goes to the named room: not where a game on this computer hosts, which is joined directly,
-        // with no relay and before another computer's of the same name. An address set from code is where it says.
-        internal bool JoinsNamed => Named && IsHere(address) && !HostsHere(port);
+        // Whether joining goes to the test room: not where a game on this computer hosts, which is joined directly,
+        // with no relay. An address set from code is where it says.
+        internal bool JoinsTestRoom => HasTestRoom && IsHere(address) && !HostsHere(port);
 
         static bool IsHere(string where) => string.IsNullOrWhiteSpace(where) || where.Trim() == "127.0.0.1" || where.Trim() == "localhost";
 
@@ -284,7 +279,7 @@ namespace PurrNet.Cheetah.Unity
         {
             get
             {
-                if (waitingNow && turnedAway != null) return turnedAway;
+                if (waitingNow && !string.IsNullOrEmpty(turnedAway)) return turnedAway;
                 fixed (byte* message = statusNow.message) return messageText.Of(message, 256);
             }
         }
@@ -644,10 +639,19 @@ namespace PurrNet.Cheetah.Unity
 
         // The scene this runner was made for by itself, by its path ("" for one not saved yet), or null for a runner
         // somebody added: its Inspector says so, and offers to add one to that scene (Editor/PurrRunnerEditor.cs)
-        internal string madeFor { get; private set; }
+        internal string madeFor => made ? madeForPath : null;
 
-        internal static void MakeFor(UnityEngine.SceneManagement.Scene scene) =>
-            new GameObject("Purr").AddComponent<PurrRunner>().madeFor = scene.path ?? "";
+        // Unity keeps private fields through a script reload, and a null string comes back as "": whether it was made
+        // is a field of its own, or every runner in an open scene would be one after a reload
+        bool made;
+        string madeForPath;
+
+        internal static void MakeFor(UnityEngine.SceneManagement.Scene scene)
+        {
+            var runner = new GameObject("Purr").AddComponent<PurrRunner>();
+            runner.made = true;
+            runner.madeForPath = scene.path ?? "";
+        }
 
         // A project that starts in a scene with no simulated object (a menu) has no runner as Play starts: one is made
         // as the first scene with simulated objects is loaded, in the editor and in a player, and its match starts with
@@ -734,32 +738,57 @@ namespace PurrNet.Cheetah.Unity
         {
             // A Consensus room has no host: whoever comes first makes it, and the others join it. (With a port, the game
             // would host on this machine and in no Consensus room)
-            if (OpensNamed && HostingOf(hostingMode) == PurrHostingMode.Consensus) return "--host";
+            if (OpensTestRoom && HostingOf(hostingMode) == PurrHostingMode.Consensus) return "--host";
             if (PurrStartContext.Has(startServerFlags))
             {
                 return "--host " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             if (!PurrStartContext.Has(startClientFlags)) return null;
-            if (JoinsNamed) return "--join " + RoomCode(roomName);
+            if (JoinsTestRoom) return "--join " + TestRoom;
             var where = string.IsNullOrWhiteSpace(address) ? "127.0.0.1" : address.Trim();
             return "--connect " + FormatConnectArgument(where, port);
         }
 
-        /// <summary>
-        /// The code of the room a Room Name stands for: the same on every machine that runs this game, whatever the
-        /// name's case. Session.Join(PurrRunner.RoomCode("friday")) joins the runner that hosts with that name.
-        /// </summary>
-        public static string RoomCode(string name)
+        // The code of the room the start flags' games meet in, with nothing to set or pass on: one a computer and a game,
+        // so testing is one developer's own. A development build has the code of the computer that built it (PurrBuilt)
+        // and finds its editor from anywhere; a release build has its own machine's, so a game released with its flags
+        // on doesn't put its players in one room.
+        internal static string TestRoom => Debug.isDebugBuild && !Application.isEditor && !string.IsNullOrEmpty(PurrBuilt.TestRoom)
+            ? PurrBuilt.TestRoom : TestRoomOf(Device);
+
+        static string TestRoomOf(string device)
         {
-            // FNV-1a over the game and the name, mixed so that names a letter apart have codes nothing alike. Test
-            // rooms are on a relay that games share, so the game is in it.
+            // FNV-1a over the game and the device, mixed so that two a letter apart have codes nothing alike
             var hash = 14695981039346656037ul;
-            foreach (var b in Encoding.UTF8.GetBytes(Application.productName + "\n" + (name ?? "").Trim().ToLowerInvariant())) hash = (hash ^ b) * 1099511628211ul;
+            foreach (var b in Encoding.UTF8.GetBytes(Application.productName + "\n" + device)) hash = (hash ^ b) * 1099511628211ul;
             hash = (hash ^ (hash >> 33)) * 0xff51afd7ed558ccdul;
             hash ^= hash >> 33;
             var code = new char[6];
             for (var i = 0; i < code.Length; i++, hash >>= 5) code[i] = RoomLetters[(int)(hash & 31)];
             return new string(code);
+        }
+
+        static string device;
+
+        // This computer, the same for its editor, clones and built players. A phone and a web page make one up and keep
+        // it: a shipped app that reads its device's own ID has to declare that to the stores
+        static string Device
+        {
+            get
+            {
+                if (device != null) return device;
+#if UNITY_EDITOR || UNITY_STANDALONE
+                device = SystemInfo.deviceUniqueIdentifier;
+                if (!string.IsNullOrEmpty(device) && device != SystemInfo.unsupportedIdentifier) return device;
+#endif
+                const string key = "PurrNet.Cheetah.Device";
+                device = PlayerPrefs.GetString(key, "");
+                if (device.Length > 0) return device;
+                device = Guid.NewGuid().ToString("N");
+                PlayerPrefs.SetString(key, device);
+                PlayerPrefs.Save();
+                return device;
+            }
         }
 
         const string RoomLetters = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // PURR_ROOM_CODE_LETTERS
@@ -901,6 +930,7 @@ namespace PurrNet.Cheetah.Unity
 
         IntPtr Create()
         {
+            matchHad = false;
             var words = new List<string> { "unity" };
             words.AddRange(arguments.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
             var unknown = UnknownArguments(words);
@@ -929,10 +959,10 @@ namespace PurrNet.Cheetah.Unity
             }
             // ...and what carries them where no network does, or once it's taken away
             HostingWords(words);
-            if (networkNow == null && OpensNamed && !words.Contains("--room"))
+            if (networkNow == null && OpensTestRoom && !words.Contains("--room"))
             {
                 words.Add("--room");
-                words.Add(RoomCode(roomName));
+                words.Add(TestRoom);
             }
             // ...and how the game starts by itself, where no network carries its matches and its Arguments say nothing
             // of it: hosting on its port or joining the address, by its start flags (a NetworkManager has its own)
@@ -1794,7 +1824,8 @@ namespace PurrNet.Cheetah.Unity
             fixed (PurrEmbedStatus* p = &statusNow) library.Status(embed, p);
             if (embed == IntPtr.Zero) return;
             SayTestRelay();
-            if (handLoaded.Count > 0) SayHandLoaded();
+            if (state == PurrSessionState.Connected) matchHad = true;
+            if (handLoaded.Count > 0 && (statusNow.consensus == 0 || matchHad)) SayHandLoaded();
             fixed (PurrTravel* p = &travelNow) library.Travel(embed, p);
             FollowQuit();
             uint size = 0;
@@ -3582,11 +3613,13 @@ namespace PurrNet.Cheetah.Unity
         // the next level): a match starts with them, as one does for the first such scene (LaterScene). `asked` where
         // the game asked for a start in the same frame, which then is one with these. Not on a network that says when
         // the game starts: PurrNet's scenes are said to the match by it (SceneCame).
+        // Nor while the game's first match waits for its Consensus room (the start flags'): a start would go in its place
         void StartWithLoaded(bool asked)
         {
             if (schema == null || map == null || networkNow is IPurrNetworkStart || networkNow is IPurrNetworkScenes || waitingNetwork is IPurrNetworkStart) return;
             PurrEmbedStatus now;
             library.Status(embed, &now);
+            if (now.consensus != 0 && !matchHad) return;
             if (now.startHeld != 0 ? !asked : (PurrSessionState)now.state != PurrSessionState.Offline) return;
             var scenes = new List<string>();
             foreach (var scene in handLoaded)
@@ -3600,6 +3633,8 @@ namespace PurrNet.Cheetah.Unity
             startScenes = scenes;
             Request(PurrRequest.Start);
         }
+
+        bool matchHad; // This game has been in a match since it was created
 
         void SayHandLoaded()
         {

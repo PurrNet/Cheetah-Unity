@@ -50,23 +50,11 @@ namespace PurrNet.Cheetah.Editor
             EditorUtility.SetDirty(runner);
         }
 
-        // A NetworkManager's start flags, and a room name made up
+        // A NetworkManager's start flags
         static void Defaults(PurrRunner runner)
         {
             runner.startServerFlags = PurrRunner.DefaultServerFlags;
             runner.startClientFlags = PurrRunner.DefaultClientFlags;
-            runner.roomName = MadeUpName();
-        }
-
-        static readonly string[] Kinds = { "amber", "bold", "brave", "bright", "calm", "clever", "cosmic", "cozy", "daring", "eager", "fancy", "fuzzy", "gentle", "golden", "happy", "jolly", "keen", "kind", "lively", "lucky", "mellow", "mighty", "nimble", "polite", "quick", "quiet", "shiny", "silver", "sleepy", "sunny", "swift", "witty" };
-        static readonly string[] Animals = { "badger", "bear", "beaver", "cat", "cheetah", "crane", "deer", "dolphin", "falcon", "ferret", "finch", "fox", "gecko", "hare", "heron", "koala", "lemur", "lion", "lynx", "marten", "moose", "otter", "owl", "panda", "panther", "puffin", "rabbit", "raven", "seal", "tiger", "turtle", "wolf" };
-
-        // Like "brave-otter-4821": a name to read out and to edit, one of about ten million. The game's own name goes
-        // into the room's code with it (PurrRunner.RoomCode), so only games of one name could ever meet by chance
-        static string MadeUpName()
-        {
-            var random = Guid.NewGuid().ToByteArray();
-            return $"{Kinds[random[0] % Kinds.Length]}-{Animals[random[1] % Animals.Length]}-{BitConverter.ToUInt32(random, 2) % 10000:0000}";
         }
 
         [MenuItem("GameObject/PurrNet Cheetah/Runner", false, 10)]
@@ -127,7 +115,7 @@ namespace PurrNet.Cheetah.Editor
                 EditorGUILayout.LabelField("A runner is added when you stop playing.");
                 if (GUILayout.Button("Cancel")) SessionState.EraseString(AddToKey);
             }
-            else if (GUILayout.Button(new GUIContent("Add Runner to Scene", "Adds one when you stop playing, with its start flags and Room Name filled in"))) SessionState.SetString(AddToKey, scene);
+            else if (GUILayout.Button(new GUIContent("Add Runner to Scene", "Adds one when you stop playing, with its start flags set"))) SessionState.SetString(AddToKey, scene);
         }
 
         public override void OnInspectorGUI()
@@ -135,7 +123,6 @@ namespace PurrNet.Cheetah.Editor
             serializedObject.Update();
             var server = serializedObject.FindProperty(nameof(PurrRunner.startServerFlags));
             var client = serializedObject.FindProperty(nameof(PurrRunner.startClientFlags));
-            var room = serializedObject.FindProperty(nameof(PurrRunner.roomName));
             var address = serializedObject.FindProperty(nameof(PurrRunner.address));
             var port = serializedObject.FindProperty(nameof(PurrRunner.port));
             var mode = serializedObject.FindProperty(nameof(PurrRunner.hostingMode));
@@ -171,7 +158,6 @@ namespace PurrNet.Cheetah.Editor
             {
                 EditorGUILayout.PropertyField(server, new GUIContent("Start Server Flags", server.tooltip));
                 EditorGUILayout.PropertyField(client, new GUIContent("Start Client Flags", client.tooltip));
-                EditorGUILayout.PropertyField(room);
             }
 
             // Consensus rooms: the project's region, as a list, and its linked project with what it still needs.
@@ -199,7 +185,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, room.name, address.name, port.name, mode.name, region.name, key.name, relay.name, nameof(PurrRunner.arguments));
+                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, address.name, port.name, mode.name, region.name, key.name, relay.name, nameof(PurrRunner.arguments));
                 }
             }
             serializedObject.ApplyModifiedProperties();
@@ -207,7 +193,7 @@ namespace PurrNet.Cheetah.Editor
 
         // What pressing Play does in this editor, as a NetworkManager's Inspector says it
         internal static string Starts(PurrRunner runner) =>
-            runner.OpensNamed && PurrRunner.HostingOf(runner.hostingMode) == PurrHostingMode.Consensus ? "CONSENSUS" :
+            runner.OpensTestRoom && PurrRunner.HostingOf(runner.hostingMode) == PurrHostingMode.Consensus ? "CONSENSUS" :
             PurrStartContext.Has(runner.startServerFlags) ? "HOST" : PurrStartContext.Has(runner.startClientFlags) ? "CLIENT" : "NONE";
 
         // The space Unity leaves over a [Header]

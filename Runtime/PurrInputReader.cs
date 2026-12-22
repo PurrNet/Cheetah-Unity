@@ -111,21 +111,27 @@ namespace PurrNet.Cheetah.Unity
         // the next time Unity is asked. `JoystickAsked` counts the times it was: internal for the project's tests,
         // which count what a frame allocates and count a frame that asked apart.
         internal static int JoystickAsked;
+#if ENABLE_LEGACY_INPUT_MANAGER
         static bool joystick;
         static bool joystickAsk = true;
+#endif
         static bool hearsFocus;
 
         // Which of JoystickAxisNames the project's Input Manager has, a bit each, asked once a joystick is known
         // and again after Unity is asked of the joysticks (-1 till then): Unity has no call that lists its names, and
         // throws for one it hasn't, so a project with no pad asks nothing
+#if ENABLE_LEGACY_INPUT_MANAGER
         static int axesThere = -1;
+#endif
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Started()
         {
+#if ENABLE_LEGACY_INPUT_MANAGER
             joystick = false;
             joystickAsk = true;
             axesThere = -1;
+#endif
         }
 
         /// <summary>
@@ -155,7 +161,9 @@ namespace PurrNet.Cheetah.Unity
         // Which devices there are may be otherwise from here on: Unity is asked in the next frame read
         internal static void DevicesMayHaveChanged()
         {
+#if ENABLE_LEGACY_INPUT_MANAGER
             joystickAsk = true;
+#endif
         }
 
         static void FocusChanged(bool focused)

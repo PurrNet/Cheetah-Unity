@@ -23,7 +23,7 @@ namespace PurrNet.Cheetah.Unity
         byte who;                        // What the game was last told
         Task<byte[]> proving;            // The proof this machine's join waits for
         readonly List<Checking> checking = new List<Checking>();
-        string turnedAway;               // While no game runs: what the network's server said as it let this machine in no further
+        string turnedAway;               // While no game runs: what the network's server said as it let this machine in no further ("" after a script reload)
 
         void AuthenticationStart()
         {
