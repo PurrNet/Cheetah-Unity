@@ -68,25 +68,6 @@ namespace PurrNet.Cheetah
             return host != null && host.ControllerSize(this, out size);
         }
 
-        // How large the object is in the world, which the match's capsule is sized by (physics_controller_write)
-        float Across
-        {
-            get
-            {
-                var scale = transform.lossyScale;
-                return Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.z));
-            }
-        }
-
-        float Up => Mathf.Abs(transform.lossyScale.y);
-        static float Unscaled(float length, float scale) => scale == 0 ? 0 : length / scale;
-
-        Vector3 InThis(Vector3 center)
-        {
-            var scale = transform.lossyScale;
-            return new Vector3(Unscaled(center.x, scale.x), Unscaled(center.y, scale.y), Unscaled(center.z, scale.z));
-        }
-
         bool Kept(string member, bool call = true) => PurrKept.Kept(this, "PurrCharacterController", member, call);
         void Set<T>(ref T field, T value, string member) => PurrKept.Set(this, "PurrCharacterController", member, ref field, value);
 
@@ -95,9 +76,9 @@ namespace PurrNet.Cheetah
         public float stepOffset { get => Shown(out IdentityController c) ? c.StepOffset : m_StepOffset; set => Set(ref m_StepOffset, value, "stepOffset"); }
         public float skinWidth { get => Shown(out IdentityController c) ? c.SkinWidth : m_SkinWidth; set => Set(ref m_SkinWidth, value, "skinWidth"); }
         public float minMoveDistance { get => Shown(out IdentityController c) ? c.MinMoveDistance : m_MinMoveDistance; set => Set(ref m_MinMoveDistance, value, "minMoveDistance"); }
-        public Vector3 center { get => Shown(out IdentityControllerSize s) ? InThis(s.Center) : m_Center; set => Set(ref m_Center, value, "center"); }
-        public float radius { get => Shown(out IdentityControllerSize s) ? Unscaled(s.Radius, Across) : m_Radius; set => Set(ref m_Radius, value, "radius"); }
-        public float height { get => Shown(out IdentityControllerSize s) ? Unscaled(s.Height, Up) : m_Height; set => Set(ref m_Height, value, "height"); }
+        public Vector3 center { get => Shown(out IdentityControllerSize s) ? s.CenterOfObject : m_Center; set => Set(ref m_Center, value, "center"); }
+        public float radius { get => Shown(out IdentityControllerSize s) ? s.RadiusOfObject : m_Radius; set => Set(ref m_Radius, value, "radius"); }
+        public float height { get => Shown(out IdentityControllerSize s) ? s.HeightOfObject : m_Height; set => Set(ref m_Height, value, "height"); }
         public bool detectCollisions { get => Shown(out IdentityController c) ? c.DetectCollisions : m_DetectCollisions; set => Set(ref m_DetectCollisions, value, "detectCollisions"); }
         public bool rewind { get => Shown(out IdentityBody b) ? b.Rewind : m_Rewind; set => Set(ref m_Rewind, value, "rewind"); }
 
@@ -123,11 +104,18 @@ namespace PurrNet.Cheetah
         internal bool Enabled, DetectCollisions;
     }
 
-    // ...and its Capsule, by the size it is in the world
+    // ...and its Capsule, by the size it is in the world and the scale that sized it, which gives the object's, as
+    // simulated code's are (Lowerer.Unity.Controller.cs, ControllerSize)
     internal struct IdentityControllerSize
     {
         internal float Radius, Height;
-        internal Vector3 Center;
+        internal Vector3 Center, Scale;
+
+        internal float RadiusOfObject => Unscaled(Radius, Mathf.Max(Mathf.Abs(Scale.x), Mathf.Abs(Scale.z)));
+        internal float HeightOfObject => Unscaled(Height, Mathf.Abs(Scale.y));
+        internal Vector3 CenterOfObject => new Vector3(Unscaled(Center.x, Scale.x), Unscaled(Center.y, Scale.y), Unscaled(Center.z, Scale.z));
+
+        static float Unscaled(float length, float scale) => scale == 0 ? 0 : length / scale;
     }
 
     internal abstract partial class IdentityHost

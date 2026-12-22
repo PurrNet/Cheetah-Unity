@@ -1052,11 +1052,6 @@ time, and `PurrPhysics2D.Rewind(time, out var world)` one your input carries. Th
 - **A body under a turned object** takes its turn from its own object's turn against its parent (its
   `localRotation`), not from its turn in the world, and is shown so: keep the objects above a body unturned about z.
   Where it is is the world's, as in Unity.
-- **Another object's Static `PurrRigidbody2D` is none**, as scenery is: `other.GetComponent<PurrRigidbody2D>()` (of
-  what touched, of what a ray met) and a collider's `GetComponentInParent<PurrRigidbody2D>()` of a body that is Static
-  (in the Inspector, or made so by code) are null, where Unity's `Rigidbody2D` of a Static body is given. The
-  simulation bakes the two alike. Where code reaches another object's body to change it, give that body **Body Type**
-  Kinematic, which nothing moves either. A field the Inspector fills names it whatever its type.
 - **A touch a one-way platform lets through sends nothing.** Unity sends `OnCollisionEnter2D` with
   `collision.enabled` false as a body passes up through a platform; the simulation has no touch there, so a body that
   jumps up through a platform and lands hears `OnCollisionEnter2D` once, as it lands.

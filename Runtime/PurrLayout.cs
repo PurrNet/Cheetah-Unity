@@ -287,6 +287,10 @@ namespace PurrNet.Cheetah.Unity
 
         [ThreadStatic] static int depth;
 
+        // What reads a field of a C# type that Purr keeps as an entity: the object showing it (PurrReferences, whose
+        // assembly has the API's types). Null with none, and for a type that names no entity
+        internal static Func<Type, object> Reference;
+
         static object Made(Type cs, string purr, PurrSchema schema, uint element)
         {
             var cut = purr.IndexOf('#');
@@ -347,6 +351,11 @@ namespace PurrNet.Cheetah.Unity
                 {
                     made = Activator.CreateInstance(typeof(PurrMapCodec<,>).MakeGenericType(kv[0], kv[1]), key, value);
                 }
+            }
+            else if (!cs.IsValueType && (purr == "Entity" || purr.StartsWith("Entity<", StringComparison.Ordinal)))
+            {
+                // Another object: a simulated class, a body, a Transform
+                made = Reference?.Invoke(cs);
             }
             else if (typeof(UnityEngine.Object).IsAssignableFrom(cs))
             {

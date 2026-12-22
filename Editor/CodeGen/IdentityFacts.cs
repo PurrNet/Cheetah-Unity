@@ -32,6 +32,10 @@ namespace PurrNet.Cheetah.CodeGen
             // Of a string the code reads as a tag, kept by the match as which of the game's tags it holds (a number):
             // no text the running game can hand plain C#
             public bool Tag;
+            // Of a "unity" one the class keeps its object's own body, wheel, controller or animator in
+            // (`rb = GetComponent<PurrRigidbody>();`): a line only the simulation may run, so plain C# that reads the
+            // field is handed the object's
+            public bool Own;
         }
 
         public sealed class Command
@@ -259,7 +263,7 @@ namespace PurrNet.Cheetah.CodeGen
                 {
                     if (!(f is Dictionary<string, object> field)) continue;
                     var lowered = Text(field, "lowered");
-                    identity.Fields.Add(new Field { Name = Text(field, "name"), Key = Text(field, "key"), Kind = Text(field, "kind"), Lowered = lowered, Said = lowered, Saved = Text(field, "saved"), Tag = field.TryGetValue("tag", out var tag) && tag is bool tagged && tagged });
+                    identity.Fields.Add(new Field { Name = Text(field, "name"), Key = Text(field, "key"), Kind = Text(field, "kind"), Lowered = lowered, Said = lowered, Saved = Text(field, "saved"), Tag = Yes(field, "tag"), Own = Yes(field, "own") });
                 }
                 AddStatics(identity, said); // (IdentityFacts.Statics.cs)
                 if (!own)
@@ -295,6 +299,8 @@ namespace PurrNet.Cheetah.CodeGen
             if (own)
                 AddStaticViews(file); // (IdentityFacts.Views.cs)
         }
+
+        static bool Yes(Dictionary<string, object> from, string key) => from.TryGetValue(key, out var value) && value is bool yes && yes;
 
         static string Text(Dictionary<string, object> from, string key) => from.TryGetValue(key, out var value) ? value as string : null;
 

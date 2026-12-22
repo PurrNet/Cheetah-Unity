@@ -1858,6 +1858,12 @@ namespace PurrNet.Cheetah
         public global::Unity.Mathematics.float4x4 LocalToWorld(Entity entity) => throw PlainCSharp.Simulated("World.LocalToWorld");
 
         /// <summary>
+        /// Whether the entity exists: false for the null handle and for a destroyed entity, true for one spawned this
+        /// tick. It never makes the system wait.
+        /// </summary>
+        public bool Exists(Entity entity) => throw PlainCSharp.Simulated("World.Exists");
+
+        /// <summary>
         /// The entity's parent, or the null handle if it has none.
         /// </summary>
         public Entity Parent(Entity entity) => throw PlainCSharp.Simulated("World.Parent");

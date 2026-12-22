@@ -57,7 +57,9 @@ namespace PurrNet.Cheetah.CodeGen
             if (on != Space + ".PurrEvents" && on != Base) return;
             var ev = generic.GenericArguments[0];
             if (ev.IsGenericParameter || !ev.IsValueType) return;
-            if (subscribedEventsSeen.Add(ev.FullName)) subscribedEvents.Add(module.ImportReference(ev));
+            if (!subscribedEventsSeen.Add(ev.FullName)) return;
+            subscribedEvents.Add(module.ImportReference(ev));
+            RefersWithin(ev);
         }
 
         // Before anything is read of the assembly's code: the methods the facts name are no method the simulation runs
@@ -311,6 +313,7 @@ namespace PurrNet.Cheetah.CodeGen
         //   }
         MethodDefinition StaticCall(TypeDefinition type, MethodDefinition method, IdentityFacts.StaticView view, StaticViewCall made, int n)
         {
+            RefersWithin(method);
             var call = new MethodDefinition(StaticViewPrefix + n, MethodAttributes.Assembly | MethodAttributes.Static | MethodAttributes.HideBySig, module.TypeSystem.Void);
             var body = call.Body;
             var il = body.GetILProcessor();
@@ -591,6 +594,13 @@ namespace PurrNet.Cheetah.CodeGen
             return (by, verified, verified ? takes.Substring(9) : takes);
         }
 
+        // The classes the structs a method is handed refer to: its event, a component, a singleton
+        void RefersWithin(MethodDefinition method)
+        {
+            foreach (var p in method.Parameters)
+                if (Bare(p.ParameterType).IsValueType) RefersWithin(Bare(p.ParameterType));
+        }
+
         // The type a parameter holds, without `in`
         static TypeReference Bare(TypeReference type)
         {
@@ -606,6 +616,7 @@ namespace PurrNet.Cheetah.CodeGen
             call.Parameters.Add(new ParameterDefinition("one", ParameterAttributes.None, baseType));
             if (view.Said.Heard) call.Parameters.Add(new ParameterDefinition("heard", ParameterAttributes.None, view.Event));
             else if (view.Said.Changed) call.Parameters.Add(new ParameterDefinition("values", ParameterAttributes.None, new ByReferenceType(module.ImportReference(api.GetType(Space + ".ShownValues")))));
+            RefersWithin(view.Method);
             var il = call.Body.GetILProcessor();
             var end = Instruction.Create(OpCodes.Ret);
             var entity = module.ImportReference(api.GetType(Base).Properties.First(p => p.Name == "entity").GetMethod);

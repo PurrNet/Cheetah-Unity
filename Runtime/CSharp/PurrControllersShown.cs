@@ -22,7 +22,7 @@ namespace PurrNet.Cheetah.Unity
         // schema: none (-1) in a game without the package, or with one laid out otherwise
         static PurrSchema schema;
         static int type = -1, capsule = -1;
-        static int slopeLimit, stepOffset, skinWidth, minMoveDistance, velocity, collisionFlags, enabled, detectCollisions;
+        static int slopeLimit, stepOffset, skinWidth, minMoveDistance, velocity, collisionFlags, enabled, detectCollisions, scale;
         static int radius, height, offset;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -40,7 +40,8 @@ namespace PurrNet.Cheetah.Unity
             type = Laid(t, "slopeLimit", "float", 4, out slopeLimit) && Laid(t, "stepOffset", "float", 4, out stepOffset)
                 && Laid(t, "skinWidth", "float", 4, out skinWidth) && Laid(t, "minMoveDistance", "float", 4, out minMoveDistance)
                 && Laid(t, "velocity", "float3", 12, out velocity) && Laid(t, "collisionFlags", "int", 4, out collisionFlags)
-                && Laid(t, "enabled", "bool", 1, out enabled) && Laid(t, "detectCollisions", "bool", 1, out detectCollisions) ? index : -1;
+                && Laid(t, "enabled", "bool", 1, out enabled) && Laid(t, "detectCollisions", "bool", 1, out detectCollisions)
+                && Laid(t, "scale", "float3", 12, out scale) ? index : -1;
             index = now.TypeIndex("Box3D.Capsule");
             t = now.Type(index);
             capsule = Laid(t, "radius", "float", 4, out radius) && Laid(t, "height", "float", 4, out height)
@@ -92,8 +93,9 @@ namespace PurrNet.Cheetah.Unity
         internal static bool Read(PurrRunner runner, Component of, out IdentityControllerSize size)
         {
             size = default;
-            var at = RowOf(runner, of, true);
-            if (at == null) return false;
+            byte* at = RowOf(runner, of, true), sized = at == null ? null : RowOf(runner, of, false);
+            if (sized == null) return false;
+            size.Scale = Vector(sized + scale);
             size.Radius = *(float*)(at + radius);
             size.Height = *(float*)(at + height);
             size.Center = Vector(at + offset);

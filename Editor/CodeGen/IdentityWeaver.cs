@@ -923,6 +923,14 @@ namespace PurrNet.Cheetah.CodeGen
                 if ((code == Code.Ldfld || code == Code.Ldflda) && instruction.Operand is FieldReference field)
                 {
                     if (!IsIdentity(field.DeclaringType)) continue;
+                    if (code == Code.Ldfld && KeepsOwn(field))
+                    {
+                        // `rb`, which the simulation's code alone gives the object's own: Own<T>(object) gives it
+                        instruction.OpCode = OpCodes.Call;
+                        instruction.Operand = Generic("Own", 1, module.ImportReference(field.FieldType));
+                        changed = true;
+                        continue;
+                    }
                     Reads(method, instruction, field.DeclaringType, field.Name);
                     // Its address taken for more than a look at it: something may be written through it
                     if (code == Code.Ldflda && !Looks(instruction) && Sends(method, instruction, field, out var state))
@@ -1094,6 +1102,18 @@ namespace PurrNet.Cheetah.CodeGen
             }
         }
 
+        // Whether a simulated class, of this assembly or another, keeps its object's own body in a field (IdentityFacts.Field.Own)
+        bool KeepsOwn(FieldReference field)
+        {
+            var type = Resolve(field.DeclaringType);
+            if (type == null || type.IsInterface) return false;
+            var metadata = type.FullName.Replace('/', '+');
+            IdentityFacts.Identity known = null;
+            if (type.Module == module) facts?.ByClass.TryGetValue(metadata, out known);
+            else known = elsewhere?.Of(metadata);
+            return known != null && known.Fields.Any(f => f.Own && f.Key == field.Name);
+        }
+
         // Plain code reads a simulated class's field: this assembly's is stored each frame from here on; another's is
         // said to the runtime as this assembly loads, by the field's name in its component
         void Reads(MethodDefinition method, Instruction at, TypeReference declaring, string fieldName)
@@ -1167,6 +1187,33 @@ namespace PurrNet.Cheetah.CodeGen
             }
         }
 
+        // ...and those a struct plain code is handed whole refers to (an event an [On<T>, Local] hears, a component read by
+        // its Entity), however deep: each is the object showing the entity (PurrReferences)
+        void RefersWithin(TypeReference type, int depth = 0)
+        {
+            if (type is GenericInstanceType generic)
+            {
+                foreach (var of in generic.GenericArguments) RefersWithin(of, depth + 1);
+                return;
+            }
+            if (type is ArrayType array)
+            {
+                RefersWithin(array.ElementType, depth + 1);
+                return;
+            }
+            if (IsIdentity(type))
+            {
+                var named = module.ImportReference(type);
+                if (askedSeen.Add(named.FullName)) asked.Add(named);
+                return;
+            }
+            if (depth > 8 || type.IsPrimitive || type.IsGenericParameter || !type.IsValueType) return;
+            var found = Resolve(type);
+            if (found == null || found.IsEnum || !Own(found)) return;
+            foreach (var field in found.Fields)
+                if (!field.IsStatic) RefersWithin(field.FieldType, depth + 1);
+        }
+
         // GetComponent<T>() and TryGetComponent<T>(out T) of a simulated class T, on a component or a GameObject:
         // answered for the entity (IdentityWeave.Get, TryGet), and T is one the runtime follows from here on. An
         // Entity's own questions (PurrNet.Cheetah.Identities' GetComponent, TryGetComponent and HasComponent,
@@ -1222,6 +1269,7 @@ namespace PurrNet.Cheetah.CodeGen
             at.Operand = answered;
             changed = true;
             if (follows && askedSeen.Add(asks.FullName)) asked.Add(asks);
+            else if (!follows && asks.IsValueType && name != "Has") RefersWithin(asks);
         }
 
         // ---- The fills ----
