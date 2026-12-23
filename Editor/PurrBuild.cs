@@ -202,7 +202,13 @@ namespace PurrNet.Cheetah.Editor
 
         // A test's batch run that builds as the editor does: the files of the Inspector's listeners are written again
         // where they are out of date, not held to (no --batch)
-        internal static bool AsEditor;
+        internal static bool AsEditor
+        {
+            get => SessionState.GetBool(AsEditorKey, false);
+            set => SessionState.SetBool(AsEditorKey, value);
+        }
+
+        const string AsEditorKey = "PurrNet.Cheetah.BuildAsEditor"; // Kept as a test's scripts load again
 
         /// <summary>The errors and warnings of the last build since the scripts loaded.</summary>
         public static IReadOnlyList<PurrMessage> Messages => messages;
@@ -539,6 +545,8 @@ namespace PurrNet.Cheetah.Editor
                 return;
             }
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            PurrScenarios.Prepare();
+            if (PurrScenarios.Stopping) return;
             if (SessionState.GetBool(RefreshKey, false))
             {
                 TakeGenerated();
@@ -548,7 +556,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 // The C# of the game is compiled: Play, which waited for it
                 SessionState.EraseBool(PlayKey);
-                EditorApplication.isPlaying = true;
+                if (!PurrScenarios.Again()) EditorApplication.isPlaying = true;
                 return;
             }
             if (!due || EditorApplication.timeSinceStartup - dueAt < 0.1) return;
@@ -611,24 +619,48 @@ namespace PurrNet.Cheetah.Editor
             {
                 PurrOptimizedPlay.Refused(false);
                 EditorApplication.isPlaying = false;
-                Say(SessionState.GetString(ErrorsKey, "").Split(Separator), true);
-                foreach (SceneView view in SceneView.sceneViews) view.ShowNotification(new GUIContent("Fix the game's errors before Play. See the Console."));
-                // Nobody can fix them in a batch run (tests), which would wait for Play forever: it fails
-                if (Application.isBatchMode) EditorApplication.Exit(1);
+                Refuse();
                 return;
             }
             PurrPlayerBuild.SayProfileScenes();
             // A batch run has Play as it asks: its game was built, and its C# compiled, by the run before it
-            if (!SessionState.GetBool(RefreshKey, false) || Application.isBatchMode)
+            if (!SessionState.GetBool(RefreshKey, false) || (Application.isBatchMode && !AsEditor))
             {
                 if (PurrOptimizedPlay.ForPlay()) return;
                 EditorApplication.isPlaying = false;
+                PurrScenarios.Stop(false);
                 if (Application.isBatchMode) EditorApplication.Exit(1);
                 return;
             }
             EditorApplication.isPlaying = false;
             if (PurrOptimizedPlay.Playing) PurrOptimizedPlay.Refused(true); // It starts Play again itself
-            else SessionState.SetBool(PlayKey, true);
+            else StartAgain();
+        }
+
+        // Play, or the scenario that pressed it, once Unity has compiled the C# purr wrote of the game (Update)
+        static void StartAgain()
+        {
+            PurrScenarios.Stop(true);
+            SessionState.SetBool(PlayKey, true);
+        }
+
+        // Play was pressed on a game with errors: they are said again, and a scenario that pressed it is stopped
+        static void Refuse()
+        {
+            PurrScenarios.Stop(false);
+            Say(SessionState.GetString(ErrorsKey, "").Split(Separator), true);
+            foreach (SceneView view in SceneView.sceneViews) view.ShowNotification(new GUIContent("Fix the game's errors before Play. See the Console."));
+            // Nobody can fix them in a batch run (tests), which would wait for Play forever: it fails
+            if (Application.isBatchMode && !AsEditor) EditorApplication.Exit(1);
+        }
+
+        // A Play Mode Scenario has started, which presses Play once its instances run: what Play makes is made now
+        // (PurrScenarios)
+        internal static void ForScenario()
+        {
+            ForPlay();
+            if (HasErrors) Refuse();
+            else if (SessionState.GetBool(RefreshKey, false)) StartAgain();
         }
 
         // The build Play makes before it starts, of the project as the editor shows it: its scenes' changes that
@@ -749,9 +781,13 @@ namespace PurrNet.Cheetah.Editor
             if (Array.Exists(SessionState.GetString(ErrorsKey, "").Split(Separator), RefusedForLack)) SessionState.SetBool(ChangedKey, true);
         }
 
-        // What a build is of, in a few bytes: purr itself, and what the compile wrote of the game's C# (by what it
-        // says, so a compile that writes the same again is no change). The project's own files (prefabs, scenes,
-        // .purr) are Unity's to say the changes of (PurrChanges).
+        // The project's settings purr reads (compiler/cli/unity_physics.inc, unity_physics2d.inc, unity_input.inc and
+        // unity_assets.c), which Unity imports nothing for as they change
+        static readonly string[] settingsRead = { "DynamicsManager", "Physics2DSettings", "TagManager", "InputManager", "EditorBuildSettings" };
+
+        // What a build is of, in a few bytes: purr itself, the project's settings, and what the compile wrote of the
+        // game's C# (by what it says, so a compile that writes the same again is no change). The project's own files
+        // (prefabs, scenes, .purr) are Unity's to say the changes of (PurrChanges).
         static string Stamp()
         {
             var text = new StringBuilder();
@@ -761,6 +797,19 @@ namespace PurrNet.Cheetah.Editor
             {
                 var info = new FileInfo(purr);
                 text.Append(purr).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            foreach (var name in settingsRead)
+            {
+                var file = Path.Combine(PurrSettings.ProjectFolder, "ProjectSettings", name + ".asset");
+                if (!File.Exists(file)) continue;
+                try
+                {
+                    text.Append(name).Append('|').Append(Hash128.Compute(File.ReadAllBytes(file)).ToString()).Append('\n');
+                }
+                catch (IOException)
+                {
+                    text.Append(name).Append("|being written\n");
+                }
             }
             var folder = Path.Combine(PurrSettings.ProjectFolder, PurrCSharp.Folder);
             if (Directory.Exists(folder))
@@ -1500,12 +1549,13 @@ namespace PurrNet.Cheetah.Editor
         }
     }
 
-    // What Unity imports, moves and deletes that's the game's: .purr files, purr.packages, prefabs and scenes, and a
-    // package's C, headers and libraries (a folder of Assets with a purr.packages). Everything else in Assets is
-    // nothing to purr.
+    // What Unity imports, moves and deletes that's the game's: .purr files, purr.packages, prefabs and scenes, physics
+    // materials, a package's C, headers and libraries (a folder of Assets with a purr.packages), and the models,
+    // terrains and AnimatorControllers the last build had exported. Everything else in Assets is nothing to purr.
     sealed class PurrChanges : AssetPostprocessor
     {
-        static readonly string[] gameFiles = { ".purr", ".packages", ".tprefab", ".purrgraph", ".prefab", ".unity" }; // And the game's ScriptableObject assets (Row)
+        static readonly string[] gameFiles = { ".purr", ".packages", ".tprefab", ".purrgraph", ".prefab", ".unity",
+                                               ".physicmaterial", ".physicsmaterial", ".physicsmaterial2d" }; // And the game's ScriptableObject assets (Row)
         static readonly string[] packageFiles =
             { ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".inl", ".a", ".lib", ".so", ".dll", ".dylib" };
 
@@ -1551,6 +1601,7 @@ namespace PurrNet.Cheetah.Editor
         // `imported`: the paths are of files there now, whose type can be asked
         internal static bool Matters(string[] paths, bool imported)
         {
+            string wanted = null; // Read once, for the first path nothing else says
             foreach (var path in paths)
             {
                 if (!path.StartsWith("Assets/", StringComparison.Ordinal) || PurrBuild.BuildCache(path)) continue;
@@ -1561,8 +1612,29 @@ namespace PurrNet.Cheetah.Editor
                 // ScriptableObjects in Unity). One saved is of a class Unity can name; one deleted or moved may have
                 // been one, and the build's own stamp says whether it was.
                 if (extension == ".asset" && (!imported || Row(path))) return true;
+                // One the last build took a mesh, a terrain or an Animator of names it in its list for the editor to
+                // export, by GUID (PurrMeshes). A clip is its controller's, which alone is listed
+                if (extension == ".cs") continue;
+                wanted ??= Wanted();
+                if (wanted.Length == 0) continue;
+                if (extension == ".anim" ? wanted.Contains(" animator ") : Listed(wanted, AssetDatabase.AssetPathToGUID(path))) return true;
             }
             return false;
+        }
+
+        static bool Listed(string wanted, string guid) => !string.IsNullOrEmpty(guid) && wanted.Contains(guid);
+
+        static string Wanted()
+        {
+            var path = Path.Combine(PurrLibrary.BuildFolder, "meshes", "wanted.txt");
+            try
+            {
+                return File.Exists(path) ? File.ReadAllText(path) : "";
+            }
+            catch (IOException)
+            {
+                return ""; // purr is writing it: the build going on lists what it takes, and exports are looked at after
+            }
         }
 
         // Whether the asset at `path` is a ScriptableObject of the game's own: none of Unity's settings, lighting or
