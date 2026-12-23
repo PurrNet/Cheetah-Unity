@@ -23,10 +23,14 @@ namespace PurrNet.Cheetah.Editor
         {
             var port = PurrPort.Port(paths);
             var window = GetWindow<PurrPortWindow>();
-            window.titleContent = new GUIContent("Make Simulated", "Preview the changes before anything is written");
             window.shown = port;
             window.status = null;
             window.Show();
+        }
+
+        void OnEnable()
+        {
+            titleContent = PurrWindowIcons.Title<PurrPortWindow>("Make Simulated", "Preview the changes before anything is written");
         }
 
         void Styles()
