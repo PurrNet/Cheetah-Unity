@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
+using PurrNet.Cheetah.Kept;
 
 namespace PurrNet.Cheetah.Editor
 {
@@ -30,10 +31,9 @@ namespace PurrNet.Cheetah.Editor
     // its scripts are other than at its last compile, and knows nothing of the lowered files, which its compiler
     // writes on the side: left as a compile here wrote them, they would be the lowering of bytes Unity never
     // compiled, and stay so where the scripts are put back as Unity last compiled them (nothing then compiles). So
-    // when Play ends the files are again what Unity's last compile wrote, and Unity's compile of what changed, which
-    // starts then, lowers it itself. (Unity 7 compiles in Play too, and loads it after: PurrLiveHold, LeftAsUnityNeeds.) An
-    // editor that ended while it played couldn't: PurrLiveHold's mark says so to the next one, which has Unity compile every
-    // script again from nothing.
+    // when Play ends the files are again those of the assemblies Unity has (PurrCSharp.TakeKept), and Unity's compile of
+    // what changed, which starts then, lowers it itself. (Unity 7 compiles in Play too, and loads it after: PurrLiveHold.)
+    // An editor that ended while it played leaves PurrLiveHold's mark to the next one, which does the same.
     public static class PurrLive
     {
         sealed class MethodFact
@@ -46,7 +46,7 @@ namespace PurrNet.Cheetah.Editor
         // What Unity's last compile lowered of an assembly, as the scripts that are loaded were made with
         sealed class Lowered
         {
-            public byte[] purr, facts, map, hints, none;
+            public byte[] purr, facts;
             public string shape;     // The Purr but for its code (Shape)
             public string told;      // The loaded-assembly-relevant facts (Told)
             public Dictionary<string, string> parts; // Per-identity canonical facts, for naming what changed
@@ -62,9 +62,6 @@ namespace PurrNet.Cheetah.Editor
         static readonly Dictionary<string, string> waits = new Dictionary<string, string>(); // Assemblies whose change waits for Play's end, and why
         static readonly Dictionary<string, string> structural = new Dictionary<string, string>(); // ...a script added, moved or removed
         static readonly Dictionary<string, HashSet<string>> scripts = new Dictionary<string, HashSet<string>>(); // The scripts that changed, by assembly
-        static readonly HashSet<string> touched = new HashSet<string>(); // Assemblies the analyzer runs for with a script that changed, this Play
-        static readonly Dictionary<string, (Lowered made, PurrSources of)> latest = new Dictionary<string, (Lowered made, PurrSources of)>(); // What the last good compile here lowered, whether it went in or waits
-        static bool heldHere; // PurrLiveHold since the scripts loaded: a load of them in Play forgets all of the above
         static double pendingAt;
         static PurrSideCompile running;
         static string compiling;
@@ -93,16 +90,19 @@ namespace PurrNet.Cheetah.Editor
         static string Project => PurrSettings.ProjectFolder;
         static string LoweredFolder => Path.Combine(Project, PurrCSharp.Folder);
 
-        // As the scripts load, outside Play: an editor that ended while it played left what a compile here lowered
-        // (it is put back when Play ends), which may be of scripts that are no longer so. Unity compiles them all
-        // again, which lowers them all.
+        // As the scripts load, outside Play: an editor that ended while it played left what a compile here lowered,
+        // which may be of scripts that are no longer so
         internal static void Recover()
         {
-            if (EditorApplication.isPlayingOrWillChangePlaymode || !PurrLiveHold.On) return;
+            if (!EditorApplication.isPlayingOrWillChangePlaymode) Release();
+        }
+
+        // The lowered files are again those of the assemblies Unity has: what was lowered here goes with the Play it was for
+        static void Release()
+        {
+            if (!PurrLiveHold.On) return;
             PurrLiveHold.Release();
-            Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
-                "purr: the editor closed during Play with changed C# loaded, so Unity is compiling every script again.");
-            CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
+            PurrCSharp.Check();
         }
 
         // Unity imported, moved or deleted scripts while the game plays
@@ -122,9 +122,8 @@ namespace PurrNet.Cheetah.Editor
             var assembly = Path.GetFileNameWithoutExtension(dll);
 #if UNITY_MSBUILD_ENABLED
             // Whatever the assembly: Unity 7 compiles it now, and those that use it
-            if (PurrBuild.ScriptsCompileAfterPlay) Hold();
+            if (PurrBuild.ScriptsCompileAfterPlay) PurrLiveHold.Hold();
 #endif
-            if (PurrCSharp.Unlowered(null, new[] { assembly }).Length == 0) touched.Add(assembly);
             if (!PurrSettings.instance.lowerWhilePlaying) return;
             // An assembly with no simulated code is Unity's alone, as it was: its scripts load when Unity loads them
             if (Array.IndexOf(PurrCSharp.PackageAssemblies, assembly) >= 0 || !File.Exists(Path.Combine(LoweredFolder, assembly + ".purr"))) return;
@@ -137,13 +136,6 @@ namespace PurrNet.Cheetah.Editor
             }
             pending.Add(assembly);
             pendingAt = EditorApplication.timeSinceStartup;
-        }
-
-        static void Hold()
-        {
-            if (PurrLiveHold.On) return;
-            PurrLiveHold.Hold();
-            heldHere = true;
         }
 
         static byte[] ReadOrNone(string path)
@@ -164,8 +156,6 @@ namespace PurrNet.Cheetah.Editor
             var read = new Lowered
             {
                 purr = ReadOrNone(at + ".purr"), facts = ReadOrNone(at + ".identities.json"),
-                map = ReadOrNone(at + ".purr.map"), hints = ReadOrNone(at + ".purr.hints"),
-                none = ReadOrNone(at + PurrCSharp.NoneEnd),
             };
             read.shape = read.purr == null ? null : Shape(Encoding.UTF8.GetString(read.purr));
             if (read.facts == null)
@@ -186,26 +176,6 @@ namespace PurrNet.Cheetah.Editor
         static void Keep(string assembly)
         {
             if (!loaded.ContainsKey(assembly)) loaded[assembly] = Read(LoweredFolder, assembly);
-        }
-
-        static void Write(string path, byte[] bytes)
-        {
-            var there = ReadOrNone(path);
-            if (bytes == null)
-            {
-                if (there != null) File.Delete(path);
-            }
-            else if (there == null || !there.SequenceEqual(bytes)) File.WriteAllBytes(path, bytes);
-        }
-
-        static void Put(string assembly, Lowered what)
-        {
-            var at = Path.Combine(LoweredFolder, assembly);
-            Write(at + ".purr", what.purr);
-            Write(at + ".identities.json", what.facts);
-            Write(at + ".purr.map", what.map);
-            Write(at + ".purr.hints", what.hints);
-            Write(at + PurrCSharp.NoneEnd, what.none);
         }
 
         // What the lowering says of an assembly's simulated classes (<assembly>.identities.json) that the loaded C#
@@ -809,7 +779,6 @@ namespace PurrNet.Cheetah.Editor
         {
             var assembly = compiling;
             var folder = running.Folder;
-            var of = running.Sources;
             var texts = new List<string>();
             LastSeconds = running.Seconds;
             var code = running.Finish(texts);
@@ -858,7 +827,6 @@ namespace PurrNet.Cheetah.Editor
                 return;
             }
             var now = Read(folder, assembly);
-            latest[assembly] = (now, of);
             var what = Differs(now, loaded[assembly], assembly);
             if (what != null)
             {
@@ -868,45 +836,11 @@ namespace PurrNet.Cheetah.Editor
             // Its simulated classes are as the loaded scripts were made for again: its code goes in as it changes
             waits.Remove(assembly);
             // The code of its simulated methods alone: the editor's build takes it from here
-            Hold();
-            Put(assembly, now);
+            PurrLiveHold.Hold();
+            var made = Path.Combine(folder, assembly);
+            Lowering.Read(made).Write(Path.Combine(LoweredFolder, assembly), Lowering.KeyOf(made));
             PurrBuild.ChangedNow();
         }
-
-        // Library/Purr/csharp as Play's end needs it. False where only a compile of every script makes it right.
-        static bool LeftAsUnityNeeds()
-        {
-            // What was lowered here goes with the Play it was for: the files are Unity's last compile's again, and
-            // Unity's compile of what changed, which starts now, lowers it itself
-            var remaining = new Dictionary<string, Lowered>(loaded);
-            var matches = !PurrLiveHold.Unfinished;
-#if UNITY_MSBUILD_ENABLED
-            // Unity 7 may load what it compiled in Play, or has in its cache, and lower nothing. So the files have to
-            // be of the scripts as they are now, and its compile in Play past where it writes any.
-            matches = matches && loaded.Keys.All(Settled) && PurrCSharp.Unlowered(PurrLiveHold.Folder, touched.ToArray()).Length == 0;
-            if (matches)
-            {
-                foreach (var last in latest) remaining[last.Key] = last.Value.made;
-            }
-#endif
-            // Unity's in Play is other than what is left where something the scripts refer to changed
-            matches = matches && PurrLiveHold.Assemblies.All(assembly => Same(Read(PurrLiveHold.Folder, assembly),
-                remaining.TryGetValue(assembly, out var files) ? files : Read(LoweredFolder, assembly)));
-            // Each file once: a build may be reading them
-            foreach (var kept in matches ? remaining : loaded) Put(kept.Key, kept.Value);
-            return matches;
-        }
-
-#if UNITY_MSBUILD_ENABLED
-        // Whether the last compile here was of the assembly's scripts as they are
-        static bool Settled(string assembly) => !pending.Contains(assembly) && !structural.ContainsKey(assembly) &&
-            latest.TryGetValue(assembly, out var last) && last.of.Unchanged;
-#endif
-
-        static bool Same(Lowered a, Lowered b) => Same(a.purr, b.purr) && Same(a.facts, b.facts) && Same(a.map, b.map) &&
-            Same(a.hints, b.hints) && Same(a.none, b.none);
-
-        static bool Same(byte[] a, byte[] b) => a == null || b == null ? a == b : a.SequenceEqual(b);
 
         // Play ends: what waits is Unity's to compile and load now
         internal static void End()
@@ -917,14 +851,7 @@ namespace PurrNet.Cheetah.Editor
             task = -1;
             compiling = null;
             HasErrors = false;
-            if (PurrLiveHold.On)
-            {
-                PurrLiveHold.Release();
-                if (!heldHere || !LeftAsUnityNeeds()) CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
-            }
-            heldHere = false;
-            latest.Clear();
-            touched.Clear();
+            Release();
             pending.Clear();
             waits.Clear();
             structural.Clear();

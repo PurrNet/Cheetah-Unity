@@ -112,6 +112,8 @@ namespace PurrNet.Cheetah.CodeGen
         readonly IdentityFacts elsewhere; // What is said of other assemblies' classes: the facts', or those read for an assembly with none
         readonly List<WeaveMessage> said;
         readonly Dictionary<string, bool> identityByName = new Dictionary<string, bool>();
+        readonly Dictionary<TypeReference, bool> identityByReference = new Dictionary<TypeReference, bool>();
+        readonly Dictionary<TypeDefinition, bool> simulatedTypes = new Dictionary<TypeDefinition, bool>();
         readonly Dictionary<string, bool> rowByName = new Dictionary<string, bool>();
         readonly Dictionary<TypeDefinition, Identity> identities = new Dictionary<TypeDefinition, Identity>();
         readonly List<Identity> ordered = new List<Identity>();
@@ -592,7 +594,15 @@ namespace PurrNet.Cheetah.CodeGen
         // class is: what the facts name (Interfaces), with nothing said of one where there are none
         bool IsIdentity(TypeReference type)
         {
-            if (type == null || type.IsGenericParameter || type.IsArray || type.IsByReference || type.IsGenericInstance || type.IsValueType) return false;
+            if (type == null) return false;
+            // Asked of the class of nearly every line's field and call: by the reference first, of which each class has few
+            if (!identityByReference.TryGetValue(type, out var known)) identityByReference[type] = known = IdentityByName(type);
+            return known;
+        }
+
+        bool IdentityByName(TypeReference type)
+        {
+            if (type.IsGenericParameter || type.IsArray || type.IsByReference || type.IsGenericInstance || type.IsValueType) return false;
             if (identityByName.TryGetValue(type.FullName, out var known)) return known;
             var found = Resolve(type);
             known = found != null && !found.HasGenericParameters && (found.IsInterface ? Through(found) : found.IsClass && Simulated(found));
@@ -630,6 +640,14 @@ namespace PurrNet.Cheetah.CodeGen
 
         // Whether a class is SimulatedIdentity's, directly or under another class that is (a Harvester under a Unit)
         bool Simulated(TypeDefinition type)
+        {
+            // Asked of the class of every call in the assembly, and each class's answer is one
+            if (type == null) return false;
+            if (!simulatedTypes.TryGetValue(type, out var known)) simulatedTypes[type] = known = UnderBase(type);
+            return known;
+        }
+
+        bool UnderBase(TypeDefinition type)
         {
             for (var depth = 0; type != null && depth < 64; depth++)
             {
@@ -806,6 +824,15 @@ namespace PurrNet.Cheetah.CodeGen
                     || m.Name == "OnEnable" || m.Name == "OnDisable" || m.Name == "OnDestroy" || m.Name == "OnGUI";
             }
 
+            // Whether a call may be of a simulated class's method in this assembly. Nearly every call of a game's code is
+            // of neither, and finding a method through its references is what costs: its class says so without
+            bool MayBeHere(MethodReference called, bool allowNested)
+            {
+                var on = called.DeclaringType;
+                if (on == null || on.Scope is AssemblyNameReference) return false;
+                return allowNested || !(on.GetElementType() is TypeDefinition type) || Simulated(type);
+            }
+
             void Walk(MethodDefinition root, HashSet<MethodDefinition> into, bool allowNested = false)
             {
                 var stack = new Stack<MethodDefinition>();
@@ -821,7 +848,7 @@ namespace PurrNet.Cheetah.CodeGen
                     foreach (var ins in cur.Body.Instructions)
                     {
                         if ((ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt || ins.OpCode.Code == Code.Ldftn)
-                            && ins.Operand is MethodReference mr)
+                            && ins.Operand is MethodReference mr && MayBeHere(mr, allowNested))
                         {
                             var def = mr.Resolve();
                             if (def == null || def.Module != module || lowered.Contains(def)) continue;

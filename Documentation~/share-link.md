@@ -9,8 +9,8 @@ their browser. Rooms work there too, so it is the quickest way to play with frie
 
 1. In **File > Build Profiles**, pick **Web**, add your scene to the scene list and build into a folder such as
    `Builds/Web`. It needs your Unity version's **Web Build Support** module, from the Unity Hub.
-2. Save [publish-game.mjs](https://purrnet.dev/publish-game.mjs) beside your project. It needs
-   [Node.js](https://nodejs.org) 18 or newer and nothing else.
+2. Save [publish-game.mjs](https://purrnet.dev/publish-game.mjs) beside your project. The script
+   runs on [Node.js](https://nodejs.org) 18 or newer and needs nothing else.
 3. Publish the folder that has `index.html` in it:
 
    `node publish-game.mjs "<build folder>" --title "My game"`

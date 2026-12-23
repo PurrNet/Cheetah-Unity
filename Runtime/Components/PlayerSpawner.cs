@@ -24,6 +24,8 @@ namespace PurrNet.Cheetah
         [On<Events.PlayerJoined>]
         void Joined(Events.PlayerJoined e)
         {
+            // Theirs is there yet where a checkpoint was loaded, which sends no PlayerLeft
+            if (despawnOnLeave && players.TryGetValue(e.player, out var last) && last != null) Destroy(last);
             var at = transform;
             if (spawnPoints.Count > 0)
             {

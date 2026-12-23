@@ -34,6 +34,7 @@ namespace PurrNet.Cheetah.Editor
         const string PlayingKey = "PurrNet.Cheetah.LocalUsesToldOfWhilePlaying";
 
         static string Folder => Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr");
+        internal const string RecordEnd = ".uses"; // IdentityFacts.RecordPath
 
         /// <summary>What is done about scripts compiled by another use of a field than the build says now.</summary>
         internal enum Then
@@ -57,7 +58,9 @@ namespace PurrNet.Cheetah.Editor
             {
                 if (change == PlayModeStateChange.EnteredEditMode) Ask(Now(true));
             };
-            // As the scripts load, so a batch run compiles again before its work, as PurrCSharp does
+            // As the scripts load, so a batch run compiles again before its work, as PurrCSharp does, which first puts
+            // the records there of the assemblies Unity had already
+            PurrCSharp.TakeKept();
             Ask(Now(false));
         }
 
@@ -118,7 +121,7 @@ namespace PurrNet.Cheetah.Editor
             var stale = new List<Stale>();
             var woven = Path.Combine(folder, "woven");
             if (!Directory.Exists(woven)) return stale;
-            var records = Directory.GetFiles(woven, "*.uses");
+            var records = Directory.GetFiles(woven, "*" + RecordEnd);
             if (records.Length == 0) return stale;
             var uses = new Dictionary<string, Use>(StringComparer.Ordinal);
             try

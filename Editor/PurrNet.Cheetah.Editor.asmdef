@@ -2,7 +2,8 @@
     "name": "PurrNet.Cheetah.Editor",
     "rootNamespace": "PurrNet.Cheetah.Editor",
     "references": [
-        "PurrNet.Cheetah.Runtime"
+        "PurrNet.Cheetah.Runtime",
+        "Unity.PurrNet.Cheetah.CodeGen"
     ],
     "includePlatforms": [
         "Editor"

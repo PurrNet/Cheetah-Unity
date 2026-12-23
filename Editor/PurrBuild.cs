@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
+using PurrNet.Cheetah.Kept;
 using PurrNet.Cheetah.Unity;
 
 namespace PurrNet.Cheetah.Editor
@@ -74,7 +75,6 @@ namespace PurrNet.Cheetah.Editor
         static long reportedBytes;
         static readonly List<PurrMessage> messages = new List<PurrMessage>();
         static bool leavingPlay;     // Play is ending: what changed is built once it has
-        static bool unityCompiles;   // Unity's compile of the scripts is going on, between its two events
         static bool compileFailed;   // Unity's current compile had at least one C# error
         static bool repaired;        // The last build refused files that lacked components, which have them now: another is owed
 
@@ -103,7 +103,7 @@ namespace PurrNet.Cheetah.Editor
             // Unity's own setting) still wrote the game's C# as the simulation runs it
             UnityEditor.Compilation.CompilationPipeline.compilationStarted += _ =>
             {
-                unityCompiles = true;
+                PurrCSharp.Compiling = true;
                 compileFailed = false;
                 CompileBegan();
             };
@@ -121,13 +121,16 @@ namespace PurrNet.Cheetah.Editor
             };
             UnityEditor.Compilation.CompilationPipeline.compilationFinished += _ =>
             {
-                unityCompiles = false;
+                PurrCSharp.Compiling = false;
+                // What Unity took from its cache was lowered some other time: put where the build and a match look
+                var whole = compileFailed || PurrCSharp.TakeKept().Length == 0;
                 Changed(false);
                 // Outside Play, start purr now so it compiles in parallel with Unity's 1.5-3 s domain reload
                 // instead of waiting until after the scripts finish loading.
                 if (!EditorApplication.isPlayingOrWillChangePlaymode && !BuildPipeline.isBuildingPlayer
                     && !compileFailed && !EditorUtility.scriptCompilationFailed
-                    && PurrSettings.instance.buildWhileEditing && !Building && PurrCSharp.HasProjectCode
+                    && PurrSettings.instance.buildWhileEditing && !Building
+                    && whole && PurrCSharp.HasProjectCode
                     && !PurrToolchain.Coming() && Stale())
                 {
                     Start(exportAssets: false);
@@ -177,7 +180,7 @@ namespace PurrNet.Cheetah.Editor
 
         // Whether a build in Play has Unity's own compile to wait for. Unity 7 begins one it was told to leave for
         // Play's end at once, and says it finished only then. What it lowers goes beside the match's (PurrLiveHold).
-        static bool PlayWaitsForUnity => unityCompiles && !ScriptsCompileAfterPlay;
+        static bool PlayWaitsForUnity => PurrCSharp.Compiling && !ScriptsCompileAfterPlay;
 
         /// <summary>Whether the generated C# changed during Play and waits until Play ends to compile.</summary>
         public static bool GeneratedWaits => SessionState.GetBool(RefreshKey, false);
@@ -614,6 +617,7 @@ namespace PurrNet.Cheetah.Editor
                 if (Application.isBatchMode) EditorApplication.Exit(1);
                 return;
             }
+            PurrPlayerBuild.SayProfileScenes();
             // A batch run has Play as it asks: its game was built, and its C# compiled, by the run before it
             if (!SessionState.GetBool(RefreshKey, false) || Application.isBatchMode)
             {
@@ -692,7 +696,7 @@ namespace PurrNet.Cheetah.Editor
 
         internal static bool AutomaticBuild()
         {
-            PurrCSharp.RemoveGone();
+            PurrCSharp.Settle();
             if (PurrCSharp.HasProjectCode || PurrGenerated.Fails || PurrRunner.current != null || File.Exists(savedSource))
             {
                 savedGame = null;
@@ -765,7 +769,8 @@ namespace PurrNet.Cheetah.Editor
                 Array.Sort(files, StringComparer.Ordinal);
                 foreach (var file in files)
                 {
-                    if (file.EndsWith(".map", StringComparison.Ordinal)) continue; // Where its lines came from, which builds nothing
+                    // Where its lines came from, and which compile it is of: neither builds anything
+                    if (file.EndsWith(".map", StringComparison.Ordinal) || file.EndsWith(Lowering.KeyEnd, StringComparison.Ordinal)) continue;
                     try
                     {
                         text.Append(Path.GetFileName(file)).Append('|').Append(Hash128.Compute(File.ReadAllBytes(file)).ToString()).Append('\n');
@@ -781,7 +786,7 @@ namespace PurrNet.Cheetah.Editor
 
         internal static bool Stale()
         {
-            PurrCSharp.RemoveGone(); // The Purr of assemblies that are gone is no build's
+            PurrCSharp.Settle();
             return NeedsBuild();
         }
 
@@ -940,7 +945,7 @@ namespace PurrNet.Cheetah.Editor
             if (Building) return true;
             PurrOptimizedPlay.Stop(); // Of what was, and purr builds a project one build at a time
             due = false;
-            PurrCSharp.RemoveGone();
+            PurrCSharp.Settle();
             var stamp = Stamp();
             SessionState.EraseBool(ChangedKey); // A change from here on is the next build's
             var purr = PurrSettings.Find(out var where);

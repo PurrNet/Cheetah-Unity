@@ -4342,11 +4342,12 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // The scene the match starts with by itself: the first Build Settings has on, as purr reads it for
-        // UnityEngine.Begin (first_build_scene in compiler/cli/unity_assets.c). Null for none.
-        static string StartScenePath()
+        // UnityEngine.Begin (first_build_scene in compiler/cli/unity_assets.c). Null for none. The project's list, which
+        // purr reads: an active Build Profile's own may be another (PurrPlayerBuild.ProfileScenes).
+        internal static string StartScenePath()
         {
 #if UNITY_EDITOR
-            foreach (var scene in UnityEditor.EditorBuildSettings.scenes)
+            foreach (var scene in UnityEditor.EditorBuildSettings.globalScenes)
             {
                 if (scene.enabled) return scene.path;
             }

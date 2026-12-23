@@ -32,13 +32,14 @@ transport out of the scene. That covers solo play, [relay rooms](network.md#room
   `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
 - Use the package version of Lion. A copy under `Assets/` can cause duplicate player types.
 
-To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
+To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a tag from
+[the releases](https://github.com/PurrNet/Cheetah-Unity/tags)).
 
 For a batch install, add this entry inside the existing `dependencies` object in `Packages/manifest.json`.
-Keep the project's other dependencies and replace the example tag with the release you want.
+Keep the project's other dependencies. It installs the newest release. To pin one, add its tag as above.
 
 ```
-"dev.purrnet.cheetah": "https://github.com/PurrNet/Cheetah-Unity.git#v0.17.0"
+"dev.purrnet.cheetah": "https://github.com/PurrNet/Cheetah-Unity.git"
 ```
 
 **On first open**, Cheetah writes a language version to `Assets/csc.rsp` and beside each game `.asmdef`
@@ -109,6 +110,9 @@ public class Spawner : SimulatedIdentity
 Fields are the match's state. They are the same on every machine, rolled back with the match and checked each tick.
 
 `Match.deltaTime` in a simulated method is the tick's length.
+
+To spawn players with no code, use **Add Component > PurrNet Cheetah > Player Spawner** in place of this class. It has a
+prefab, spawn points, and what happens when a player leaves.
 
 ## 3. Set up the scene
 

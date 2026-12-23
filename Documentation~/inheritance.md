@@ -90,6 +90,58 @@ In plain C#, `UnityEngine.Object.FindObjectsByType<Pickup>(FindObjectsSortMode.N
 of the base class and its subclasses. In simulated code use `FindAll<Pickup>()`. A scene's field
 typed by the base (`public Pickup next;`) takes an object of any class under it.
 
+## Interfaces
+
+What classes with no base in common all do is an interface. Here it's being hurt:
+
+```csharp
+public interface IDamageable
+{
+    void TakeHit(int amount);
+}
+```
+
+A crate has planks to lose:
+
+```csharp
+public class Crate : SimulatedIdentity, IDamageable
+{
+    public int planks = 3;
+
+    public void TakeHit(int amount)
+    {
+        planks -= amount;
+        if (planks <= 0) Destroy(gameObject);
+    }
+}
+```
+
+And a knight has armor:
+
+```csharp
+public class Knight : SimulatedIdentity, IDamageable
+{
+    public int hp = 100, armor = 2;
+
+    public void TakeHit(int amount) => hp -= Mathf.Max(amount - armor, 1);
+}
+```
+
+Spikes hurt whatever touches them and has the interface, with no word of crates or knights:
+
+```csharp
+public class Spikes : SimulatedIdentity
+{
+    [On<Events.Touched>]
+    void OnTriggerEnter(Collider other)
+    {
+        if (other.TryGetComponent(out IDamageable hurt)) hurt.TakeHit(10);
+    }
+}
+```
+
+A field, a list and a parameter can be of an interface: it's a reference to the object. One object answers to an interface once.
+
 ## Refused
 
 - **Hiding a member of the base** (`new`, or the same name without `override`), and an override marked as another

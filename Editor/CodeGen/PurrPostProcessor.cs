@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
+using PurrNet.Cheetah.Kept;
 using Unity.CompilationPipeline.Common.Diagnostics;
 using Unity.CompilationPipeline.Common.ILPostProcessing;
 
@@ -94,9 +95,10 @@ namespace PurrNet.Cheetah.CodeGen
             {
                 IdentityFacts facts = null;
                 var folder = FactsFolder(compiled.References);
+                var kept = folder == null ? null : Kept(compiled, assembly.MainModule, folder);
                 try
                 {
-                    if (folder != null) facts = IdentityFacts.Read(folder, compiled.Name);
+                    if (folder != null) facts = IdentityFacts.Read(folder, compiled.Name, kept);
                 }
                 catch (Exception e) when (e is IOException || e is FormatException || e is UnauthorizedAccessException)
                 {
@@ -107,7 +109,7 @@ namespace PurrNet.Cheetah.CodeGen
                 IdentityFacts others = null;
                 try
                 {
-                    if (facts == null && folder != null) others = IdentityFacts.Others(folder, compiled.Name);
+                    if (facts == null && folder != null) others = IdentityFacts.Others(folder, compiled.Name, kept);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
@@ -117,12 +119,18 @@ namespace PurrNet.Cheetah.CodeGen
                 // way and is no assembly the editor runs.
                 var defines = compiled.Defines ?? Array.Empty<string>();
                 var editors = Array.IndexOf(defines, "UNITY_EDITOR") >= 0;
-                if (folder != null && editors) Record(folder, compiled.Name, facts ?? others);
+                if (folder != null && editors)
+                {
+                    Record(IdentityFacts.RecordPath(folder, compiled.Name), facts ?? others);
+                    var its = KeyOf(assembly.MainModule) is string key ? KeptLowerings.Of(compiled.Name, key) : null;
+                    if (its != null && Directory.Exists(its)) Record(Path.Combine(its, compiled.Name + ".uses"), facts ?? others);
+                }
                 // A player's without Unity's Development Build has nothing of what is [Dev], as purr's build of its game
                 var release = !editors && Array.IndexOf(defines, "DEVELOPMENT_BUILD") < 0;
                 if (!IdentityWeaver.Weave(assembly.MainModule, facts, said, others, release)) return null;
-                var pe = new MemoryStream();
-                var written = new MemoryStream();
+                // (what is woven adds little to what was compiled)
+                var pe = new MemoryStream(compiled.InMemoryAssembly.PeData.Length * 5 / 4);
+                var written = new MemoryStream(symbols ? pdb.Length * 5 / 4 : 0);
                 assembly.Write(pe, new WriterParameters
                 {
                     WriteSymbols = symbols,
@@ -133,14 +141,14 @@ namespace PurrNet.Cheetah.CodeGen
             }
         }
 
-        // Library/Purr/woven/<assembly>.uses (IdentityFacts.Record), written where it says something else and taken
-        // away where there is nothing to say. A file that can't be written is one the editor reads as it was: at
-        // worst the scripts compile once more than they had to.
-        static void Record(string folder, string assembly, IdentityFacts facts)
+        // Library/Purr/woven/<assembly>.uses (IdentityFacts.Record), and the same beside the lowering this machine keeps, for
+        // an editor Unity gives the assembly to again. Written where it says something else and taken away where there is
+        // nothing to say. A file that can't be written is one the editor reads as it was: at worst the scripts compile
+        // once more than they had to.
+        static void Record(string path, IdentityFacts facts)
         {
             try
             {
-                var path = IdentityFacts.RecordPath(folder, assembly);
                 var text = facts == null ? "" : string.Join("\n", facts.Record());
                 if (text.Length == 0)
                 {
@@ -156,11 +164,48 @@ namespace PurrNet.Cheetah.CodeGen
             }
         }
 
+        // What this machine keeps (KeptLowerings) of the assembly's own lowering and of those it refers to, by name: each names
+        // which is its own. Library/Purr/csharp has another's or none where Unity had the assembly already and ran no
+        // compiler, and in Play, where it is the match's. Only where it is another's: every other is read there.
+        static Dictionary<string, string> Kept(ICompiledAssembly compiled, ModuleDefinition module, string folder)
+        {
+            var kept = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var all = KeptLowerings.Folder;
+            if (all == null || !Directory.Exists(all)) return kept;
+            void Keep(string assembly, string key)
+            {
+                if (key == null || Lowering.KeyOf(Path.Combine(folder, assembly)) == key) return;
+                var its = KeptLowerings.Of(assembly, key);
+                if (Directory.Exists(its)) kept[assembly] = its;
+            }
+            Keep(compiled.Name, KeyOf(module));
+            foreach (var reference in compiled.References)
+            {
+                var name = Path.GetFileNameWithoutExtension(reference);
+                if (Directory.Exists(Path.Combine(all, name))) Keep(name, AssemblyKey.Of(reference));
+            }
+            return kept;
+        }
+
+        // Which lowering this very assembly is of (UnityCompile.KeySource). Null where it doesn't say, as a player's
+        static string KeyOf(ModuleDefinition module) =>
+            module.GetType("Purr__Lowered")?.Methods.Where(method => method.HasBody).SelectMany(method => method.Body.Instructions)
+                .Select(instruction => instruction.Operand as string)
+                .FirstOrDefault(text => text != null && text.StartsWith(KeptLowerings.Mark, StringComparison.Ordinal))?.Substring(KeptLowerings.Mark.Length);
+
         // The folder the lowering writes in: under the folder Unity runs this in, which is the project's, or under
-        // the project a reference's path names (.../Library/...) where it runs this somewhere else
+        // the project a reference's path names (.../Library/...) where it runs this somewhere else. A new project's may not
+        // be there yet, where Unity had the first assembly already and nothing was lowered: what is kept is read all the same
         static string FactsFolder(string[] references)
         {
             if (Directory.Exists(Facts)) return Facts;
+            var folder = LoweredTo(references);
+            return folder ?? (Directory.Exists("Library") ? Facts : null);
+        }
+
+        static string LoweredTo(string[] references)
+        {
+            string first = null;
             foreach (var reference in references)
             {
                 var path = reference.Replace('\\', '/');
@@ -168,8 +213,9 @@ namespace PurrNet.Cheetah.CodeGen
                 if (at < 0) continue;
                 var folder = Path.Combine(path.Substring(0, at), Facts);
                 if (Directory.Exists(folder)) return folder;
+                first ??= folder;
             }
-            return null;
+            return first;
         }
 
         // The assemblies the compile was given, by their names: what a type of another assembly is found in

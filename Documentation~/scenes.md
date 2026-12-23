@@ -32,6 +32,9 @@ Which those are:
   machine's alone: the match doesn't have it and doesn't load it on other machines. Where it is one of the match's scenes, the Console
   says once that this copy is this machine's and shows nothing of the match.
 - **Every scene the match loads** is in the build's list, or a player can't load it.
+- **The build's list is the project's Scene List**, the one above the profiles in File > Build Profiles. A Build Profile
+  with a list of its own must have the same scenes in the same order (it may stop sooner, for a demo). Anything else is
+  an error at Play and stops a player build.
 
 ## A menu before the match
 

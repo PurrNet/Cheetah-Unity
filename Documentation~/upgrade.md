@@ -15,8 +15,8 @@ In Unity, open **Window > Package Manager**, press **+** > **Install package fro
 https://github.com/PurrNet/Cheetah-Unity.git
 ```
 
-To pin a specific release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such
-as `v0.8.0`).
+To pin a specific release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a tag from
+[the releases](https://github.com/PurrNet/Cheetah-Unity/tags)).
 
 Cheetah runs standalone, or with your existing PurrNet Lion package. [Choose your setup](getting-started.md#1-install).
 The editor fetches the matching `purr` on first use and shows progress in Background Tasks. Play waits for it.

@@ -366,21 +366,52 @@ namespace PurrNet.Cheetah.Editor
             var listed = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
             var built = scenes.Length > 0 ? scenes.Select(s => s.Replace('\\', '/')).ToArray() : listed;
             var inBuild = new HashSet<string>(built);
-            // (A scene's first node is the bake's own: one with no other, a menu, has nothing simulated)
-            var game = PurrUnityMap.Load(folder).assets.Where(asset => asset.scene && asset.nodes.Length > 1).Select(asset => asset.path).ToArray();
+            var game = SimulatedScenes(folder);
+            // (A script that builds a list of its own is said below)
+            if (built.SequenceEqual(listed) && ProfileScenes(game) is string wrong) throw new BuildFailedException(wrong);
             foreach (var path in game)
             {
                 if (inBuild.Contains(path)) continue;
                 Debug.LogWarning($"Purr: {path} has simulated objects but isn't in this build, so the player can't load it. Add it to File > Build Profiles > Scene List.", AssetDatabase.LoadMainAssetAtPath(path));
             }
             if (game.Length == 0) return;
-            var start = listed.Length > 0 ? listed[0] : null;
+            var start = EditorBuildSettings.globalScenes.FirstOrDefault(s => s.enabled)?.path; // The list purr reads
             var first = built.Length > 0 ? built[0] : null;
             if (start != null && first != start && Array.IndexOf(game, start) >= 0)
             {
                 Debug.LogWarning($"Purr: this build opens {first}, but its match starts with {start}, the first scene in File > Build Profiles > Scene List. Build with that list, or put {first} first in it.",
                     AssetDatabase.LoadMainAssetAtPath(start));
             }
+        }
+
+        // The scenes with simulated objects, by the build in `folder`. (A scene's first node is the bake's own: one with
+        // no other, a menu, has nothing simulated)
+        static string[] SimulatedScenes(string folder) =>
+            PurrUnityMap.Load(folder).assets.Where(asset => asset.scene && asset.nodes.Length > 1).Select(asset => asset.path).ToArray();
+
+        // An active Build Profile may have a Scene List of its own, and purr builds the match from the project's
+        // (ProjectSettings/EditorBuildSettings.asset): the scene it starts with, each one's buildIndex, and what
+        // SceneManager.LoadScene finds. A profile's list the project's begins with is the same match with fewer levels
+        // (a demo). Any other is an error, with what to set. Null for none, and where neither has a scene of `game`'s.
+        internal static string ProfileScenes(string[] game)
+        {
+            var profile = UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile();
+            if (profile == null || !profile.overrideGlobalScenes) return null;
+            var own = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+            var project = EditorBuildSettings.globalScenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+            if (own.SequenceEqual(project.Take(own.Length)) || !own.Concat(project).Any(game.Contains)) return null;
+            string List(string[] scenes) => scenes.Length > 0 ? string.Join(", ", scenes) : "no scene";
+            return $"Purr: the active Build Profile ({profile.name}) has a Scene List of its own, and the match is built from the project's. " +
+                "In File > Build Profiles, set the same scenes in the same order in Scene List (above the profiles), or turn off the profile's own list." +
+                $"\nThe profile has {List(own)}.\nThe project has {List(project)}.";
+        }
+
+        // ...said as Play begins: the match has the scenes open, and the next level or a player build would be wrong
+        internal static void SayProfileScenes()
+        {
+            var profile = UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile();
+            if (profile == null || !profile.overrideGlobalScenes || !File.Exists(Path.Combine(PurrLibrary.BuildFolder, "unity.json"))) return;
+            if (ProfileScenes(SimulatedScenes(PurrLibrary.BuildFolder)) is string wrong) Debug.LogError(wrong, profile);
         }
 
         // What a desktop player loads the game from, gathered in a folder of the build's that Unity copies into the

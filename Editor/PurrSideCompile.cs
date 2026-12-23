@@ -23,9 +23,6 @@ namespace PurrNet.Cheetah.Editor
         // Where its lowered files go
         internal string Folder { get; }
 
-        // The scripts it was given
-        internal PurrSources Sources { get; }
-
         internal double Seconds => watch.Elapsed.TotalSeconds;
 
         // It ended, or its time is up
@@ -38,7 +35,6 @@ namespace PurrNet.Cheetah.Editor
             var folder = $"{LiveFolder}/{Path.GetRandomFileName()}";
             Folder = Path.Combine(PurrSettings.ProjectFolder, folder);
             Directory.CreateDirectory(Folder);
-            Sources = new PurrSources(compile.Sources);
             process = new Process { StartInfo = compile.Aside(assembly, folder) };
             AssemblyReloadEvents.beforeAssemblyReload += Dispose;
             EditorApplication.quitting += Dispose;

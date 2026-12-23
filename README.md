@@ -43,7 +43,8 @@ transport out of the scene. That covers solo play, [relay rooms](Documentation~/
   `https://github.com/PurrNet/PurrNet.git?path=/Assets/PurrNet#v1.27.0-beta.13`.
 - Use the package version of Lion. A copy under `Assets/` can cause duplicate player types.
 
-To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a release's tag, such as `v0.8.0`).
+To pin a release, add its tag: `https://github.com/PurrNet/Cheetah-Unity.git#vX.Y.Z` (a tag from
+[the releases](https://github.com/PurrNet/Cheetah-Unity/tags)).
 
 The `purr` command, which builds your game, comes with the package. The editor downloads the right version the first
 time it needs it, and Play waits until it is there.

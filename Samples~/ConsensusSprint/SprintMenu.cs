@@ -23,7 +23,7 @@ namespace ConsensusSprint
         {
 #if !SPRINT_HAS_CONSENSUS
             // Earlier transports would start a player server on Create.
-            status.text = "Consensus Sprint needs PurrNet 1.27.0-beta.7 or newer. Update PurrNet in Package Manager.";
+            status.text = "Consensus Sprint needs PurrNet 1.27.0-beta.13 or newer. Update PurrNet in Package Manager.";
             room.interactable = create.interactable = join.interactable = sprint.interactable = leave.interactable = false;
             enabled = false;
 #else

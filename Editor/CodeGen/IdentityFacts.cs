@@ -95,24 +95,24 @@ namespace PurrNet.Cheetah.CodeGen
 
         // The facts of the assembly `assembly`, from the folder the lowering writes in, with the names of every other
         // assembly's classes there. Null where the assembly has no file: compiled with no analyzer, or never yet.
-        public static IdentityFacts Read(string folder, string assembly)
+        // `kept` has the folder of each assembly's file that is another than what is there (KeptLowerings).
+        public static IdentityFacts Read(string folder, string assembly, IReadOnlyDictionary<string, string> kept = null)
         {
-            var own = Path.Combine(folder, assembly + ".identities.json");
+            var own = Path.Combine(kept != null && kept.TryGetValue(assembly, out var its) ? its : folder, assembly + FactsEnd);
             if (!File.Exists(own)) return null;
             var facts = new IdentityFacts();
             facts.Add(File.ReadAllText(own), true, assembly);
-            facts.AddOthers(folder, assembly);
+            facts.AddOthers(folder, assembly, kept);
             facts.UseBuilds(folder);
             return facts;
         }
 
         // What the other assemblies' files say, for an assembly with no file of its own (plain scripts alone, whose
         // code may write another assembly's [Local] fields): never null, and empty where there is no folder
-        public static IdentityFacts Others(string folder, string assembly)
+        public static IdentityFacts Others(string folder, string assembly, IReadOnlyDictionary<string, string> kept = null)
         {
             var facts = new IdentityFacts();
-            if (!Directory.Exists(folder)) return facts;
-            facts.AddOthers(folder, assembly);
+            facts.AddOthers(folder, assembly, kept);
             facts.UseBuilds(folder);
             return facts;
         }
@@ -219,15 +219,27 @@ namespace PurrNet.Cheetah.CodeGen
             return lines;
         }
 
-        void AddOthers(string folder, string assembly)
+        const string FactsEnd = ".identities.json";
+
+        void AddOthers(string folder, string assembly, IReadOnlyDictionary<string, string> kept)
         {
-            foreach (var other in Directory.GetFiles(folder, "*.identities.json"))
+            var others = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var other in Directory.Exists(folder) ? Directory.GetFiles(folder, "*" + FactsEnd) : Array.Empty<string>())
             {
-                if (string.Equals(Path.GetFileName(other), assembly + ".identities.json", StringComparison.OrdinalIgnoreCase)) continue;
+                var name = Path.GetFileName(other);
+                others[name.Substring(0, name.Length - FactsEnd.Length)] = other;
+            }
+            if (kept != null)
+            {
+                foreach (var its in kept) others[its.Key] = Path.Combine(its.Value, its.Key + FactsEnd);
+            }
+            others.Remove(assembly);
+            foreach (var other in others)
+            {
+                if (!File.Exists(other.Value)) continue; // Kept, with no simulated class
                 try
                 {
-                    var name = Path.GetFileName(other);
-                    Add(File.ReadAllText(other), false, name.Substring(0, name.Length - ".identities.json".Length));
+                    Add(File.ReadAllText(other.Value), false, other.Key);
                 }
                 catch (Exception e) when (e is IOException || e is FormatException)
                 {
