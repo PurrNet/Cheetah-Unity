@@ -15,6 +15,17 @@ namespace PurrNet.Cheetah
 {
     public abstract partial class SimulatedIdentity
     {
+        // (What a pass over many objects asks of each is first: a player keeps a class's fields in this order, so it is
+        // beside Unity's own pointer, in the cache line that pass reads anyway)
+
+        // Its entity has lost this component: the class stays on the object, disabled, until the entity has it again
+        [NonSerialized] internal bool lost;
+
+        // The simulation turned this script off (`enabled = false`), so Unity's is disabled too, and the pass that
+        // last found it so
+        [NonSerialized] internal bool off;
+        [NonSerialized] internal int offRound;
+
         // The entity this object shows, none (both words zero) while it shows none: before the match has it, after it
         // is gone, on a prefab's asset and outside Play. Set by the runtime as the entity comes and goes.
         [NonSerialized] internal Entity shown;
@@ -31,14 +42,6 @@ namespace PurrNet.Cheetah
         // PurrWheelCollider or PurrAnimator, say: IdentityWeave.Own), each found once and kept: the object keeps them while
         // the runner shows one entity through it after another
         [NonSerialized] internal global::UnityEngine.Component[] owns;
-
-        // Its entity has lost this component: the class stays on the object, disabled, until the entity has it again
-        [NonSerialized] internal bool lost;
-
-        // The simulation turned this script off (`enabled = false`), so Unity's is disabled too, and the pass that
-        // last found it so
-        [NonSerialized] internal bool off;
-        [NonSerialized] internal int offRound;
 
         // Where it is among its class's instances that show entities (IdentityClass.Shown), for a class the runtime
         // goes through each frame; `listed` is null for any other
@@ -122,8 +125,9 @@ namespace PurrNet.Cheetah
         internal abstract PlayerID Player(uint place);
         internal abstract uint Place(PlayerID player);
 
-        // `entity`'s component `T` this frame, a struct of the game's: false, `value` as it was, where it has none
-        internal abstract bool Find<T>(Entity entity, ref T value) where T : struct;
+        // What reads the component `T`, a struct of the game's, from each frame: kept by IdentityValues<T>, so a read
+        // asks the host nothing by its type (a generic method of a virtual kind is looked up at each call in a player)
+        internal abstract ValueReader<T> ValuesOf<T>() where T : struct;
 
         // The match's singleton `T` this frame, for a [View] or an [On<T>, Local] that takes one (Identity.Views)
         internal abstract T Single<T>() where T : struct;
@@ -135,10 +139,10 @@ namespace PurrNet.Cheetah
         internal abstract T SingleVerified<T>() where T : struct;
         internal abstract void VerifiedRows(int type, List<Entity> into);
 
-        // The running game's type of the event `T`, and its bytes: -1 for one it hasn't. And what was heard of it,
-        // from a hearing's bytes in the frame's packet.
+        // The running game's type of the event `T`, and its bytes: -1 for one it hasn't. And what reads one from a
+        // hearing's bytes in the frame's packet.
         internal abstract int EventOf<T>(out uint size);
-        internal abstract T Heard<T>(IntPtr bytes, uint size);
+        internal abstract HeardReader<T> HeardOf<T>();
         internal abstract int ChangedEventOf(string eventName, out uint size, out int[] at);
         internal abstract T ReadValue<T>(IntPtr bytes, int offset) where T : struct;
 
@@ -486,7 +490,9 @@ namespace PurrNet.Cheetah
 
         // The class's instances that show entities, where the runtime goes through them: Watched. `Rows` is where
         // each one's component is in the frame's packet, and `LocalRows` where its local fields are, for a class
-        // one of whose is stored: zero for an instance whose entity has none this frame.
+        // one of whose is stored: zero for an instance whose entity has none this frame. `Shown` is the class's own
+        // array (IdentityClass<C>'s), a field, since every loop over the instances reads it at each of them.
+        internal SimulatedIdentity[] Shown = Array.Empty<SimulatedIdentity>();
         internal IntPtr[] Rows = new IntPtr[8];
         internal IntPtr[] LocalRows = new IntPtr[8];
         internal int Count;
@@ -522,7 +528,6 @@ namespace PurrNet.Cheetah
         // writes, which are written over what the frame has of them
         internal bool Wanted => Watched || (Schema >= 0 && Written);
 
-        internal abstract SimulatedIdentity[] Shown { get; }
         internal abstract void Room(int count);
         internal abstract void Fill();
 
@@ -810,13 +815,14 @@ namespace PurrNet.Cheetah
         internal IdentityFill<C> Exact, Any;
         internal IdentityPut<C> Sends;
 
-        internal override SimulatedIdentity[] Shown => shown;
+        internal IdentityClass() => Shown = shown;
 
         internal override void Room(int count)
         {
             if (shown.Length >= count) return;
             var room = System.Math.Max(count, shown.Length * 2);
             Array.Resize(ref shown, room);
+            Shown = shown;
             Array.Resize(ref Rows, room);
             Array.Resize(ref LocalRows, room);
         }
@@ -1351,7 +1357,8 @@ namespace PurrNet.Cheetah
         public static T Read<T>(Entity from) where T : struct
         {
             var value = default(T);
-            IdentityHost.Current?.Find(from, ref value);
+            var host = IdentityHost.Current;
+            if (host != null) IdentityValues<T>.Of(host).Read(from, ref value);
             return value;
         }
 
@@ -1359,7 +1366,15 @@ namespace PurrNet.Cheetah
         {
             found = default;
             var host = IdentityHost.Current;
-            return host != null && host.Find(from, ref found);
+            return host != null && IdentityValues<T>.Of(host).Read(from, ref found);
+        }
+
+        /// <summary>The same for the entity a simulated object shows, which a <c>[View]</c> of its own reads.</summary>
+        public static bool TryReadOn<T>(SimulatedIdentity one, out T found) where T : struct
+        {
+            found = default;
+            var host = IdentityHost.Current;
+            return host != null && IdentityValues<T>.Of(host).Read(one, ref found);
         }
 
         /// <summary><c>HasComponent</c> for an <c>Entity</c> in plain C#.</summary>

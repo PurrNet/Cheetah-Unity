@@ -378,13 +378,15 @@ namespace PurrNet.Cheetah.Editor
             }
             if (File.Exists(file)) File.Delete(file);
             File.Move(written, file);
-            var prototypes = data.treePrototypes;
             var trees = 0;
+#if PURR_UNITY_PHYSICS // (a project without the module has no Collider)
+            var prototypes = data.treePrototypes;
             foreach (var tree in data.treeInstances)
             {
                 var i = tree.prototypeIndex;
                 if (i >= 0 && i < prototypes.Length && prototypes[i].prefab != null && prototypes[i].prefab.GetComponent<Collider>() != null) trees++;
             }
+#endif
             File.WriteAllText(Path.ChangeExtension(file, ".txt"), $"{from}\ntrees {trees.ToString(CultureInfo.InvariantCulture)}\n");
         }
 #endif

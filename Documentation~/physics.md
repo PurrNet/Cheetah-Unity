@@ -111,7 +111,7 @@ clicks).
 | A collider on a child of a `PurrRigidbody`'s object, at any depth | A part of that body, placed and turned as the child and the objects between put it |
 | `PurrWheelCollider` on a `PurrRigidbody`'s object or a child of it | A wheel of that body ([Cars and wheels](cars.md)) |
 | A collider with no `PurrRigidbody` on or above it | Scenery: a static body, the match's and Unity's both. Where your code moves its object (`transform.position += ...`), the body goes where the Transform is at each step, as Unity moves the collider |
-| **Fixed Timestep** (Project Settings > Time) | The match rounds the reciprocal to whole ticks per second. Unity's default 0.02 seconds gives 50 Hz. `[assembly: Settings(tickRate = 60)]` overrides it for the match |
+| **Fixed Timestep** (Project Settings > Time) | Nothing: it is only for Unity's own physics. The match steps at [its tick rate](settings.md#the-tick-rate) |
 | **Gravity** and **Bounce Threshold** (Project Settings > Physics) | The same, set as the match starts |
 | The object's **Layer**, and the **Layer Collision Matrix** (Project Settings > Physics) | Each of its colliders on that layer, meeting the layers its row of the matrix meets, as in Unity |
 
@@ -1021,9 +1021,8 @@ world)` takes the owning player's view time; `PurrPhysics.Rewind(time, out var w
 
 ## Where it behaves differently from Unity
 
-- **The tick is your Fixed Timestep.** A `[Simulate]` method runs once a tick, as `FixedUpdate` does, and the match
-  ticks at your Fixed Timestep (50 times a second for Unity's 0.02) unless your game sets its own `tickRate`, which is
-  then the only place to change it.
+- **The step is the match's tick, not Fixed Timestep.** A `[Simulate]` method runs once a tick, as `FixedUpdate` runs
+  once a step, at [the match's tick rate](settings.md#the-tick-rate).
 - **When code runs against the step.** A method that changes its `PurrRigidbody` or asks `Physics` runs before the
   physics step, as `FixedUpdate` runs before PhysX's: a push is in this tick's step, and a query sees the world as the
   last step left it. A method that only reads its `PurrRigidbody` runs after the step and reads what this tick's step

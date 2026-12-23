@@ -103,7 +103,7 @@ aren't read. The build says nothing of one, but where it surely isn't meant:
 | A collider on a child of a `PurrRigidbody2D`'s object, at any depth | A part of that body, placed and turned as the child and the objects between put it |
 | A collider with no `PurrRigidbody2D` on or above it | Scenery: a static body. Where your code moves its object (`transform.position += ...`, `transform.rotation = ...`), the body goes where the Transform is at each step, as Unity moves the collider: what rests on it is woken, pushed up or left to fall after it, and isn't carried along, as in Unity. A static `PurrRigidbody2D` goes where its Transform goes too, and where your code sets its `position` or `rotation`, its Transform goes there |
 | A `TilemapCollider2D` or `CompositeCollider2D` of a scene | Its shapes, exported by the editor as it builds the game |
-| **Fixed Timestep** (Project Settings > Time) | The match's tick rate, unless your game sets its own `tickRate` |
+| **Fixed Timestep** (Project Settings > Time) | Nothing: it is only for Unity's own physics. The match steps at [its tick rate](settings.md#the-tick-rate) |
 | **Gravity** and **Bounce Threshold** (Project Settings > Physics 2D) | The same, set as the match starts |
 | The object's **Layer**, and Physics 2D's **Layer Collision Matrix** | The same: each collider meets what its layer's row meets (Layers, below) |
 | `PurrHingeJoint2D`, `PurrDistanceJoint2D`, `PurrSpringJoint2D`, `PurrFixedJoint2D`, `PurrSliderJoint2D`, `PurrWheelJoint2D`, `PurrFrictionJoint2D` | The same joint, between the same bodies or the body and the world (Joints, below) |
@@ -976,8 +976,8 @@ time, and `PurrPhysics2D.Rewind(time, out var world)` one your input carries. Th
 - **The skin is Unity's default.** `ClosestPoint` and `Distance` measure with 0.01, Unity's Default Contact Offset,
   whatever your Project Settings > Physics 2D say. And two colliders in the same place may be measured along another
   axis than Unity's.
-- **The tick is your Fixed Timestep.** The match ticks at your Fixed Timestep (50 times a second for Unity's 0.02)
-  unless your game sets its own `tickRate`, which is then the only place to change it.
+- **The step is the match's tick, not Fixed Timestep.** The match steps at
+  [its tick rate](settings.md#the-tick-rate).
 - **When code runs against the step.** A method that changes its `PurrRigidbody2D` runs before the physics step, as
   `FixedUpdate` runs before Unity's 2D physics: a push is in this tick's step, given there as in Unity, so code that
   reads `rb.linearVelocity` after an `AddForce` in the same method sees the speed from before it. A method that is to

@@ -15,7 +15,7 @@ namespace PurrNet.Cheetah.Editor
     sealed class PurrRunnerEditor : UnityEditor.Editor
     {
         const string AdvancedKey = "PurrNet.Cheetah.RunnerAdvanced";
-        bool consensus;
+        bool consensus, managed;
         string starts;
         PurrStatusGUI.Box status;
         double drawnAt;
@@ -139,7 +139,7 @@ namespace PurrNet.Cheetah.Editor
 
             if (onNetwork)
             {
-                EditorGUILayout.HelpBox("PurrNet's NetworkManager in this scene carries the match: its start flags and transport say who hosts and who joins. The start flags here aren't used.", MessageType.Info);
+                EditorGUILayout.HelpBox("PurrNet's NetworkManager in this scene carries the match: its start flags and transport say who hosts and who joins, and its Tick Rate is the match's. The start flags here aren't used.", MessageType.Info);
             }
 
             // What shows by a value is decided as the layout is, and kept for the events after it: a field that came
@@ -147,6 +147,7 @@ namespace PurrNet.Cheetah.Editor
             if (Event.current.type == EventType.Layout)
             {
                 consensus = !onNetwork && !mode.hasMultipleDifferentValues && PurrRunner.HostingOf((PurrHostingMode)mode.intValue) == PurrHostingMode.Consensus;
+                managed = targets.Any(t => PurrConsensusBuild.HasNetwork(((PurrRunner)t).gameObject.scene));
                 starts = onNetwork || Application.isPlaying || targets.Length > 1 ? null : Starts((PurrRunner)target);
             }
 
@@ -158,6 +159,14 @@ namespace PurrNet.Cheetah.Editor
             {
                 EditorGUILayout.PropertyField(server, new GUIContent("Start Server Flags", server.tooltip));
                 EditorGUILayout.PropertyField(client, new GUIContent("Start Client Flags", client.tooltip));
+            }
+
+            // The match's rate, which a NetworkManager in the scene has: one rate, set in one place
+            if (!managed)
+            {
+                Header("Simulation Settings");
+                var rate = serializedObject.FindProperty(PurrRunner.TickRateField);
+                using (new EditorGUI.DisabledScope(Application.isPlaying)) EditorGUILayout.PropertyField(rate, new GUIContent("Tick Rate", rate.tooltip));
             }
 
             // Consensus rooms: the project's region, as a list, and its linked project with what it still needs.
@@ -185,7 +194,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, address.name, port.name, mode.name, region.name, key.name, relay.name, nameof(PurrRunner.arguments));
+                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, address.name, port.name, mode.name, region.name, key.name, relay.name, PurrRunner.TickRateField, nameof(PurrRunner.arguments));
                 }
             }
             serializedObject.ApplyModifiedProperties();

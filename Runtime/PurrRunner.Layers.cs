@@ -36,10 +36,11 @@ namespace PurrNet.Cheetah.Unity
                 var e = entities[k];
                 if (e >= (uint)count) continue;
                 var view = byRow[e];
-                if (view == null) continue;
                 var layer = *(int*)(values + (long)k * stride + layerValue);
-                var shown = view.gameObject;
-                if ((uint)layer > 31 || shown.layer == layer) continue; // The match keeps none outside Unity's 32
+                if (view == null || (uint)layer > 31) continue; // The match keeps none outside Unity's 32
+                var shown = view.Object;
+                if (ReferenceEquals(shown, null)) view.Object = shown = view.gameObject;
+                if (shown.layer == layer) continue;
                 if (!view.LayerMoved)
                 {
                     view.LayerMoved = true;

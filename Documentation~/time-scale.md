@@ -117,6 +117,36 @@ A correction can undo a predicted finish. Keep the finish rule in the simulation
 result from [view code](views.md) and validate a competitive result before granting rewards.
 Games split across shards cannot use `Match.Finish()`.
 
+## A pause menu
+
+For everyone: any player presses Escape, the match stops on every machine, and each shows the panel. A simulated script
+in the scene holds the pause, and a plain one is the menu:
+
+```csharp
+using PurrNet;
+
+public class MatchPause : SimulatedIdentity
+{
+    public bool paused;
+
+    [Command]
+    public void SetPaused(bool pause, [Sender] PlayerID sender = default)
+    {
+        paused = pause;
+        Match.timeScale = pause ? 0f : 1f;
+    }
+}
+```
+
+Keep `PauseMenu` outside the panel, so it runs while the panel is hidden. What moves by `Match.deltaTime` stops, and so
+does physics. Key presses still arrive: leave out what a player shouldn't do while paused with
+`if (Match.timeScale == 0f) return;`, in a `[Simulate]` method and in the handlers of input callbacks. To let only some
+players pause, compare `sender` in the command.
+
+A menu of one player's own (settings, a chat box) leaves the match alone. Turn that player's game controls off while it
+is open, in the plain script that opens it: `controls.Player.Disable()`, then `controls.Player.Enable()`. Simulated code
+reads their keys as let go, and the match goes on around them.
+
 ## Rules and limits
 
 - **Zero cost when unused**: a game whose simulated code never sets the time scale allocates no clock state and runs no

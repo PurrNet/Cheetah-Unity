@@ -92,6 +92,8 @@ namespace PurrNet.Cheetah
     // An input's field in absolute terms, which a late player's guessed input keeps; one that guess lets go at once;
     // and a field views don't blend.
     [AttributeUsage(AttributeTargets.Field)] public sealed class AbsoluteAttribute : Attribute { }
+    [AttributeUsage(AttributeTargets.Field)] public sealed class DontExtrapolateAttribute : Attribute { }
+    [Obsolete("[DontPredict] is now [DontExtrapolate]", true), System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     [AttributeUsage(AttributeTargets.Field)] public sealed class DontPredictAttribute : Attribute { }
     [AttributeUsage(AttributeTargets.Field)] public sealed class SnapAttribute : Attribute { }
 

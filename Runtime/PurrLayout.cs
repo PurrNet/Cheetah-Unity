@@ -1118,6 +1118,7 @@ namespace PurrNet.Cheetah.Unity
         internal static readonly bool Local;
         internal static readonly string Name, Qualified;
         static readonly int Size;
+        static readonly bool Struct = typeof(T).IsValueType; // (Asked of the type once: a player asks by reflection)
         static readonly bool Unmanaged;
         // Whether a value of it holds references (text, lists, maps, sets, grids, Unity's objects), which a read fills
         // where the value read before has them: what reads one again keeps that value (PurrKept)
@@ -1142,7 +1143,7 @@ namespace PurrNet.Cheetah.Unity
         // The schema's type of `T`, or -1
         internal static int Index(PurrSchema schema)
         {
-            if (schema == null || !typeof(T).IsValueType) return -1;
+            if (schema == null || !Struct) return -1;
             if (schema != seen || registered != PurrData<T>.Read)
             {
                 seen = schema;

@@ -8,8 +8,8 @@ the agreed inputs differ. The person who created the room can leave and everyone
 
 ## Race a second player
 
-Use a **fresh Unity 6 project** with Unity UI installed. The sample sets the whole game's tick rate
-to 60 Hz and player limit to two.
+Use a **fresh Unity 6 project** with Unity UI installed. The sample plays at 60 Hz (its
+NetworkManager's **Tick Rate**) with two players.
 
 1. In **Window → Package Manager → + → Install package from git URL**, install
    `https://github.com/PurrNet/Cheetah-Unity.git`. The sample uses the transport of
@@ -35,14 +35,14 @@ to 60 Hz and player limit to two.
 
 ## Use it in your game
 
-A room runs at your game's own tick rate. Unity's usual 0.02 second Fixed Timestep gives you 50 Hz.
-To pick another, or the most players, use your game's existing settings or declare them once, above your
-classes. For a two-player game use the same settings as the sample.
+A room runs at the tick rate of the machine that creates it, its NetworkManager's **Tick Rate**, up to 120, and
+everyone who joins runs at the room's ([The tick rate](settings.md#the-tick-rate)). For the most players, use your
+game's existing settings or declare them once, above your classes. For a two-player game use the same as the sample.
 
 ```csharp
 using PurrNet.Cheetah;
 
-[assembly: Settings(tickRate = 60, maxPlayers = 2)]
+[assembly: Settings(maxPlayers = 2)]
 ```
 
 Put a **NetworkManager** with **PurrTransport** in your simulated scene. Assign its network rules

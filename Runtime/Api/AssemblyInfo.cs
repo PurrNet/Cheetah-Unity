@@ -5,3 +5,5 @@ using System.Runtime.CompilerServices;
 // The physics project's editor tests (unity/Physics) lay Unity's AnimatorStateInfo over the package's copy of it
 // (PurrAnimator's IdentityAnimated)
 [assembly: InternalsVisibleTo("Physics.EditorTests")]
+// The identities project's tests put a call of their own around a [View]'s (IdentityWeave.Views)
+[assembly: InternalsVisibleTo("Identities.Tests")]

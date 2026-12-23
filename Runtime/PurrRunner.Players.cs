@@ -39,7 +39,14 @@ namespace PurrNet.Cheetah.Unity
         // has it. Subscribes Owner via purr_embed_view_want on the first read and allocates nothing.
         internal uint OwnerPlaceOf(int entity)
         {
-            if (entity < 0 || schema == null) return 0;
+            if (!Stands(owners) && !OwnersTaken()) return 0;
+            var row = owners.Row(entity);
+            return row >= 0 ? *(uint*)(owners.values + (long)row * owners.stride + ownerAt) : 0;
+        }
+
+        bool OwnersTaken()
+        {
+            if (schema == null) return false;
             if (!ReferenceEquals(ownerSchema, schema))
             {
                 ownerSchema = schema;
@@ -47,13 +54,10 @@ namespace PurrNet.Cheetah.Unity
                 var field = ownerType >= 0 ? schema.Type(ownerType).Field("player") : null;
                 ownerAt = field != null && field.size >= 4 && field.offset + 4 <= schema.Type(ownerType).size ? (int)field.offset : -1;
             }
-            if (ownerType < 0 || ownerAt < 0 || !Ask(ownerType)) return 0;
-            var row = Row(ownerType, entity);
-            if (row < 0) return 0;
-            var bytes = packet.Row((uint)ownerType, row, out _);
-            return bytes != null ? *(uint*)(bytes + ownerAt) : 0;
+            return ownerAt >= 0 && Take(ref owners, ownerType, false);
         }
 
+        TypeRows owners; // The packet's Owner rows
         PurrSchema ownerSchema;
         int ownerType = -1, ownerAt = -1;
 

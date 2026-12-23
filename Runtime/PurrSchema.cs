@@ -16,7 +16,6 @@ namespace PurrNet.Cheetah.Unity
         // components makes another game, and another `hash`, of the same types
         public string typesHash;
         public string game;
-        public int tickRate;
         public PurrSchemaType[] types = Array.Empty<PurrSchemaType>();
         public PurrSchemaEnum[] enums = Array.Empty<PurrSchemaEnum>();
         public int[] components = Array.Empty<int>(); // Match components, by type index

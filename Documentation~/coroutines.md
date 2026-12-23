@@ -52,7 +52,7 @@ keep something of another object over a wait, keep the object and read its field
 
 A coroutine in your simulated code is written as in any Unity script: an `IEnumerator` method, started with
 `StartCoroutine`, that waits with `yield return`. It runs in the match's time too. A tick is one step of the match
-(`tickRate` in your game's settings, or Unity's Fixed Timestep).
+([its rate](settings.md#the-tick-rate)).
 
 ```csharp
 using System.Collections;

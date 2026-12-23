@@ -441,7 +441,7 @@ namespace PurrNet.Cheetah.Editor
             return type.Namespace == "PurrNet.Cheetah" && Array.IndexOf(PurrTwins, type.Name) >= 0 ? type.Name.Substring(4) : null;
         }
 
-        static bool IsPurrBody(Component c) => TwinKind(c) is string kind && (kind == nameof(Rigidbody) || kind == nameof(Rigidbody2D));
+        static bool IsPurrBody(Component c) => TwinKind(c) is string kind && (kind == "Rigidbody" || kind == "Rigidbody2D");
 
         // The kinds the bake reads of an object's components, as the record lists them: Unity's colliders by their
         // kind's name, the package's body and joints by their class's, a Rigidbody of Unity's own (which keeps the
@@ -643,13 +643,17 @@ namespace PurrNet.Cheetah.Editor
         // on its object and under it, and the match none of it (physics_unity_only, compiler/cli/unity_physics.inc)
         static Component UnitysBody(GameObject go)
         {
+#if PURR_UNITY_PHYSICS
             Component body = go.GetComponentInParent<Rigidbody>(true);
             if (body != null) return body;
+#endif
+#if PURR_UNITY_PHYSICS2D
             // ...but the Static Rigidbody2D a CompositeCollider2D requires, which keeps nothing Unity's
             for (var at = go.transform; at != null; at = at.parent)
             {
                 if (at.TryGetComponent<Rigidbody2D>(out var flat) && !PurrBodies.HoldsAComposite(flat)) return flat;
             }
+#endif
             return null;
         }
 
@@ -752,7 +756,7 @@ namespace PurrNet.Cheetah.Editor
                     }
                     else if (kinds.TryGetValue(c.GetType().Name, out var kind) && kind.physics && kind.word == "simulated" && keptBy == null && unitys == null)
                     {
-                        if (c is CharacterController || IsPurrBody(c))
+                        if (c.GetType().Name == "CharacterController" || IsPurrBody(c)) // (by its name, as a project may have no Physics module)
                         {
                             reasons.Add($"its {c.GetType().Name}");
                             placed = true;

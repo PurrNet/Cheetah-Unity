@@ -166,7 +166,7 @@ Unity: subscribe a method or a lambda with `+=` or `AddListener`, take it off wi
 event with `?.Invoke(...)`. When your simulated code subscribes, the subscription is part of the match: it is the same
 on every machine, rolled back and replayed with the match, kept in a snapshot and checked every tick, like any field. A
 raise calls the methods subscribed right there, inside the match, in the order they were subscribed. A tick is one step
-of the match (`tickRate` in your game's settings).
+of the match.
 
 Plain C# scripts (a HUD, a sound player) can subscribe to the same event, and they hear each raise as before, on each
 machine once the tick has run there, as a View runs (see [What only this machine shows](views.md)).

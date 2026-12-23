@@ -20,7 +20,7 @@ One line of C#, once, in any script of the game:
 using PurrNet.Cheetah;
 using UnityEngine;
 
-[assembly: Settings(tickRate = 30, maxPlayers = 4, hostMigration = true)]
+[assembly: Settings(maxPlayers = 4, hostMigration = true)]
 
 public class Ship : SimulatedIdentity
 {
@@ -35,7 +35,7 @@ A field you leave out keeps its default.
 
 | Field | What it does | Default |
 |---|---|---|
-| `tickRate` | Ticks per second. `Match.deltaTime` (`Match.DeltaTime` in Godot) is one tick | Unity uses **Project Settings > Time > Fixed Timestep** (0.02 seconds gives 50 Hz). Godot uses 60 Hz |
+| `tickRate` | Godot only: ticks per second. `Match.DeltaTime` is one tick. Unity sets it in the Inspector (below) | `60` |
 | `maxPlayers` | Max players, from 1 to 65536 | `16` |
 | `prediction` | How clients keep up. `Prediction.Rollback` has little or no input delay: a client guesses others' inputs and runs ticks again when a guess was wrong. `Prediction.Delay` never guesses, and delays input until it reaches the host in time | `Prediction.Rollback` |
 | `predictionRange` | With `Prediction.Rollback`, how far from this player's objects a client predicts, in world units; objects farther away show their last confirmed state. Needs a place (a `Transform`, a node's position) | everything is predicted |
@@ -44,6 +44,22 @@ A field you leave out keeps its default.
 | `shards` | Splits the world between several servers by position, for worlds too big for one. Needs `reach` | `false` |
 | `reach` | With `shards`, how far anything in the game can see or act, in world units | none |
 | `authenticator` | Who may join: `typeof` a `MatchAuthenticator<T>` of yours | anyone can join |
+
+## The tick rate
+
+It is set in the Inspector, in one place:
+
+- **With a PurrNet NetworkManager**: its **Tick Rate**. The match and PurrNet's own RPCs and SyncVars run at the same
+  rate. A new NetworkManager starts at 20.
+- **Without one**: the **Tick Rate** of the scene's `PurrRunner`, 60 unless you change it. A NetworkManager in the scene hides it.
+
+`Match.deltaTime` is one tick. The rate is read as the game starts and stays the same for the whole match. Players who
+join run at the rate of the match or Consensus room they join, whatever their own build says. Consensus rooms take up
+to 120. From plain C#, set `NetworkManager.tickRate` before it starts, or `PurrRunner.current.tickRate` for the next
+match. Unity's **Fixed Timestep** is only for Unity's own physics and doesn't change the match. A dedicated server is
+built with the rate of the build's scenes, and `--tick-rate <n>` starts it at another.
+
+## More settings
 
 `Prediction.Owned` predicts what this player owns (and its children); everything else is shown from the host's
 confirmed ticks.

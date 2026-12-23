@@ -59,6 +59,7 @@ namespace PurrNet.Cheetah.Unity
         internal PurrFoundOf(PurrRunner runner) => this.runner = runner;
         bool direct;
         int serial = -1; // The packet the pointers are into (PurrRunner.PacketSerial)
+        int moves = -1, checkedFrame; // PurrPacketMoves.At and the frame of the last Now that found them good
         int type = -1, local = -1;
         int count;
         uint stride, size, localSize;
@@ -125,11 +126,15 @@ namespace PurrNet.Cheetah.Unity
             }
             // The packet was written again this frame (something asked for a type it hadn't): the same rows, elsewhere
             if (type >= 0 && r.PacketSerial != serial) Point(r);
+            moves = PurrPacketMoves.At;
+            checkedFrame = frame;
             return r;
         }
 
         internal override T Row(int i, int frame)
         {
+            // The rows a Now found good, and nothing moved since: one read of a foreach after another
+            if (moves == PurrPacketMoves.At && frame == checkedFrame && direct && (uint)i < (uint)count) return UnsafeUtility.As<byte, T>(ref *(values + (long)i * stride));
             var r = Now(frame);
             if ((uint)i >= (uint)count) throw new ArgumentOutOfRangeException(nameof(i), $"FindAll<{typeof(T).Name}>() found {count} this frame, so there is no row {i}");
             if (direct) return UnsafeUtility.As<byte, T>(ref *(values + (long)i * stride));

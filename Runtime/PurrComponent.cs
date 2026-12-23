@@ -38,6 +38,7 @@ namespace PurrNet.Cheetah.Unity
         internal int AssetsRun = -1; // The runner's game its assets were handed to (PurrRunner.Live)...
         internal PurrEntityId AssetsOf; // ...and for which entity
         internal bool AssetsLocal;      // ...of which world
+        internal bool Woken;         // Unity woke it, so it says when it is destroyed (Destroyed)
         internal PurrEntity Beside;  // The PurrEntity that keeps it among its GameObject's Purr components, once it does
 
         // What GameObjects say of each generated component, counted as Unity wakes, enables, disables and destroys
@@ -59,6 +60,9 @@ namespace PurrNet.Cheetah.Unity
         // Moves as whether a type is read does
         internal static int EnabledVersion { get; private set; }
 
+        // Moves as one Unity woke is destroyed: while it stays, those a runner keeps by their rows are there
+        internal static int Destroyed { get; private set; }
+
         // Whether GameObjects read generated component `kind`
         internal static bool AnyEnabled(Type kind)
         {
@@ -76,6 +80,7 @@ namespace PurrNet.Cheetah.Unity
         // One disabled from the start, as a prefab can have it, is woken but never enabled
         protected virtual void Awake()
         {
+            Woken = true;
             if (enabled) return;
             var counts = Mine();
             var read = counts.Read;
@@ -113,6 +118,7 @@ namespace PurrNet.Cheetah.Unity
 
         protected virtual void OnDestroy()
         {
+            Destroyed++;
             if (!switchedOff) return;
             var counts = Mine();
             var read = counts.Read;

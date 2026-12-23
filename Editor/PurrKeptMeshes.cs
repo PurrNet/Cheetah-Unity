@@ -116,6 +116,7 @@ namespace PurrNet.Cheetah.Editor
             {
             }
             var found = new Dictionary<long, Mesh>();
+#if PURR_UNITY_PHYSICS // (a project without the module has no MeshCollider)
             foreach (var root in scene.GetRootGameObjects())
             {
                 foreach (var c in root.GetComponentsInChildren<MeshCollider>(true))
@@ -127,6 +128,7 @@ namespace PurrNet.Cheetah.Editor
                     else if (!AssetDatabase.Contains(mesh) && (id = FileIdOf(mesh)) != 0 && !found.ContainsKey(id)) found[id] = mesh; // (not an asset's)
                 }
             }
+#endif
             return found;
         }
 

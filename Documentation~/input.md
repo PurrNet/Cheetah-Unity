@@ -441,7 +441,7 @@ public class Kicker : SimulatedIdentity
 `Devices` has the `keyboard` (each key by its place: `w`, `space`, `leftShift`, `upArrow`, `digit1`...), the `mouse`
 (`left`, `right`, `middle`, `position`, `delta`, `scroll`), the first `gamepad`, the `touchscreen` and the `pointer`.
 When a guest predicts another player's input, a field marked `[Absolute]` (a point in the world) keeps its last value,
-one marked `[DontPredict]` goes back to its default at once, and the others go back to theirs after 0.15 seconds, so
+one marked `[DontExtrapolate]` goes back to its default at once, and the others go back to theirs after 0.15 seconds, so
 a held button doesn't stay held.
 
 ## Hold to charge, release to launch
@@ -477,10 +477,10 @@ public class Launcher : SimulatedIdentity
 }
 ```
 
-With `[DontPredict]`, the first guess after a held sample is `false`. That looks like a release to this code.
+With `[DontExtrapolate]`, the first guess after a held sample is `false`. That looks like a release to this code.
 Each new held sample can undo the launch and move it to the next guessed tick. In one two-player test,
 the guest heard 350 predicted launches for two confirmed shots. An ordinary field can do the same after
-0.15 seconds. Use `[DontPredict]` for a one-tick action such as a jump request.
+0.15 seconds. Use `[DontExtrapolate]` for a one-tick action such as a jump request.
 
 For a sound that should play only on confirmation, use a [verified event handler](events.md)
 (`[On<Launched>, Local, Verified]`). A predicted sound can still be heard after rollback undoes the shot.
@@ -497,7 +497,7 @@ public struct PlayerInput : IInput
 {
     [Absolute] public float yaw;                        // where they face: a guess keeps it
     public Vector2 move;
-    [DontPredict] public bool jump;                     // a guess lets go of it at once
+    [DontExtrapolate] public bool jump;                 // a guess lets go of it at once
 }
 
 public class PlayerControls : MonoBehaviour             // plain Unity, every frame
@@ -547,7 +547,7 @@ public class Walker : SimulatedIdentity
 - **A guest predicts other players' input** from their last samples so their objects move on without waiting.
   A guess keeps each field for 0.15 seconds and then lets it go back to its default, as if they let go. A field that
   says where or which (where they face, a weapon chosen) is marked absolute, and a guess keeps it however long it goes
-  on. One that a guess should let go of at once (a jump, so it isn't held down for others) is marked not to predict.
+  on. One that a guess should let go of at once (a jump, so it isn't held down for others) is marked not to extrapolate.
 
 - The first local sample uses the values still held when the match starts. A press released in
   the menu before the match starts does not carry over. A tap during connection can reach a

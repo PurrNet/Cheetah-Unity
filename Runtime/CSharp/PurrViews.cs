@@ -40,7 +40,22 @@ namespace PurrNet.Cheetah.Unity
             internal IdentityHearing Said;
             internal uint Size;
             internal IdentityClass[] Classes;
+            internal bool[] Runs; // By a class's IdentityClass.Index: whether it is one of `Classes`
             internal bool Gone; // That one confirmed after its entity's GameObject was let go heard nowhere: once a game
+
+            // The object that hears an event sent to an entity, of the simulated classes on its GameObject: the first
+            // of the method's class or one under it, known by the class the frame lists it in; null for none
+            internal SimulatedIdentity On(SimulatedIdentity[] beside)
+            {
+                for (var b = 0; b < beside.Length; b++)
+                {
+                    var on = beside[b];
+                    if (ReferenceEquals(on, null) || on.lost) continue;
+                    var c = on.listed;
+                    if (c != null && c.Index < Runs.Length ? Runs[c.Index] : Said.Class.IsInstanceOfType(on)) return on;
+                }
+                return null;
+            }
         }
 
         // An active plain-C# subscription channel resolved against the running game's schema
@@ -266,7 +281,9 @@ namespace PurrNet.Cheetah.Unity
                 var type = said.Find(host, out var size);
                 if (type < 0 || type >= schema.types.Length) continue;
                 if (byType.Length == 0) byType = new Hearing[schema.types.Length][];
-                var heard = new Hearing { Said = said, Size = size, Classes = classes };
+                var runs = new bool[IdentityWeave.All.Count];
+                foreach (var c in classes) runs[c.Index] = true;
+                var heard = new Hearing { Said = said, Size = size, Classes = classes, Runs = runs };
                 var had = byType[type];
                 if (had == null) byType[type] = new[] { heard };
                 else
@@ -331,7 +348,7 @@ namespace PurrNet.Cheetah.Unity
                     continue;
                 }
                 if (!wantsHearing && !wantsEntity) continue;
-                var view = runner.ViewFor(record.TargetBirth, record.TargetLineage);
+                var view = runner.ViewFor(record);
                 if (ReferenceEquals(view, null))
                 {
                     if (runner.WaitingForScene(record.TargetBirth, record.TargetLineage))
@@ -424,7 +441,7 @@ namespace PurrNet.Cheetah.Unity
                 var host = IdentityHost.Current;
                 var bytes = runner.HeardPacket.HeardValue(record, sub.Size);
                 if (bytes == null || host == null) continue;
-                sub.Channel.Read(host, (IntPtr)bytes, sub.Size);
+                sub.Channel.Read((IntPtr)bytes, sub.Size);
                 try
                 {
                     if (runEntity) sub.Channel.DispatchEntity(beside, record.Verified);
@@ -452,23 +469,31 @@ namespace PurrNet.Cheetah.Unity
 
         static void Run(Viewing viewing)
         {
+            var call = viewing.Said.Call;
             foreach (var c in viewing.Classes)
             {
-                // A method's own code may let objects go as it runs: the class's list is read again after each
-                for (var i = 0; i < c.Count; i++)
+                SimulatedIdentity one = null;
+                int i = 0, ran = 0;
+                // Once, and again from the next object after one whose method threw
+                while (i < c.Count)
                 {
-                    var one = c.Shown[i];
-                    if (ReferenceEquals(one, null) || one.lost || !one.isActiveAndEnabled) continue;
-                    Viewed++;
                     try
                     {
-                        viewing.Said.Call(one);
+                        // A method's own code may let objects go as it runs: the class's list is read again after each
+                        while (i < c.Count)
+                        {
+                            one = c.Shown[i++];
+                            if (ReferenceEquals(one, null) || one.lost || !one.isActiveAndEnabled) continue;
+                            ran++;
+                            call(one);
+                        }
                     }
                     catch (Exception thrown)
                     {
                         global::UnityEngine.Debug.LogException(thrown, one);
                     }
                 }
+                Viewed += ran;
             }
         }
 
@@ -495,7 +520,7 @@ namespace PurrNet.Cheetah.Unity
             var host = IdentityHost.Current;
             var bytes = runner.HeardPacket.HeardValue(record, sub.Size);
             if (bytes == null || host == null) return;
-            sub.Channel.Read(host, (IntPtr)bytes, sub.Size);
+            sub.Channel.Read((IntPtr)bytes, sub.Size);
             try
             {
                 sub.Channel.DispatchEntity(beside, record.Verified);
@@ -516,20 +541,11 @@ namespace PurrNet.Cheetah.Unity
             {
                 var hearing = hearings[h];
                 if (hearing.Said.Verified != record.Verified) continue;
-                SimulatedIdentity one = null;
-                for (var b = 0; b < beside.Length; b++)
-                {
-                    var on = beside[b];
-                    if (!ReferenceEquals(on, null) && !on.lost && hearing.Said.Class.IsInstanceOfType(on))
-                    {
-                        one = on;
-                        break;
-                    }
-                }
+                var one = hearing.On(beside);
                 if (ReferenceEquals(one, null)) continue;
                 var bytes = runner.HeardPacket.HeardValue(record, hearing.Size);
                 if (bytes == null || host == null) continue;
-                hearing.Said.Read(host, (IntPtr)bytes, hearing.Size);
+                hearing.Said.Read((IntPtr)bytes, hearing.Size);
                 Call(hearing, one);
                 hearing.Said.Forget();
             }
@@ -554,7 +570,7 @@ namespace PurrNet.Cheetah.Unity
                         if (ReferenceEquals(one, null) || one.lost) continue;
                         if (!read)
                         {
-                            hearing.Said.Read(host, (IntPtr)bytes, hearing.Size);
+                            hearing.Said.Read((IntPtr)bytes, hearing.Size);
                             read = true;
                         }
                         Call(hearing, one);
@@ -661,19 +677,10 @@ namespace PurrNet.Cheetah.Unity
                 {
                     var hearing = hearings[h];
                     if (hearing.Said.Verified != d.Verified) continue;
-                    SimulatedIdentity one = null;
-                    for (var b = 0; b < beside.Length; b++)
-                    {
-                        var on = beside[b];
-                        if (!ReferenceEquals(on, null) && !on.lost && hearing.Said.Class.IsInstanceOfType(on))
-                        {
-                            one = on;
-                            break;
-                        }
-                    }
+                    var one = hearing.On(beside);
                     if (ReferenceEquals(one, null)) continue;
                     if (hearing.Size > 0 && (d.Data == null || (uint)d.Data.Length < hearing.Size)) continue;
-                    hearing.Said.Read(host, (IntPtr)bytes, hearing.Size);
+                    hearing.Said.Read((IntPtr)bytes, hearing.Size);
                     Call(hearing, one);
                     hearing.Said.Forget();
                     if (runner != running) return;
@@ -693,7 +700,7 @@ namespace PurrNet.Cheetah.Unity
             fixed (byte* p = d.Data)
             {
                 var bytes = d.Data != null ? p : &empty;
-                sub.Channel.Read(host, (IntPtr)bytes, sub.Size);
+                sub.Channel.Read((IntPtr)bytes, sub.Size);
                 try
                 {
                     sub.Channel.DispatchEntity(beside, d.Verified);

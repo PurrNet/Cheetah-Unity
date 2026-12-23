@@ -105,12 +105,30 @@ namespace PurrNet.Cheetah.Unity
             }
 
             // A component that is a struct of the game's, read as PurrEntity.Get<T> reads it
-            internal override bool Find<T>(Entity entity, ref T value)
+            internal override ValueReader<T> ValuesOf<T>() => new Values<T>(this);
+
+            sealed class Values<T> : ValueReader<T> where T : struct
             {
-                var runner = Runner;
-                if (runner == null) return false;
-                var place = runner.PlaceOf(entity.birth, entity.lineage);
-                return place >= 0 && runner.Find(place, ref value);
+                readonly Host host;
+
+                internal Values(Host host) => this.host = host;
+
+                internal override bool Read(Entity entity, ref T value)
+                {
+                    var runner = host.Runner;
+                    if (ReferenceEquals(runner, null)) return false;
+                    var place = runner.PlaceOf(entity.birth, entity.lineage);
+                    return place >= 0 && runner.Find(place, ref value);
+                }
+
+                internal override bool Read(SimulatedIdentity one, ref T value)
+                {
+                    var runner = host.Runner;
+                    if (ReferenceEquals(runner, null)) return false;
+                    return one.view is PurrEntity view && ReferenceEquals(view.runner, runner) && view.Row >= 0 && !view.local
+                        ? runner.Find(view.Row, ref value)
+                        : Read(one.shown, ref value);
+                }
             }
 
             internal override T Single<T>()
@@ -167,9 +185,31 @@ namespace PurrNet.Cheetah.Unity
                 return index;
             }
 
-            internal override T Heard<T>(IntPtr bytes, uint size)
+            internal override HeardReader<T> HeardOf<T>() => new Hears<T>(this);
+
+            // An event laid out in C# as in the game is its bytes; any other is read a field at a time
+            sealed class Hears<T> : HeardReader<T>
             {
-                return Runner != null ? PurrValue<T>.Read(Runner.schema, (byte*)bytes, size, Runner.HeardPacket, Runner, default) : default;
+                readonly Host host;
+                PurrSchema schema; // What `direct` is of
+                uint of;
+                bool direct;
+
+                internal Hears(Host host) => this.host = host;
+
+                internal override T Read(IntPtr bytes, uint size)
+                {
+                    var runner = host.Runner;
+                    if (runner == null) return default;
+                    if (!ReferenceEquals(schema, runner.schema) || of != size)
+                    {
+                        schema = runner.schema;
+                        of = size;
+                        direct = PurrValue<T>.Index(schema) >= 0 && PurrValue<T>.Direct(size);
+                    }
+                    if (direct) return UnsafeUtility.As<byte, T>(ref *(byte*)bytes);
+                    return PurrValue<T>.Read(schema, (byte*)bytes, size, runner.HeardPacket, runner, default);
+                }
             }
 
             internal override int ChangedEventOf(string eventName, out uint size, out int[] at)
@@ -342,7 +382,7 @@ namespace PurrNet.Cheetah.Unity
 
             internal override uint LocalPlace()
             {
-                return Runner != null ? Runner.status.player : 0;
+                return ReferenceEquals(Runner, null) ? 0 : Runner.LocalPlayer;
             }
 
             readonly Dictionary<Type, (SimulatedIdentity One, int Binds, int Frame)> mine = new Dictionary<Type, (SimulatedIdentity, int, int)>();
@@ -591,6 +631,9 @@ namespace PurrNet.Cheetah.Unity
             // looked at
             internal byte[] Seen = Array.Empty<byte>(), SeenLocal = Array.Empty<byte>(), Places = Array.Empty<byte>();
             internal int SeenSize = -1, SeenLocalSize = -1, PlacesSize = -1;
+            // The packet's stamp of the rows the class was last gone through with (PurrPacket.Stamp), 0 for none: rows
+            // with the same one are the same rows with the same values, which aren't looked at
+            internal uint Stamp;
             internal PurrEntity[] RowViews = Array.Empty<PurrEntity>();
             internal int RowCount;
             // Address for comparison only. A complete fill resolved every slot against this section.
@@ -613,6 +656,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 RowBase = IntPtr.Zero;
                 SeenSize = SeenLocalSize = PlacesSize = -1;
+                Stamp = 0;
             }
         }
 
@@ -1156,11 +1200,17 @@ namespace PurrNet.Cheetah.Unity
             var still = kept.Shown == runner.ShownSerial;
             kept.Shown = runner.ShownSerial;
             var same = c.FillsOthers ? still && kept.Listing == listing : c.FillsLocal ? still && !kept.Moved : !kept.Moved;
+            // The section the class was last gone through with, by the packet's word
+            var stamp = runner.packet.Stamp((uint)c.Schema);
+            var stamped = stamp != 0 && stamp == kept.Stamp;
             if (kept.Resting > 0)
             {
+                // Nothing is compared, and nothing need be: a frame between two ticks has the last one's rows
+                if (stamped && same && still && !c.FillsLocal && !c.FillsOthers && !c.FillsHeld) return true;
                 kept.Resting--;
                 kept.Forget();
                 kept.Held = -1;
+                kept.Stamp = stamp;
                 return false;
             }
             var compared = kept.SeenSize >= 0;
@@ -1171,7 +1221,7 @@ namespace PurrNet.Cheetah.Unity
             // places, and a reference is answered from every object's classes
             var rows = FillsRows && compared && !c.FillsLocal && !c.FillsOthers && !kept.AddedOver
                 && kept.SeenSize == (c.Filling == 0 ? 0 : (long)kept.RowCount * c.Size) && kept.PlacesSize == (long)kept.RowCount * 4;
-            var seen = Is(kept.Seen, kept.SeenSize, values, seenSize);
+            var seen = stamped || Is(kept.Seen, kept.SeenSize, values, seenSize);
             var alike = seen;
             if (c.FillsLocal)
             {
@@ -1179,7 +1229,8 @@ namespace PurrNet.Cheetah.Unity
                 var localSize = locals == 0 ? 0 : (localValues - (byte*)localEntities) + (long)locals * localStride;
                 alike &= Kept(ref kept.SeenLocal, ref kept.SeenLocalSize, (byte*)localEntities, localSize);
             }
-            var placed = Is(kept.Places, kept.PlacesSize, (byte*)entities, (long)n * 4);
+            var placed = stamped || Is(kept.Places, kept.PlacesSize, (byte*)entities, (long)n * 4);
+            kept.Stamp = stamp; // Whichever way it goes from here (Forget says none again)
             if (!still || !placed || kept.Moved || kept.RowBase != (IntPtr)values) kept.RowBase = IntPtr.Zero;
             if (c.FillsHeld)
             {
@@ -1204,7 +1255,7 @@ namespace PurrNet.Cheetah.Unity
             }
             // An entity was made or destroyed somewhere, or moved in the packet: nothing to a class whose every
             // row is still shown by the object that showed it (Same)
-            if (same && alike && ((placed && still) || (!c.FillsOthers && !c.FillsLocal && Same(runner, kept, n, count, entities))))
+            if (same && alike && ((placed && still) || (compared && !c.FillsOthers && !c.FillsLocal && Same(runner, kept, n, count, entities))))
             {
                 if (!placed) Keep(ref kept.Places, ref kept.PlacesSize, (byte*)entities, (long)n * 4);
                 return true;

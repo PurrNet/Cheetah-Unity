@@ -10,7 +10,7 @@ using PurrNet.Cheetah.Builtins;
 namespace PurrNet.Cheetah
 {
     /// <summary>
-    /// The game's settings: <c>[assembly: Settings(title = "Asteroids", tickRate = 30)]</c>.
+    /// The game's settings: <c>[assembly: Settings(title = "Asteroids", maxPlayers = 8)]</c>.
     /// </summary>
     [global::System.AttributeUsage(global::System.AttributeTargets.Assembly)]
     public sealed class SettingsAttribute : global::System.Attribute
@@ -36,6 +36,9 @@ namespace PurrNet.Cheetah
         /// Ticks per second, from 1 to 1000. The host's value is used for every player. A change takes effect in the
         /// next match. Default: 60.
         /// </summary>
+#if UNITY_5_3_OR_NEWER
+        [global::System.Obsolete("The tick rate isn't set in code in Unity. Remove tickRate here, and set Tick Rate on the scene's PurrNet NetworkManager, or on its PurrRunner where there is no NetworkManager.", true)]
+#endif
         public int tickRate;
 
         /// <summary>

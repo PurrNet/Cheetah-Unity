@@ -98,6 +98,7 @@ namespace PurrNet.Cheetah.Unity
         // its prefab or its scene gave it, put back as it is let go (PurrRunner.Layers.cs)
         internal bool LayerMoved;
         internal int HomeLayer;
+        [NonSerialized] internal GameObject Object; // Its GameObject, asked of Unity once (PurrRunner.LayerPlaced)
         // Whether the runner has put the GameObject on or off for its entity since it was made for it, and the
         // entity's own flag as it last did: a GameObject that differs from an entity whose flag stayed was turned by
         // code outside the simulation, said once (PurrRunner.Active.cs, ActivePlaced)

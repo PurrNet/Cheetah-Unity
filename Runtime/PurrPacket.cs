@@ -58,6 +58,14 @@ namespace PurrNet.Cheetah.Unity
         internal PurrEntityId Key => new PurrEntityId { birth = birth, lineage = lineage };
     }
 
+    // Moves as any runner's packet is another one or written again, as its game ends, and as another runner is the one
+    // plain C# reads: while it stands, bytes found in the packet are where they were (PurrFoundOf). Of its own, as a
+    // static of a class with an initializer costs a player a check at each read.
+    static class PurrPacketMoves
+    {
+        internal static int At;
+    }
+
     // A frame's view packet, read in place: what Purr's views would see this
     // frame, blended between ticks. Every read is checked against the packet's
     // size, and a packet whose schema isn't the bindings' isn't read at all.
@@ -80,6 +88,10 @@ namespace PurrNet.Cheetah.Unity
         public float Alpha { get; private set; }
         public int EntityCount { get; private set; }
 
+        // The match's entities' stamp: the same one in two packets of one game, and not 0, says every entity, its
+        // place, its flags, who owns it and its parent are the same bytes (purr/embed_game.h, the packet's header)
+        internal uint EntitiesStamp { get; private set; }
+
         // The packet's bytes: what the game's frame wrote for Unity to read
         public uint Size => size;
         internal byte* Start => bytes; // ...where they are, for the runner's copy of them (PurrRunner.KeepHeard)
@@ -88,6 +100,7 @@ namespace PurrNet.Cheetah.Unity
         {
             public uint Kind, Type, Count, Stride, Bytes;
             public uint Data; // Where its payload starts
+            public uint Stamp; // A component's (Stamp)
         }
 
         readonly List<Section> sections = new List<Section>();
@@ -112,6 +125,7 @@ namespace PurrNet.Cheetah.Unity
             heard.Clear();
             strings = -1;
             EntityCount = 0;
+            EntitiesStamp = 0;
             if (data == null || length < HeaderSize) return false;
             if (U32(data, 0) != Magic || U32(data, 4) != Version) return false;
             var declared = U32(data, 16);
@@ -134,6 +148,7 @@ namespace PurrNet.Cheetah.Unity
                 {
                     Kind = U32(data, (uint)at), Type = U32(data, (uint)at + 4), Count = U32(data, (uint)at + 8),
                     Stride = U32(data, (uint)at + 12), Bytes = U32(data, (uint)at + 16), Data = (uint)at + SectionHeaderSize,
+                    Stamp = U32(data, (uint)at + 20),
                 };
                 if ((ulong)s.Data + s.Bytes > declared) return false;
                 if (!Fits(s)) return false;
@@ -151,6 +166,7 @@ namespace PurrNet.Cheetah.Unity
             bytes = data;
             size = declared;
             EntityCount = (int)entityCount;
+            EntitiesStamp = U32(data, 44);
             return true;
         }
 
@@ -241,6 +257,15 @@ namespace PurrNet.Cheetah.Unity
             rowEntities = (uint*)(bytes + s.Data);
             values = bytes + s.Data + (uint)(((ulong)s.Count * 4 + 7) & ~7ul);
             return (int)s.Count;
+        }
+
+        // The stamp of component `type`'s rows: the same one in two packets of one game, and not 0, says the section is
+        // the same bytes (how many rows, which entities they are of, and every value). 0 says nothing, as for a type
+        // the packet hasn't.
+        internal uint Stamp(uint type)
+        {
+            var i = Find(PurrSectionKind.Component, type);
+            return i < 0 ? 0 : sections[i].Stamp;
         }
 
         // How many entities have component `type` (the schema's type index), and the stride of its values.

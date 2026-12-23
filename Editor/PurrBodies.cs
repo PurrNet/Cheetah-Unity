@@ -174,8 +174,14 @@ namespace PurrNet.Cheetah.Editor
         /// and it moves nothing, so the object is the simulation's static scenery as it is, with no body of the
         /// package's (physics_unitys_own, compiler/cli/unity_physics.inc; notes/unity/physics2d-tilemaps.md).
         /// </summary>
-        internal static bool HoldsAComposite(Component c) =>
-            c is Rigidbody2D body && body.bodyType == RigidbodyType2D.Static && body.TryGetComponent<CompositeCollider2D>(out _);
+        internal static bool HoldsAComposite(Component c)
+        {
+#if PURR_UNITY_PHYSICS2D
+            return c is Rigidbody2D body && body.bodyType == RigidbodyType2D.Static && body.TryGetComponent<CompositeCollider2D>(out _);
+#else
+            return false;
+#endif
+        }
 
         // Unity's components of the kinds named, on the object and (asked) under it, that no UnityOnlyPhysics keeps
         // Unity's
@@ -198,6 +204,7 @@ namespace PurrNet.Cheetah.Editor
         // The body of Unity's a wheel of Unity's holds up: the nearest above it, or null where that is the package's
         static Component HeldUp(Component wheel)
         {
+#if PURR_UNITY_PHYSICS
             for (var at = wheel.transform; at != null; at = at.parent)
             {
                 foreach (var c in at.GetComponents<Component>())
@@ -206,6 +213,7 @@ namespace PurrNet.Cheetah.Editor
                     if (c != null && c.GetType() == TwinOf(typeof(Rigidbody))) return null;
                 }
             }
+#endif
             return null;
         }
 

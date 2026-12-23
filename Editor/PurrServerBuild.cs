@@ -68,8 +68,11 @@ namespace PurrNet.Cheetah.Editor
             return trimmed;
         }
 
-        /// <summary>The <c>purr build</c> arguments for a dedicated server.</summary>
-        public static string BuildArguments(string outputPath, bool release = true, bool linux = false)
+        /// <summary>
+        /// The <c>purr build</c> arguments for a dedicated server. <c>tickRate</c> is what its matches run at, 0 for
+        /// the simulation's default of 60.
+        /// </summary>
+        public static string BuildArguments(string outputPath, bool release = true, bool linux = false, int tickRate = 0)
         {
             if (string.IsNullOrWhiteSpace(outputPath))
                 throw new ArgumentException("Output path must not be empty.", nameof(outputPath));
@@ -79,6 +82,7 @@ namespace PurrNet.Cheetah.Editor
             return "build Assets --assets Assets --server --embedded-clients"
                 + (release ? " --release" : " --dev") // Editor Play's game has what is [Dev], and so has its server's
                 + (linux ? " --linux" : "")
+                + (tickRate > 0 ? " --tick-rate " + tickRate.ToString(CultureInfo.InvariantCulture) : "")
                 + $" -o \"{trimmed}\"";
         }
 
@@ -218,7 +222,12 @@ namespace PurrNet.Cheetah.Editor
             var parent = System.IO.Path.GetDirectoryName(fullOutput);
             if (!string.IsNullOrEmpty(parent)) System.IO.Directory.CreateDirectory(parent);
 
-            var arguments = BuildArguments(fullOutput, release, linux);
+            var rate = PurrNet.Cheetah.Unity.PurrRunner.TickRateOfBuild(out var others);
+            if (others)
+            {
+                Debug.LogWarning($"Purr: the NetworkManagers or PurrRunners in the build's scenes have different Tick Rates. The dedicated server runs at the first scene's, {rate}. Set the same rate on all of them, or start the server with --tick-rate <n>.");
+            }
+            var arguments = BuildArguments(fullOutput, release, linux, rate);
             var start = new ProcessStartInfo
             {
                 FileName = purr,

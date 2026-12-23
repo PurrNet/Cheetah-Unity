@@ -114,7 +114,7 @@ namespace PurrNet.Cheetah
         internal abstract bool HasEntity(bool verified);
 
         internal abstract int Find(IdentityHost host, out uint size);
-        internal abstract void Read(IdentityHost host, IntPtr bytes, uint size);
+        internal abstract void Read(IntPtr bytes, uint size);
         internal abstract void DispatchGlobal(bool verified);
         internal abstract void DispatchEntity(SimulatedIdentity[] beside, bool verified);
         internal abstract void Forget();
@@ -133,6 +133,7 @@ namespace PurrNet.Cheetah
         Dictionary<SimulatedIdentity, Delegate[]> entityPredicted;
         Dictionary<SimulatedIdentity, Delegate[]> entityVerified;
         int entityPredictedCount, entityVerifiedCount;
+        HeardReader<T> reader;
         T heard;
 
         static IdentityEventChannel<T> Register()
@@ -207,9 +208,13 @@ namespace PurrNet.Cheetah
             (entityPredicted != null && entityPredicted.ContainsKey(identity)) ||
             (entityVerified != null && entityVerified.ContainsKey(identity));
 
-        internal override int Find(IdentityHost host, out uint size) => host.EventOf<T>(out size);
+        internal override int Find(IdentityHost host, out uint size)
+        {
+            reader = host.HeardOf<T>();
+            return host.EventOf<T>(out size);
+        }
 
-        internal override void Read(IdentityHost host, IntPtr bytes, uint size) => heard = host.Heard<T>(bytes, size);
+        internal override void Read(IntPtr bytes, uint size) => heard = reader.Read(bytes, size);
 
         internal override void Forget() => heard = default;
 

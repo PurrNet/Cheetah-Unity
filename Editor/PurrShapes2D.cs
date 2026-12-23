@@ -29,6 +29,10 @@ namespace PurrNet.Cheetah.Editor
     static class PurrShapes2D
     {
         internal const string Word = "shapes2d";
+#if !PURR_UNITY_PHYSICS2D
+        // A project with no Physics 2D module has no collider to ask, and Unity drops a scene's as it loads
+        internal static int Export(string folder, Dictionary<string, List<long>> wanted) => 0;
+#else
         const string Head = "PURRSHAPES2D 1";
 
         static MethodInfo processTilemap;
@@ -178,5 +182,6 @@ namespace PurrNet.Cheetah.Editor
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",
                 $"purr: can't export the shapes of {what} in {path} ({why}). It won't collide in the match. {fix}");
         }
+#endif
     }
 }

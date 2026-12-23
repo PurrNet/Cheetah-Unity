@@ -25,8 +25,6 @@ namespace PurrNet.Cheetah
     {
         internal IdentityFillStatics Stores;
 
-        internal override SimulatedIdentity[] Shown => Array.Empty<SimulatedIdentity>();
-
         internal override void Room(int count)
         {
         }

@@ -1168,7 +1168,7 @@ MonoBehaviour:
   _networkRules: {fileID: 11400000, guid: beda19a0f20aa5e48b85b4aa84924805, type: 2}
   _visibilityRules: {fileID: 11400000, guid: 8f014a5bd8dc68646a2a3c0b18c5bbd8, type: 2}
   _authenticator: {fileID: 0}
-  _tickRate: 20
+  _tickRate: 60
   _maxTicksPerFrame: 5
   _mtuExceededBehaviour: 2
   _patchLingeringProcessBug: 0

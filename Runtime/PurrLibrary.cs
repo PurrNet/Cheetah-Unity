@@ -98,6 +98,7 @@ namespace PurrNet.Cheetah.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> inspectFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte> matchFieldFn;
         delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void> networkSupplyFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, void> tickRateFn;
         delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedNetwork*, void> networkFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, void> networkAddressFn;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte, byte> networkPeerFn;
@@ -436,6 +437,7 @@ namespace PurrNet.Cheetah.Unity
             inspectFn = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_inspect");
             matchFieldFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_match_field");
             networkSupplyFn = (delegate* unmanaged[Cdecl]<IntPtr, byte, uint, void>)Find("purr_embed_network_supply");
+            tickRateFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, void>)Find("purr_embed_tick_rate");
             networkFn = (delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedNetwork*, void>)Find("purr_embed_network_of");
             networkAddressFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, void>)Find("purr_embed_network_address");
             networkPeerFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, byte, byte>)Find("purr_embed_network_peer");
@@ -468,7 +470,7 @@ namespace PurrNet.Cheetah.Unity
                 || continueFn == null || recordingFn == null || replayFn == null || replayEndFn == null || logFn == null || viewWantFn == null || viewAgainFn == null || lateViewsFn == null || viewPassFn == null || viewVerifiedFn == null
                 || localObjectFn == null || localValueFn == null || localFieldFn == null || readLocalFieldFn == null
                 || workFn == null || workResultFn == null || workNextFn == null || workEndFn == null || workPriorityFn == null || inspectFn == null || matchFieldFn == null || checkpointSaveFn == null || checkpointGoFn == null
-                || networkSupplyFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
+                || networkSupplyFn == null || tickRateFn == null || networkFn == null || networkAddressFn == null || networkPeerFn == null
                 || networkFailedFn == null || networkPlaceFn == null || networkSelfFn == null || networkInFn == null || networkOutFn == null
                 || authenticatesFn == null || proofWantedFn == null || proveFn == null || proveFailedFn == null
                 || checkNextFn == null || checkAnswerFn == null
@@ -682,6 +684,7 @@ namespace PurrNet.Cheetah.Unity
         }
         public byte MatchField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) => 0;
         public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => PurrWebNetworkSupply(supplied, datagram);
+        public void TickRate(IntPtr embed, uint rate) => PurrWebTickRate(rate);
         public void Network(IntPtr embed, PurrEmbedNetwork* state) => PurrWebNetwork(state, sizeof(PurrEmbedNetwork));
         public void NetworkAddress(IntPtr embed, uint serial, byte* text) => PurrWebNetworkAddress(serial, text);
         public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => (byte)PurrWebNetworkPeer(serial, peer, connected);
@@ -745,6 +748,7 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern void PurrWebWorkEnd(int embed, uint low, uint high);
         [DllImport("__Internal")] static extern void PurrWebWorkPriority(int embed, uint low, uint high, uint priority);
         [DllImport("__Internal")] static extern void PurrWebNetworkSupply(byte supplied, uint datagram);
+        [DllImport("__Internal")] static extern void PurrWebTickRate(uint rate);
         [DllImport("__Internal")] static extern void PurrWebNetwork(PurrEmbedNetwork* state, int size);
         [DllImport("__Internal")] static extern void PurrWebNetworkAddress(uint serial, byte* text);
         [DllImport("__Internal")] static extern int PurrWebNetworkPeer(uint serial, uint peer, byte connected);
@@ -822,6 +826,7 @@ namespace PurrNet.Cheetah.Unity
         public byte MatchField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) =>
             purr_embed_match_field(embed, type, offset, birth, lineage, value, size);
         public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => purr_embed_network_supply(embed, supplied, datagram);
+        public void TickRate(IntPtr embed, uint rate) => purr_embed_tick_rate(embed, rate);
         public void Network(IntPtr embed, PurrEmbedNetwork* state) => purr_embed_network_of(embed, state);
         public void NetworkAddress(IntPtr embed, uint serial, byte* text) => purr_embed_network_address(embed, serial, text);
         public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => purr_embed_network_peer(embed, serial, peer, connected);
@@ -882,6 +887,7 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern byte* purr_embed_inspect(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern byte purr_embed_match_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size);
         [DllImport("__Internal")] static extern void purr_embed_network_supply(IntPtr embed, byte supplied, uint datagram);
+        [DllImport("__Internal")] static extern void purr_embed_tick_rate(IntPtr embed, uint rate);
         [DllImport("__Internal")] static extern void purr_embed_network_of(IntPtr embed, PurrEmbedNetwork* state);
         [DllImport("__Internal")] static extern void purr_embed_network_address(IntPtr embed, uint serial, byte* text);
         [DllImport("__Internal")] static extern byte purr_embed_network_peer(IntPtr embed, uint serial, uint peer, byte connected);
@@ -1005,6 +1011,8 @@ namespace PurrNet.Cheetah.Unity
         // program): what the match asks of it, what became of its connections, and a frame's datagrams each way as one
         // batch of records (a peer and a size, uint each, then the datagram, padded to 4 bytes)
         public void NetworkSupply(IntPtr embed, byte supplied, uint datagram) => networkSupplyFn(embed, supplied, datagram);
+        // The ticks a second of its next match (PurrRunner.TickRate.cs)
+        public void TickRate(IntPtr embed, uint rate) => tickRateFn(embed, rate);
         public void Network(IntPtr embed, PurrEmbedNetwork* state) => networkFn(embed, state);
         public void NetworkAddress(IntPtr embed, uint serial, byte* text) => networkAddressFn(embed, serial, text);
         public byte NetworkPeer(IntPtr embed, uint serial, uint peer, byte connected) => networkPeerFn(embed, serial, peer, connected);

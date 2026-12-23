@@ -37,6 +37,16 @@ namespace PurrNet.Cheetah.Unity
             return shown.TryGetValue(new PurrEntityId { birth = birth, lineage = lineage }, out var view) && !ReferenceEquals(view, null) ? view : null;
         }
 
+        // ...and the one that shows the entity an event of the frame was sent to: at its place among the packet's
+        // entities, where the packet has it
+        internal PurrEntity ViewFor(in PurrHeard heard)
+        {
+            var place = heard.TargetPlace;
+            var at = place < (uint)shownCount ? byRow[place] : null;
+            if (!ReferenceEquals(at, null) && at.entity.birth == heard.TargetBirth && at.entity.lineage == heard.TargetLineage && !at.entity.local) return at;
+            return ViewFor(heard.TargetBirth, heard.TargetLineage);
+        }
+
         // Whether the match entity of a handle is alive in the frame's packet, has no GameObject yet, and belongs to a
         // Unity scene that is still loading (async LoadScene or waiting for PurrNet's SceneCame): its entity-targeted
         // events are held until the scene binds its GameObjects instead of being dropped.

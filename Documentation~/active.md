@@ -6,7 +6,7 @@
 object stays, with every value it has, and none of its `[Simulate]` or `[View]` methods run until it is on
 again. Unity's own object is off too, so it is not drawn and its plain scripts' `Update` isn't called. The state is the
 match's: it is rolled back and replayed with the match, kept in a snapshot and checked every tick, like any field. A
-tick is one step of the match (Unity's Fixed Timestep, or `[assembly: Settings(tickRate = ...)]`).
+tick is one step of the match ([its rate](settings.md#the-tick-rate)).
 
 A script can be turned off on its own too, with `enabled = false`, as in Unity (see "Turning a script off").
 

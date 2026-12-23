@@ -2,7 +2,7 @@ using PurrNet;
 using PurrNet.Cheetah;
 
 // Settings apply to the entire game. Import this sample in a fresh project.
-[assembly: Settings(tickRate = 60, maxPlayers = 2)]
+[assembly: Settings(maxPlayers = 2)]
 
 namespace ConsensusSprint
 {

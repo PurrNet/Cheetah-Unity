@@ -106,10 +106,16 @@ var PurrWebLibrary = {
         if (!PurrWeb.started) {
             PurrWeb.started = true;
             purr.start();
-        } else if (args.indexOf('--consensus') >= 0) {
-            // The page keeps the embed across Unity runner restarts. A new
-            // StartClient must explicitly ask it to join again, and a StartHost says its room is one it opens.
-            var x = PurrWeb.program(), join = args.lastIndexOf('--join');
+            return 1;
+        }
+        // The page keeps the embed across Unity runner restarts: what the new runner's arguments say that can be
+        // another is said to it again
+        var x = PurrWeb.program(), rate = args.lastIndexOf('--tick-rate');
+        if (x && rate >= 0) x.purr_page_tick_rate(Number(args[rate + 1]) >>> 0);
+        if (args.indexOf('--consensus') >= 0) {
+            // A new StartClient must explicitly ask it to join again, and a StartHost says its
+            // room is one it opens.
+            var join = args.lastIndexOf('--join');
             if (!x || join < 0 || !args[join + 1]) return 0;
             var text = HEAP32[(argv >> 2) + join + 2], n = 0;
             while (HEAPU8[text + n]) n++;
@@ -478,6 +484,11 @@ var PurrWebLibrary = {
     PurrWebConsensusRate: function () {
         var x = PurrWeb.program();
         return x && x.purr_page_consensus_rate ? x.purr_page_consensus_rate() : 0;
+    },
+    PurrWebTickRate__deps: ['$PurrWeb'],
+    PurrWebTickRate: function (rate) {
+        var x = PurrWeb.program();
+        if (x) x.purr_page_tick_rate(rate);
     },
     PurrWebNetworkSupply__deps: ['$PurrWeb'],
     PurrWebNetworkSupply: function (supplied, datagram) {

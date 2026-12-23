@@ -8,7 +8,7 @@
 //
 //       internal static void <Purr>View0(SimulatedIdentity one)               // [View] void Show(in Owner owner, Session session)
 //       {
-//           Owner a0; if (!IdentityWeave.TryRead<Owner>(one.entity, out a0)) return;  // a component: where it has one
+//           Owner a0; if (!IdentityWeave.TryReadOn<Owner>(one, out a0)) return;  // a component: where it has one
 //           Session a1 = IdentityWeave.Single<Session>();                             // a singleton
 //           ((Body)one).Show(in a0, a1);
 //       }
@@ -652,12 +652,12 @@ namespace PurrNet.Cheetah.CodeGen
                     il.Emit(OpCodes.Stloc, local);
                     break;
                 case "component":
-                    // IdentityWeave.TryRead<T>(one.entity, out local), or TryReadVerified, the confirmed world's: where the
-                    // entity has none, the method isn't called
+                    // IdentityWeave.TryReadOn<T>(one, out local), or TryReadVerified(one.entity, ...), the confirmed
+                    // world's: where the entity has none, the method isn't called
                     il.Emit(OpCodes.Ldarg_0);
-                    il.Emit(OpCodes.Call, entity);
+                    if (verified) il.Emit(OpCodes.Call, entity);
                     il.Emit(OpCodes.Ldloca, local);
-                    il.Emit(OpCodes.Call, Generic(verified ? "TryReadVerified" : "TryRead", 2, of));
+                    il.Emit(OpCodes.Call, Generic(verified ? "TryReadVerified" : "TryReadOn", 2, of));
                     il.Emit(OpCodes.Brfalse, end);
                     break;
                 case "singleton":
@@ -692,8 +692,12 @@ namespace PurrNet.Cheetah.CodeGen
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Castclass, type);
             }
+            // C on = (C)one; on.Show(...): in a local, since IL2CPP writes what a call is made on twice (its null check)
+            var on = Variable(call.Body, type);
             il.Emit(OpCodes.Ldarg_0);
             il.Emit(OpCodes.Castclass, type);
+            il.Emit(OpCodes.Stloc, on);
+            il.Emit(OpCodes.Ldloc, on);
             var next = 0;
             for (var i = 0; i < view.Said.Takes.Count; i++)
             {

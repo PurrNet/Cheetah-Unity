@@ -295,6 +295,9 @@ Unity.exe -batchmode -nographics -quit -projectPath <path> `
   -purr-server-out <path/to/server> [-purr-server-debug] [-purr-server-linux]
 ```
 
+The server ticks at the **Tick Rate** of your build's scenes ([The tick rate](settings.md#the-tick-rate)). Start it with
+`--tick-rate <n>` to run at another.
+
 If your build tool can only run a static editor method, put the call in an editor script. For a
 Windows release server, call
 `PurrNet.Cheetah.Editor.PurrServerBuild.Build("Builds/Server/Game", true, false, out var error)`.

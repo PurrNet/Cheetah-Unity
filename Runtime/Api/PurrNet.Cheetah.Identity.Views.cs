@@ -174,8 +174,38 @@ namespace PurrNet.Cheetah
         }
     }
 
+    // Reads one event type's values from the frame's packet: the runtime's, taken once a game by what hears the event
+    // (IdentityHost.HeardOf), so an event heard asks the host nothing by its type
+    internal abstract class HeardReader<T>
+    {
+        internal abstract T Read(IntPtr bytes, uint size);
+    }
+
+    // Reads the component `T` of one entity from the frame's packet: false, `value` as it was, where it has none
+    internal abstract class ValueReader<T> where T : struct
+    {
+        internal abstract bool Read(Entity entity, ref T value);
+
+        // ...of the entity `one` shows, which its object knows the place of
+        internal abstract bool Read(SimulatedIdentity one, ref T value);
+    }
+
+    internal static class IdentityValues<T> where T : struct
+    {
+        static IdentityHost of;
+        static ValueReader<T> reader;
+
+        internal static ValueReader<T> Of(IdentityHost host)
+        {
+            if (ReferenceEquals(of, host)) return reader;
+            reader = host.ValuesOf<T>();
+            of = host;
+            return reader;
+        }
+    }
+
     // One [On<T>, Local]: its class, the event, whether it waits for the server to confirm the tick, and the call. What
-    // was heard is read from its bytes once (IdentityHost.Heard), and handed to each object that hears it.
+    // was heard is read from its bytes once (HeardReader), and handed to each object that hears it.
     internal abstract class IdentityHearing
     {
         internal Type Class;
@@ -187,7 +217,7 @@ namespace PurrNet.Cheetah
         internal abstract int Find(IdentityHost host, out uint size);
 
         // What was heard, from its bytes in the frame's packet, for the calls that follow
-        internal abstract void Read(IdentityHost host, IntPtr bytes, uint size);
+        internal abstract void Read(IntPtr bytes, uint size);
 
         internal abstract void Call(SimulatedIdentity one);
 
@@ -198,11 +228,18 @@ namespace PurrNet.Cheetah
     internal sealed class IdentityHearing<T> : IdentityHearing
     {
         internal IdentityHeard<T> Calls;
+        HeardReader<T> reader;
         T heard;
 
         internal override Type Event => typeof(T);
-        internal override int Find(IdentityHost host, out uint size) => host.EventOf<T>(out size);
-        internal override void Read(IdentityHost host, IntPtr bytes, uint size) => heard = host.Heard<T>(bytes, size);
+
+        internal override int Find(IdentityHost host, out uint size)
+        {
+            reader = host.HeardOf<T>();
+            return host.EventOf<T>(out size);
+        }
+
+        internal override void Read(IntPtr bytes, uint size) => heard = reader.Read(bytes, size);
         internal override void Call(SimulatedIdentity one) => Calls(one, heard);
         internal override void Forget() => heard = default;
     }
@@ -216,7 +253,7 @@ namespace PurrNet.Cheetah
 
         internal override Type Event => typeof(ShownValues);
         internal override int Find(IdentityHost host, out uint size) => host.ChangedEventOf(EventName, out size, out at);
-        internal override void Read(IdentityHost host, IntPtr bytes, uint size) => current = new ShownValues(bytes, at);
+        internal override void Read(IntPtr bytes, uint size) => current = new ShownValues(bytes, at);
         internal override void Call(SimulatedIdentity one) => Calls(one, ref current);
         internal override void Forget() => current = default;
     }
