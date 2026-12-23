@@ -116,7 +116,7 @@ namespace PurrNet.Cheetah.Editor
             foreach (var name in names)
             {
                 var lowered = Path.Combine(folder, name);
-                if (!File.Exists(lowered + ".purr") && !File.Exists(lowered + ".none")) missing.Add(name);
+                if (!File.Exists(lowered + PurrEnd) && !File.Exists(lowered + NoneEnd)) missing.Add(name);
             }
             return missing.ToArray();
         }
@@ -129,7 +129,8 @@ namespace PurrNet.Cheetah.Editor
         };
 
         // What the lowering writes of an assembly, by the ends of its files' names (PurrAnalyzer)
-        static readonly string[] Lowered = { ".purr", ".purr.map", ".purr.hints", ".none", ".identities.json" };
+        internal const string PurrEnd = ".purr", NoneEnd = ".none"; // (none: it has no simulated code)
+        static readonly string[] Lowered = { PurrEnd, ".purr.map", ".purr.hints", NoneEnd, ".identities.json" };
 
         // The game's Purr is that of the assemblies Unity has now. What an assembly that's gone left in Library/Purr/csharp
         // (its scripts moved into an .asmdef's folder, so Assembly-CSharp has none and isn't compiled) is no compile's

@@ -88,7 +88,7 @@ namespace PurrNet.Cheetah.Unity
                     // more, the next frame, with them looked at (as a class's are: Unchanged)
                     if (alike)
                     {
-                        var now = Held(runner);
+                        var now = runner.TextsSerial();
                         alike = kept.Held == now;
                         kept.Held = now;
                     }

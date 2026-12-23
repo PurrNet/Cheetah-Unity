@@ -9,7 +9,8 @@ namespace PurrNet.Cheetah.Unity
     // Packages/dev.purrnet.cheetah.generated, its fields the component's. Outside Play they're what's authored, which purr bakes into
     // the game's prefabs and scenes. In Play they're the entity's own values this frame, as Purr's views see them,
     // written before scripts' Update: a script reads them as fields, its local fields too. Writing one changes nothing
-    // in the match, which is the server's: send a command.
+    // in the match, which is the server's: send a command. What a script wrote stands until the match changes that
+    // entity's component, as a place it sets does (notes/unity/placing.md).
     //
     // The runner reads a component from the match once one of it is enabled on a GameObject, or a script asked
     // (PurrRunner.Read, a PurrEntity's Has, TryGet and Get): what nothing in Unity reads stays out of the game's
@@ -34,7 +35,10 @@ namespace PurrNet.Cheetah.Unity
         {
         }
 
-        internal int LiveFrame = -1; // The runner's frame that last wrote it: one the entity lost isn't
+        internal int LiveFrame = -1; // The runner's frame that last showed it: one the entity lost isn't
+        // The runner's pass that last had it, and its row and its local fields' row there, which it was last written from
+        // (PurrRunner.LiveOf): 0 for one just made, or on an object that starts showing another entity
+        [NonSerialized] internal int LiveRun, LiveRow, LiveLocalRow;
         internal int AssetsRun = -1; // The runner's game its assets were handed to (PurrRunner.Live)...
         internal PurrEntityId AssetsOf; // ...and for which entity
         internal bool AssetsLocal;      // ...of which world
@@ -126,6 +130,16 @@ namespace PurrNet.Cheetah.Unity
             counts.off--;
             if (counts.Read != read) EnabledVersion++;
         }
+
+#if UNITY_EDITOR
+        // What is typed over a field in the Inspector in Play is the match's again in the next frame: the match doesn't
+        // take it, and the Inspector isn't to show what it hasn't
+        protected virtual void OnValidate()
+        {
+            LiveRun = 0;
+            if (!ReferenceEquals(Beside, null) && !ReferenceEquals(Beside.runner, null)) Beside.runner.LiveChanged();
+        }
+#endif
 
         // A runner starting (a new match's) reads what GameObjects have enabled now: what the last one's had, and has
         // no more, isn't read for that

@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using UnityEngine;
@@ -450,6 +451,7 @@ namespace PurrNet.Cheetah.Unity
         // GameObject destroyed, another map, another schema).
         Kept entitiesKept, sourcesKept;
         bool settled;
+        int entitiesMoved; // Moves in a frame whose entities aren't the last one's, or one of which got its GameObject
 
         // Only a Source can be waiting for a scene or prefab. A scene's own entity has no GameObject,
         // and a row without a Source is found from the rules' own rows when a rule can newly match it.
@@ -457,6 +459,7 @@ namespace PurrNet.Cheetah.Unity
         internal int WaitingSourceCount => waitingSources.Count;
         internal int UnshownDataRetries, LiveUnshownSkips, LiveRowVisits;
         internal int LiveHeldPasses; // How many times a component's rows went straight into the last frame's (the tests)
+        internal int LiveStored;     // ...and how many components were written
 
         internal static bool IsSceneContainer(PurrUnityMap map, int asset, int node)
         {
@@ -1149,8 +1152,17 @@ namespace PurrNet.Cheetah.Unity
             // destroyed: while the rows are of the same entities (heldEntities), each shown by the same object, and
             // none was destroyed, each row's values go straight into its component in byRow.
             public bool held;
-            public int heldSerial, heldCount, heldDestroyed;
+            public int heldSerial, heldCount, heldDestroyed, heldBound;
             public Kept heldEntities;
+            // The rows its components were last written from, and their local fields' rows: a component is written where
+            // its own row is other bytes, so a field a script wrote stands until the match changes that entity's
+            // component. `run`: the pass that kept them (PurrComponent.LiveRun), 0 for none.
+            public Kept was, wasLocal;
+            public int run;
+            // What a component's fields are answered from beside its row: the packet's texts and lists, and which
+            // GameObject shows an entity. Every row is written in a frame in which those are others.
+            public bool texts, refers;
+            public int wasTexts, wasEntities;
         }
 
         void FreeLiveComponents()
@@ -1159,6 +1171,9 @@ namespace PurrNet.Cheetah.Unity
             {
                 liveComponents[b].unshownEntities.Free();
                 liveComponents[b].heldEntities.Free();
+                liveComponents[b].was.Free();
+                liveComponents[b].wasLocal.Free();
+                liveComponents[b].run = 0;
                 liveComponents[b].held = false;
                 liveComponents[b].rows = 0;
                 liveComponents[b].byRow = null;
@@ -1284,8 +1299,11 @@ namespace PurrNet.Cheetah.Unity
                 var kind = PurrTypes.Of(type?.name);
                 if (kind == null || !typeof(PurrComponent).IsAssignableFrom(kind)) continue;
                 // Unity's own handed to Purr: a local part's, or a component of local entities' own (one with a placement)
-                components.Add(new LiveComponent { type = index, local = type.local, size = type.size, kind = kind,
-                                                   assets = (type.local >= 0 || schema.Placed(index)) && HandsAssets(kind) });
+                var binding = new LiveComponent { type = index, local = type.local, size = type.size, kind = kind,
+                                                  assets = (type.local >= 0 || schema.Placed(index)) && HandsAssets(kind) };
+                AnsweredFrom(type, ref binding.texts, ref binding.refers, 0);
+                AnsweredFrom(schema.Type(type.local), ref binding.texts, ref binding.refers, 0);
+                components.Add(binding);
                 typeOfKind[kind] = index;
             }
             liveComponents = components.ToArray();
@@ -1309,6 +1327,23 @@ namespace PurrNet.Cheetah.Unity
                 liveEvents[i].kind = kind;
                 liveEvents[i].size = type.size;
                 liveEvents[i].make = PurrTypes.Maker(type.name);
+            }
+        }
+
+        // What the fields of a value of `type` are answered from beside its own bytes (LiveComponent.texts, refers)
+        void AnsweredFrom(PurrSchemaType type, ref bool texts, ref bool refers, int depth)
+        {
+            if (type == null) return;
+            foreach (var f in type.fields)
+            {
+                switch (f.kind)
+                {
+                    case "int": case "float": case "bool": case "enum": break;
+                    case "entity": refers = true; break;
+                    case "text": texts = true; break;
+                    case "struct" when depth < 32: AnsweredFrom(schema.Type(f.@ref), ref texts, ref refers, depth + 1); break;
+                    default: texts = refers = true; break; // A container, of anything
+                }
             }
         }
 
@@ -1497,6 +1532,8 @@ namespace PurrNet.Cheetah.Unity
             shownCount = 0;
             entitiesKept.Free();
             sourcesKept.Free();
+            textsKept.Free();
+            textsAt = -1;
             ClearRuleSnapshot();
             FreeLiveComponents();
             entitiesWas.Free();
@@ -1956,6 +1993,7 @@ namespace PurrNet.Cheetah.Unity
             var carried = false;
             settled = false;
             carriedWhole = false;
+            if (!same) entitiesMoved++;
             came.Clear();
             leaving.Clear();
             if (same)
@@ -1975,6 +2013,7 @@ namespace PurrNet.Cheetah.Unity
                 }
                 if (views.Count != 0) RetryRules(count, count);
                 found = came.Count != 0;
+                if (found) entitiesMoved++;
                 Lookups = looked;
             }
             else
@@ -2034,7 +2073,8 @@ namespace PurrNet.Cheetah.Unity
             else PlaceAll(count, same && !found);
             showPlace.End();
             showUnitys.Begin();
-            LayerPlaced(count); // Each GameObject on its entity's layer, before Awake and Unity's queries see it
+            // Each GameObject on its entity's layer, before Awake and Unity's queries see it
+            LayerPlaced(count, same && !found);
             PhysicsPlaced(); // Unity's colliders where the simulation put them (PurrRunner.Physics.cs)
             Physics2DPlaced(); // ...and its 2D colliders (PurrRunner.Physics2D.cs)
             if (!same || found || count != shownWas)
@@ -2172,9 +2212,16 @@ namespace PurrNet.Cheetah.Unity
         bool liveMoved = true; // A row has another component than when Live last looked for one lost, or an object got one
         int liveStaleAt = -1;  // The sentSerial it last looked at
 
+        // Moves as an object gets a Purr component, or starts showing another entity with those it has, and as one is
+        // changed in the Inspector: the next frame asks each what it was last written from
+        int liveBound;
+
+        internal void LiveChanged() => liveBound++;
+
         internal void LiveHeld(PurrEntity view)
         {
             liveMoved = true;
+            liveBound++;
             if (ReferenceEquals(view.LiveListed, this)) return;
             view.LiveListed = this;
             liveViews.Add(view);
@@ -2206,29 +2253,99 @@ namespace PurrNet.Cheetah.Unity
             return true;
         }
 
-        // A component's rows into the components the last frame's went into (LiveComponent.held): false where they have
-        // to be looked for
-        bool RowsHeld(ref LiveComponent binding, int count, uint* entities, byte* values, uint stride, int n)
+        // A component's rows into the components the last frame's went into (LiveComponent.held), where they are other
+        // bytes or `whole`: false where the components have to be looked for
+        bool RowsHeld(ref LiveComponent binding, int count, uint* entities, byte* values, uint stride, int n, bool whole)
         {
+            var stamp = packet.Stamp((uint)binding.type);
             if (!binding.held || binding.heldSerial != shownSerial || binding.heldCount != count || binding.heldDestroyed != PurrComponent.Destroyed
-                || !binding.heldEntities.Is((byte*)entities, (long)n * sizeof(uint)))
+                || binding.heldBound != liveBound || !binding.heldEntities.Is((byte*)entities, (long)n * sizeof(uint), stamp))
             {
                 return false;
             }
             LiveHeldPasses++;
-            var kept = binding.byRow;
+            if (!whole && binding.was.Stamped(stamp)) return true;
             Reading++; // A reader: the packet isn't written again under it
-            try
-            {
-                for (var r = 0; r < n; r++, values += stride)
-                {
-                    var component = kept[r];
-                    if (!ReferenceEquals(component, null)) component.ReadLive(values, null, packet, this);
-                }
-            }
+            try { LiveStored += Changed(binding.byRow, values, binding.was.At, stride, n, whole, packet); }
             finally { Reading--; }
+            binding.was.Stamp(stamp); // Each row that differed was kept as it was written
             return true;
         }
+
+        const int LiveBlock = 64; // How many rows are compared at once, by one call of the machine's own compare
+
+        // Writes and keeps the rows that differ from the ones kept, or all of them, and says how many components it wrote.
+        // By itself, with nothing of the runner's read in the loop: IL2CPP keeps in memory what a method with a try has in
+        // hand, and asks at each use whether a class's statics are made
+        int Changed(PurrComponent[] kept, byte* values, byte* was, uint stride, int n, bool whole, PurrPacket packet)
+        {
+            var stored = 0;
+            for (var from = 0; from < n; from += LiveBlock)
+            {
+                var end = from + LiveBlock < n ? from + LiveBlock : n;
+                var bytes = (end - from) * (long)stride;
+                // A first row that differs says the block does: where every row changes, no block is compared
+                if (!whole && RowBytes.Same(values, was, stride) && global::Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCmp(values, was, bytes) == 0)
+                {
+                    values += bytes;
+                    was += bytes;
+                    continue;
+                }
+                for (var r = from; r < end; r++, values += stride, was += stride)
+                {
+                    if (!whole && RowBytes.Same(values, was, stride)) continue;
+                    var component = kept[r];
+                    if (!ReferenceEquals(component, null))
+                    {
+                        component.ReadLive(values, null, packet, this);
+                        stored++;
+                    }
+                    RowBytes.Keep(was, values, stride);
+                }
+            }
+            return stored;
+        }
+
+        // Rows of some tens of bytes, which a call of the machine's own compare or copy would take longer to be made for
+        // than to compare or copy
+        static class RowBytes
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static bool Same(byte* a, byte* b, uint size)
+            {
+                uint at = 0;
+                for (; at + 8 <= size; at += 8) if (*(ulong*)(a + at) != *(ulong*)(b + at)) return false;
+                for (; at < size; at++) if (a[at] != b[at]) return false;
+                return true;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static void Keep(byte* to, byte* from, uint size)
+            {
+                uint at = 0;
+                for (; at + 8 <= size; at += 8) *(ulong*)(to + at) = *(ulong*)(from + at);
+                for (; at < size; at++) to[at] = from[at];
+            }
+        }
+
+        // Moves as the packet's texts and lists (its STRINGS section whole) are other bytes than they were: looked at
+        // once a packet, and only where something that holds one asks
+        static int textsSerial;
+        int textsAt = -1;
+        Kept textsKept;
+
+        internal int TextsSerial()
+        {
+            if (textsAt == packetSerial) return textsSerial;
+            textsAt = packetSerial;
+            var from = packet.Strings(out var size);
+            if (!textsKept.Same(from, size)) textsSerial++;
+            return textsSerial;
+        }
+
+        // Counts the passes that kept a component's rows, of every runner's: a component whose LiveRun is a binding's `run`
+        // was in the rows that binding has kept
+        static int liveRuns;
 
         // The packet's rows of the `b`th bound component into its entities' GameObjects' components
         void LiveOf(int b, int count)
@@ -2250,8 +2367,15 @@ namespace PurrNet.Cheetah.Unity
             uint localStride = 0;
             byte* localValues = null;
             var localCount = binding.local >= 0 ? packet.Rows((uint)binding.local, out localStride, out _, out localValues, true) : 0;
-            if (localCount == 0 && !binding.assets && RowsHeld(ref binding, count, entities, values, stride, n)) return;
+            var texts = binding.texts ? TextsSerial() : 0;
+            var whole = binding.run == 0 || binding.wasTexts != texts || (binding.refers && binding.wasEntities != entitiesMoved);
+            binding.wasTexts = texts;
+            binding.wasEntities = entitiesMoved;
+            if (localCount == 0 && !binding.assets && RowsHeld(ref binding, count, entities, values, stride, n, whole)) return;
             var held = true;
+            var first = values;
+            var run = ++liveRuns;
+            byte* was = binding.was.At, wasLocal = binding.wasLocal.At;
             var kept = binding.byRow;
             if (kept == null || kept.Length < n)
             {
@@ -2285,14 +2409,24 @@ namespace PurrNet.Cheetah.Unity
                 }
                 if (!component.Woken) held = false; // Destroyed, it would say nothing
                 byte* locals = null;
+                var localRow = -1;
                 if (localRows != null)
                 {
                     var row = localRows[e];
-                    if ((uint)row < (uint)localCount) locals = localValues + (long)row * localStride;
+                    if ((uint)row < (uint)localCount) locals = localValues + (long)(localRow = row) * localStride;
                 }
-                Reading++; // A reader: the packet isn't written again under it
-                try { component.ReadLive(values, locals, packet, this); }
-                finally { Reading--; }
+                // Written where its row, or its local fields', is other bytes than it was last written from
+                if (whole || component.LiveRun != binding.run || !RowBytes.Same(values, was + (long)component.LiveRow * stride, stride)
+                    || (locals != null && (component.LiveLocalRow < 0 || !RowBytes.Same(locals, wasLocal + (long)component.LiveLocalRow * localStride, localStride))))
+                {
+                    Reading++; // A reader: the packet isn't written again under it
+                    try { component.ReadLive(values, locals, packet, this); }
+                    finally { Reading--; }
+                    LiveStored++;
+                }
+                component.LiveRun = run;
+                component.LiveRow = r;
+                component.LiveLocalRow = localRow;
                 // What its fields hold of Unity's, for Purr's views: a match entity's local part's, or a local entity's
                 // component's own (all of it this machine's)
                 var handed = view.local ? binding.type : binding.local;
@@ -2308,12 +2442,17 @@ namespace PurrNet.Cheetah.Unity
                     component.WriteAssets(assets);
                 }
             }
+            var stamp = packet.Stamp((uint)binding.type);
+            binding.run = run;
+            binding.was.Keep(first, (long)n * stride, stamp);
+            binding.wasLocal.Keep(localValues, (long)localCount * localStride);
             binding.held = held;
             if (!held) return;
             binding.heldSerial = shownSerial;
             binding.heldCount = count;
             binding.heldDestroyed = PurrComponent.Destroyed;
-            binding.heldEntities.Keep((byte*)entities, (long)n * sizeof(uint));
+            binding.heldBound = liveBound;
+            binding.heldEntities.Keep((byte*)entities, (long)n * sizeof(uint), stamp);
         }
 
         // Says what's read to the embed where that changed, for the packets from here on: true where it's more than the

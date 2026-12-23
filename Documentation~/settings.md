@@ -47,16 +47,20 @@ A field you leave out keeps its default.
 
 ## The tick rate
 
-It is set in the Inspector, in one place:
+It is set in the Inspector:
 
 - **With a PurrNet NetworkManager**: its **Tick Rate**. The match and PurrNet's own RPCs and SyncVars run at the same
   rate. A new NetworkManager starts at 20.
-- **Without one**: the **Tick Rate** of the scene's `PurrRunner`, 60 unless you change it. A NetworkManager in the scene hides it.
+- **Without one**: the **Tick Rate** of the scene's `PurrRunner`, 60 unless you change it.
+- **With one, at another rate**: turn on **Override NetworkManager** on the `PurrRunner` and set its **Tick Rate**. The
+  match runs at the runner's, and PurrNet's RPCs and SyncVars stay at the NetworkManager's.
+
+The `PurrRunner` always shows the rate the match gets and where it comes from.
 
 `Match.deltaTime` is one tick. The rate is read as the game starts and stays the same for the whole match. Players who
 join run at the rate of the match or Consensus room they join, whatever their own build says. Consensus rooms take up
 to 120. From plain C#, set `NetworkManager.tickRate` before it starts, or `PurrRunner.current.tickRate` for the next
-match. Unity's **Fixed Timestep** is only for Unity's own physics and doesn't change the match. A dedicated server is
+match, which overrides the NetworkManager's. Unity's **Fixed Timestep** is only for Unity's own physics and doesn't change the match. A dedicated server is
 built with the rate of the build's scenes, and `--tick-rate <n>` starts it at another.
 
 ## More settings

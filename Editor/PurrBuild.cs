@@ -171,6 +171,13 @@ namespace PurrNet.Cheetah.Editor
         // Script Changes While Playing): 0 compiles and loads them while playing, 1 when Play ends, 2 ends Play first.
         // Read, never written: the preference is the editor's user's.
         internal static int ScriptsWhilePlaying => EditorPrefs.GetInt("ScriptCompilationDuringPlay", 0);
+        const int AfterPlay = 1;
+
+        internal static bool ScriptsCompileAfterPlay => ScriptsWhilePlaying == AfterPlay;
+
+        // Whether a build in Play has Unity's own compile to wait for. Unity 7 begins one it was told to leave for
+        // Play's end at once, and says it finished only then. What it lowers goes beside the match's (PurrLiveHold).
+        static bool PlayWaitsForUnity => unityCompiles && !ScriptsCompileAfterPlay;
 
         /// <summary>Whether the generated C# changed during Play and waits until Play ends to compile.</summary>
         public static bool GeneratedWaits => SessionState.GetBool(RefreshKey, false);
@@ -225,7 +232,7 @@ namespace PurrNet.Cheetah.Editor
             due = true;
             dueAt = 0;
             if (!Building && EditorApplication.isPlaying && !leavingPlay && !PurrRemotePlay.HoldBuild && PurrSettings.instance.buildWhilePlaying
-                && !EditorApplication.isUpdating && !unityCompiles && !PurrToolchain.Coming() && !PurrLive.Compiling)
+                && !EditorApplication.isUpdating && !PlayWaitsForUnity && !PurrToolchain.Coming() && !PurrLive.Compiling)
             {
                 due = false;
                 if (AutomaticBuild() && NeedsBuild() && PurrLive.Fits()) Start(exportAssets: false);
@@ -510,7 +517,7 @@ namespace PurrNet.Cheetah.Editor
             }
             // While the game plays, Unity says it compiles (isCompiling) from a script's change until the scripts are
             // loaded, which is Play's end where they wait for it: asked there is whether its compile goes on now
-            if (EditorApplication.isUpdating || (EditorApplication.isPlaying ? unityCompiles : EditorApplication.isCompiling)) return;
+            if (EditorApplication.isUpdating || (EditorApplication.isPlaying ? PlayWaitsForUnity : EditorApplication.isCompiling)) return;
             // The package's own purr isn't here yet: it is fetched, begun here where the scripts have only just
             // loaded, and what is owed is built when it is here, which it says (Changed). Nothing is an error meanwhile.
             if (PurrToolchain.Coming()) return;
@@ -1132,7 +1139,7 @@ namespace PurrNet.Cheetah.Editor
             if (!generated) return;
             const string preference = "Preferences > General > Script Changes While Playing";
             var scripts = ScriptsWhilePlaying;
-            var then = scripts == 1 || ScriptsHeld && scripts != 2 ? "That happens when Play ends."
+            var then = scripts == AfterPlay || ScriptsHeld && scripts != 2 ? "That happens when Play ends."
                 : scripts == 2 ? $"Unity will stop playing first. To keep playing, set {preference} to Recompile After Finished Playing."
                 : "That ends the match. To keep playing, turn on Hold script reloads while playing in Project Settings > PurrNet Cheetah.";
             Debug.LogFormat(LogType.Warning, LogOption.NoStacktrace, null, "{0}",

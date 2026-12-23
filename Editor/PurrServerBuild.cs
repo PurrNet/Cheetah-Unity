@@ -225,7 +225,7 @@ namespace PurrNet.Cheetah.Editor
             var rate = PurrNet.Cheetah.Unity.PurrRunner.TickRateOfBuild(out var others);
             if (others)
             {
-                Debug.LogWarning($"Purr: the NetworkManagers or PurrRunners in the build's scenes have different Tick Rates. The dedicated server runs at the first scene's, {rate}. Set the same rate on all of them, or start the server with --tick-rate <n>.");
+                Debug.LogWarning($"Purr: the matches of the build's scenes have different Tick Rates (their NetworkManager's, or their PurrRunner's where it overrides that). The dedicated server runs at {rate}. Set the same rate on all of them, or start the server with --tick-rate <n>.");
             }
             var arguments = BuildArguments(fullOutput, release, linux, rate);
             var start = new ProcessStartInfo

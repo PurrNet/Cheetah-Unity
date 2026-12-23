@@ -15,8 +15,9 @@ namespace PurrNet.Cheetah.Editor
     sealed class PurrRunnerEditor : UnityEditor.Editor
     {
         const string AdvancedKey = "PurrNet.Cheetah.RunnerAdvanced";
-        bool consensus, managed;
-        string starts;
+        bool consensus;
+        int managerRate;
+        string starts, rateSays;
         PurrStatusGUI.Box status;
         double drawnAt;
 
@@ -118,6 +119,36 @@ namespace PurrNet.Cheetah.Editor
             else if (GUILayout.Button(new GUIContent("Add Runner to Scene", "Adds one when you stop playing, with its start flags set"))) SessionState.SetString(AddToKey, scene);
         }
 
+        // The match's rate: the NetworkManager's, shown greyed, until the runner overrides it. What it is and where it
+        // comes from is always in view (notes/unity/tick-rate.md)
+        void TickRate()
+        {
+            var rate = serializedObject.FindProperty(PurrRunner.TickRateField);
+            var label = new GUIContent("Tick Rate", rate.tooltip);
+            using var playing = new EditorGUI.DisabledScope(Application.isPlaying);
+#if PURR_PURRNET
+            var over = serializedObject.FindProperty(PurrRunner.OverrideTickRateField);
+            var overrides = over.boolValue || over.hasMultipleDifferentValues;
+            if (managerRate > 0 && !overrides)
+            {
+                using (new EditorGUI.DisabledScope(true)) EditorGUILayout.IntField(label, managerRate);
+            }
+            else EditorGUILayout.PropertyField(rate, label);
+            EditorGUILayout.PropertyField(over, new GUIContent("Override NetworkManager", over.tooltip));
+            if (Event.current.type == EventType.Layout) rateSays = Says();
+            if (rateSays != null) EditorGUILayout.LabelField(rateSays, EditorStyles.wordWrappedMiniLabel);
+
+            string Says()
+            {
+                if (over.hasMultipleDifferentValues) return null;
+                if (managerRate > 0) return over.boolValue ? $"The match runs at {rate.intValue}. PurrNet's RPCs and SyncVars run at the NetworkManager's {managerRate}." : "From the NetworkManager's Tick Rate.";
+                return over.boolValue ? null : "This scene has no NetworkManager. If one is running when the match starts, its Tick Rate is used instead.";
+            }
+#else
+            EditorGUILayout.PropertyField(rate, label);
+#endif
+        }
+
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
@@ -139,7 +170,7 @@ namespace PurrNet.Cheetah.Editor
 
             if (onNetwork)
             {
-                EditorGUILayout.HelpBox("PurrNet's NetworkManager in this scene carries the match: its start flags and transport say who hosts and who joins, and its Tick Rate is the match's. The start flags here aren't used.", MessageType.Info);
+                EditorGUILayout.HelpBox("PurrNet's NetworkManager in this scene carries the match: its start flags and transport say who hosts and who joins. The start flags here aren't used.", MessageType.Info);
             }
 
             // What shows by a value is decided as the layout is, and kept for the events after it: a field that came
@@ -147,7 +178,7 @@ namespace PurrNet.Cheetah.Editor
             if (Event.current.type == EventType.Layout)
             {
                 consensus = !onNetwork && !mode.hasMultipleDifferentValues && PurrRunner.HostingOf((PurrHostingMode)mode.intValue) == PurrHostingMode.Consensus;
-                managed = targets.Any(t => PurrConsensusBuild.HasNetwork(((PurrRunner)t).gameObject.scene));
+                managerRate = targets.Select(t => PurrRunner.ManagerTickRate(((PurrRunner)t).gameObject.scene)).FirstOrDefault(rate => rate > 0);
                 starts = onNetwork || Application.isPlaying || targets.Length > 1 ? null : Starts((PurrRunner)target);
             }
 
@@ -161,13 +192,8 @@ namespace PurrNet.Cheetah.Editor
                 EditorGUILayout.PropertyField(client, new GUIContent("Start Client Flags", client.tooltip));
             }
 
-            // The match's rate, which a NetworkManager in the scene has: one rate, set in one place
-            if (!managed)
-            {
-                Header("Simulation Settings");
-                var rate = serializedObject.FindProperty(PurrRunner.TickRateField);
-                using (new EditorGUI.DisabledScope(Application.isPlaying)) EditorGUILayout.PropertyField(rate, new GUIContent("Tick Rate", rate.tooltip));
-            }
+            Header("Simulation Settings");
+            TickRate();
 
             // Consensus rooms: the project's region, as a list, and its linked project with what it still needs.
             // Both are the project's own (Project Settings), shown here where a game is set up.
@@ -194,7 +220,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, address.name, port.name, mode.name, region.name, key.name, relay.name, PurrRunner.TickRateField, nameof(PurrRunner.arguments));
+                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, address.name, port.name, mode.name, region.name, key.name, relay.name, PurrRunner.TickRateField, PurrRunner.OverrideTickRateField, nameof(PurrRunner.arguments));
                 }
             }
             serializedObject.ApplyModifiedProperties();

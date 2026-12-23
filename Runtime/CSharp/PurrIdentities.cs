@@ -671,10 +671,6 @@ namespace PurrNet.Cheetah.Unity
         // list, and as one is switched off or on: what a class's rows are found by, and what a reference to another
         // entity's class is answered from
         static int listing;
-        // The packet's texts and lists (its STRINGS section whole) as last looked at, and a count that moves as they
-        // are found to be others: looked at once a packet, and only where a class that stores one asks (Held)
-        static byte[] held = Array.Empty<byte>();
-        static int heldSize = -1, heldSerial, heldAt = -1;
 
         [global::UnityEngine.RuntimeInitializeOnLoadMethod(global::UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Hook()
@@ -686,7 +682,6 @@ namespace PurrNet.Cheetah.Unity
             version = -1;
             watched.Clear();
             StopSwitched();
-            heldSize = heldAt = -1;
             IdentityWeave.Forget(); // ...and nothing it wrote is waiting to be sent
             PurrRunner.ViewBound = Bound;
             PurrRunner.ViewUnbound = Unbound;
@@ -1176,7 +1171,7 @@ namespace PurrNet.Cheetah.Unity
         //
         // - its rows' values in the packet, byte for byte (a reference's entity among them), for a class with a
         //   field stored, and its local fields' section where one of those is stored;
-        // - for a class that stores a text or a list, the packet's texts and lists, byte for byte (Held);
+        // - for a class that stores a text or a list, the packet's texts and lists, byte for byte (TextsSerial);
         // - which entities have the component, in order, each shown by the object that showed it: the rows'
         //   entities byte for byte with no object anywhere having started or stopped showing one
         //   (PurrRunner.ShownSerial), or else each row's object looked at (Same);
@@ -1238,7 +1233,7 @@ namespace PurrNet.Cheetah.Unity
                 // gone through whole without is gone through once more, the next frame, with them looked at
                 if ((alike && same) || rows)
                 {
-                    var now = Held(runner);
+                    var now = runner.TextsSerial();
                     var held = kept.Held == now;
                     kept.Held = now;
                     alike &= held;
@@ -1319,16 +1314,6 @@ namespace PurrNet.Cheetah.Unity
                 fixed (byte* had = kept) UnsafeUtility.MemCpy(had, from, size);
             }
             keptSize = (int)size;
-        }
-
-        // A count that is the same for two packets whose texts and lists are the same bytes, looked at once a packet
-        static int Held(PurrRunner runner)
-        {
-            if (heldAt == runner.PacketSerial) return heldSerial;
-            heldAt = runner.PacketSerial;
-            var from = runner.packet.Strings(out var size);
-            if (!Kept(ref held, ref heldSize, from, size)) heldSerial++;
-            return heldSerial;
         }
 
         static void Fill(PurrRunner runner, IdentityClass c, int count)

@@ -18,7 +18,7 @@ namespace PurrNet.Cheetah.Editor
     // keeps its script and the values the Inspector gave it (notes/unity.md, Making scripts simulated).
     //
     // The porter is the package's own program (Editor/Porter~/purr-port.dll, compiler/csharp/PortTool), run on the .NET
-    // Unity's own tools run on (NetCoreRuntime, or DotNetSdk where that is all an editor has), which compiles each script as Unity's last compile did (Library/Bee)
+    // Unity's own tools run on (NetCoreRuntime, or DotNetSdk where that is all an editor has), which compiles each script as Unity's last compile did
     // with the Roslyn that compile ran: nothing of Roslyn's is loaded into the editor, and nothing is installed. It
     // runs when asked, never on an import, a compile or a domain reload. `purr port` runs the same program.
     public static class PurrPort

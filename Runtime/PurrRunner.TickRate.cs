@@ -1,5 +1,6 @@
 // The match's ticks a second: one rate for a project, given to the game as it starts and never changed during a match
-// (notes/unity/tick-rate.md). Where a PurrNet NetworkManager is, it is the manager's; elsewhere the runner's own.
+// (notes/unity/tick-rate.md). Where a PurrNet NetworkManager is, it is the manager's unless the runner overrides it;
+// elsewhere the runner's own.
 
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,18 +19,23 @@ namespace PurrNet.Cheetah.Unity
     public sealed unsafe partial class PurrRunner
     {
         internal const int DefaultTickRate = 60, MostTickRate = 1000;
-        internal const string TickRateField = nameof(ownTickRate);
+        internal const string TickRateField = nameof(ownTickRate), OverrideTickRateField = nameof(overrideTickRate);
 
         [Tooltip("Ticks per second of the match. Applies when the game starts and can't change during a match. Joining a match runs at that match's rate. Consensus rooms take up to 120.")]
         [Range(1, 120)]
         [SerializeField] int ownTickRate = DefaultTickRate;
 
+        [Tooltip("On: the match runs at this runner's Tick Rate, and PurrNet's RPCs and SyncVars stay at the NetworkManager's. Off: the match runs at the NetworkManager's Tick Rate.")]
+        [SerializeField] bool overrideTickRate;
+
+        internal bool overridesTickRate => overrideTickRate;
+
         int givenTickRate; // What the running game was last given, 0 before one runs
 
         /// <summary>
-        /// Ticks per second of the matches this machine starts. Where the project has a PurrNet NetworkManager, this is
-        /// its Tick Rate: set it there. Setting it during a match applies from the next match on, and joining a match
-        /// runs at that match's rate.
+        /// Ticks per second of the matches this machine starts: the PurrNet NetworkManager's Tick Rate where there is one,
+        /// else this runner's. Setting it overrides the NetworkManager's for the match, and leaves PurrNet's own as it is.
+        /// Setting it during a match applies from the next match on, and joining a match runs at that match's rate.
         /// </summary>
         public int tickRate
         {
@@ -41,14 +47,8 @@ namespace PurrNet.Cheetah.Unity
                     Debug.LogError($"Purr: PurrRunner.tickRate takes 1 to {MostTickRate} ticks per second, not {value}.", this);
                     return;
                 }
-#if PURR_PURRNET
-                if (Manager() is { } manager)
-                {
-                    Debug.LogError("Purr: the match runs at the NetworkManager's Tick Rate, so PurrRunner.tickRate can't be set. Set NetworkManager.tickRate before it starts.", manager);
-                    return;
-                }
-#endif
                 ownTickRate = value;
+                overrideTickRate = true;
                 if (embed != System.IntPtr.Zero) GiveTickRate();
             }
         }
@@ -64,7 +64,7 @@ namespace PurrNet.Cheetah.Unity
         int FoundTickRate()
         {
 #if PURR_PURRNET
-            if (Manager() is { } manager) return Clamped(manager.tickRate);
+            if (!overridesTickRate && Manager() is { } manager) return Clamped(manager.tickRate);
 #endif
             return Clamped(ownTickRate);
         }
@@ -86,13 +86,29 @@ namespace PurrNet.Cheetah.Unity
         }
 
 #if UNITY_EDITOR
-        // The rate of the matches of the project's build, for its dedicated server: the first NetworkManager's of its
-        // scenes in Build Settings' order, else the first runner's, and `others` whether another has another rate. The
-        // scenes open now where the build lists none.
+        // The Tick Rate of a scene's NetworkManager, for the inspector: 0 where it has none
+        internal static int ManagerTickRate(Scene scene)
+        {
+#if PURR_PURRNET
+            if (!scene.IsValid() || !scene.isLoaded) return 0;
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                var manager = root.GetComponentInChildren<NetworkManager>(true);
+                if (manager != null) return Clamped(manager.tickRate);
+            }
+#endif
+            return 0;
+        }
+
+        // The rate of the matches of the project's build, for its dedicated server: the first runner's of its scenes in
+        // Build Settings' order that overrides the NetworkManager's, else the first NetworkManager's, else the first
+        // runner's, and `others` whether another scene's matches have another rate. The scenes open now where the build
+        // lists none.
         internal static int TickRateOfBuild(out bool others)
         {
             var managers = new List<int>();
             var runners = new List<int>();
+            var overriding = new List<int>();
             void Take(Scene scene)
             {
                 foreach (var root in scene.GetRootGameObjects())
@@ -100,7 +116,7 @@ namespace PurrNet.Cheetah.Unity
 #if PURR_PURRNET
                     foreach (var manager in root.GetComponentsInChildren<NetworkManager>(true)) managers.Add(Clamped(manager.tickRate));
 #endif
-                    foreach (var runner in root.GetComponentsInChildren<PurrRunner>(true)) runners.Add(Clamped(runner.ownTickRate));
+                    foreach (var runner in root.GetComponentsInChildren<PurrRunner>(true)) (runner.overridesTickRate ? overriding : runners).Add(Clamped(runner.ownTickRate));
                 }
             }
             var listed = false;
@@ -123,7 +139,10 @@ namespace PurrNet.Cheetah.Unity
                 var open = SceneManager.GetSceneAt(i);
                 if (open.isLoaded) Take(open);
             }
-            var rates = managers.Count > 0 ? managers : runners;
+            // A runner that doesn't override has the NetworkManager's rate. A NetworkManager every runner overrides gives none
+            var rates = overriding;
+            if (managers.Count == 0) rates.AddRange(runners);
+            else if (runners.Count > 0 || overriding.Count == 0) rates.AddRange(managers);
             others = rates.Exists(rate => rate != rates[0]);
             return rates.Count > 0 ? rates[0] : DefaultTickRate;
         }

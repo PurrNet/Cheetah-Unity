@@ -16,7 +16,9 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern unsafe int PurrConsensusPoll(int id, byte* bytes, out int size);
         [DllImport("__Internal")] static extern void PurrConsensusCancel(int id);
 
-        readonly string room, build, region;
+        readonly string room, build;
+        readonly string[] regions;
+        int regionAt; // The region asked for a new room
         readonly bool create;
         readonly uint capacity, rate, snapshotBytes;
         byte[] claim;
@@ -35,7 +37,7 @@ namespace PurrNet.Cheetah.Unity
         internal int Protocol { get; private set; }
 
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
-            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
+            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
             bool offerOmit = false)
         {
@@ -50,7 +52,7 @@ namespace PurrNet.Cheetah.Unity
             this.capacity = capacity;
             this.rate = rate;
             this.snapshotBytes = snapshotBytes;
-            this.region = region;
+            this.regions = regions;
             build = Hex(simulation);
             claim = create ? null : reservation.token;
             OffersReady = capacity != 0 && offerReady;
@@ -73,7 +75,7 @@ namespace PurrNet.Cheetah.Unity
             var balancer = reservation.balancer;
             if (balancer.Scheme == "https")
                 request = PurrConsensusGrant(new Uri(balancer, create ? "/consensus/allocate" : "/consensus/join").AbsoluteUri,
-                    reservation.project, build, room, create ? region : "");
+                    reservation.project, build, room, create ? regions?[regionAt] ?? "" : "");
             if (request <= 0) Fail("Check the HTTPS balancer address and browser network permissions.");
         }
 
@@ -103,6 +105,12 @@ namespace PurrNet.Cheetah.Unity
                 // The room this player just left is still closing. Ask again.
                 if (create && status == 409 && JustLeft(reservation, room))
                     retryAt = UnityEngine.Time.realtimeSinceStartupAsDouble + DepartureRetryMs / 1000.0;
+                // This region has no Consensus to give: ask the next.
+                else if (create && status == 503 && regionAt + 1 < regions?.Length)
+                {
+                    regionAt++;
+                    Ask();
+                }
                 else Fail(Declined((HttpStatusCode)status, create, room, reservation.balancer, reservation.project.Length == 0));
                 return;
             }

@@ -19,7 +19,7 @@ NetworkManager's **Tick Rate**) with two players.
    Use a Cheetah release that includes **Consensus Sprint**.
 2. In Package Manager, select **PurrNet Cheetah → Samples → Consensus Sprint → Import**.
    Open `ConsensusSprint.unity`. On **NetworkManager**, check **Purr Transport → Hosting Mode →
-   Consensus**. **Region** starts at `france`. You can enter another available region before creating a room.
+   Consensus**. **Region** starts at `france`. You can choose another, or **Auto (best region)**, before creating a room.
    Leave **Advanced → Master Server** at `https://purrtransport.purrservers.com/`.
 3. In the transport Inspector, choose **Install PurrServices & link** and follow the sign-in prompt
    to create a project. With PurrServices installed, you can choose an existing project in
@@ -50,7 +50,7 @@ and transport. Set both automatic start flags to **None** if a menu starts play.
 with Cheetah installed choose Consensus. On existing components, select it explicitly.
 
 A new PurrTransport has **Local Discovery** checked, so testing on your own machine needs no room
-name. Set a region on the creator. These are ordinary menu callbacks, one start call per machine.
+name. **Region** can stay on **Auto (best region)**: the creator's nearest region is used. These are ordinary menu callbacks, one start call per machine.
 
 ```csharp
 networkManager.StartHost();    // Create a new room and enter as a client.

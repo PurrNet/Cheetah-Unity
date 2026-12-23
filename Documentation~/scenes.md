@@ -168,10 +168,7 @@ For an object with a dynamic `PurrRigidbody`, clear its velocities and move `rb.
 }
 ```
 
-Call `entity.Snap()` directly in the simulated `[Simulate]`, `[On<T>]` or `[Command]` method.
-If a helper chooses the checkpoint, return the position and snap in the caller (PCS0579).
-
-In a method that calls `entity.Snap()`, what you write to `rb.position` or `rb.rotation` is the object's `transform`
+In a method that calls `entity.Snap()`, itself or by a method it calls, what you write to `rb.position` or `rb.rotation` is the object's `transform`
 too, at that line: no `transform.position = home;` beside it. Elsewhere the `transform` follows the body as the
 physics next steps, so an object moved without a `Snap` glides there.
 

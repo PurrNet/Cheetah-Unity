@@ -292,6 +292,3 @@ Call it in the same tick as the move: a respawn, a portal, wrapping round the sc
 through a reference to it.
 
 `other.entity.Snap()`.
-
-Call `Snap()` directly in a simulated `[Simulate]`, `[On<T>]` or `[Command]` method. If PCS0579 points
-to a helper, let the helper calculate the destination and move the snap into its caller, just after the move.

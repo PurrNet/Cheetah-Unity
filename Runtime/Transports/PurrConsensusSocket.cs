@@ -171,7 +171,7 @@ namespace PurrNet.Cheetah.Unity
 #endif
         internal string Error { get { lock (gate) return error; } }
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
-            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
+            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
             bool offerOmit = false)
         {
@@ -199,7 +199,7 @@ namespace PurrNet.Cheetah.Unity
             ready = new SemaphoreSlim(0);
             space = new SemaphoreSlim(0, 1);
             lifetime = new CancellationTokenSource(reservation.balancer?.Scheme == "https" ? 30000 : 5000);
-            reservation.closed = Task.Run(() => Run(port, room, create, build, capacity, rate, snapshotBytes, previous, region));
+            reservation.closed = Task.Run(() => Run(port, room, create, build, capacity, rate, snapshotBytes, previous, regions));
         }
 
 #endif
@@ -345,6 +345,9 @@ namespace PurrNet.Cheetah.Unity
                 : "The room '" + room + "' runs a different simulation build. Run the same build as its creator: rebuild both after a simulation or scene change.",
             410 => "The room '" + room + "' has closed: its match ended or everyone left. Create a new room with StartHost().",
             428 => "This simulation build is not registered. Use a matching build or register it from a signed-in Unity Editor.",
+            503 => create ? "No room could be opened: hosted Consensus is unavailable in the region asked for, or in every one with Region on Auto. " +
+                            "Set another Region on PurrTransport, or try again later."
+                : "The room's relay is unavailable right now. Try again in a moment.",
             429 => "The region is full or admission is rate limited. Wait a moment before trying again.",
             _ => "The Master Server " + balancer?.GetLeftPart(UriPartial.Authority) + " answered HTTP " + (int)code +
                  ". Check Master Server under Advanced, and that Consensus is offered in this region."
@@ -367,9 +370,10 @@ namespace PurrNet.Cheetah.Unity
 
 #if PURR_NATIVE_CONSENSUS
         // Request a fresh grant even when reclaiming an existing seat.
-        async Task<(Uri address, string ticket)> Route(string room, bool create, string build, string region, uint capacity, CancellationToken token)
+        async Task<(Uri address, string ticket)> Route(string room, bool create, string build, string[] regions, uint capacity, CancellationToken token)
         {
             bool register = false;
+            int at = 0; // The region asked
 #if UNITY_EDITOR
             var registration = editor;
             editor = null;
@@ -380,9 +384,14 @@ namespace PurrNet.Cheetah.Unity
             {
                 while (true)
                 {
-                    var answer = await GrantRequest(room, create, build, region, capacity, token, register);
+                    var answer = await GrantRequest(room, create, build, regions, at, capacity, token, register);
                     if (answer.again == 0) return (answer.address, answer.ticket);
                     // Neither answer requested a ticket or charged for the attempt.
+                    if (answer.again == 503)
+                    {
+                        at++;
+                        continue;
+                    }
                     if (answer.again == 409)
                     {
                         // The room this player just left is still closing.
@@ -411,10 +420,11 @@ namespace PurrNet.Cheetah.Unity
             }
         }
 
-        // `again` is 0 for a final answer, 428 for a build to register first
-        // and 409 for a name that this player's own departure is freeing.
+        // `again` is 0 for a final answer, 428 for a build to register first,
+        // 409 for a name that this player's own departure is freeing and 503
+        // for a region with no Consensus to give, where another is left to ask.
         async Task<(Uri address, string ticket, int again)> GrantRequest(string room, bool create, string build,
-            string region, uint capacity, CancellationToken token, bool allowRegistration)
+            string[] regions, int at, uint capacity, CancellationToken token, bool allowRegistration)
         {
             var balancer = reservation.balancer;
             if (balancer.Scheme != "https"
@@ -433,12 +443,13 @@ namespace PurrNet.Cheetah.Unity
             request.Headers.Add("protocol", "3");
             request.Headers.Add("build", build);
             request.Headers.Add("name", room);
-            if (create) request.Headers.Add("region", region);
+            if (create) request.Headers.Add("region", regions?[at]);
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, token);
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 if (allowRegistration && (int)response.StatusCode == 428) return (null, null, 428);
                 if (create && (int)response.StatusCode == 409 && JustLeft(reservation, room)) return (null, null, 409);
+                if (create && (int)response.StatusCode == 503 && at + 1 < regions?.Length) return (null, null, 503);
                 Fail(Declined(response.StatusCode, create, room, reservation.balancer, reservation.project.Length == 0));
                 return default;
             }
@@ -506,7 +517,7 @@ namespace PurrNet.Cheetah.Unity
             catch { socket.Dispose(); throw; }
         }
 
-        async Task Run(int port, string room, bool create, string build, uint capacity, uint rate, uint snapshotBytes, Task previous, string region)
+        async Task Run(int port, string room, bool create, string build, uint capacity, uint rate, uint snapshotBytes, Task previous, string[] regions)
         {
             try
             {
@@ -521,7 +532,7 @@ namespace PurrNet.Cheetah.Unity
                 if (reservation.balancer != null)
                 {
                     string grant;
-                    try { (address, grant) = await Route(room, create, build, region, capacity, lifetime.Token); }
+                    try { (address, grant) = await Route(room, create, build, regions, capacity, lifetime.Token); }
                     catch (OperationCanceledException) { throw; }
                     catch (HttpRequestException e)
                     {
@@ -713,7 +724,7 @@ namespace PurrNet.Cheetah.Unity
 #endif
 #else
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
-            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string region = null,
+            Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
             bool offerOmit = false) { }
         internal int Protocol => 0;

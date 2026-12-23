@@ -24,6 +24,11 @@ namespace PurrNet.Cheetah.Unity
             out Action<int, uint, ulong, ulong> applied, out Action<int, DisconnectReason> close,
             out Func<(Uri balancer, string project, string region)> route);
 
+        // With every region to ask for a new room, nearest first where Region is Auto
+        delegate bool BindRegions(NetworkManager manager, out Func<(int serial, bool create, string room, int port)> request,
+            out Action<int, uint, ulong, ulong> applied, out Action<int, DisconnectReason> close,
+            out Func<(Uri balancer, string project, string[] regions)> route);
+
         // Older PurrNet packages have no mode selector. Discover the optional
         // hook once and use typed delegates for the lifetime of the manager.
         static Bind Find(string name) => (Bind)typeof(NetworkManager)
@@ -39,17 +44,24 @@ namespace PurrNet.Cheetah.Unity
             .GetMethod("BindConsensusWide", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindWide));
         static readonly BindSeats sixtyFour = (BindSeats)typeof(NetworkManager)
             .GetMethod("BindConsensusSeats", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindSeats));
+        static readonly BindRegions everyRegion = (BindRegions)typeof(NetworkManager)
+            .GetMethod("BindConsensusRegions", BindingFlags.NonPublic | BindingFlags.Instance)?.CreateDelegate(typeof(BindRegions));
         // How many players the installed PurrNet can be told of
-        static readonly uint seatsMost = sixtyFour != null ? 64u : wide != null ? 32u : extended != null || routed != null ? 8u : 2u;
+        static readonly uint seatsMost = everyRegion != null || sixtyFour != null ? 64u : wide != null ? 32u : extended != null || routed != null ? 8u : 2u;
 
         internal static bool TryBind(NetworkManager manager, out IPurrNetwork network)
         {
             network = null;
-            Func<(Uri, string, string)> route = null;
+            Func<(Uri balancer, string project, string region)> route = null;
+            Func<(Uri, string, string[])> regions = null;
             Func<(int, bool, string, int)> request;
             Action<int, uint, ulong, ulong> applied;
             Action<int, DisconnectReason> close;
-            if (sixtyFour != null)
+            if (everyRegion != null)
+            {
+                if (!everyRegion(manager, out request, out applied, out close, out regions)) return false;
+            }
+            else if (sixtyFour != null)
             {
                 if (!sixtyFour(manager, out request, out applied, out close, out route)) return false;
             }
@@ -69,7 +81,13 @@ namespace PurrNet.Cheetah.Unity
                 else if (bind == null || !bind(manager, out request, out narrow, out close)) return false;
                 applied = (attempt, player, roster, returning) => narrow(attempt, player, (uint)(roster | returning << 8));
             }
-            network = new PurrConsensusNetwork(manager, request, applied, close, route);
+            if (route != null)
+                regions = () =>
+                {
+                    var (balancer, project, region) = route();
+                    return (balancer, project, region == null ? null : new[] { region });
+                };
+            network = new PurrConsensusNetwork(manager, request, applied, close, regions);
             return true;
         }
 
@@ -77,7 +95,7 @@ namespace PurrNet.Cheetah.Unity
         readonly Func<(int serial, bool create, string room, int port)> request;
         readonly Action<int, uint, ulong, ulong> applied;
         readonly Action<int, DisconnectReason> close;
-        readonly Func<(Uri balancer, string project, string region)> route;
+        readonly Func<(Uri balancer, string project, string[] regions)> route;
         readonly byte[] packet = new byte[1208];
         PurrConsensusSocket socket;
         bool reported;
@@ -107,7 +125,7 @@ namespace PurrNet.Cheetah.Unity
         {
             var room = request();
             // PurrNet captured the endpoint and active project before raising Connecting.
-            var (balancer, project, region) = route == null ? default : route();
+            var (balancer, project, regions) = route == null ? default : route();
             // PurrNet gives an empty project in the editor alone: rooms of no project, which a build can't have
             if (balancer != null && (project == null || project.Length == 0 && !UnityEngine.Application.isEditor || capacity < 2)) return false;
             var saved = seats.GetOrCreateValue(manager);
@@ -129,13 +147,13 @@ namespace PurrNet.Cheetah.Unity
             }
             socket = new PurrConsensusSocket(room.port, room.room, room.create, simulation, seat.reservation,
                 capacity, runner.ConsensusSnapshotBytes,
-                region, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate,
+                regions, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate,
                 runner.ConsensusWorlds, runner.ConsensusOmit);
             return true;
         }
 
         PurrConsensusNetwork(NetworkManager manager, Func<(int, bool, string, int)> request,
-            Action<int, uint, ulong, ulong> applied, Action<int, DisconnectReason> close, Func<(Uri, string, string)> route)
+            Action<int, uint, ulong, ulong> applied, Action<int, DisconnectReason> close, Func<(Uri, string, string[])> route)
         {
             this.manager = manager;
             this.request = request;

@@ -98,6 +98,9 @@ namespace PurrNet.Cheetah.Unity
         // its prefab or its scene gave it, put back as it is let go (PurrRunner.Layers.cs)
         internal bool LayerMoved;
         internal int HomeLayer;
+        // The layer the match last had it on, -1 for none yet: written where the match has another, so one that code
+        // outside the simulation set stands until then
+        [NonSerialized] internal int LayerGiven = -1;
         [NonSerialized] internal GameObject Object; // Its GameObject, asked of Unity once (PurrRunner.LayerPlaced)
         // Whether the runner has put the GameObject on or off for its entity since it was made for it, and the
         // entity's own flag as it last did: a GameObject that differs from an entity whose flag stayed was turned by
@@ -308,6 +311,7 @@ namespace PurrNet.Cheetah.Unity
             liveKinds[LiveCount] = kind;
             LiveCount++;
             LiveUnreadAt = -1;
+            component.LiveRun = 0; // Written whole for the entity shown from here, whatever the last one left
             if (runner != null) runner.LiveHeld(this); // Gone through each frame from here (PurrRunner.Live)
             component.Beside = this;
             if (component is IPurrPart part) Part = part;

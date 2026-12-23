@@ -75,7 +75,6 @@ public class Player : SimulatedIdentity
 
 - **A method like `TakeHit`** is plain C# that a simulated method calls: it changes the match as the caller does.
 
-- **`entity.Snap()`** goes in a `[Simulate]` or `[On<T>]` method itself, not in a method it calls.
 - **`With<Owner>`** runs `Control` only for an object a player owns, with that player's keys: each machine
   steers its own player, and the server runs everyone's.
 - **`Input.GetKeyDown`** is one tick's press, however long the key is held.
