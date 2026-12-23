@@ -22,7 +22,9 @@ namespace PurrNet.Cheetah.Editor
         static string Found()
         {
             if (UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PurrInAssets).Assembly) != null) return null;
+#pragma warning disable CS0618 // Unity 6000.0 has no other
             var asmdef = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName("PurrNet.Cheetah.Editor");
+#pragma warning restore CS0618
             if (string.IsNullOrEmpty(asmdef) || !asmdef.StartsWith("Assets/", StringComparison.Ordinal)) return null;
             return Path.GetDirectoryName(Path.GetDirectoryName(asmdef))?.Replace('\\', '/');
         }

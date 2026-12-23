@@ -70,7 +70,9 @@ namespace PurrNet.Cheetah.Editor
             }
             var project = PurrSettings.ProjectFolder;
             var assets = Path.Combine(project, "Assets");
+#pragma warning disable CS0618 // Unity 6000.0 has no other
             var game = CompilationPipeline.GetAssemblies()
+#pragma warning restore CS0618
                 .Where(a => !PackageAssemblies.Contains(a.name) && a.assemblyReferences.Any(r => r.name == "PurrNet.Cheetah.Api"))
                 .ToArray();
             var nameSet = new SortedSet<string>(System.StringComparer.Ordinal);
@@ -79,7 +81,9 @@ namespace PurrNet.Cheetah.Editor
             foreach (var assembly in game)
             {
                 nameSet.Add(assembly.name);
+#pragma warning disable CS0618 // Unity 6000.0 has no other
                 var asmdef = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.name);
+#pragma warning restore CS0618
                 if (string.IsNullOrEmpty(asmdef)) continue;
                 var full = Path.GetFullPath(Path.Combine(project, asmdef));
                 if (!full.StartsWith(assets, System.StringComparison.OrdinalIgnoreCase)) continue;

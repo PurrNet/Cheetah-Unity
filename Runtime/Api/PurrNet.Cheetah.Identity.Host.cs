@@ -265,6 +265,10 @@ namespace PurrNet.Cheetah
         internal virtual uint OwnerPlace(object view) => 0;
         internal virtual uint LocalPlace() => 0;
 
+        // An instance of a simulated class that this machine's player owns, or any where they own none; null for none
+        // shown. What a class's fields hold of this machine's is read off it (ActionSampling)
+        internal virtual SimulatedIdentity Mine(Type type) => null;
+
         // ...the place of `entity`'s owner, shown through a GameObject or not (0 for none, or an entity the frame hasn't)
         internal virtual uint OwnerPlace(Entity entity) => 0;
 

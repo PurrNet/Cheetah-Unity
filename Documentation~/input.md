@@ -130,6 +130,60 @@ Input Manager doesn't have is a build error that lists the names it has.
 With `using UnityEngine.InputSystem;` beside `using PurrNet.Cheetah;`, `Keyboard`, `Mouse`, `Gamepad`, `Pointer`
 and `Touchscreen` are the Input System's, as in any Unity script: no alias needed.
 
+## The Input System's actions
+
+Your actions work in simulated code too: read them, or subscribe to them. Find them in `Awake`, as in any Unity script.
+
+```csharp
+using UnityEngine.InputSystem;
+
+public class Hero : SimulatedIdentity
+{
+    public InputActionReference fire;                   // set in the Inspector
+    InputAction move, jump;
+    public Vector2 dir;
+    public int jumps, shots;
+
+    void Awake()
+    {
+        move = InputSystem.actions.FindAction("Move");
+        jump = InputSystem.actions.FindAction("Jump");
+    }
+
+    [On<Events.Spawned>]
+    void OnSpawned() => fire.action.performed += OnFire;
+
+    void OnFire(InputAction.CallbackContext context) => shots++;
+
+    [Simulate, With<Owner>]
+    void OnTick()
+    {
+        dir = move.ReadValue<Vector2>();
+        if (jump.WasPressedThisFrame()) jumps++;
+    }
+}
+```
+
+The class Unity generates from your actions works the same way (`controls.Player.Jump.IsPressed()`), and so does an
+input manager of your own that holds it (`InputManager.Instance.Controls.Player.Jump`).
+
+- **You can read** `IsPressed`, `WasPressedThisFrame`, `WasReleasedThisFrame`, `WasPerformedThisFrame`, `triggered`,
+  `IsInProgress`, and `ReadValue` of a `float`, `int`, `Vector2` or `Vector3`. "This frame" is this tick, and a quick tap
+  is never missed or counted twice. A mouse delta is everything it moved since the last tick.
+- **You can subscribe to** `started`, `performed` and `canceled`, with a method of the class or a lambda. The handler runs
+  in the tick, at most once a tick, so it can change simulated state.
+- **Subscribe in simulated code** (`[On<Events.Spawned>]`). A subscription in `OnEnable` is plain Unity: use it for a
+  sound or a menu, unsubscribe in `OnDisable`, and check `isOwner` in the handler on a player's object (each machine has a
+  copy of every player's).
+- **A simulated subscription ends with its object**, and its handlers don't run while the object or script is off. To stop
+  sooner, use `-=` in simulated code with the same method. A lambda can't be taken off, as in any C#.
+- **Bindings stay Unity's**: composites, Hold and Tap, rebinding while playing and turning a map off all work.
+- **Each object reads its own owner's input.** Mark a method `[With<Owner>]` so the class only listens on objects a
+  player owns.
+
+**Refused, with what to write instead:** `Enable()` in simulated code (write it in `Awake`), `context.time` and
+`context.control`, another object's action, and PlayerInput's messages (`void OnMove(InputValue value)`).
+
 ## A pad without the Input System package
 
 With the Input System package, the simulation reads the pad itself. Without it (Project Settings > Player > Active

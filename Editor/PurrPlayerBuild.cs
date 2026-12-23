@@ -31,7 +31,9 @@ namespace PurrNet.Cheetah.Editor
     //
     // A project with the package and no game (no simulated class, no .purr file) builds as if the package weren't
     // there. notes/unity.md, A player.
+#pragma warning disable CS0618 // Unity 6000.0 has no other
     public sealed class PurrPlayerBuild : BuildPlayerProcessor, IProcessSceneWithReport, IPostprocessBuildWithReport
+#pragma warning restore CS0618
     {
         public override int callbackOrder => 0;
 

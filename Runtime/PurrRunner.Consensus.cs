@@ -23,6 +23,9 @@ namespace PurrNet.Cheetah.Unity
 
         static bool testRelaySaid;
 
+        [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void TestRelayStartOver() => testRelaySaid = false;
+
         // A room with no project's key is for testing: a Player Hosted one is on PurrNet's shared test relay, and a Consensus
         // one opens in the editor and a temporary link's page alone. Said once a run. A runner with a relay of its own set isn't on PurrNet's
         void SayTestRelay()

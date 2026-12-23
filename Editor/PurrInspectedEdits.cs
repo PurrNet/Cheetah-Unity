@@ -336,7 +336,9 @@ namespace PurrNet.Cheetah.Editor
                 var any = false;
                 foreach (var field in type.GetFields(Own))
                 {
+#pragma warning disable SYSLIB0050 // [NonSerialized] is asked for, and nothing is serialized
                     if (field.IsNotSerialized || field.IsInitOnly || (!field.IsPublic && !field.IsDefined(typeof(SerializeField), false))) continue;
+#pragma warning restore SYSLIB0050
                     if (!(Child(v, field.Name) is PurrValue child) || !Whole(child, field.FieldType, field.GetValue(from))) return false;
                     any = true;
                 }

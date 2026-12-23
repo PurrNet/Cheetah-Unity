@@ -581,7 +581,9 @@ namespace PurrNet.Cheetah.Editor
                 {
                     throw new Failure($"{url} redirects to {at.GetLeftPart(UriPartial.Authority)}, which isn't https");
                 }
+#pragma warning disable SYSLIB0014 // Its Abort ends a download from another thread, and Unity 6000.0's Mono has it
                 var request = (HttpWebRequest)WebRequest.Create(at);
+#pragma warning restore SYSLIB0014
                 request.AllowAutoRedirect = false;
                 request.UserAgent = "PurrNet-Cheetah";
                 request.Timeout = TimeoutMs;

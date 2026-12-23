@@ -1055,11 +1055,6 @@ world)` takes the owning player's view time; `PurrPhysics.Rewind(time, out var w
   rests at 0.2500 right below where it was dropped. A ball rolls down a mesh or a terrain as Unity's does, within 1
   percent: 2.5 m down the mesh's ramp in 6.945 s against 6.900, 5 m down a terrain's slope of 14 degrees in 4.348 s
   against 4.300.
-- **A terrain's heights are at most a part in 65,535 of its height lower than Unity's** (0.12 mm on a terrain 8 m
-  high): Box3D keeps each in 16 bits, rounded down.
-- **A terrain's cell that isn't flat may be split the other way**: the simulation's two triangles share the diagonal
-  from the cell's corner at (x + 1, z) to its (x, z + 1), and PhysX's hasn't been compared. Where PhysX's runs the
-  other way, a ball on a cell whose four corners aren't on one plane meets a slightly different ground.
 - **The `All` forms give each collider's first hit, nearest first**, where Unity promises no order. As in Unity, a cast
   that starts overlapping a collider meets it in its `All` form at distance 0, its normal against the way and its
   point zero, and passes it by in its single form; a ray never meets what it starts inside.

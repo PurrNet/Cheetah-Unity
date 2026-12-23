@@ -857,6 +857,7 @@ namespace PurrNet.Cheetah.Unity
             scenesMissing.Clear();
             sceneOf.Clear();
             sceneLoads.Clear();
+            placeTaken = 0;
             scenesKept.Clear();
             scenesLeft.Clear();
             scenesHeld.Clear();
@@ -2983,7 +2984,9 @@ namespace PurrNet.Cheetah.Unity
             }
             else if (node == 0)
             {
-                // A prefab's root entity: an instance of it, with the GameObjects its other entities show through
+                // A prefab's root entity: an instance of it, with the GameObjects its other entities show through. Once
+                // the match's scene is there: what its Awake finds is that scene's, not the one a joined match replaces
+                if (!entity.local && FirstSceneComing()) return null;
                 var prefab = PrefabOf(a.guid);
                 if (prefab == null)
                 {
@@ -3547,6 +3550,30 @@ namespace PurrNet.Cheetah.Unity
         void SettleHeld(bool ended) =>
             scenesHeld.Settle(ended, statusNow.verifiedTick, heldBack ??= HeldBack, heldRestore ??= HeldRestore, heldGoing ??= Going);
 
+        // Whether the match has no scene of its own shown yet and one is loading, or the one it takes the place of is
+        // still going: a match just joined, or LoadScene's next one. What it spawned waits those frames, so what its
+        // Awake finds is the scene that stays. (One loaded beside others holds nothing up.)
+        bool FirstSceneComing()
+        {
+            if (placeTaken != 0)
+            {
+                if (sceneUnloads.Count > 0 && Time.frameCount < placeTaken) return true;
+                placeTaken = 0;
+            }
+            if (sceneLoads.Count == 0) return false;
+            foreach (var pair in sceneOf)
+            {
+                if (!pair.Key.local) return false;
+            }
+            foreach (var load in sceneLoads)
+            {
+                if (!load.root.local && sceneRoots.ContainsKey(load.root)) return true;
+            }
+            return false;
+        }
+
+        int placeTaken; // The frame by which the scenes the match's first took the place of are gone, 0 for none going
+
         bool HeldBack(SceneRoot root) => sceneRoots.ContainsKey(root) && !sceneOf.ContainsKey(root);
 
         void HeldRestore(SceneRoot root, UnityEngine.SceneManagement.Scene scene)
@@ -3901,9 +3928,12 @@ namespace PurrNet.Cheetah.Unity
             {
                 if (sceneLoads[i].path != scene.path) continue;
                 var root = sceneLoads[i].root;
+                var first = !root.local && FirstSceneComing();
                 sceneLoads.RemoveAt(i);
                 if (sceneRoots.ContainsKey(root) && !sceneOf.ContainsKey(root))
                 {
+                    // (A second's frames at most: an unload Unity never ends holds nothing up)
+                    if (first) placeTaken = Time.frameCount + 60;
                     sceneOf[root] = scene;
                     scenesToSettle.Add(scene);
                 }

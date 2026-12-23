@@ -108,7 +108,9 @@ namespace PurrNet.Cheetah.Unity
         {
             foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
+#pragma warning disable SYSLIB0050 // [NonSerialized] is asked for, and nothing is serialized
                 if (field.IsNotSerialized || field.IsInitOnly) continue;
+#pragma warning restore SYSLIB0050
                 if (field.IsPublic || field.IsDefined(typeof(global::UnityEngine.SerializeField), false)) yield return field;
             }
         }

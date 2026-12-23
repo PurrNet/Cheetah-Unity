@@ -62,6 +62,7 @@ namespace PurrNet.Cheetah.Editor
         const int LimitSeconds = 600;
 
         static Process process;
+        static bool adopted; // `process` was started before the scripts loaded again, and found by its id
         static string runningLog;    // Log file of the build going on (non-null while a build is active, even across reloads)
         static string building;      // The stamp of what the build going on is of
         static string generatedBefore;
@@ -905,7 +906,11 @@ namespace PurrNet.Cheetah.Editor
                 try
                 {
                     var found = Process.GetProcessById(pid);
-                    if (!found.HasExited) process = found;
+                    if (!found.HasExited)
+                    {
+                        process = found;
+                        adopted = true;
+                    }
                     else found.Dispose();
                 }
                 catch (Exception)
@@ -970,6 +975,7 @@ namespace PurrNet.Cheetah.Editor
                 var started = new Process { StartInfo = start };
                 started.Start();
                 process = started;
+                adopted = false;
             }
             catch (Exception e)
             {
@@ -1017,7 +1023,9 @@ namespace PurrNet.Cheetah.Editor
                     if (process.WaitForExit((int)(Math.Max(1, left) * 1000)))
                     {
                         process.WaitForExit();
-                        exitCode = process.ExitCode;
+                        // One found again after a reload (Adopt) wasn't started by this object, and .NET (Unity 7000)
+                        // refuses its exit code: what purr wrote beside the log says how it went (ReadBuildResult)
+                        if (!adopted) exitCode = process.ExitCode;
                     }
                     else
                     {

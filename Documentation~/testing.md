@@ -275,12 +275,12 @@ before granting control again. A reused player number cannot identify a returnin
 
 ## Play at a build's speed
 
-Play compiles your simulated code for quick edits, so it can run slower than in the finished game. To see how fast the
-match really is, press the orange button beside Unity's Play button, **Play Optimized**. It fills while the game
+Play compiles your simulated code in pieces, so an edit is quick. Most of it runs as fast as in the finished game, but
+some calls between your files are slower. To see how fast the match really is, press the orange button beside Unity's Play button, **Play Optimized**. It fills while the game
 compiles, then Play starts, and it keeps moving for as long as you're playing optimized. Press it again to stop.
 
-- Code that calls a lot of your own medium-sized methods gains the most: two to three times in our measurements. Code
-  that is already fast in Play stays the same.
+- Code gains if it often calls methods in other files that are long or change what they're given. The rest runs the
+  same in both.
 - A change to your code takes several seconds longer to compile, so use Unity's own Play button while you work on the
   game.
 - Views and other scripts still run in the editor. Make a build to measure those.

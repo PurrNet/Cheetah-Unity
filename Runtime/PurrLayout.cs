@@ -122,7 +122,10 @@ namespace PurrNet.Cheetah.Unity
             return false;
         }
 
-        static readonly HashSet<string> said = new HashSet<string>();
+        static readonly HashSet<string> said = new HashSet<string>(); // This Play
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void SaidStartOver() => said.Clear();
 
         internal static void Say(string text)
         {

@@ -4,7 +4,8 @@
     "references": [
         "Unity.Mathematics",
         "PurrNet.Cheetah.Runtime",
-        "PurrNet.Runtime"
+        "PurrNet.Runtime",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -14,6 +15,11 @@
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "1.4.0",
+            "define": "PURR_INPUT_ACTIONS"
+        },
         {
             "name": "com.unity.modules.physics",
             "expression": "1.0.0",

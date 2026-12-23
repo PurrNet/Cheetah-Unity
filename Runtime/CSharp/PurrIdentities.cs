@@ -345,6 +345,32 @@ namespace PurrNet.Cheetah.Unity
                 return Runner != null ? Runner.status.player : 0;
             }
 
+            readonly Dictionary<Type, (SimulatedIdentity One, int Binds, int Frame)> mine = new Dictionary<Type, (SimulatedIdentity, int, int)>();
+
+            // Asked each frame until one is owned: the objects are gone through again where one came to show an entity,
+            // and twice a second for one that changed hands
+            internal override SimulatedIdentity Mine(Type type)
+            {
+                var frame = global::UnityEngine.Time.frameCount;
+                if (mine.TryGetValue(type, out var kept) && kept.Binds == Binds && unchecked((uint)(frame - kept.Frame)) < 30 && (kept.One is null || kept.One.view != null))
+                    return kept.One;
+                SimulatedIdentity any = null, owned = null;
+                if (Runner != null)
+                    foreach (var view in Runner.Views)
+                    {
+                        if (view == null || !(view.Identities is SimulatedIdentity[] beside)) continue;
+                        for (var i = 0; i < beside.Length && owned is null; i++)
+                        {
+                            if (!type.IsInstanceOfType(beside[i])) continue;
+                            if (IsOwnerOf(beside[i])) owned = beside[i];
+                            else any ??= beside[i];
+                        }
+                        if (!(owned is null)) break;
+                    }
+                mine[type] = (owned ?? any, Binds, frame);
+                return owned ?? any;
+            }
+
             // Whether the object `of` is on shows an entity of this game this frame (the package's physics components'
             // writes from plain C#, which the match's own are left by: PurrKept)
             internal override bool Shows(global::UnityEngine.Component of)

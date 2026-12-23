@@ -101,8 +101,10 @@ namespace PurrNet.Cheetah.Unity
         }
 #endif
 
+#if ENABLE_LEGACY_INPUT_MANAGER
         static Vector2 lastMouse;
-        static bool mouseSeen;
+        static bool mouseSeen; // This Play: its first read has no last place to have moved from
+#endif
 
         // Whether the Input Manager has a joystick. Unity makes a new array of the joysticks' names each time it is
         // asked and has no call that makes none, and the Input Manager says nothing as one comes or goes, so it is
@@ -131,6 +133,7 @@ namespace PurrNet.Cheetah.Unity
             joystick = false;
             joystickAsk = true;
             axesThere = -1;
+            mouseSeen = false;
 #endif
         }
 

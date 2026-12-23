@@ -42,7 +42,7 @@ namespace PurrNet.Cheetah.Unity
         // events are held until the scene binds its GameObjects instead of being dropped.
         internal bool WaitingForScene(ulong birth, ulong lineage)
         {
-            if (waitingSources.Count == 0 || sourceType < 0 || sceneOf.Count >= sceneRoots.Count) return false;
+            if (waitingSources.Count == 0 || sourceType < 0 || sceneOf.Count >= sceneRoots.Count && placeTaken == 0) return false;
             for (var k = 0; k < waitingSources.Count; k++)
             {
                 var row = waitingSources[k];
@@ -51,7 +51,8 @@ namespace PurrNet.Cheetah.Unity
                 if (entity.local || entity.birth != birth || entity.lineage != lineage) continue;
                 if (!SourceOf(row, out var asset, out _)) return false;
                 var a = map?.Of(asset);
-                if (a == null || !a.scene) return false;
+                if (a == null) return false;
+                if (!a.scene) return FirstSceneComing(); // A spawned object waits for the match's scene too (MakeView)
                 if (SceneOf(row, asset).IsValid()) return false;
                 for (var at = row; (uint)at < (uint)packet.EntityCount;)
                 {
