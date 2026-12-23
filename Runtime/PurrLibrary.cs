@@ -499,12 +499,14 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebConsensusMargin();
         [DllImport("__Internal")] static extern int PurrWebConsensusWorlds();
         [DllImport("__Internal")] static extern int PurrWebConsensusOmit();
+        [DllImport("__Internal")] static extern int PurrWebConsensusTrip();
         [DllImport("__Internal")] static extern uint PurrWebConsensusRate();
         internal uint ConsensusSnapshotBytes() => PurrWebConsensusSnapshotBytes();
         internal bool ConsensusReady() => PurrWebConsensusReady() == 1;
         internal bool ConsensusMargin() => PurrWebConsensusMargin() == 1;
         internal bool ConsensusWorlds() => PurrWebConsensusWorlds() == 1;
         internal bool ConsensusOmit() => PurrWebConsensusOmit() == 1;
+        internal bool ConsensusTrip() => PurrWebConsensusTrip() == 1;
         internal uint ConsensusRate() => PurrWebConsensusRate();
 #else
         internal uint ConsensusSnapshotBytes()
@@ -542,6 +544,14 @@ namespace PurrNet.Cheetah.Unity
         {
             if (handle == IntPtr.Zero) return false;
             var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_omit");
+            return version != null && version() == 1;
+        }
+
+        // Takes the round trip to the relay before the welcome, for the first inputs to go far enough ahead
+        internal bool ConsensusTrip()
+        {
+            if (handle == IntPtr.Zero) return false;
+            var version = (delegate* unmanaged[Cdecl]<uint>)Find("purr_embed_consensus_trip");
             return version != null && version() == 1;
         }
 

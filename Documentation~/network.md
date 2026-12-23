@@ -104,8 +104,9 @@ In the Unity 7000.0 alpha, virtual players can stop the project's scripts from c
 The runner's Inspector says what pressing Play does in this editor: **HOST**, **CLIENT**,
 **CONSENSUS** or **ALONE**. While
 it plays, it and the editor's toolbar say whether you host, joined or are alone, and have buttons to host, join and
-leave. An object of the match shows its **Owner** under its name. For ping, bandwidth and desyncs on the screen, add the
-**Cheetah Statistics** component.
+leave. On the runner, unfold **Players** for who is in the match and the objects each one owns, and **Statistics** for
+the tick, ping and bandwidth. An object of the match shows its **Owner** and **Entity ID** under its name. For ping,
+bandwidth and desyncs on the screen, add the [**Cheetah Statistics**](#ping-and-bandwidth) component.
 
 Pressing Play starts a match on this machine, with this machine as its host. `Session` opens that match to others,
 joins theirs and leaves. These are plain calls, made from a menu's buttons:
@@ -152,6 +153,34 @@ The host also decides who stays:
 
 A machine that leaves a match, is removed from one or can't join one hears why: see
 [Show why a join failed](who-joins.md#show-why-a-join-failed).
+
+## Ping and bandwidth
+
+`PurrRunner.current.ping` is the round trip to the host in milliseconds. It is 0 on the host and in a match played alone.
+
+```csharp
+using PurrNet.Cheetah.Unity;
+using UnityEngine;
+using UnityEngine.UI;
+
+public class PingLabel : MonoBehaviour
+{
+    public Text label;
+
+    void Update()
+    {
+        var runner = PurrRunner.current;                       // null while no match runs
+        if (runner != null) label.text = $"{runner.ping} ms";
+    }
+}
+```
+
+To see it on the screen with no code, add **Cheetah Statistics** (**Add Component > PurrNet Cheetah**) to an object of the
+scene. It also shows upload, download, ticks simulated again and desyncs. For your own UI, set its **Placement** to
+**None** and read `ping`, `upload`, `download`, `resimulated` and `desyncs` from it.
+
+It works with Lion in the project too. Lion's own `StatisticsManager` measures the connection of a `NetworkManager`, so
+it shows nothing for a match in Cheetah's own rooms.
 
 ## Reading the runner's network status
 

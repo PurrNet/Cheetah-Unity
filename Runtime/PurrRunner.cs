@@ -232,6 +232,13 @@ namespace PurrNet.Cheetah.Unity
         public bool running => embed != IntPtr.Zero;
 
         public PurrSessionState state => (PurrSessionState)statusNow.state;
+
+        /// <summary>
+        /// Round trip to the machine that runs the match, in milliseconds. In a Consensus room, to its relay. 0 on the
+        /// host, in a match played alone and outside a match.
+        /// </summary>
+        public int ping => state == PurrSessionState.Connected && statusNow.server == 0 ? (int)statusNow.pingMs : 0;
+
         // The PurrLay project key handed to the running embed, or "" for none ($PURR_PROJECT_KEY or shared test relay)
         public string effectiveProjectKey { get; private set; } = "";
 
@@ -1507,6 +1514,7 @@ namespace PurrNet.Cheetah.Unity
                 }
             }
             pooled.Clear();
+            cloneNames.Clear();
             waking.Clear();
             if (poolRoot != null) Destroy(poolRoot.gameObject);
             sessionAsked.Clear(); // What plain C# asked of the session and no frame took: the game it asked is over
@@ -3147,6 +3155,15 @@ namespace PurrNet.Cheetah.Unity
         // The views made this frame whose GameObjects are still asleep (Wake)
         readonly List<PurrEntity> waking = new List<PurrEntity>();
 
+        // What Instantiate calls a copy of `prefab`, and simulated code's GameObject.Find finds it by
+        string CloneName(GameObject prefab)
+        {
+            if (!cloneNames.TryGetValue(prefab, out var name)) cloneNames[prefab] = name = prefab.name + "(Clone)";
+            return name;
+        }
+
+        readonly Dictionary<GameObject, string> cloneNames = new Dictionary<GameObject, string>();
+
         // The view of a GameObject of `prefab` for an entity: the spawner's, one the pool kept, or a new one. The
         // runner's own is asleep (inactive, under the pool's root) until Show has placed it and told its classes
         // their entity: its Awake and OnEnable then see both, as Unity's own run only as it wakes. A spawner's is the
@@ -3159,13 +3176,13 @@ namespace PurrNet.Cheetah.Unity
             else if (pooled.TryGetValue(prefab, out var free))
             {
                 while (made == null && free.Count > 0) made = free.Pop(); // One a scene's unloading took is null
+                if (made != null) made.name = CloneName(prefab); // A script may have renamed it for the last entity
             }
             if (made == null)
             {
                 made = Instantiate(prefab, PoolRoot());
                 made.SetActive(false);
             }
-            made.name = entity.local ? $"{prefab.name} ({entity.localId})" : $"{prefab.name} ({entity.id})";
             var view = Ensure<PurrEntity>(made);
             view.Authored = false;
             view.MadeFrom = prefab;
@@ -5322,6 +5339,7 @@ namespace PurrNet.Cheetah.Unity
         internal bool ConsensusMargin => library?.ConsensusMargin() == true;
         internal bool ConsensusWorlds => library?.ConsensusWorlds() == true;
         internal bool ConsensusOmit => library?.ConsensusOmit() == true;
+        internal bool ConsensusTrip => library?.ConsensusTrip() == true;
         internal uint ConsensusRate => library?.ConsensusRate() ?? 0;
 
         // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.

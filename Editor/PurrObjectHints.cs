@@ -683,6 +683,7 @@ namespace PurrNet.Cheetah.Editor
                     case "body2d": said.Add(BodyReason(r.body2d, r.body2dAbove, "PurrRigidbody2D")); break;
                     case "children": said.Add("the game's code looks at its children"); break;
                     case "named": said.Add("the game's code finds it by name"); break;
+                    case "referenced": said.Add("a simulated field is set to it"); break;
                 }
             }
             return said;

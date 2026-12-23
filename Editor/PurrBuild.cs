@@ -515,6 +515,7 @@ namespace PurrNet.Cheetah.Editor
                 else ReportBuild();
                 return;
             }
+            if (PurrUpdate.Updating) return; // The package's folder is about to go
             // While the game plays, Unity says it compiles (isCompiling) from a script's change until the scripts are
             // loaded, which is Play's end where they wait for it: asked there is whether its compile goes on now
             if (EditorApplication.isUpdating || (EditorApplication.isPlaying ? PlayWaitsForUnity : EditorApplication.isCompiling)) return;

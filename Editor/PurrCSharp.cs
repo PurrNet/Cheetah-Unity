@@ -103,7 +103,7 @@ namespace PurrNet.Cheetah.Editor
         internal static readonly string[] PackageAssemblies =
         {
             "PurrNet.Cheetah.Api", "PurrNet.Cheetah.Game", "PurrNet.Cheetah.Runtime", "PurrNet.Cheetah.Runtime.CSharp",
-            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS", "PurrNet.Cheetah.Components.Editor",
+            "PurrNet.Cheetah.Runtime.URP", "PurrNet.Cheetah.Editor", "PurrNet.Cheetah.Editor.Android", "PurrNet.Cheetah.Editor.iOS",
             "Unity.PurrNet.Cheetah.CodeGen",
         };
 

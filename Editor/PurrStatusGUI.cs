@@ -62,6 +62,8 @@ namespace PurrNet.Cheetah.Editor
             return status.open == 1 ? "Hosting" : "Playing alone";
         }
 
+        internal static string PlayerName(PurrRunner runner, uint place) => $"Player {place}" + (place == runner.LocalPlayer ? " (this machine)" : "");
+
         // The Inspector's box. What it shows is decided as the layout is, as the fields below it are
         internal struct Box
         {
@@ -71,11 +73,14 @@ namespace PurrNet.Cheetah.Editor
 
             string said, why, room, typed;
             bool canHost, canJoin, hosting, joined, alone, code, asks, somewhere;
+            Details details;
 
             internal void Draw(PurrRunner runner)
             {
+                details ??= new Details();
                 if (Event.current.type == EventType.Layout)
                 {
+                    details.Look(runner);
                     said = Describe(runner);
                     room = runner.running ? runner.room : "";
                     code = runner.network == null; // PurrNet's own transports have a room name or an address there
@@ -98,16 +103,149 @@ namespace PurrNet.Cheetah.Editor
                             if (GUILayout.Button("Copy", GUILayout.ExpandWidth(false))) EditorGUIUtility.systemCopyBuffer = room;
                         }
                     }
-                    if (alone) return;
-                    if (asks) typed = EditorGUILayout.TextField(Ask, typed ?? "");
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        using (new EditorGUI.DisabledScope(!canHost))
-                            if (GUILayout.Button(hosting ? "Stop Hosting" : "Host")) Host(runner);
-                        using (new EditorGUI.DisabledScope(!canJoin || !joined && !somewhere && string.IsNullOrWhiteSpace(typed)))
-                            if (GUILayout.Button(joined ? "Leave" : "Join")) Join(runner, asks ? typed : null);
-                    }
+                    if (!alone) Buttons(runner);
+                    details.Draw();
                 }
+            }
+
+            void Buttons(PurrRunner runner)
+            {
+                if (asks) typed = EditorGUILayout.TextField(Ask, typed ?? "");
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (new EditorGUI.DisabledScope(!canHost))
+                        if (GUILayout.Button(hosting ? "Stop Hosting" : "Host")) Host(runner);
+                    using (new EditorGUI.DisabledScope(!canJoin || !joined && !somewhere && string.IsNullOrWhiteSpace(typed)))
+                        if (GUILayout.Button(joined ? "Leave" : "Join")) Join(runner, asks ? typed : null);
+                }
+            }
+        }
+
+        // The box's two foldouts: who is in the match with what each owns, and its numbers. Read a few times a second,
+        // as the layout is, and only what is unfolded
+        internal sealed class Details
+        {
+            const string PlayersKey = "PurrNet.Cheetah.RunnerPlayers", NumbersKey = "PurrNet.Cheetah.RunnerNumbers";
+            const double Every = 0.25;
+            const int MostObjects = 50; // Listed for one player
+
+            internal sealed class Player
+            {
+                public uint place;
+                public string name;
+                public string purrNet; // Its id there, null for a match PurrNet doesn't carry
+                public int owned;
+                public readonly List<GameObject> objects = new List<GameObject>();
+            }
+
+            internal readonly List<Player> players = new List<Player>();
+            internal readonly List<(GUIContent label, string value)> numbers = new List<(GUIContent, string)>();
+            readonly HashSet<uint> open = new HashSet<uint>();
+            readonly List<uint> places = new List<uint>();
+            readonly List<(uint place, GameObject shown)> owned = new List<(uint, GameObject)>();
+            PurrMatchRates rates;
+            bool on;
+
+            internal void Look(PurrRunner runner)
+            {
+                var now = Time.realtimeSinceStartupAsDouble;
+                on = runner.running && runner.state == PurrSessionState.Connected;
+                if (rates.Since(now) < Every) return;
+                rates.Look(on, runner.status, now);
+                if (!on) return;
+                runner.PlayersPresent(places);
+                if (SessionState.GetBool(PlayersKey, false)) ReadPlayers(runner);
+                if (SessionState.GetBool(NumbersKey, false)) ReadNumbers(runner);
+            }
+
+            internal void ReadPlayers(PurrRunner runner)
+            {
+                players.Clear();
+                if (!runner.PlayersPresent(places)) return;
+                runner.OwnedNow(owned);
+                foreach (var place in places)
+                {
+                    var player = new Player { place = place, name = PlayerName(runner, place), purrNet = runner.PurrNetIdOf(place) };
+                    foreach (var one in owned)
+                    {
+                        if (one.place != place) continue;
+                        player.owned++;
+                        if (one.shown != null && player.objects.Count < MostObjects) player.objects.Add(one.shown);
+                    }
+                    players.Add(player);
+                }
+            }
+
+            internal void ReadNumbers(PurrRunner runner)
+            {
+                numbers.Clear();
+                var status = runner.status;
+                var guest = status.server == 0;
+                if (guest) Number("Ping", "Round trip to the host, or to the relay in a Consensus room.", $"{runner.ping} ms");
+                if (guest || status.open == 1)
+                {
+                    Number("Upload", "Sent a second.", $"{rates.upload:F1} KB/s");
+                    Number("Download", "Received a second.", $"{rates.download:F1} KB/s");
+                }
+                Number("Tick", "The match's latest tick on this machine.", status.predictedTick.ToString());
+                if (guest)
+                {
+                    Number("Ticks Ahead", "Ticks this machine has run past the last confirmed one.", (status.predictedTick > status.verifiedTick ? status.predictedTick - status.verifiedTick : 0).ToString());
+                    Number("Input Delay", "Ticks this machine's input waits before it is used.", status.delayTicks.ToString());
+                    Number("Resimulated", "Ticks run again a second, after one went otherwise than guessed.", $"{rates.resimulated:F0} ticks/s");
+                    Number("Desyncs", "Times the world was sent again because it came out differently here. It should stay 0.", status.resyncs.ToString());
+                }
+                Number("Simulated Objects", "GameObjects that show an entity of the match.", runner.Views.Count.ToString());
+            }
+
+            void Number(string name, string tooltip, string value) => numbers.Add((new GUIContent(name, tooltip), value));
+
+            internal void Draw()
+            {
+                if (!on) return;
+                using var indent = new EditorGUI.IndentLevelScope();
+                if (Foldout(PlayersKey, $"Players ({places.Count})"))
+                {
+                    using var inside = new EditorGUI.IndentLevelScope();
+                    foreach (var player in players) Draw(player);
+                }
+                if (Foldout(NumbersKey, "Statistics"))
+                {
+                    using var inside = new EditorGUI.IndentLevelScope();
+                    foreach (var (label, value) in numbers) EditorGUILayout.LabelField(label, new GUIContent(value));
+                }
+            }
+
+            void Draw(Player player)
+            {
+                var was = open.Contains(player.place);
+                var now = EditorGUILayout.Foldout(was, $"{player.name}: {player.owned} owned", true);
+                if (was)
+                {
+                    using var inside = new EditorGUI.IndentLevelScope();
+                    if (player.purrNet != null) EditorGUILayout.LabelField("PurrNet ID", player.purrNet);
+                    foreach (var one in player.objects)
+                    {
+                        if (one != null) EditorGUILayout.ObjectField(one, typeof(GameObject), true); // A press finds it in the Hierarchy
+                    }
+                    if (player.owned > player.objects.Count) EditorGUILayout.LabelField($"and {player.owned - player.objects.Count} more");
+                }
+                if (now == was) return;
+                if (now) open.Add(player.place);
+                else open.Remove(player.place);
+                GUIUtility.ExitGUI(); // What's shown below changes, which this event has no layout for
+            }
+
+            // Unfolding one reads what it shows at the next layout
+            bool Foldout(string key, string name)
+            {
+                var was = SessionState.GetBool(key, false);
+                var now = EditorGUILayout.Foldout(was, name, true);
+                if (now == was) return was;
+                SessionState.SetBool(key, now);
+                rates = default;
+                GUIUtility.ExitGUI();
+                return was;
             }
         }
     }
@@ -129,25 +267,31 @@ namespace PurrNet.Cheetah.Editor
         [UnityEditor.Toolbars.MainToolbarElement(PurrPlayButton.Path, defaultDockPosition = UnityEditor.Toolbars.MainToolbarDockPosition.Middle, defaultDockIndex = 1)]
         static UnityEditor.Toolbars.MainToolbarElement CreatePlay() => Element(() => new PurrPlayButton());
 
-        // Unity keeps an element a package brings hidden until its user finds it in the toolbar's menu. This one is
+        // Unity keeps an element a package brings hidden until its user finds it in the toolbar's menu. Each of these is
         // shown once in a project; hidden after that, it stays hidden.
         [InitializeOnLoadMethod]
-        static void ShowPlay()
+        static void ShowOnce()
         {
-            if (Application.isBatchMode || PurrSettings.OnlyReads || PurrSettings.instance.playButtonShown) return;
+            var settings = PurrSettings.instance;
+            if (Application.isBatchMode || PurrSettings.OnlyReads || settings.playButtonShown && settings.statusShown) return;
             EditorApplication.update += Look;
 
-            static void Look()
+            void Look()
             {
                 foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
                 {
-                    if (window.GetType().Name != "MainToolbarWindow" || !window.TryGetOverlay(PurrPlayButton.Path, out var overlay)) continue;
-                    overlay.displayed = true;
-                    EditorApplication.update -= Look;
-                    PurrSettings.instance.playButtonShown = true;
-                    PurrSettings.instance.Save();
-                    return;
+                    if (window.GetType().Name != "MainToolbarWindow") continue;
+                    var shown = Display(window, PurrPlayButton.Path, ref settings.playButtonShown);
+                    shown |= Display(window, Path, ref settings.statusShown);
+                    if (shown) settings.Save();
                 }
+                if (settings.playButtonShown && settings.statusShown) EditorApplication.update -= Look;
+            }
+
+            static bool Display(EditorWindow window, string path, ref bool shown)
+            {
+                if (shown || !window.TryGetOverlay(path, out var overlay)) return false;
+                return overlay.displayed = shown = true;
             }
         }
 
@@ -190,11 +334,21 @@ namespace PurrNet.Cheetah.Editor
             var join = Button("C", PurrStatusGUI.Join);
             row.Add(icon);
             row.Add(label);
+            var update = new PurrUpdateButton();
+            var news = new Label { style = { marginRight = 3 } };
+            row.Add(update);
+            row.Add(news);
             row.Add(host);
             row.Add(join);
-            Show(row, label, host, join);
-            row.schedule.Execute(() => Show(row, label, host, join)).Every(250);
+            Look();
+            row.schedule.Execute(Look).Every(250);
             return row;
+
+            void Look()
+            {
+                Show(row, label, host, join);
+                Show(update, news);
+            }
         }
 
         static Button Button(string text, Action<PurrRunner> pressed)
@@ -212,6 +366,19 @@ namespace PurrNet.Cheetah.Editor
             if (runner == null) return;
             Selection.activeGameObject = runner.gameObject;
             EditorGUIUtility.PingObject(runner);
+        }
+
+        // Only while a newer release is out, and never in Play: a button where it can be installed from here, and words
+        // where the package was put in the project by hand
+        static void Show(PurrUpdateButton update, Label news)
+        {
+            var shown = PurrUpdate.Newer != null && !EditorApplication.isPlayingOrWillChangePlaymode;
+            update.style.display = shown && PurrUpdate.Installs ? DisplayStyle.Flex : DisplayStyle.None;
+            news.style.display = shown && !PurrUpdate.Installs ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!shown) return;
+            news.text = $"({PurrUpdate.Newer} is out)";
+            news.tooltip = $"You have {PurrUpdate.Current}, added by hand. Replace its folder with the new version, or install Cheetah from its git URL to update from here.";
+            update.Look();
         }
 
         static void Show(VisualElement row, Label label, Button host, Button join)

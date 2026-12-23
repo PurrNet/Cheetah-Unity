@@ -25,6 +25,7 @@ namespace PurrNet.Cheetah.Unity
         internal bool OffersMargin { get; }
         internal bool OffersWorlds { get; }
         internal bool OffersOmit { get; }
+        internal bool OffersTrip { get; }
 
         // Each native record has an address and length, then a padded payload.
         // Only combine complete consecutive inputs and reports from this flush.
@@ -159,6 +160,7 @@ namespace PurrNet.Cheetah.Unity
         readonly Packets incoming;
         readonly Reservation reservation;
         bool admitted, closing;
+        long helloed; // When the relay was said hello
         string error;
 #if PURR_NATIVE_CONSENSUS
         readonly object gate = new object();
@@ -173,7 +175,7 @@ namespace PurrNet.Cheetah.Unity
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
-            bool offerOmit = false)
+            bool offerOmit = false, bool offerTrip = false)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -185,6 +187,7 @@ namespace PurrNet.Cheetah.Unity
             OffersMargin = capacity != 0 && offerMargin;
             OffersWorlds = capacity != 0 && offerWorlds;
             OffersOmit = capacity != 0 && rate != 0 && offerOmit;
+            OffersTrip = capacity != 0 && offerTrip;
 #if UNITY_EDITOR
             if (create && reservation.balancer != null)
             {
@@ -561,6 +564,7 @@ namespace PurrNet.Cheetah.Unity
                 // Mono's SslStream may keep reading its underlying stream
                 // after cancellation. Abort wakes it even on a silent link.
                 using var interrupt = lifetime.Token.Register(socket.Abort);
+                helloed = System.Diagnostics.Stopwatch.GetTimestamp();
                 await socket.SendAsync(new ArraySegment<byte>(hello), WebSocketMessageType.Binary, true, lifetime.Token);
                 await Task.WhenAll(Read(socket, claim, address, offerBatch), Write(socket));
             }
@@ -633,6 +637,19 @@ namespace PurrNet.Cheetah.Unity
             }
             Batches = batch;
             admitted = true;
+            if (OffersTrip)
+            {
+                // The relay answers the hello at once, whatever the player waits for after it, so this is the link's
+                // round trip. The session hears it before the welcome (PURR_CONSENSUS_TRIP in purr/session.h).
+                long ms = (System.Diagnostics.Stopwatch.GetTimestamp() - helloed) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+                var trip = new byte[5];
+                trip[0] = 0x8e;
+                BitConverter.TryWriteBytes(new Span<byte>(trip, 1, 4), (uint)Math.Min(Math.Max(ms, 0), 10000));
+#if PURR_NATIVE_CONSENSUS
+                lock (gate)
+#endif
+                    incoming.Push(trip, 0, trip.Length); // The queue's first
+            }
             if (reservation.project == null) Connected();
             return true;
         }
@@ -726,7 +743,7 @@ namespace PurrNet.Cheetah.Unity
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
-            bool offerOmit = false) { }
+            bool offerOmit = false, bool offerTrip = false) { }
         internal int Protocol => 0;
         internal static void Departed(Reservation from, string room) { }
         internal string Error => "Use the Unity Editor, a desktop, Android, iOS or WebGL player for Consensus.";

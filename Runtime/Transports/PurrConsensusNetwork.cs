@@ -148,7 +148,7 @@ namespace PurrNet.Cheetah.Unity
             socket = new PurrConsensusSocket(room.port, room.room, room.create, simulation, seat.reservation,
                 capacity, runner.ConsensusSnapshotBytes,
                 regions, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate,
-                runner.ConsensusWorlds, runner.ConsensusOmit);
+                runner.ConsensusWorlds, runner.ConsensusOmit, runner.ConsensusTrip);
             return true;
         }
 

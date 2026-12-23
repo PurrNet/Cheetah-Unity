@@ -48,7 +48,9 @@ Put your own scripts in `Assets`, never in that folder.
 
 ## Upgrading
 
-Update the package version in Package Manager (or its tag in `Packages/manifest.json`). The editor fetches the new
+While a newer release is out, the main toolbar has an orange update button beside Cheetah's version (if you
+installed from the git URL; a package you added by hand only says that one is out). Press it, or update
+the package version in Package Manager (or its tag in `Packages/manifest.json`). The editor fetches the new
 version's `purr`, builds the game with it, and writes `Packages/dev.purrnet.cheetah.generated` again as the new
 package needs it. (If you set `PURR_COMMAND` or a custom path in Project Settings, update it to the matching version or
 clear it so the package uses its own.)

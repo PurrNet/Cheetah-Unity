@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using UnityEngine;
+
 namespace PurrNet.Cheetah.Unity
 {
     // A player of the match as PurrNet has it (notes/csharp/players.md). Game C# has one type for a player, PurrNet's
@@ -56,6 +59,40 @@ namespace PurrNet.Cheetah.Unity
             }
             return ownerAt >= 0 && Take(ref owners, ownerType, false);
         }
+
+        // The players in the match the frame shows (their places, in order), on whichever machine: the match keeps them
+        // (PurrEmbedPlayers.present, notes/player-numbers.md). False outside a match, and in the first frame they are
+        // asked in.
+        internal bool PlayersPresent(List<uint> places)
+        {
+            places.Clear();
+            var type = schema != null ? schema.TypeIndex("PurrEmbedPlayers") : -1;
+            var field = type >= 0 ? schema.Type(type).Field("present") : null;
+            if (field == null || !Ask(type)) return false;
+            var value = packet.Singleton((uint)type, out _);
+            if (value == null) return false;
+            var count = PurrSetCodec<int>.Counted(packet, *(uint*)(value + field.offset), 4, 0, out var keys, out _);
+            for (var i = 0; i < count; i++) places.Add(((uint*)keys)[i]);
+            places.Sort();
+            return true;
+        }
+
+        // The entities of the match each player owns: its place, and the GameObject that shows it (null for none)
+        internal void OwnedNow(List<(uint place, GameObject shown)> owned)
+        {
+            owned.Clear();
+            if (!Stands(owners) && !OwnersTaken()) return;
+            var count = packet.Rows((uint)ownerType, out var stride, out var rows, out var values);
+            for (var i = 0; i < count; i++)
+            {
+                var view = rows[i] < (uint)shownCount ? byRow[rows[i]] : null;
+                owned.Add((*(uint*)(values + (long)i * stride + ownerAt), view != null ? view.gameObject : null));
+            }
+        }
+
+        // A player's PurrNet id as PurrNet writes it, null where PurrNet doesn't carry the match (the editor's assembly
+        // doesn't know PlayerID)
+        internal string PurrNetIdOf(uint place) => networkNow is IPurrNetworkPlayers ? PlayerOf(place).ToString() : null;
 
         TypeRows owners; // The packet's Owner rows
         PurrSchema ownerSchema;

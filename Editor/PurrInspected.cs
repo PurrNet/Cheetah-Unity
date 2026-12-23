@@ -49,14 +49,22 @@ namespace PurrNet.Cheetah.Editor
             Owned(editor);
         }
 
-        // Who owns the object, under its name, as a NetworkIdentity's Inspector says it. Decided as the layout is
-        static readonly Dictionary<UnityEditor.Editor, string> owners = new Dictionary<UnityEditor.Editor, string>();
+        // Who owns the object and its entity's ID, under its name, as a NetworkIdentity's Inspector says them. Decided as
+        // the layout is
+        static readonly Dictionary<UnityEditor.Editor, (string owner, string id)> owners = new Dictionary<UnityEditor.Editor, (string, string)>();
 
         static void Owned(UnityEditor.Editor editor)
         {
             if (!Application.isPlaying) return;
-            if (Event.current.type == EventType.Layout) owners[editor] = editor.targets.Length == 1 ? Owner(editor.target as GameObject) : null;
-            if (owners.TryGetValue(editor, out var owner) && owner != null) EditorGUILayout.LabelField("Owner", owner);
+            if (Event.current.type == EventType.Layout) owners[editor] = editor.targets.Length == 1 ? (Owner(editor.target as GameObject), Id(editor.target as GameObject)) : default;
+            if (!owners.TryGetValue(editor, out var said)) return;
+            if (said.owner != null) EditorGUILayout.LabelField("Owner", said.owner);
+            if (said.id == null) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.PrefixLabel("Entity ID");
+                EditorGUILayout.SelectableLabel(said.id, GUILayout.Height(EditorGUIUtility.singleLineHeight), GUILayout.MinWidth(0));
+            }
         }
 
         /// <summary>The player who owns the match's entity the object shows, null where it shows none.</summary>
@@ -64,7 +72,14 @@ namespace PurrNet.Cheetah.Editor
         {
             if (go == null || !go.TryGetComponent<PurrEntity>(out var view) || !view.showing || view.local) return null;
             var place = view.runner.OwnerPlaceOf(view.Row);
-            return place == 0 ? "None" : $"Player {place}" + (view.entity.mine ? " (this machine)" : "");
+            return place == 0 ? "None" : PurrStatusGUI.PlayerName(view.runner, place);
+        }
+
+        /// <summary>The entity the object shows, as logs write it, null where it shows none.</summary>
+        internal static string Id(GameObject go)
+        {
+            if (go == null || !go.TryGetComponent<PurrEntity>(out var view) || !view.showing) return null;
+            return view.local ? view.entity.localId.ToString() : view.entity.id.ToString();
         }
 
         static void Update()
