@@ -98,6 +98,47 @@ method reads input and nothing says whose.
 
 A menu button that changes the match sends a command instead: [Commands](commands.md).
 
+## What a cheater can send
+
+A player's machine sends its input, so a changed game can send any number. Every machine repairs what comes in before your
+code reads it:
+
+- **Never NaN or infinity**: each becomes 0.
+- **Sticks, triggers and keys stay in range**: each axis from -1 to 1, a trigger from 0 to 1.
+- **What has no range isn't cut**: how far the mouse moved, where it points, and the camera.
+
+The range is each axis's own. W and D held together are `(1, 1)`, which is longer than 1, so limit the length where
+diagonal movement shouldn't be faster. Check rules, like a cooldown or a price, in the match.
+
+**An Input System action is limited by its bindings.** One whose bindings are all sticks, triggers, keys and buttons gives -1
+to 1 an axis. One with the mouse, a position, or a processor that makes it larger (`Scale` above 1) can give any number. The build
+reads this from your `.inputactions` files, so rebind while playing to controls of the same kind: a stick's action rebound
+to the mouse is cut at 1. Where the build can't tell which action you read, it hints at the line (PCS0943).
+
+**Your own input's fields have no range until you give one.** Write it on the field:
+
+```csharp
+using PurrNet.Cheetah;
+
+public struct Steering : IInput
+{
+    [Clamp(-1, 1)] public Vector2 move;                      // each axis
+    [Clamp(0, 5)] public int weapon;
+}
+
+public class Boat : SimulatedIdentity
+{
+    public float speed = 5f;
+
+    [Simulate, With<Owner>]
+    void Steer(in Steering input)
+    {
+        Vector2 way = Vector2.ClampMagnitude(input.move, 1f); // no faster diagonally
+        transform.localPosition += new Vector3(way.x, 0f, way.y) * speed * Match.deltaTime;
+    }
+}
+```
+
 ## Keys, buttons and axes
 
 Your simulated code reads input as a Unity script does: `Input.GetKey`, `Input.GetAxisRaw("Horizontal")`,
@@ -158,7 +199,7 @@ public class Hero : SimulatedIdentity
     [Simulate, With<Owner>]
     void OnTick()
     {
-        dir = move.ReadValue<Vector2>();
+        dir = Vector2.ClampMagnitude(move.ReadValue<Vector2>(), 1f); // no faster diagonally
         if (jump.WasPressedThisFrame()) jumps++;
     }
 }

@@ -1,4 +1,5 @@
-/* Match the web panel in web/packages/cheetah/src/console.ts. This theme is only on the console document. */
+/* Match the web panel in web/packages/cheetah/src/console.ts. PurrRunner adds this sheet to the console document's root.
+   Keep it out of CheetahConsole.tss: Unity 6.7 warns of every theme that styles its controls. */
 .console-frame, .console-notice {
     position: absolute;
     top: 12px;

@@ -482,7 +482,11 @@ namespace PurrNet.Cheetah.Editor
             SceneManager.MoveGameObjectToScene(held, scene);
             var built = held.AddComponent<PurrBuilt>();
             built.map = text;
-            if ((report.summary.options & BuildOptions.Development) != 0) built.consolePanel = PurrBuilt.ConsolePanel;
+            if ((report.summary.options & BuildOptions.Development) != 0)
+            {
+                built.consolePanel = PurrBuilt.ConsolePanel;
+                built.consoleStyle = PurrBuilt.ConsoleStyle;
+            }
             built.projectKey = PurrProjectKey.ResolveForBuild(PurrProjectSettings.instance.projectKey) ?? "";
             built.hostingMode = PurrProjectSettings.instance.Hosting;
             built.region = PurrProjectSettings.instance.region ?? "";

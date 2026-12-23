@@ -170,6 +170,7 @@ namespace PurrNet.Cheetah.Unity
             consoleDocument.panelSettings = consolePanel;
             go.SetActive(true);
             var root = consoleDocument.rootVisualElement;
+            root.styleSheets.Add(PurrBuilt.ConsoleStyle);
             root.pickingMode = PickingMode.Ignore;
 #if UNITY_EDITOR || UNITY_STANDALONE
             // Linux TextCore can fail to open even families returned by GetOSInstalledFontNames.

@@ -31,14 +31,18 @@ namespace PurrNet.Cheetah.Unity
         [HideInInspector] public PurrHostingMode hostingMode;
         [HideInInspector] public string region = "";
         [HideInInspector] public string testRoom = ""; // The building computer's, used by a development build (PurrRunner.TestRoom)
-        [SerializeField, HideInInspector] internal Object consolePanel;
+        [SerializeField, HideInInspector] internal Object consolePanel, consoleStyle;
 
 #if UNITY_EDITOR
         internal static UnityEngine.UIElements.PanelSettings ConsolePanel =>
             UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.PanelSettings>(
                 "Packages/dev.purrnet.cheetah/Runtime/CheetahConsole.asset");
+        internal static UnityEngine.UIElements.StyleSheet ConsoleStyle =>
+            UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.StyleSheet>(
+                "Packages/dev.purrnet.cheetah/Runtime/CheetahConsole.uss");
 #elif PURR_HAS_DEV_CONSOLE
         internal static UnityEngine.UIElements.PanelSettings ConsolePanel;
+        internal static UnityEngine.UIElements.StyleSheet ConsoleStyle;
 #endif
 
         // What the running player's build said: null in the editor, and in a player built without the package's
@@ -64,6 +68,7 @@ namespace PurrNet.Cheetah.Unity
             TestRoom = testRoom;
 #if PURR_HAS_DEV_CONSOLE && !UNITY_EDITOR
             ConsolePanel = consolePanel as UnityEngine.UIElements.PanelSettings;
+            ConsoleStyle = consoleStyle as UnityEngine.UIElements.StyleSheet;
 #endif
         }
 
