@@ -133,7 +133,7 @@ As in Unity, the searches leave objects that are off out: `FindObjectsOfType<T>(
 `FindFirstObjectByType<T>()`, `FindAnyObjectByType<T>()`, `FindAll<T>()` and the tag searches. The forms that ask for
 them find them too: `FindObjectsOfType<T>(true)` and `FindObjectsInactive.Include`.
 
-Whether a search takes in what is off has to be known when the code is compiled. `FindObjectsOfType<T>(includeOff)` with
+Whether a search takes in what is off has to be known when the code is compiled, in every project. `FindObjectsOfType<T>(includeOff)` with
 a variable is refused (PCS0538): write `true` or `FindObjectsInactive.Include`, or two searches under an `if`.
 
 ## Objects under others
@@ -174,8 +174,22 @@ same. A turn and a move in one tick apply in the order your code ran them, as Un
 ## Objects saved off
 
 An object you saved off in a scene or a prefab is in the match, off, with every value the Inspector gave it, and comes
-on when your code turns it on. (In a game whose code never turns objects off or asks whether they are, an object
-saved off is left out of the match.)
+on when your code turns it on.
+
+In a game whose code never turns objects off or asks whether they are, an object saved off is left out of the match,
+unless a simulated field (or a `UnityEvent` listener the simulation calls) is set to it. Then it is in the match, off,
+with what is on under it: other objects read its fields and its place, and call its methods.
+
+```csharp
+public class Barracks : SimulatedIdentity
+{
+    public Transform rally;      // an inactive empty object: its place is read all the same
+    public int soldiersAt;
+
+    [Simulate]
+    void OnTick() => soldiersAt = (int)rally.position.x;
+}
+```
 
 ## Physics
 

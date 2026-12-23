@@ -349,7 +349,8 @@ switches Unity's own call of a listener the match calls off, so it never runs tw
 - **A `[Simulate]`, `[On<T>]` or `[View]` method**: the simulation runs those itself. Wire a plain method of the script's,
   and call it from there.
 - **A missing object or method** (the Inspector shows it as missing): Unity calls nothing, and the match neither.
-- **An object that isn't in the match** (it's inactive): make it active, or take the listener off.
+- **An object the prefab's instance removed**: restore it, or take the listener off. (An inactive one is called, as in
+  Unity.)
 - **A method of a simulated script of another assembly**: the simulation's code of one assembly can't call another's.
   Move the script into the publisher's assembly, or raise an event of the other assembly's own and listen there.
 - **A UnityEvent the simulation never raises** (only plain C# does): its listeners stay Unity's.

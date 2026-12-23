@@ -725,7 +725,7 @@ namespace PurrNet.Cheetah.Editor
                 placed = r != null && r.entity && r.transform;
                 if (off)
                 {
-                    hint.entityLine = "Not in the match: the object is saved off, and no game code turns objects on. Turn it on, or remove it";
+                    hint.entityLine = "Not in the match: the object is saved off, no game code turns objects on and no simulated field is set to it. Turn it on, or remove it";
                     hint.entityAmber = true;
                 }
                 else if (hint.entity == PurrHintEntity.Yes)
