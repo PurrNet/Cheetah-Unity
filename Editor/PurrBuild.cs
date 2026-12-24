@@ -1104,7 +1104,10 @@ namespace PurrNet.Cheetah.Editor
                 process.Dispose();
                 process = null;
             }
+            // (one that went on through a script reload ended before anybody looked: when it wrote that it had)
+            var done = File.Exists(logPath + ".done") ? File.GetLastWriteTimeUtc(logPath + ".done") : DateTime.UtcNow;
             var code = ReadBuildResult(logPath, exitCode, lines);
+            PurrTimes.Built(startedTicks, done.Ticks, code);
             runningLog = null;
             ClearRunningState();
             if (task >= 0 && Progress.Exists(task))

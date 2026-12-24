@@ -314,6 +314,8 @@ namespace PurrNet.Cheetah.Editor
                 EditorGUILayout.LabelField("Build", PurrBuild.Describe());
                 using (new EditorGUI.DisabledScope(PurrLibrary.IsVirtualPlayer))
                     if (GUILayout.Button("Build now", GUILayout.ExpandWidth(false))) PurrBuild.Now();
+                if (GUILayout.Button(new GUIContent("Copy build times", "Copies how long the last compiles, script reloads and Cheetah builds took, to paste in a report. No file names or paths are in it."), GUILayout.ExpandWidth(false)))
+                    EditorGUIUtility.systemCopyBuffer = PurrTimes.Text();
             }
         }
 
