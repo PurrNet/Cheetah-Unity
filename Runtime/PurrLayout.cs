@@ -868,6 +868,8 @@ namespace PurrNet.Cheetah.Unity
         readonly PurrCodec<V> value;
         readonly List<K> keysBefore = new List<K>();
         readonly List<V> valuesBefore = new List<V>();
+        // Asked first: an unoptimized build boxes a number to compare it with null, for each key of each frame
+        static readonly bool Nullable = default(K) == null;
 
         [Preserve]
         public PurrMapCodec(PurrCodec<K> key, PurrCodec<V> value)
@@ -894,7 +896,7 @@ namespace PurrNet.Cheetah.Unity
             for (var i = 0; i < count; i++)
             {
                 var k = key.Read(keys + (long)i * key.Size, packet, runner, i < was ? keysBefore[keyStart + i] : default);
-                if (k == null) continue;
+                if (Nullable && k == null) continue;
                 map[k] = value.Read(values + (long)i * value.Size, packet, runner, i < was ? valuesBefore[valueStart + i] : default);
             }
             keysBefore.RemoveRange(keyStart, keysBefore.Count - keyStart);

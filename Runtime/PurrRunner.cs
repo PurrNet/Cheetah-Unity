@@ -3347,7 +3347,7 @@ namespace PurrNet.Cheetah.Unity
         // prefab spawned at two places of the code can differ), and such an entity is where Unity's files put it.
         static void Home(PurrEntity view)
         {
-            Physics2DHome(view); // Its 2D collider the game's code turned (PurrRunner.Physics2D.cs)
+            MirrorHome(view); // Its colliders the game's code switched (PurrRunner.Colliders.cs)
             LayerHome(view); // ...and its layer (PurrRunner.Layers.cs)
             if (!view.Moved) return;
             view.Moved = false;
@@ -3487,7 +3487,7 @@ namespace PurrNet.Cheetah.Unity
                 view.PlacedAt = frames;
                 return;
             }
-            if (last == null || !view.Placed || !view.PlacedRow || view.Collides2D)
+            if (last == null || !view.Placed || !view.PlacedRow)
             {
                 Place(view, row, value);
                 return;
@@ -3502,7 +3502,7 @@ namespace PurrNet.Cheetah.Unity
             Placings++;
             var written = view.Self;
             if (ReferenceEquals(written, null)) written = view.Self = view.transform;
-            if (!view.Moved || view.Collides) Leave(view, written);
+            if (!view.Moved || view.Collides || view.Collides2D) Leave(view, written);
             if (went)
             {
                 view.PlacedPosition = *(Vector3*)(value + transformPosition);
@@ -3542,8 +3542,6 @@ namespace PurrNet.Cheetah.Unity
             if (view.PlacedAt == frames) return;
             if (view.JobAt >= 0) RecheckJobViews = true;
             view.PlacedAt = frames;
-            if (placingWhole && view.Collides2D) placedEachFrame.Add(row); // (Its collider's switch is read every frame)
-            Physics2DSwitched(view, row); // Its 2D collider as the game's code turned it (PurrRunner.Physics2D.cs)
             var over = ((uint*)(placeEntities + (long)row * PurrPacket.EntityBytes))[6]; // Its parent, among the packet's entities
             var parent = over < (uint)packet.EntityCount ? byRow[over] : null;
             if (parent != null) Place(parent, (int)over);

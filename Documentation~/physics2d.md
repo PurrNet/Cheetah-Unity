@@ -130,8 +130,6 @@ and plays):
 | A joint whose **Connected Rigid Body** UnityOnlyPhysics keeps, or is inactive, not **Simulated**, the joint's own, or in another scene or prefab | The bodies aren't joined. Put UnityOnlyPhysics on both, or connect it to a body of the simulation's in the same file |
 | A `TargetJoint2D` | Nothing pulls the body to its Target. In its place, in a `[Simulate]` method: `rb.AddForce((target - rb.position) * pull - rb.linearVelocity * damping)` |
 | A `RelativeJoint2D` | The two bodies aren't held at their offset. Use a `PurrFixedJoint2D`, whose **Frequency** holds their turn softly |
-| A `PlatformEffector2D`'s **Use One Way Grouping** | Each collider of a body passing through is let through by its own touch, so one can be held while another passes. Turn it off, or give each body that passes through one collider |
-| A `PlatformEffector2D`'s **Collider Mask** that leaves out a layer its colliders meet | A body on any layer they meet is let through from below. Set it to Everything, or turn off **Use Collider Mask** |
 | A `SurfaceEffector2D`, `AreaEffector2D`, `BuoyancyEffector2D` or `PointEffector2D` | It does nothing to the bodies it touches. In its place, give the object a class that adds `other.gameObject` to a `List<GameObject>` in `OnTriggerEnter2D` (a surface: `collision.gameObject` in `OnCollisionEnter2D`), removes it in the Exit message, and in a `[Simulate]` method pushes each one's `PurrRigidbody2D` (`var rb = go.GetComponent<PurrRigidbody2D>();` then `rb.AddForce(...)`; a surface sets its `linearVelocity` along it) |
 | A Physics Material 2D whose **Friction Combine** isn't Mean, or whose **Bounce Combine** isn't Maximum | The pair mixes as Mean and Maximum. Set them so for what the simulation does |
 | A Physics Material 2D that isn't in the project (a package's) | The collider is as one with none |
@@ -337,8 +335,10 @@ Each collider has a switch of its own, whatever others its object has, and one o
 an `EdgeCollider2D` of many points, a tilemap's) changes whole. For that the simulation keeps each collider after an
 object's first apart, which costs a little at every tick (0.47 microseconds each on our machine, at rest): on the objects
 of a class that changes its own colliders, or on every object if your code changes other objects'. With the runner's
-Physics Mirror on, Unity's own first collider on the object follows, so a plain script's `Physics2D.Raycast` misses it
-while it is off; a second one's stays on.
+Physics Mirror on, each of Unity's own colliders follows, so a plain script's `Physics2D.Raycast` misses one that is off.
+
+A collider that is off, or a trigger, weighs nothing, as in Unity: the body's center of mass and how it turns are its
+solid colliders', and with **Use Auto Mass** its mass is too, from the tick your code switches one.
 
 It makes a collider a trigger, or solid, the same way (`Open`, above), and any code reads whether a collider is one,
 and its friction and bounciness. A trigger is passed through and hears `OnTriggerEnter2D` and `OnTriggerExit2D`; made
@@ -366,9 +366,10 @@ public class Skater : SimulatedIdentity
 ```
 
 A `PhysicsMaterial2D` field holds the **Friction** and **Bounciness** of the material the Inspector gives it, Unity's
-default (0.4 and 0) where it gives none; `new PhysicsMaterial2D { friction = 0, bounciness = 1 }` makes one. A collider
+default (0.4 and 0) where it gives none (it is then `null`, as in Unity); `new PhysicsMaterial2D { friction = 0, bounciness = 1 }` makes one. A collider
 given one meets others with it from the next step, mixed as above, and any code reads `collider.sharedMaterial` and
-its `friction` and `bounciness`. An offset moves the collider on its body from the next step, through its object's
+its `friction` and `bounciness`. `collider.sharedMaterial = null;` gives a collider its `Rigidbody2D`'s **Material**
+again, or Unity's default where that has none. An offset moves the collider on its body from the next step, through its object's
 scale and turn: what it touches and the body's center of mass follow, as in Unity, and its mass stays. As in Unity, a
 material made with a friction or a bounciness that is not a number or is infinite keeps the new material's own (0.4
 and 0), one below 0 is 0, and one over 100,000 is 100,000; Unity logs an error for the first, and the simulation logs
@@ -465,7 +466,8 @@ simulation, as in Unity. Its settings:
 | **Use One Way** | Off, the platform is solid from every side |
 | **Rotational Offset** | Turns the platform's up counterclockwise, as Unity does: 90 is one-way from its left |
 | **Use Side Friction**, **Use Side Bounce**, **Side Arc** | Each off, as in Unity's default, a body against the platform's sides within the Side Arc has no friction or bounce there, so it slides down a side rather than cling to it |
-| **Use One Way Grouping**, **Collider Mask** | Not read, and said where it would matter (the table above) |
+| **Use One Way Grouping** | While one of a body's colliders passes through the platform, all of them do, so a character of two colliders isn't held by one of them |
+| **Use Collider Mask**, **Collider Mask** | The layers the platform meets, in place of the project's **Layer Collision Matrix**, as Unity has it: Everything meets a layer the matrix leaves out |
 
 A collider beside the effector that isn't **Used By Effector** is solid from every side, in the simulation as in
 Unity; the build says so of the object, in case it was meant one-way.
@@ -488,10 +490,28 @@ public class Ledge : SimulatedIdentity
 
 Read, `rotationalOffset` gives what the Inspector set or the code since; `+=` and the rest work. Turning it wakes and
 resets contacts for bodies already resting on the platform so they fall through on the next step. Another
-object's effector is turned the same way, through a field (`public PlatformEffector2D ledge;`) or its `GetComponent`.
-The build checks that each object of a class that turns its own has a PlatformEffector2D that's on, with a collider Used
+object's effector is set the same way, through a field (`public PlatformEffector2D ledge;`) or its `GetComponent`.
+The build checks that each object of a class that sets its own has a PlatformEffector2D that's on, with a collider Used
 By Effector.
-Its other settings stay the Inspector's.
+
+Every other setting is read and set the same way, and takes hold from the next step:
+
+```csharp
+public class Gate : SimulatedIdentity
+{
+    public PlatformEffector2D ledge;
+
+    public void Shut()
+    {
+        ledge.useOneWay = false;                          // solid from every side: what is in it is pushed out
+        ledge.colliderMask &= ~LayerMask.GetMask("Ghost"); // ghosts fall through it
+    }
+}
+```
+
+They are `surfaceArc`, `sideArc`, `useOneWay`, `useOneWayGrouping`, `useSideFriction`, `useSideBounce`,
+`useColliderMask`, `colliderMask` and `enabled`. As in Unity, a surface arc is held to 0 to 360, a side arc to 0 to 180
+and an offset to a turn either way, and one that is not a number changes nothing.
 
 ## Joints
 
@@ -1016,8 +1036,6 @@ time, and `PurrPhysics2D.Rewind(time, out var world)` one your input carries. Th
   spins it that fast. A body spinning fast turns a hair less a tick than Unity's (1% at 30 radians a second).
 - **Discrete bodies are swept against static ones.** Box2D sweeps every fast body against scenery, so a Discrete ball
   doesn't pass through a thin wall where Unity's would; Continuous sweeps it against other bodies too.
-- **A body whose colliders are all triggers turns as its triggers make it.** It has its mass, as in Unity, spread
-  over the triggers; Unity turns it as if each meter of it weighed nothing (an inertia of 1).
 - **A rounded box turns as rounded.** It weighs what Unity weighs it (its box without the radius), but turns a little
   more slowly, as its rounded edges make it, and reads that inertia.
 - **A Use Auto Mass body made Kinematic by code reads its colliders' mass**, as it had while Dynamic, where Unity's
@@ -1067,9 +1085,6 @@ time, and `PurrPhysics2D.Rewind(time, out var world)` one your input carries. Th
   jumps up through a platform and lands hears `OnCollisionEnter2D` once, as it lands.
 - **A one-way platform decides by the touch's direction alone.** A body coming down tilted onto a platform's corner,
   where the touch faces outside the Surface Arc, is let through.
-- **A collider turned off still weighs.** The shape stays in its body's mass and the body's center stays where it was,
-  where Unity works the mass and the center out again without it. Turning off a body's only collider, as a dying enemy
-  does, changes nothing of how it falls.
 
 ## What Unity sees of the simulation's objects
 
@@ -1088,8 +1103,8 @@ them, as in 3D ([What Unity sees of the simulation's objects](physics.md#what-un
 
 An object with `UnityOnlyPhysics` or a `Rigidbody2D` of Unity's own, on it or above it, has none of its colliders
 touched. Under Off, colliders turned off stay off when the game ends, and scenery your simulated code turns off
-stays on for Unity. With the mirror on, a collider your simulated code turns off is turned off for Unity too, so a
-plain query misses it; a simulated body's colliders are static colliders to Unity, so a `Rigidbody2D` of Unity's own
+stays on for Unity. With the mirror on, a collider your simulated code turns off, makes a trigger or moves by its
+`offset` is so for Unity too, so a plain query finds what the simulation's does; a simulated body's colliders are static colliders to Unity, so a `Rigidbody2D` of Unity's own
 resting on one isn't woken or carried along as it moves; and a plain `Physics2D.Raycast` meets the collider of a body
 that isn't `simulated`, where the simulation's queries don't.
 
@@ -1103,7 +1118,6 @@ Unity's own touches the collider, never for the match's touches.
 
 ## Not carried yet
 
-Tiles changed by code as the game runs, the effectors other than `PlatformEffector2D`, `PlatformEffector2D` settings other than `rotationalOffset` from
-code, `AddComponent<Purr*Joint2D>()` and moving 2D joint anchors or slider angle from code, `OnJointBreak2D`,
+Tiles changed by code as the game runs, the effectors other than `PlatformEffector2D`, `AddComponent<Purr*Joint2D>()` and moving 2D joint anchors or slider angle from code, `OnJointBreak2D`,
 `TargetJoint2D` and `RelativeJoint2D`, `Physics2D` queries with a `ContactFilter2D`, and the messages for a script
 added by code to a child collider's object.

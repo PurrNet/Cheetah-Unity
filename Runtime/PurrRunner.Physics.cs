@@ -318,6 +318,7 @@ namespace PurrNet.Cheetah.Unity
         void PhysicsPlaced()
         {
             PhysicsSyncWhenAsked(physicsMirror == PhysicsMirror.WhenAsked && Application.isPlaying);
+            if (physicsMirror != PhysicsMirror.Off) MirrorPlaced(mirror3D); // What code switched (PurrRunner.Colliders.cs)
             if (!physicsPlaced) return;
             physicsPlaced = false;
             if (physicsMirror == PhysicsMirror.EveryFrame) Physics.SyncTransforms();

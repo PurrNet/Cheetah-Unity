@@ -111,9 +111,8 @@ namespace PurrNet.Cheetah.Unity
         internal bool Collides;
         // ...a 2D collider (PurrRunner.Physics2D.cs)
         internal bool Collides2D;
-        // Its entity's CollisionFilter.off as last shown, whether the runner turned its first Collider2D since it was
-        // bound, and whether Unity's file had that collider on (PurrRunner.Physics2D.cs, Physics2DSwitched)
-        internal bool Filter2DOff, Switched2D, Switched2DHome;
+        // Its colliders, 3D and 2D, as the mirror has what code did to them; null until it looks (PurrRunner.Colliders.cs)
+        internal PurrMirrored Mirrored, Mirrored2D;
 
         public bool mine => entity.mine;
 

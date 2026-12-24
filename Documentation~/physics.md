@@ -820,9 +820,9 @@ turning one off leaves the others. For that the simulation keeps each collider a
 a little at every tick (0.14 microseconds each on our machine, at rest): on the objects of a class that changes its own
 colliders, or on every object if your code changes other objects'. An object with one collider costs nothing more.
 
-**What stays as it was while a collider is off, or a trigger from code**: its shape still weighs in its body's mass,
-and the body's center of mass stays where the shapes put it. Unity takes an off collider and a trigger out of both (a
-`PurrRigidbody`'s mass is yours either way). A non-convex `MeshCollider` is never made a trigger, as in Unity.
+**A collider that is off, or a trigger, weighs nothing**, as in Unity: the body's center of mass and how it turns are
+its solid colliders', from the tick your code switches one. Its mass is yours either way. A non-convex `MeshCollider`
+is never made a trigger, as in Unity.
 
 **Refused, PCS0533:** a set inside another expression, or `&=`: set it whole,
 `GetComponent<Collider>().enabled = false;`.
@@ -1197,8 +1197,9 @@ of Unity's own, on it or above it, has none of its colliders touched, whatever t
   reaches the objects shown after. Colliders it turned off stay off when the game ends.
 - **Under Off, a simulated body's own Unity colliders answer nothing to plain C#**: `collider.bounds` is empty, and
   a plain script's `body.ClosestPointOnBounds(p)` gives back `p`. Simulated code's are the match's and unchanged.
-- **Scenery the simulation turns off stays on for Unity**: a `Collider` your simulated code turns off
-  (`GetComponent<Collider>().enabled = false;`) still stops a `Rigidbody` of Unity's own.
+- **Under Off, scenery the simulation turns off stays on for Unity**: a `Collider` your simulated code turns off
+  (`GetComponent<Collider>().enabled = false;`) still stops a `Rigidbody` of Unity's own. With the mirror on, each of
+  Unity's colliders is off, or a trigger, as the match's is, so a plain `Physics.Raycast` finds what the simulation's does.
 - **With the mirror on, a simulated body's colliders are static colliders to Unity**, moved by their Transform each
   frame: a `Rigidbody` of Unity's own resting on one isn't woken or carried along as it moves, and a moved static
   collider costs Unity's physics more than a kinematic body's would.

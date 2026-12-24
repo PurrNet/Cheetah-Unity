@@ -8,7 +8,7 @@ namespace PurrNet.Cheetah.Unity
     // nor steps. The mirror (physicsMirror, the 3D's setting) says what Unity's 2D physics sees of the match's 2D
     // colliders: Off, those of what the match moves are turned off and scenery's are left; WhenAsked and EveryFrame
     // leave all on and keep Unity told where the moved ones are (a plain script's Physics2D.Raycast, the Physics
-    // Debugger).
+    // Debugger), and which of them code turned off or made triggers (PurrRunner.Colliders.cs).
     public sealed unsafe partial class PurrRunner
     {
 #if PURR_UNITY_PHYSICS2D
@@ -56,64 +56,12 @@ namespace PurrNet.Cheetah.Unity
             if (physicsMirror != PhysicsMirror.Off)
             {
                 view.Collides2D = view.GetComponentInChildren<Collider2D>(true) != null;
-                // Its collider turned off and on by the game's code (Physics2DSwitched) is read from the next packet on
-                if (view.Collides2D) Want(FilterName);
                 return;
             }
             if (PurrBody2DClass == null || view.GetComponentInParent(PurrBody2DClass, true) == null) return; // Scenery: Unity's physics' too
             view.GetComponents(bound2DColliders);
             foreach (var collider in bound2DColliders) collider.enabled = false;
             bound2DColliders.Clear();
-        }
-
-        const string FilterName = "Box2D.CollisionFilter";
-        PurrSchema filterSchema;
-        int filterType = -1, filterOff;
-
-        // Where the running game's CollisionFilter keeps `off`: none (filterType -1) for a game without one, or one
-        // whose CollisionFilter has another shape than the package's
-        void FilterLaid()
-        {
-            filterSchema = schema;
-            filterType = -1;
-            var index = schema.TypeIndex(FilterName);
-            var t = schema.Type(index);
-            var off = t?.Field("off");
-            if (off == null || off.type != "bool" || off.size != 1 || off.offset + 1 > t.size) return;
-            filterType = index;
-            filterOff = (int)off.offset;
-        }
-
-        // As Place shows the packet's entity `row`: its object's first Collider2D, the one `GetComponent<Collider2D>()`
-        // gives the game's code and whose `enabled` it sets, off while the entity's CollisionFilter is (purr unity bakes
-        // that switch only where the collider is the entity's one shape), so a plain script's Physics2D.Raycast misses
-        // it as the simulation's queries do. Written only as `off` changes, from not off as the GameObject is bound: one
-        // the scene had off that nothing turns has no `off` and stays as it is
-        void Physics2DSwitched(PurrEntity view, int row)
-        {
-            if (!view.Collides2D || schema == null) return;
-            if (filterSchema != schema) FilterLaid();
-            if (filterType < 0 || !InPacket(filterType)) return;
-            var r = Row(filterType, row);
-            var at = r >= 0 ? packet.Row((uint)filterType, r, out _) : null;
-            var off = at != null && at[filterOff] != 0;
-            if (off == view.Filter2DOff) return;
-            view.Filter2DOff = off;
-            if (!view.TryGetComponent<Collider2D>(out var collider)) return;
-            if (!view.Switched2D)
-            {
-                view.Switched2D = true;
-                view.Switched2DHome = collider.enabled;
-            }
-            collider.enabled = !off;
-        }
-
-        // A GameObject let go: its first Collider2D as Unity's file had it, which Physics2DSwitched may have turned
-        static void Physics2DHome(PurrEntity view)
-        {
-            if (view.Switched2D && view.TryGetComponent<Collider2D>(out var collider)) collider.enabled = view.Switched2DHome;
-            view.Switched2D = false;
-            view.Filter2DOff = false;
         }
 
         static void Physics2DMoved(PurrEntity view)
@@ -125,6 +73,7 @@ namespace PurrNet.Cheetah.Unity
         void Physics2DPlaced()
         {
             Physics2DSyncWhenAsked(physicsMirror == PhysicsMirror.WhenAsked && Application.isPlaying);
+            if (physicsMirror != PhysicsMirror.Off) MirrorPlaced(mirror2D); // What code switched (PurrRunner.Colliders.cs)
             if (!physics2dPlaced) return;
             physics2dPlaced = false;
             if (physicsMirror == PhysicsMirror.EveryFrame) Physics2D.SyncTransforms();
@@ -134,8 +83,6 @@ namespace PurrNet.Cheetah.Unity
         void Physics2DStart() { }
         void Physics2DStop() { }
         void Physics2DBound(PurrEntity view, bool unitys) { }
-        void Physics2DSwitched(PurrEntity view, int row) { }
-        static void Physics2DHome(PurrEntity view) { }
         static void Physics2DMoved(PurrEntity view) { }
         void Physics2DPlaced() { }
 #endif

@@ -375,8 +375,8 @@ back on the next frame. Reach a simulated object through its class (`public Lamp
   part of that body. Turned off itself, or under an object turned off below the body, its collider stays in the body,
   touching and weighing, until it is on again, where Unity takes it out. The build warns of one saved so, at the object,
   and the Console of one your code turns off, once for each object. Where it must stop touching, turn its collider off
-  as well, in a class of that object's own (`GetComponent<Collider>().enabled = false;`), which leaves its mass in the
-  body. An object with a `PurrRigidbody` of its own leaves the physics whole, as in Unity.
+  as well, in a class of that object's own (`GetComponent<Collider>().enabled = false;`), which takes its weight out of
+  the body's balance too. An object with a `PurrRigidbody` of its own leaves the physics whole, as in Unity.
 - `Instantiate` of a prefab saved off is made off and waits for your code to turn it on, but no test runs one yet.
 - One assembly turning off another assembly's objects: put the code that turns objects off in the same assembly as
   their classes.
