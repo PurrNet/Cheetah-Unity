@@ -116,15 +116,9 @@ namespace PurrNet.Cheetah.Editor
             return root == null ? null : Path.Combine(root, "obj", Path.GetFileName(project), Path.GetFileName(configuration), "ref", Path.GetFileName(output));
         }
 
-        static string Compiler
-        {
-            get
-            {
-                var sdks = Path.Combine(EditorApplication.applicationContentsPath, "DotNetSdk", "sdk");
-                return Directory.Exists(sdks)
-                    ? Directory.GetDirectories(sdks).Select(sdk => Path.Combine(sdk, "Roslyn", "bincore", "csc.dll")).FirstOrDefault(File.Exists)
-                    : null;
-            }
-        }
+        static string Compiler =>
+            PurrPort.ScriptingFolders(EditorApplication.applicationContentsPath, "DotNetSdk").Select(dotnet => Path.Combine(dotnet, "sdk"))
+                .Where(Directory.Exists).SelectMany(Directory.GetDirectories)
+                .Select(sdk => Path.Combine(sdk, "Roslyn", "bincore", "csc.dll")).FirstOrDefault(File.Exists);
     }
 }

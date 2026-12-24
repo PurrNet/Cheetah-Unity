@@ -96,6 +96,8 @@ This only shows and hides. When another object has to feel it (a collider that s
 should stop), it's the match's to change, in your simulated code.
 
 There, call `SetActive` on an object with a simulated class of its own: see [Turning objects off](active.md#show-or-hide-a-child).
+The build warns when an object you hide this way has a collider that still touches. If that's what you want, turn off its
+`Renderer` instead of the object.
 
 ## Smooth corrections on a model you place yourself
 
@@ -124,7 +126,8 @@ Use a floating-point number or vector for position, and a quaternion or an angle
 Rotations take the shorter arc. A field's name alone has no effect.
 
 When a prediction is wrong, the match corrects immediately. The next frame keeps the hook where you saw it
-and eases out the difference. Every 75 ms the remaining error halves. New motion still shows up as usual.
+and eases out the difference. How long that takes follows the connection: half the error is gone in about 0.7 of the time
+your machine runs ahead of the server, so some 30 ms at a ping of 10, and never more than 75 ms. New motion still shows up as usual.
 Read the marked fields directly each frame. Adding another smoothing step would make the hook lag.
 Unmarked floating-point fields still blend between ticks but can jump on a correction.
 
@@ -135,6 +138,25 @@ also track a local offset like the crane tip.
 For a teleport, call `entity.Snap()` in the match to clear the error and show the new pose immediately.
 A `[Verified]` component or singleton in a view still blends between confirmed ticks. It never picks up the
 predicted view's remaining error.
+
+## Make corrections softer or sharper
+
+The **correction smoothing** says how softly an object moves to its right place after a wrong prediction: `1`, the default,
+adapts to the player's ping, `2` takes twice as long and `0` jumps at once. It covers everything the simulation smooths and
+changes only what this machine shows, so each player can have their own.
+
+```csharp
+using PurrNet.Cheetah.Unity;
+using UnityEngine;
+
+public class SmoothingOption : MonoBehaviour
+{
+    // A slider in your options menu calls this
+    public void Set(float value) => PurrRunner.current.correctionSmoothing = value;
+}
+```
+
+The value it starts with is **Correction Smoothing** on the `PurrRunner`, under **Advanced Settings**.
 
 ## Reacting when a field changes
 

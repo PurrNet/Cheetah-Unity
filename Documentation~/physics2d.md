@@ -87,7 +87,7 @@ aren't read. The build says nothing of one, but where it surely isn't meant:
 | **Gravity Scale** | The same |
 | **Linear Damping** and **Angular Damping** (Linear Drag and Angular Drag before Unity 6) | The same damping |
 | **Sleeping Mode** | Never Sleep: the body never sleeps. Start Asleep: it starts asleep |
-| **Collision Detection** Continuous | A bullet: swept against every body. A Discrete body is swept against scenery all the same (below) |
+| **Collision Detection** Continuous | A bullet: swept against every body, other Continuous ones included. Turn it on for whichever body is fast. A Discrete body is swept against scenery all the same (below) |
 | **Constraints**: Freeze Position X, Y | The body doesn't move along that axis, whatever pushes it |
 | **Constraints**: Freeze Rotation | The body doesn't turn |
 | **Use Auto Mass** on, and each collider's **Density** | The same densities: the body weighs what Unity weighs it, and turns as its colliders make it |
@@ -168,7 +168,7 @@ and set (out of the physics, it keeps its speeds and goes on with them when it's
 RigidbodySleepMode2D.NeverSleep;`); `AddForce`, `AddForceX`, `AddForceY`, `AddRelativeForce`, `AddRelativeForceX`,
 `AddRelativeForceY` and `AddTorque` in both `ForceMode2D`s; `SetRotation`, `Sleep`, `WakeUp`, `IsSleeping`, `IsAwake`,
 `GetPoint`, `GetRelativePoint`, `GetVector` and `GetRelativeVector`; `MovePosition`, `MoveRotation` and
-`MovePositionAndRotation` of the object's own body (A body sent to a place, below); `AddForceAtPosition` in both
+`MovePositionAndRotation` (A body sent to a place, below); `AddForceAtPosition` in both
 `ForceMode2D`s, `GetPointVelocity`, `GetRelativePointVelocity`, and `centerOfMass` and `worldCenterOfMass` read
 (Pushes at a point, below); `mass` and `inertia`, read and set (A body's mass, below).
 
@@ -220,7 +220,7 @@ fills (`public PurrRigidbody2D target;`, which the build checks names an object 
 
 | The body of | Is |
 |---|---|
-| Another object | `other.GetComponent<PurrRigidbody2D>()` |
+| Another object | `other.GetComponent<PurrRigidbody2D>()`, or `if (other.TryGetComponent(out PurrRigidbody2D body)) ...` |
 | What touched, in `OnCollisionEnter2D(Collision2D collision)` | `collision.gameObject.GetComponent<PurrRigidbody2D>()` |
 | What a ray met | `hit.transform.GetComponent<PurrRigidbody2D>()` |
 | The body a collider is on, its own object's or one above it (a trigger's `other`, an overlap's, `hit.collider`, a contact's `collider`) | `other.GetComponentInParent<PurrRigidbody2D>()` |
@@ -234,7 +234,6 @@ before the physics step, as one that changes its own does.
 | A field the Inspector shows (public, or `[SerializeField]`) that your code also gives its own object's body, only under an `if` or outside `Awake`, `Start` and the `[On<Events.EarlySpawned>]` / `[On<Events.Spawned>]` methods (PCS0533) | Keep it out of the Inspector (`[NonSerialized]`, or private), or give it the object's own in one of those on a line of its own |
 | `rb = GetComponent<PurrRigidbody2D>()` inside a larger expression, of a field that keeps the object's own (PCS0533) | A line of its own |
 | A change to another object's body inside a larger expression (PCS0528) | A line of its own, with the value in a local first |
-| `other.TryGetComponent(out PurrRigidbody2D body)` (PCS0504) | `var body = other.GetComponent<PurrRigidbody2D>(); if (body != null) ...` |
 | `new PurrRigidbody2D()` (PCS0533) | Give the object one in the Inspector |
 
 #### Unity's own `Rigidbody2D` and joints in simulated code
@@ -285,14 +284,15 @@ public class Lift : SimulatedIdentity
   one move; the last of each wins.
 - The method runs before the step, as `FixedUpdate` runs before Unity's 2D physics, so the body is there after this
   tick.
+- **Another object's body** is sent the same way: `public PurrRigidbody2D lift;` and `lift.MovePosition(p)`.
 - The build gives each object of the class a small record of where it is sent, from the start, so sending costs
-  nothing more than setting a value, and a body whose class never sends it carries nothing for it.
-- **Another object's body** (`target.MovePosition(p)`, through a reference) is refused, PCS0533: the build can't tell
-  which objects that may be. A method of that object's own class sends it.
+  nothing more than setting a value. Where your code sends another object's body, every body of the game has one,
+  since any may be the one: under a thousandth of a millisecond a tick for a thousand bodies. A game that never
+  does pays nothing.
 
 ### Turning a collider off, or making it a trigger
 
-An object's own code turns its collider off and on as in Unity, and reads whether it is on:
+Your code turns a collider off and on as in Unity, your object's own or another's, and reads whether it is on:
 
 ```csharp
 public class Enemy2D : SimulatedIdentity
@@ -309,34 +309,47 @@ public class Enemy2D : SimulatedIdentity
 }
 ```
 
+Another object's, one collider at a time where it has several:
+
+```csharp
+public class Bridge2D : SimulatedIdentity
+{
+    public PolygonCollider2D planks; // another object's, set in the Inspector
+    public bool broken;
+
+    [Simulate]
+    void Watch()
+    {
+        if (broken && planks != null)
+            planks.enabled = false;  // that collider alone, if its object has others
+    }
+}
+```
+
 While it is off nothing meets it and no query finds it: it falls through the floor, its touches end (with their
 `OnCollisionExit2D`), and a body asleep on it wakes. On again, it meets what its layer meets, the layer it has then.
 `collider.enabled` reads whether it is on, of any `Collider2D` (its own, a field's, one a query or a touch gave).
-`GetComponent<Collider2D>()` is the object's collider whatever its kind, none (`== null`) where it has none, and a
-field that keeps it (`Collider2D own; void Awake() { own = GetComponent<Collider2D>(); }`) is it, as a
-`PurrRigidbody2D` field is. A collider that is off in the scene, of an object whose code turns it, starts off. The
-collider turned is the object's first in the Inspector, the one `GetComponent<Collider2D>()` gives; with the runner's
-Physics Mirror on, Unity's own on the object follows it, so a plain script's `Physics2D.Raycast` misses it while it is
-off.
+`GetComponent<Collider2D>()` is the object's first collider whatever its kind, `GetComponent<BoxCollider2D>()` its first
+of that kind, and either is none (`== null`) where it has none. A collider can be kept in a field, a list or a local, and
+the Inspector can fill the field. One that is off in the scene, that your code could turn on, starts off.
 
-It makes its collider a trigger, or solid, the same way (`Open`, above), and any code reads whether a collider is one,
+Each collider has a switch of its own, whatever others its object has, and one of several shapes (a `PolygonCollider2D`,
+an `EdgeCollider2D` of many points, a tilemap's) changes whole. For that the simulation keeps each collider after an
+object's first apart, which costs a little at every tick (0.47 microseconds each on our machine, at rest): on the objects
+of a class that changes its own colliders, or on every object if your code changes other objects'. With the runner's
+Physics Mirror on, Unity's own first collider on the object follows, so a plain script's `Physics2D.Raycast` misses it
+while it is off; a second one's stays on.
+
+It makes a collider a trigger, or solid, the same way (`Open`, above), and any code reads whether a collider is one,
 and its friction and bounciness. A trigger is passed through and hears `OnTriggerEnter2D` and `OnTriggerExit2D`; made
 solid, what is in it is pushed out. A touch goes on through the change as Unity's does: a box resting on a floor made
 a trigger hears nothing then, falls, and hears `OnTriggerExit2D` when it is out of it; a trigger made solid around a
 box hears no `OnCollisionEnter2D`, and pushes the box out. `collider.friction` and `bounciness` are the collider's
 material's, else its body's, else Unity's default (0.4 and 0).
 
-| You write | Instead |
-|---|---|
-| `other.GetComponent<Collider2D>().enabled = false` or `.isTrigger = true`, another object's (PCS0533) | Change it in a method of that object's class, and call that: `other.GetComponent<Enemy>().Die()` |
-| `GetComponent<BoxCollider2D>()` and the other kinds (PCS0510) | `GetComponent<Collider2D>()` |
-| `TryGetComponent(out Collider2D c)` (PCS0504) | `var c = GetComponent<Collider2D>(); if (c != null) ...` |
-| An object whose code turns its collider or makes it a trigger, with a collider of another kind beside it (an error when the game is built) | Put the other collider on a child object, which has a switch of its own: changing one would change the two |
-| ...whose collider is a `PolygonCollider2D` cut into pieces, or an `EdgeCollider2D` of more than two points (an error when the game is built) | A convex polygon of at most 8 points, an edge of two, or a `BoxCollider2D` |
-
 ### A collider's material and offset
 
-An object's code gives its collider another material, and moves it on its body, the same way:
+Your code gives a collider another material, and moves it on its body, the same way, any object's:
 
 ```csharp
 public class Skater : SimulatedIdentity
@@ -367,11 +380,7 @@ nothing. An offset that is not a number is 0, and one past a million either way 
 | `ice = rubber;`, a material field set (PCS0533) | Keep the materials in fields the Inspector sets, and give the collider the one it needs |
 | `own.sharedMaterial = null;` (PCS0533) | `new PhysicsMaterial2D()`, Unity's default |
 | A `frictionCombine` other than Mean or a `bounceCombine` other than Maximum (PCS0533) | Leave them out: every two colliders mix as Mean and Maximum |
-| Another object's collider's material or offset (PCS0533) | Change it in a method of that object's class, and call that |
 | `own.offset += v;`, or an offset set inside an expression (PCS0533) | `own.offset = own.offset + v;` on a line of its own |
-
-The object's collider is the one whose material and offset change, with the same two errors when the game is built
-as for turning it off, above.
 
 ### Pushes at a point
 
@@ -461,7 +470,7 @@ simulation, as in Unity. Its settings:
 A collider beside the effector that isn't **Used By Effector** is solid from every side, in the simulation as in
 Unity; the build says so of the object, in case it was meant one-way.
 
-The platform's own class turns it by its **Rotational Offset**, Unity's drop-through:
+Your code turns it by its **Rotational Offset**, Unity's drop-through:
 
 ```csharp
 public struct DropThrough : IEvent { }
@@ -478,9 +487,10 @@ public class Ledge : SimulatedIdentity
 ```
 
 Read, `rotationalOffset` gives what the Inspector set or the code since; `+=` and the rest work. Turning it wakes and
-resets contacts for bodies already resting on the platform so they fall through on the next step. The object's own
-effector only (its `GetComponent`, or a field it keeps that in): another's is turned by calling a method of its class.
-The build checks that each object of the class has a PlatformEffector2D that's on, with its collider Used By Effector.
+resets contacts for bodies already resting on the platform so they fall through on the next step. Another
+object's effector is turned the same way, through a field (`public PlatformEffector2D ledge;`) or its `GetComponent`.
+The build checks that each object of a class that turns its own has a PlatformEffector2D that's on, with a collider Used
+By Effector.
 Its other settings stay the Inspector's.
 
 ## Joints
@@ -764,9 +774,9 @@ public class Mover2D : SimulatedIdentity
 ## Layers
 
 Each 2D collider is on its object's **Layer**, and meets what Physics 2D's **Layer Collision Matrix** (Project Settings
-> Physics 2D) has its layer meet, as in Unity: purr reads both when it builds the game. A collider on Default, where
-Default meets every layer, is baked as before, so a project that doesn't use layers costs nothing for them. In
-simulated code a layer is its number and a mask its bits, as in 3D ([Layers](physics.md)): `LayerMask` fields and
+> Physics 2D) has its layer meet, as in Unity: purr reads both when it builds the game, and warns if it can't read one of
+the settings files. A collider on Default, where Default meets every layer, is baked as before, so a project that
+doesn't use layers costs nothing for them. In simulated code a layer is its number and a mask its bits, as in 3D ([Layers](physics.md)): `LayerMask` fields and
 `mask.value`, `LayerMask.NameToLayer` and `GetMask` of names said in the call, `gameObject.layer` read and set
 (`hit.collider.gameObject.layer`), and `Physics2D.GetIgnoreLayerCollision(a, b)` and
 `Physics2D.GetLayerCollisionMask(layer)`, which read the project's Physics 2D matrix (not 3D's), or the game's own
@@ -1093,8 +1103,7 @@ Unity's own touches the collider, never for the match's touches.
 
 ## Not carried yet
 
-A collider turned off where its object has another (put it on a child object), tiles changed by code as the game
-runs, the effectors other than `PlatformEffector2D`, `PlatformEffector2D` settings other than `rotationalOffset` from
+Tiles changed by code as the game runs, the effectors other than `PlatformEffector2D`, `PlatformEffector2D` settings other than `rotationalOffset` from
 code, `AddComponent<Purr*Joint2D>()` and moving 2D joint anchors or slider angle from code, `OnJointBreak2D`,
 `TargetJoint2D` and `RelativeJoint2D`, `Physics2D` queries with a `ContactFilter2D`, and the messages for a script
 added by code to a child collider's object.

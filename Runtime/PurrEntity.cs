@@ -38,8 +38,8 @@ namespace PurrNet.Cheetah.Unity
         // The game's simulated classes on this GameObject while it shows a match entity (a SimulatedIdentity[], which
         // this assembly doesn't know: PurrIdentities sets it and reads it), null for an object with none
         [NonSerialized] internal object Identities;
-        // The PurrRigidbody, PurrRigidbody2D or PurrWheelCollider on it that a simulated class's field named, and another of
-        // them beside it, as a body on one wheel has (PurrIdentities.BodyOn)
+        // The PurrRigidbody, PurrRigidbody2D, PurrWheelCollider, PurrAnimator or character controller on it that a simulated
+        // class's field named, and another of them beside it, as a body on one wheel has (PurrIdentities.BodyOn)
         [NonSerialized] internal Component Body, Beside;
         // A GameObject of a scene, or inside a prefab's instance, that an entity of its UnityEngine.Source shows through:
         // hidden while its entity's gone, rather than destroyed, and left where its file has it in Unity's hierarchy until

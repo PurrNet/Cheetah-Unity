@@ -224,22 +224,36 @@ namespace PurrNet.Cheetah.Editor
         static readonly Regex progressLine = new Regex(@"^purr: (compiled \[(\d+)/(\d+)\].*|compiling .*|linking.*|linked .*|optimizing .*|resolving .*|built .*|Purr code and assets .*|nothing changed.*|.* up to date.*)$");
 
         // Builds the player's game with purr, from the project's folder, into `folder`. Throws what purr said where
-        // it doesn't build.
-        static void Run(string purr, string where, string folder, BuildTarget target, bool development,
-            string replay = null, bool wasm = false)
+        // it doesn't build. `trial` is the simulation of a loopback test's own library (unity/tests/consensus.mjs).
+        static void Run(string purr, string where, string folder, BuildTarget target, bool development, string trial = null)
         {
             // Unity's Development Build has what is [Dev], and any other player nothing of it (notes/csharp/dev.md): the
             // C# Unity compiles for it goes by the same tick (DEVELOPMENT_BUILD, PurrPostProcessor)
             var dev = development ? " --dev" : "";
             var project = PurrSettings.ProjectFolder;
             var into = Relative(project, folder);
-            var flag = wasm ? "--web" : PurrTargets.Flag(SystemOf(target));
+            var flag = PurrTargets.Flag(SystemOf(target));
             if (flag.Length > 0) flag = " " + flag;
             // A batch build holds the project to the files of the Inspector's listeners it has (--batch): one out of
             // date is an error, where the editor's build writes it again (notes/unity.md, The Inspector's listeners)
             var batch = Application.isBatchMode ? " --batch" : "";
-            var mode = replay == null ? "--release" : "--distribution";
-            var arguments = $"unity Assets -o \"{into}\" --assets Assets --once {mode}{dev}{flag}{batch}";
+            var mode = trial == null ? "--release" : "--distribution";
+            Run(purr, where, $"unity Assets -o \"{into}\" --assets Assets --once {mode}{dev}{flag}{batch}",
+                "the game didn't build, so the player wasn't built", trial);
+        }
+
+        // The one file purrnet.dev plays the game's Consensus matches again with, the same for every platform
+        // (notes/unity/consensus-verification.md). purr writes it for this simulation alone, or says why it can't.
+        static void RunReplay(string purr, string where, string file, bool development, string build)
+        {
+            var dev = development ? " --dev" : "";
+            Run(purr, where, $"replay Assets --assets Assets --simulation {build} -o \"{Relative(PurrSettings.ProjectFolder, file)}\"{dev}",
+                "the replay file didn't build");
+        }
+
+        static void Run(string purr, string where, string arguments, string failed, string trial = null)
+        {
+            var project = PurrSettings.ProjectFolder;
             var start = new ProcessStartInfo
             {
                 FileName = purr,
@@ -255,9 +269,7 @@ namespace PurrNet.Cheetah.Editor
             start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1"; // The project's purr is the one it names
             start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
             start.EnvironmentVariables.Remove("PURR_CONSENSUS_PLAYER");
-            start.EnvironmentVariables.Remove("PURR_CONSENSUS_WASM");
-            if (wasm) start.EnvironmentVariables["PURR_CONSENSUS_WASM"] = "1";
-            if (replay != null) start.EnvironmentVariables["PURR_CONSENSUS_PLAYER"] = replay;
+            if (trial != null) start.EnvironmentVariables["PURR_CONSENSUS_PLAYER"] = trial;
             var said = new StringBuilder();
             var step = "Building the game";
             var done = 0f;
@@ -340,7 +352,7 @@ namespace PurrNet.Cheetah.Editor
                 }
                 if (process.ExitCode != 0)
                 {
-                    throw new BuildFailedException("Purr: the game didn't build, so the player wasn't built:\n" + (all.Length > 0 ? all : $"(no output, exit code {process.ExitCode})"));
+                    throw new BuildFailedException("Purr: " + failed + ":\n" + (all.Length > 0 ? all : $"(no output, exit code {process.ExitCode})"));
                 }
                 if (all.Contains(": warning")) Debug.LogWarning("purr: " + all);
             }
@@ -645,19 +657,13 @@ namespace PurrNet.Cheetah.Editor
                 if (!Application.isBatchMode) EditorUtility.DisplayProgressBar("PurrNet Cheetah", label, 0.9f);
                 var error = PurrConsensusRegistration.RegisterPlayer(editor, build, capacity, platform).GetAwaiter().GetResult();
                 if (error != null) throw new BuildFailedException("Purr: " + error);
-                var wasm = editor.WasmOffer;
                 // A publisher or project can be enabled in the same Editor
-                // session. Only cache a Windows upload after it succeeds.
-                if (target == BuildTarget.StandaloneWindows64 && editor.CanUpload && !editor.HasOffer) return;
-                // WebGL and mobile register only metadata, even on a service
-                // returning an unsolicited private replay upload offer.
-                if (target == BuildTarget.StandaloneWindows64 && editor.HasOffer &&
-                    !TrySendPlayer(editor, folder, target, build, capacity, development))
+                // session. Only cache an upload after it succeeds.
+                if (editor.CanUpload && !editor.HasOffer) return;
+                if (editor.HasOffer && SendPlayer(editor, target, build, development) is string why)
                 {
-                    Debug.LogWarning("Purr: the player is registered. Independent replay is waiting for a private build. " +
-                        "Check the project's replay status and connection, then rebuild. Replay supports " +
-                        (wasm ? "Windows simulations with WebAssembly-compatible dependencies." :
-                        "Windows simulations without external assets or native extensions."));
+                    Debug.LogWarning("Purr: this player's Consensus matches can be played, but not watched on purrnet.dev yet: " + why +
+                        " Build the player again to send the replay file.");
                     return; // A later player build can request a new offer.
                 }
                 SessionState.SetBool(registered, true);
@@ -668,8 +674,8 @@ namespace PurrNet.Cheetah.Editor
             }
         }
 
-        static bool TrySendPlayer(PurrConsensusRegistration editor, string folder, BuildTarget target, string build,
-            int capacity, bool development)
+        // Sends the file the website plays this build's matches again with. Null, or why it isn't there.
+        static string SendPlayer(PurrConsensusRegistration editor, BuildTarget target, string build, bool development)
         {
             // Never enumerate the player's staged files. This is a separate
             // compile in an empty folder, outside the player's output.
@@ -677,44 +683,20 @@ namespace PurrNet.Cheetah.Editor
             try
             {
                 var purr = PurrSettings.Find(out var where);
-                if (purr == null) return false;
+                if (purr == null) return "purr isn't installed.";
                 Directory.CreateDirectory(scratch);
-                Run(purr, where, scratch, target, development, build, editor.WasmOffer);
-                if (PurrConsensusBuild.Read(scratch) != (build, capacity) ||
-                    File.ReadAllText(Path.Combine(scratch, PurrLibrary.MadeByFile)) !=
-                    File.ReadAllText(Path.Combine(folder, PurrLibrary.MadeByFile))) return false;
-                var file = editor.WasmOffer ? PackageReplay(scratch, editor.UploadLimit) : Path.Combine(scratch, "replay.dll");
+                var file = Path.Combine(scratch, editor.WasmOffer ? "replay.prw" : "replay.dll");
+                if (editor.WasmOffer) RunReplay(purr, where, file, development, build);
+                else Run(purr, where, scratch, target, development, build);
                 return editor.SendPlayer(file).GetAwaiter().GetResult();
             }
-            catch (Exception) { return false; }
+            catch (BuildFailedException e) { return e.Message.Substring("Purr: ".Length); }
+            catch (Exception) { return "purrnet.dev couldn't be reached. Check the connection."; }
             finally
             {
                 try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); }
                 catch (Exception) { Debug.LogWarning("Purr: remove the temporary replay build in " + scratch + "."); }
             }
-        }
-
-        // Only the two private compiler outputs. Never enumerate Assets, the
-        // player, the generated C or the contents of the scratch directory.
-        static string PackageReplay(string scratch, long uploadLimit)
-        {
-            var path = Path.Combine(scratch, "replay.prw");
-            var assets = Path.Combine(scratch, "replay.pack");
-            using var code = File.OpenRead(Path.Combine(scratch, "replay.wasm"));
-            using var pack = File.Exists(assets) ? File.OpenRead(assets) : null;
-            var length = pack?.Length ?? 0;
-            // PRW1 has two uint32 lengths. The hosting site supplies the total budget with the offer.
-            if (code.Length < 8 || code.Length > uint.MaxValue || length > uint.MaxValue ||
-                12 + code.Length + length > uploadLimit)
-                throw new InvalidDataException();
-            using var output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            using var writer = new BinaryWriter(output);
-            writer.Write(0x31575250u); // PRW1, little endian
-            writer.Write((uint)code.Length);
-            writer.Write((uint)length);
-            code.CopyTo(output);
-            pack?.CopyTo(output);
-            return path;
         }
 
         // A WebGL player's page gets Purr's program (purr-game.js: purr.js, the game's WebAssembly and its pack),

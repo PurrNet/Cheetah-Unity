@@ -47,6 +47,7 @@ they share.
 | [Your first game](getting-started.md) | Install, a first script, press Play, play with someone |
 | [A whole small game](shooter.md) | An arena shooter: players who move and shoot, hits, a score, a HUD and effects |
 | [Installing and upgrading](upgrade.md) | The package and `purr` as a pair, and moving to a new version |
+| [Known limits](limits.md) | The systems a game runs on, and what isn't there yet in your engine |
 
 | Page | What it answers |
 |---|---|
@@ -119,3 +120,7 @@ they share.
 | Page | What it answers |
 |---|---|
 | [Testing your game](testing.md) | Tests that start a match and press keys, the desync check, checkpoints, replays |
+
+| Page | What it answers |
+|---|---|
+| [Running the match without Unity](run-without-unity.md) | `purr run`: press keys, read values, several players and timings from a command line, for you or an AI agent |

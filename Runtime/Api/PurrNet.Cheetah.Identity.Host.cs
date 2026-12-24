@@ -115,8 +115,8 @@ namespace PurrNet.Cheetah
             return null;
         }
 
-        // The PurrRigidbody, PurrRigidbody2D or PurrWheelCollider on the GameObject that shows `entity` this frame, null where
-        // none shows it; and the entity the object of one shows, none where no match has it
+        // The PurrRigidbody, PurrRigidbody2D, PurrWheelCollider, PurrAnimator or character controller on the GameObject that
+        // shows `entity` this frame, null where none shows it; and the entity the object of one shows, none where no match has it
         internal virtual T BodyOn<T>(Entity entity) where T : global::UnityEngine.Component => null;
         internal virtual Entity EntityOf(global::UnityEngine.Component body) => default;
 
@@ -1202,7 +1202,7 @@ namespace PurrNet.Cheetah
         }
 
         /// <summary>
-        /// Finds the physics body or wheel that a reference points to, or null if no object shows it.
+        /// Finds the physics body, wheel, animator or character controller that a reference points to, or null if no object shows it.
         /// </summary>
         public static T ReferBody<T>(IntPtr row, int at, T had) where T : global::UnityEngine.Component
         {

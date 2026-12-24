@@ -46,8 +46,9 @@ An `[OnChanged(nameof(raised)), Local]` method runs only when the field changes:
 [What only this machine shows](views.md#show-or-hide-an-object)).
 
 **It's the match's when another object has to feel it**: the child has a collider that should stop touching, or
-`[Simulate]` methods that should stop. A `[View]` would only hide it, and its collider would still touch. Give the child a
-simulated class of its own, and turn it off in your simulated code:
+`[Simulate]` methods that should stop. A `[View]` would only hide it, and its collider would still touch, so the build
+warns when a field a `[View]` turns off holds an object with a collider. Give the child a simulated class of its own, and
+turn it off in your simulated code:
 
 ```csharp
 public class SolidRacket : SimulatedIdentity

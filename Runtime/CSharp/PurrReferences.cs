@@ -2,7 +2,8 @@
 // the match keeps the entity, and plain C# that is handed the struct (an [On<T>, Local]'s event, a singleton's value, a
 // component read by its Entity) is handed the object showing it, as a simulated class's own field of that type is
 // (IdentityWeave.Refer, ReferThrough and ReferBody): a simulated class, an interface of them, a PurrRigidbody,
-// PurrRigidbody2D or PurrWheelCollider, a Transform, a GameObject or a collider. Null where no object shows the entity.
+// PurrRigidbody2D, PurrWheelCollider, PurrAnimator or character controller, a Transform, a GameObject or a collider. Null
+// where no object shows the entity.
 // PurrLayout asks for what reads each as it plans the struct, once a type and a running game.
 
 using System;
@@ -74,8 +75,13 @@ namespace PurrNet.Cheetah.Unity
     {
         // Each with its Unity module: a project may have none of them
         static readonly bool body = false
+#if PURR_UNITY_ANIMATION
+            || typeof(T) == typeof(PurrAnimator)
+#endif
 #if PURR_UNITY_PHYSICS
             || typeof(T) == typeof(PurrRigidbody)
+            || typeof(T) == typeof(PurrCharacterController)
+            || typeof(T) == typeof(CharacterController)
 #endif
 #if PURR_UNITY_PHYSICS2D
             || typeof(T) == typeof(PurrRigidbody2D)

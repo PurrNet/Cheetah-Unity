@@ -38,7 +38,9 @@ namespace PurrNet.Cheetah.Unity
         // A custom PurrServices URL may register metadata. Only the canonical
         // HTTPS website and the disposable loopback test may receive a build.
         internal bool CanUpload => LocalTrial || endpoint.GetLeftPart(UriPartial.Authority) == Website;
-        bool AcceptsFormat(string format) => CanUpload && (format == "wasm-v1" || (LocalTrial && format == null));
+        // The replay file is WebAssembly, the same from a player build for any platform. The local trial's own library is Windows'.
+        bool AcceptsFormat(string format, string platform) =>
+            CanUpload && (format == "wasm-v1" || (LocalTrial && format == null && platform == "windows"));
         internal string Scope => endpoint.AbsoluteUri + "/" + project + (publisherId == null ? "" : "/ci/" + publisherId);
 
         PurrConsensusRegistration(string origin, string[] sessions, string project, string publisherId)
@@ -217,7 +219,6 @@ namespace PurrNet.Cheetah.Unity
         string playerBuild;
         internal bool HasOffer => offer != null;
         internal bool WasmOffer => offer?.format == "wasm-v1";
-        internal long UploadLimit => offer?.uploadLimit ?? 0;
 
         static HttpClient Client(string session)
         {
@@ -282,7 +283,7 @@ namespace PurrNet.Cheetah.Unity
                         return (false, url.AbsoluteUri, "Replay storage is suspended for this project. Only build metadata is registered. Hosted rooms can still open.");
                     const string description = "Hosted Consensus stores private match inputs for replay. ";
                     return (true, url.AbsoluteUri, description + (policy.uploadsAvailable
-                        ? "Windows player builds upload the simulation and its assets. Play Mode registers metadata only. Rooms can start while the build is being prepared. Results remain unverified."
+                        ? "Player builds upload the simulation and its assets, whatever platform they are for. Play Mode registers metadata only. Rooms can start while the build is being prepared. Results remain unverified."
                         : "Private build uploads are unavailable for this account or project. Only build metadata is registered."));
                 }
             }
@@ -296,7 +297,7 @@ namespace PurrNet.Cheetah.Unity
 
         internal static Task<string> RegisterPlayer(PurrConsensusRegistration editor, string build, int maxPlayers, string platform)
         {
-            var player = editor?.publisherId != null || (editor?.CanUpload == true && platform == "windows") ||
+            var player = editor?.publisherId != null || editor?.CanUpload == true ||
                          platform is "web" or "android" or "ios";
             return Register(editor, build, maxPlayers, default, player ? platform : null);
         }
@@ -321,7 +322,7 @@ namespace PurrNet.Cheetah.Unity
                     using var client = Client(editor.sessions[i]);
                     using var request = new HttpRequestMessage(HttpMethod.Post, editor.endpoint);
                     if (platform != null) request.Headers.Add("x-purr-platform", platform);
-                    if (editor.CanUpload && platform == "windows") request.Headers.Add("x-purr-replay-accept", "wasm-v1");
+                    if (editor.CanUpload && platform != null) request.Headers.Add("x-purr-replay-accept", "wasm-v1");
                     request.Content = new StringContent("{\"projectKey\":\"" + editor.project + "\",\"build\":\"" + build +
                         "\",\"maxPlayers\":" + maxPlayers + "}", Encoding.UTF8, "application/json");
                     using var response = await client.SendAsync(request, token).ConfigureAwait(false);
@@ -340,11 +341,11 @@ namespace PurrNet.Cheetah.Unity
                     var json = new UTF8Encoding(false, true).GetString(bytes);
                     var approval = JsonUtility.FromJson<Approval>(json);
                     if (approval == null || approval.build != build || approval.maxPlayers != maxPlayers) return Unavailable;
-                    if (editor.CanUpload && platform == "windows")
+                    if (editor.CanUpload && platform != null)
                     {
                         var candidate = JsonUtility.FromJson<Offer>(json);
                         if (candidate != null && candidate.independentReplay && candidate.uploadsAvailable &&
-                            editor.AcceptsFormat(candidate.format) &&
+                            editor.AcceptsFormat(candidate.format, platform) &&
                             candidate.platform == platform && candidate.uploadLimit > 0 && Key(candidate.uploadToken, ""))
                         {
                             editor.offer = candidate;
@@ -359,13 +360,17 @@ namespace PurrNet.Cheetah.Unity
             catch (Exception) { return Unavailable; }
         }
 
-        internal async Task<bool> SendPlayer(string library)
+        // Null once the website has the file, or why it doesn't
+        internal async Task<string> SendPlayer(string library)
         {
+            const string refused = "purrnet.dev didn't take the replay file.";
             var grant = offer;
             offer = null;
-            if (grant == null || !AcceptsFormat(grant.format)) return false;
+            if (grant == null || !AcceptsFormat(grant.format, grant.platform)) return refused;
             using var stream = new FileStream(library, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (stream.Length == 0 || stream.Length > grant.uploadLimit) return false;
+            if (stream.Length > grant.uploadLimit)
+                return $"the replay file, the match with the assets it reads, is {stream.Length / 1048576f:0.0} MB, and purrnet.dev takes " +
+                    $"{grant.uploadLimit / 1048576f:0.0} MB. Read smaller assets in simulated code.";
             using var sha = SHA256.Create();
             var digest = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
             stream.Position = 0;
@@ -383,7 +388,7 @@ namespace PurrNet.Cheetah.Unity
             request.Content.Headers.ContentLength = stream.Length;
             using var response = await client.SendAsync(request).ConfigureAwait(false);
             return response.StatusCode == HttpStatusCode.Created &&
-                await response.Content.ReadAsStringAsync().ConfigureAwait(false) == digest;
+                await response.Content.ReadAsStringAsync().ConfigureAwait(false) == digest ? null : refused;
         }
     }
 }

@@ -52,7 +52,7 @@ namespace PurrNet.Cheetah.CodeGen
         const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsFields = 7, AsList = 16, InLocal = 32;
         const int AsCollection = 8;
         const string ListName = "System.Collections.Generic.List`1";
-        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, references to simulated classes and to a PurrRigidbody, PurrRigidbody2D or PurrWheelCollider, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
+        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, references to simulated classes and to a PurrRigidbody, PurrRigidbody2D, PurrWheelCollider, PurrAnimator, PurrCharacterController or CharacterController, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
 
         // A field of a simulated class that is the simulation's: the match's state, or this machine's ([Local])
         sealed class State
@@ -613,7 +613,10 @@ namespace PurrNet.Cheetah.CodeGen
         // Whether a type is one of the package's components a field of a simulated class holds as the entity of the object
         // it is on (the lowering's IsKeptBody): plain C# is handed the component on the object showing that entity
         static bool IsBody(TypeReference type) =>
-            type != null && !type.IsArray && !type.IsByReference && type.Namespace == Space && (type.Name == "PurrRigidbody" || type.Name == "PurrRigidbody2D" || type.Name == "PurrWheelCollider");
+            type != null && !type.IsArray && !type.IsByReference
+            && (type.Namespace == Space
+                ? type.Name == "PurrRigidbody" || type.Name == "PurrRigidbody2D" || type.Name == "PurrWheelCollider" || type.Name == "PurrAnimator" || type.Name == "PurrCharacterController"
+                : type.Namespace == "UnityEngine" && type.Name == "CharacterController");
 
         // IdentityWeave's that finds the object of type `of` a reference names, and its that writes which entity one is
         MethodReference Referring(TypeReference of) => Generic(IsBody(of) ? "ReferBody" : IsThrough(of) ? "ReferThrough" : "Refer", 3, of);

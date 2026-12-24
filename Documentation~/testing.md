@@ -7,6 +7,7 @@ did. The match runs the same way in a test as in Play, so what a test reads is w
 The web examples use the starter's `Runner`. The other examples play [the arena shooter](shooter.md).
 
 A PlayMode test (Unity Test Framework) loads your scene, starts the match, presses keys and reads what happened.
+To check simulated code without opening Unity, see [Running the match without Unity](run-without-unity.md).
 
 A project made from one of Unity's templates has the Test Framework. A minimal one adds it: Window > Package Manager,
 **+** > **Install package by name...**, `com.unity.test-framework` (or `"com.unity.test-framework": "1.4.6"` in

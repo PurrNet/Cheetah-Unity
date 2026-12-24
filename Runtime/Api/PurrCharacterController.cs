@@ -134,5 +134,17 @@ namespace PurrNet.Cheetah
             return false;
         }
     }
+
+    public static partial class Identities
+    {
+        /// <summary>
+        /// This character controller as it was at the start of the tick: <c>tall = target.Previous().height;</c>.
+        /// Reading it doesn't wait for the methods of the tick that change it, and it can't be changed.
+        /// </summary>
+        public static PurrCharacterController Previous(this PurrCharacterController controller) => throw SimulatedIdentity.Simulated("Previous");
+
+        /// <summary>This character controller as it was at the start of the tick.</summary>
+        public static CharacterController Previous(this CharacterController controller) => throw SimulatedIdentity.Simulated("Previous");
+    }
 }
 #endif

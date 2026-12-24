@@ -143,8 +143,8 @@ This path connects over secure WebSockets only.
 - **Unregistered build** — sign in as a project member, on the PurrRunner's Inspector or, with Lion
   installed, under **Tools → PurrNet → PurrBackend**.
   Creating a room in Play Mode registers a missing simulation ID. Building a player registers the
-  simulation when a scene includes a hosted transport or a PurrRunner uses Consensus. Both send
-  metadata only. Joining and running an exported player cannot register a build.
+  simulation when a scene includes a hosted transport or a PurrRunner uses Consensus. Joining and
+  running an exported player cannot register a build.
 - **Room name in use** — a project runs one room per name. Join the running room with
   `StartClient()` or set another Room Name. A room closes when its last player leaves. After a crash
   or a lost connection it stays for two minutes. Everyone who opens the scene shares its saved Room
@@ -158,6 +158,15 @@ This path connects over secure WebSockets only.
 - **Join refused** — check the room code and project, rebuild after a simulation or scene change,
   and run the same build on both machines. A restarted app loses its private seat token. A room
   that everyone left has closed. Create it again with `StartHost()`.
+
+## Watch a match again
+
+purrnet.dev can play a room's match again, on your project's **Relay** page. It needs the simulation of the build that was
+played, which is sent for you when you make a build with your project linked: the match's code and the data it reads,
+never your art, view code or source files. One build for any platform is enough. A match you play while developing can't
+be watched until you make a build of the same simulation.
+
+If the file can't be sent, a warning says why, and your build is still made. Build again to send it.
 
 ## What a room takes
 

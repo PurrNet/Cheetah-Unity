@@ -114,6 +114,15 @@ namespace PurrNet.Cheetah.Editor
                     if (global.targetPrefabId == 0 && ids.Contains(id)) found[id] = c;
                 }
             }
+            // One that is off has no shapes in Unity: on while they're read, as the game's code may turn it on (the bake names
+            // one that is off only then). A script's change of it leaves the scene unmarked
+            var off = new List<Collider2D>();
+            foreach (var c in found.Values)
+            {
+                if (c.enabled) continue;
+                c.enabled = true;
+                off.Add(c);
+            }
             // A tilemap's shapes are made at its next update, which a scene just opened hasn't had: made now (by its name,
             // as a project may have no Tilemap module)
             foreach (var c in found.Values)
@@ -144,6 +153,7 @@ namespace PurrNet.Cheetah.Editor
                     Cant(path, $"{c.name}'s {c.GetType().Name}", e.Message, "Fix the reported problem and save.");
                 }
             }
+            foreach (var c in off) c.enabled = false;
             return exported;
         }
 

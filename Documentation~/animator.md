@@ -14,7 +14,8 @@ back and replayed with the match, it follows the match's time scale, and the bon
 1. Select the model (`.fbx` or `.dae`) in the Project window. Under **Rig**, choose **Generic** or **Humanoid**,
    set **Avatar Definition** to **Create From This Model**, then **Apply**. Expand the model and look for its Avatar.
 2. On the model instance, replace Unity's `Animator` with `PurrAnimator` (right-click > **Make Simulated**).
-   Put the simulated script that drives it on the same GameObject. Assign the model's Avatar and your controller.
+   The simulated script that drives it can be on the same GameObject, or on the player above it (below). Assign the
+   model's Avatar and your controller.
 3. For a fighter you spawn from a prefab field, use **Unpack Completely** on the instance before saving it as a
    regular prefab if saving it directly would make a Prefab Variant. Keep the Avatar reference pointing to the model.
 
@@ -100,6 +101,31 @@ Take `PurrAnimator` as a parameter of a `[Simulate]` or `[On<T>]` method, or get
 `SetFloat`, `SetBool`, `SetInteger`, `SetTrigger`, `ResetTrigger`, `GetCurrentAnimatorStateInfo`,
 `GetNextAnimatorStateInfo`, `GetAnimatorTransitionInfo`, `IsInTransition`, `Play`, `CrossFade`, layer weights.
 
+**The `PurrAnimator` is on a child**, as when the player's script is on the root and the model is under it: put it in a
+field and drag the model into it in the Inspector, or search for it with `GetComponentInChildren<PurrAnimator>()`:
+
+```csharp
+using PurrNet.Cheetah;
+using UnityEngine;
+
+public class Hero : SimulatedIdentity
+{
+    public PurrAnimator characterAnimator;   // drag the model, the child with the PurrAnimator, in here
+    public Vector3 move;
+
+    [Simulate]
+    void Animate()
+    {
+        if (characterAnimator == null) return;
+        characterAnimator.SetFloat("Speed", move.magnitude);
+    }
+}
+```
+
+`GetComponent<PurrAnimator>()` only looks on the script's own object, as in Unity, so on the root it finds none. Any other
+object's animator works the same way, everything above included: a field, a list, `other.GetComponent<PurrAnimator>()`.
+Test it for `null` first: where there is none, the line does nothing and logs an error once.
+
 ## Clip events
 
 A clip event runs a match event at a moment of an animation, on every machine, when the match's animation crosses it.
@@ -115,7 +141,8 @@ must continue independently of the animation, schedule it by match tick.
 
 Add an `AnimationEvent` to a clip whose **Function** is the name of a `public struct MyEvent : IEvent`. Its
 `[On<MyEvent>]` methods on that object run when the match crosses the event's time. The event's float, int and string
-go into the struct's one field of each kind.
+go into the struct's one field of each kind. An event whose **Function** names no such struct, like the `FootStep`
+of a bought animation, is ignored.
 
 For the example above, add a trigger named `swing` and an Idle to Swing transition conditioned on it. Turn off
 **Has Exit Time**, set duration and offset to zero and put `SwingHit` at 0.25 seconds on a half-second Swing clip.

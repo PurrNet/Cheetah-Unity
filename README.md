@@ -73,3 +73,6 @@ and IP addresses (`Session.Open(7777)`, `Session.Connect(address)`) are for a lo
 
 [Your first game](Documentation~/getting-started.md): two scripts, a scene, Play, and a second player. Then
 [Documentation~/index.md](Documentation~/index.md) for a page per feature.
+
+To check gameplay from a command line, or have an AI agent do it, see
+[Running the match without Unity](Documentation~/run-without-unity.md).

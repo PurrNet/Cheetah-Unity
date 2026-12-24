@@ -97,7 +97,7 @@ clicks).
 | A `Rigidbody` of Unity's own, its colliders and everything under it | Nothing: Unity's physics has them (above) |
 | **Use Gravity** off | The body falls by no gravity |
 | **Linear Damping** and **Angular Damping** | The same damping |
-| **Collision Detection** Continuous Dynamic | A bullet: swept against everything. Every fast body is swept against what doesn't move, as Continuous asks |
+| **Collision Detection** Continuous Dynamic | A bullet: swept against every body, other Continuous Dynamic ones included. Turn it on for whichever body is fast: a stick that swings at a ball needs it on the stick. Every fast body is swept against what doesn't move, as Continuous asks. Continuous Speculative is the same as Continuous |
 | **Constraints** | The same axes locked, in the world's axes |
 | **Mass** | The body's mass, whatever its colliders' sizes. Its colliders spread it through their volume and turn it by the inertia that gives, as Unity's **Automatic Tensor** does |
 | **Automatic Center Of Mass** off, and its **Center Of Mass** | The same center, in the body's own axes |
@@ -161,14 +161,12 @@ simulation's objects](#what-unity-sees-of-the-simulations-objects), below).
 `mass` (read and set; kept from 1e-7 to 1e9, as Unity keeps it, and a NaN leaves it as it was),
 `automaticCenterOfMass`, `centerOfMass` (set: the body then turns about it; read: where the colliders center its
 weight, or where you set it), `worldCenterOfMass` and `ResetCenterOfMass`; `MovePosition`, `MoveRotation` and `Move`
-of the object's own body (A body sent to a place, below); `AddExplosionForce`, `AddForceAtPosition`,
+(A body sent to a place, below); `AddExplosionForce`, `AddForceAtPosition`,
 `GetPointVelocity`, `GetRelativePointVelocity` and `ClosestPointOnBounds` (A blast, below); `constraints` and
 `freezeRotation`, read and set, with `|=`, `&=` and `^=` too (`rb.constraints = RigidbodyConstraints.FreezePositionY |
 RigidbodyConstraints.FreezeRotation;`: the body is held along those world axes from that tick's step).
 
-**Refused, PCS0533, each with what to write:** the inertia (shape the colliders in the Inspector), `constraints` and
-`freezeRotation` of another object's body (a method of that object's own class sets them), `MovePosition`,
-`MoveRotation` and `Move` of another object's body (a method of that object's own class sends it), `SweepTest`,
+**Refused, PCS0533, each with what to write:** the inertia (shape the colliders in the Inspector), `SweepTest`,
 `interpolation` (the runner shows every object between ticks itself), the speed limits and solver settings, and `new
 PurrRigidbody()` (give the object one in the Inspector). A `ForceMode` must be said where the push is
 (`ForceMode.Impulse`), not kept in a variable.
@@ -225,9 +223,8 @@ If you’re looking for a body in a loop, start with `PurrRigidbody ahead = defa
 The same rule applies to `PurrRigidbody2D`. Assigning `null` to a body reference gives PCS0103.
 
 A change to another object's body is a statement of its own (`target.useGravity = false;`, not inside a larger
-expression), and `other.TryGetComponent(out PurrRigidbody body)` is written `var body =
-other.GetComponent<PurrRigidbody>(); if (body != null) ...`. `GetComponentInParent<PurrRigidbody>()` of a collider is
-the body it is on; of any other object it is the nearest body from that object up, as in Unity. A method that reads a
+expression). `if (other.TryGetComponent(out PurrRigidbody body)) ...` finds it and tests it in one line.
+`GetComponentInParent<PurrRigidbody>()` of a collider is the body it is on; of any other object it is the nearest body from that object up, as in Unity. A method that reads a
 `PurrRigidbody` and changes one through a reference keeps to one thread, since the two may be one object, and the
 build says so where it costs (PCS0902). Read the body as the tick started instead,
 `target.Previous()`, and the method keeps its threads: no method of the tick changes what is read through it, so
@@ -293,10 +290,11 @@ public class Platform : SimulatedIdentity
 - **A dynamic body is put there as the step starts**, as Unity puts one, keeping its velocity.
 - A `MovePosition` and a `MoveRotation` in one tick are one move; the last of each wins.
 - The method runs before the step, as `FixedUpdate` runs before PhysX's, so the body is there after this tick.
+- **Another object's body** is sent the same way: `public PurrRigidbody lift;` and `lift.MovePosition(p)`.
 - The build gives each object of the class a small record of where it is sent, from the start, so sending costs
-  nothing more than setting a value, and a body whose class never sends it carries nothing for it.
-- **Another object's body** (`target.MovePosition(p)`, through a reference) is refused, PCS0533: the build can't tell
-  which objects that may be. A method of that object's own class sends it.
+  nothing more than setting a value. Where your code sends another object's body, or sets its `constraints`, every
+  body of the game has one, since any may be the one: about a thousandth of a millisecond a tick for a thousand
+  bodies. A game that does neither pays nothing.
 
 ## A blast
 
@@ -630,8 +628,6 @@ object's.
 | A `QueryTriggerInteraction` kept in a variable | Say it in the call: `QueryTriggerInteraction.Ignore` |
 | `Physics.queriesHitTriggers` | `QueryTriggerInteraction.Ignore` in each query that should pass triggers by |
 | `hit.textureCoord`, `barycentricCoordinate`, `triangleIndex`, `lightmapCoord` | `hit.point` and `hit.normal` |
-| Another object's `collider.enabled` set (`hit.collider.enabled = false`) | Turn it off in that object's own class (A collider turned off, below) |
-| Another object's `collider.isTrigger`, read or set (`other.isTrigger`) | Its own class makes it one (below); tell triggers apart by their layer: `other.gameObject.layer` |
 | `ClosestPoint`, `ClosestPointOnBounds`, `collider.Raycast` | Not carried yet: `Physics.Raycast` meets the first collider of all |
 | `Physics.IgnoreCollision`, `IgnoreLayerCollision` | Put the objects on layers that don't meet in the Layer Collision Matrix (Project Settings > Physics) |
 | `Physics.ClosestPoint`, `ComputePenetration` | `CheckSphere`, `CheckBox`, `CheckCapsule` say whether shapes overlap |
@@ -714,8 +710,8 @@ public class Ghost : SimulatedIdentity
 ```
 
 Each collider is on its object's **Layer**, and meets what the **Layer Collision Matrix** (Project Settings > Physics)
-has its layer meet, as in Unity: purr reads both when it builds the game. In simulated code a layer is its number and a
-mask its bits:
+has its layer meet, as in Unity: purr reads both when it builds the game, and warns if it can't read one of the settings
+files (one with a merge conflict in it, say). In simulated code a layer is its number and a mask its bits:
 
 ```csharp
 public class Swimmer : SimulatedIdentity
@@ -762,13 +758,12 @@ name the project hasn't is -1 and no bit, as in Unity, and the build says so wit
 
 ## A collider turned off
 
-**`GetComponent<Collider>().enabled`**, of your object's own collider (`GetComponent<BoxCollider>()` and the other
-kinds too, through `gameObject` or `transform` as well, or a field your class keeps it in), set in a statement of its
-own, turns it off and on: off, nothing meets it and no query finds it; on again, it meets what its object's layer
-meets. It changes in the step of the tick that sets it. `collider.enabled` read, of any collider
-(`hit.collider.enabled`), says whether it's on. **`isTrigger`** of your own collider, read or set, makes it a trigger
-or solid again from that tick's step: what rests on it falls through, and `[On<Events.Touched>] OnTriggerEnter` and
-`[On<Events.Parted>] OnTriggerExit` hear what comes in and goes out.
+**`collider.enabled`**, read and set, of any collider: your object's own (`GetComponent<Collider>()`,
+`GetComponent<BoxCollider>()` and the other kinds), another object's, one a field or a list names, one a query or a touch
+gave. Off, nothing meets it and no query finds it; on again, it meets what its object's layer meets. It changes in the
+step of the tick that sets it. **`isTrigger`**, read and set, makes it a trigger or solid again from that tick's step:
+what rests on it falls through, and `[On<Events.Touched>] OnTriggerEnter` and `[On<Events.Parted>] OnTriggerExit` hear
+what comes in and goes out. Each is set in a statement of its own.
 
 ```csharp
 public class Trapdoor : SimulatedIdentity
@@ -788,29 +783,49 @@ public class Trapdoor : SimulatedIdentity
 }
 ```
 
-A field is your own collider where every line that gives it a value gives it `GetComponent<...>()` of your own
-object; one the Inspector shows (`public`, `[SerializeField]`) is that only where `Awake` or `Start` gives it so, in a
-statement of its own, as the Inspector may give it another's.
+Another object's colliders are changed the same way, one at a time where it has several:
+
+```csharp
+using System.Collections.Generic;
+
+public class Vault : SimulatedIdentity
+{
+    public Collider bars;           // the Inspector's: this collider of the door's, and no other on it
+    public List<Collider> lasers;
+    public bool unlocked;
+
+    [Simulate]
+    void Watch()
+    {
+        if (!unlocked)
+            return;
+        if (bars != null)
+            bars.enabled = false;
+        foreach (var laser in lasers)
+            laser.isTrigger = true;
+        if (Physics.Raycast(transform.position, transform.forward, out RaycastHit hit, 2f))
+            hit.collider.enabled = false; // whatever the ray meets
+    }
+}
+```
+
+A field names the collider you drop on it, or the object's first of that kind if you drop the object. One nothing set, or
+whose object was destroyed, is `null`: test it first, or the Console says which line changed nothing.
 
 Off is kept apart from the layer: a layer set while it's off leaves it off, and on again it's on the new layer. A
-collider off in the Inspector on an object whose class turns its collider on and off is in the simulation, off, so
-code can turn it on.
+collider off in the Inspector that your code could turn on is in the simulation, off.
 
-The simulation turns off every collider of a kind on the object's own body at once, and makes them triggers at once,
-so **an object whose class turns its collider off, or makes it a trigger or asks whether it is, has one kind of
-collider on it**: a `BoxCollider` and a `SphereCollider` on it are an error when the game is built, at that object,
-saying to keep on it the collider its code turns off and put the others on a child object, where each is a part of the
-body with a switch of its own. A second collider of the same kind is fine (it's a part of its own, which stays on).
+**Each collider has a switch of its own**: on an object with a `BoxCollider` and a `SphereCollider`, or two boxes,
+turning one off leaves the others. For that the simulation keeps each collider after an object's first apart, which costs
+a little at every tick (0.14 microseconds each on our machine, at rest): on the objects of a class that changes its own
+colliders, or on every object if your code changes other objects'. An object with one collider costs nothing more.
 
 **What stays as it was while a collider is off, or a trigger from code**: its shape still weighs in its body's mass,
 and the body's center of mass stays where the shapes put it. Unity takes an off collider and a trigger out of both (a
 `PurrRigidbody`'s mass is yours either way). A non-convex `MeshCollider` is never made a trigger, as in Unity.
 
-**Refused, PCS0533:** another object's collider set (`hit.collider.enabled = false`, `other.isTrigger = true`), or
-another's `isTrigger` read, as the build can't tell which objects it may be: do it in a method of that object's own
-class, which other code can call (`door.Open()`), or tell triggers apart by their layer. A field the Inspector may
-give another's: keep it out of the Inspector, or give it `GetComponent` in `Awake`. A set inside another expression, or
-`&=`: set it whole, `GetComponent<Collider>().enabled = false;`.
+**Refused, PCS0533:** a set inside another expression, or `&=`: set it whole,
+`GetComponent<Collider>().enabled = false;`.
 
 ## Touches
 
@@ -979,8 +994,11 @@ bodies through while its own moves still meet them. A body that comes at it is s
 passes through triggers, which hear it come and go. A `PurrRigidbody` on the same object is left out, with a warning:
 the controller moves the object. **Make Simulated** ports a script that moves one.
 
-**Refused, PCS0533:** another object's controller (`other.GetComponent<CharacterController>().Move(...)`): move it in
-a method of that object's own class, which other code can call. `enableOverlapRecovery` (always on), `new
+Another object's controller is moved, read and set the same way: a `public CharacterController rider;` field the
+Inspector fills, `other.GetComponent<CharacterController>()`, or a search (`GetComponentInChildren<CharacterController>()`).
+Test it for `null` first: where there is none, the line does nothing and logs an error once.
+
+**Refused, PCS0533:** `enableOverlapRecovery` (always on), `new
 CharacterController()` (put one on the object in the Inspector), and a Collider's other members through it
 (`attachedRigidbody`, `bounds`, `ClosestPoint`).
 
@@ -1226,7 +1244,5 @@ for the match's touches, and the editor says so once for each class as the objec
 
 One collider's own **Include Layers** and **Exclude Layers**, `AddComponent<PurrConfigurableJoint>()`, a joint the
 Inspector names in a field, a terrain's trees, a `MeshCollider`'s `sharedMesh` in simulated code, the inertia tensor,
-`SweepTest`, a Physics Material's Static Friction and combine modes, another object's `MovePosition`, the messages for
-a script added by code to a child collider's object, a collider's `bounds`, another object's `isTrigger`, a collider
-kept in a local, `OnControllerColliderHit`, another object's `CharacterController` moved or set, and Unity's physics
-following a collider the simulation turns off.
+`SweepTest`, a Physics Material's Static Friction and combine modes, the messages for
+a script added by code to a child collider's object, a collider's `bounds`, `OnControllerColliderHit`, and Unity's physics following a collider the simulation turns off.

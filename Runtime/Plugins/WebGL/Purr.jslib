@@ -8,6 +8,7 @@ var PurrWebLibrary = {
     $PurrWeb: {
         started: false,
         out: {},
+        kept: {}, // Settings said before the page's program was there: the call and its values
         program: function () {
             var purr = window.Purr;
             var x = purr && purr.exports ? purr.exports() : null;
@@ -137,6 +138,8 @@ var PurrWebLibrary = {
     PurrWebFrame: function (seconds, input, size, width, height) {
         var x = PurrWeb.program();
         if (!x) return 0;
+        for (var name in PurrWeb.kept) x['purr_page_' + name].apply(null, PurrWeb.kept[name]);
+        PurrWeb.kept = {};
         PurrWeb.memory().set(HEAPU8.subarray(input, input + size), x.purr_page_input());
         x.purr_page_frame_info(seconds, width, height);
         window.Purr.frame();
@@ -183,13 +186,6 @@ var PurrWebLibrary = {
         x.purr_page_view_want(at, at ? types : 0, at ? prefabs : 0);
     },
 
-    // The last frame's packet written again with what's read now, for PurrWebView to copy out
-    PurrWebViewAgain__deps: ['$PurrWeb'],
-    PurrWebViewAgain: function () {
-        var x = PurrWeb.program();
-        return x ? x.purr_page_view_again() : 0;
-    },
-
     // The game's [Embed] views run after the scripts' own (on `entities` when non-zero, rebuilding the packet when `rebuild` is non-zero)
     PurrWebLateViews__deps: ['$PurrWeb'],
     PurrWebLateViews: function (entities, count, rebuild) {
@@ -202,13 +198,6 @@ var PurrWebLibrary = {
             if (!at) return 0;
         }
         return x.purr_page_late_views(at, count, rebuild);
-    },
-
-    // The game's native pass `pass` run between the scripts' own views, and the packet written again
-    PurrWebViewPass__deps: ['$PurrWeb'],
-    PurrWebViewPass: function (pass) {
-        var x = PurrWeb.program();
-        return x && x.purr_page_view_pass ? x.purr_page_view_pass(pass) : 0;
     },
 
     PurrWebSchema__deps: ['$PurrWeb'],
@@ -231,12 +220,6 @@ var PurrWebLibrary = {
             if (!at) return 0;
         }
         return x.purr_page_request(kind, at, port);
-    },
-
-    PurrWebBackground__deps: ['$PurrWeb'],
-    PurrWebBackground: function (hidden) {
-        var x = PurrWeb.program();
-        if (x) x.purr_page_background(hidden);
     },
 
     PurrWebConsole__deps: ['$PurrWeb'],
@@ -381,36 +364,6 @@ var PurrWebLibrary = {
         HEAPU8.set(PurrWeb.memory().subarray(at, at + size), travel);
     },
 
-    PurrWebTravelKeep__deps: ['$PurrWeb'],
-    PurrWebTravelKeep: function (seconds) {
-        var x = PurrWeb.program();
-        if (x) x.purr_page_travel_keep(seconds);
-    },
-
-    PurrWebPause__deps: ['$PurrWeb'],
-    PurrWebPause: function (paused) {
-        var x = PurrWeb.program();
-        return x ? x.purr_page_pause(paused) : 0;
-    },
-
-    PurrWebStep__deps: ['$PurrWeb'],
-    PurrWebStep: function () {
-        var x = PurrWeb.program();
-        return x ? x.purr_page_step() : 0;
-    },
-
-    PurrWebShow__deps: ['$PurrWeb'],
-    PurrWebShow: function (tick) {
-        var x = PurrWeb.program();
-        return x ? x.purr_page_show(tick) : 0;
-    },
-
-    PurrWebContinue__deps: ['$PurrWeb'],
-    PurrWebContinue: function () {
-        var x = PurrWeb.program();
-        return x ? x.purr_page_continue() : 0;
-    },
-
     PurrWebRecording__deps: ['$PurrWeb'],
     PurrWebRecording: function (size) {
         var x = PurrWeb.program();
@@ -426,18 +379,6 @@ var PurrWebLibrary = {
         var at = size ? PurrWeb.copyIn(x, data, size) : 0;
         if (size && !at) return 0;
         return x.purr_page_replay(at, size);
-    },
-
-    PurrWebReplayEnd__deps: ['$PurrWeb'],
-    PurrWebReplayEnd: function () {
-        var x = PurrWeb.program();
-        if (x) x.purr_page_replay_end();
-    },
-
-    PurrWebDesyncCheck__deps: ['$PurrWeb'],
-    PurrWebDesyncCheck: function (on) {
-        var x = PurrWeb.program();
-        if (x && x.purr_page_desync_check) x.purr_page_desync_check(on ? 1 : 0);
     },
 
     PurrWebCheckpointSave__deps: ['$PurrWeb'],
@@ -458,47 +399,131 @@ var PurrWebLibrary = {
         return x.purr_page_checkpoint_load(at, size);
     },
 
-    // The match's network from one of Unity's own transports (purr/embed.h): what the match asks of it, what became
-    // of its connections, and a frame's datagrams each way as one batch, copied between the two programs' memories.
-    // Before the program runs, the runner's `--network` argument has said the same as PurrWebNetworkSupply.
-    PurrWebConsensusSnapshotBytes: function () {
+    // purr/embed.h's calls that take and give plain values, passed on as they are
+    // <embed_api calls>
+    PurrWebViewAgain__deps: ['$PurrWeb'],
+    PurrWebViewAgain: function () {
         var x = PurrWeb.program();
-        return x && x.purr_page_consensus_snapshot_bytes ? x.purr_page_consensus_snapshot_bytes() : 0;
+        return x ? x.purr_page_view_again() : 0;
     },
-    PurrWebConsensusReady: function () {
+    PurrWebViewPass__deps: ['$PurrWeb'],
+    PurrWebViewPass: function (pass) {
         var x = PurrWeb.program();
-        return x && x.purr_page_consensus_ready ? x.purr_page_consensus_ready() : 0;
+        return x ? x.purr_page_view_pass(pass) : 0;
     },
-    PurrWebConsensusMargin: function () {
+    PurrWebTravelKeep__deps: ['$PurrWeb'],
+    PurrWebTravelKeep: function (seconds) {
         var x = PurrWeb.program();
-        return x && x.purr_page_consensus_margin ? x.purr_page_consensus_margin() : 0;
+        if (x) x.purr_page_travel_keep(seconds);
+        else PurrWeb.kept.travel_keep = [seconds];
     },
-    PurrWebConsensusWorlds: function () {
+    PurrWebPause__deps: ['$PurrWeb'],
+    PurrWebPause: function (paused) {
         var x = PurrWeb.program();
-        return x && x.purr_page_consensus_worlds ? x.purr_page_consensus_worlds() : 0;
+        return x ? x.purr_page_pause(paused) : 0;
     },
-    PurrWebConsensusOmit: function () {
+    PurrWebStep__deps: ['$PurrWeb'],
+    PurrWebStep: function () {
         var x = PurrWeb.program();
-        return x && x.purr_page_consensus_omit ? x.purr_page_consensus_omit() : 0;
+        return x ? x.purr_page_step() : 0;
     },
-    PurrWebConsensusTrip: function () {
+    PurrWebShow__deps: ['$PurrWeb'],
+    PurrWebShow: function (tick) {
         var x = PurrWeb.program();
-        return x && x.purr_page_consensus_trip ? x.purr_page_consensus_trip() : 0;
+        return x ? x.purr_page_show(tick) : 0;
     },
-    PurrWebConsensusRate: function () {
+    PurrWebContinue__deps: ['$PurrWeb'],
+    PurrWebContinue: function () {
         var x = PurrWeb.program();
-        return x && x.purr_page_consensus_rate ? x.purr_page_consensus_rate() : 0;
+        return x ? x.purr_page_continue() : 0;
     },
-    PurrWebTickRate__deps: ['$PurrWeb'],
-    PurrWebTickRate: function (rate) {
+    PurrWebReplayEnd__deps: ['$PurrWeb'],
+    PurrWebReplayEnd: function () {
         var x = PurrWeb.program();
-        if (x) x.purr_page_tick_rate(rate);
+        if (x) x.purr_page_replay_end();
+    },
+    PurrWebBackground__deps: ['$PurrWeb'],
+    PurrWebBackground: function (on) {
+        var x = PurrWeb.program();
+        if (x) x.purr_page_background(on);
+        else PurrWeb.kept.background = [on];
+    },
+    PurrWebDesyncCheck__deps: ['$PurrWeb'],
+    PurrWebDesyncCheck: function (on) {
+        var x = PurrWeb.program();
+        if (x) x.purr_page_desync_check(on);
+        else PurrWeb.kept.desync_check = [on];
+    },
+    PurrWebCorrectionSmoothing__deps: ['$PurrWeb'],
+    PurrWebCorrectionSmoothing: function (scale) {
+        var x = PurrWeb.program();
+        if (x) x.purr_page_correction_smoothing(scale);
+        else PurrWeb.kept.correction_smoothing = [scale];
     },
     PurrWebNetworkSupply__deps: ['$PurrWeb'],
     PurrWebNetworkSupply: function (supplied, datagram) {
         var x = PurrWeb.program();
         if (x) x.purr_page_network_supply(supplied, datagram);
+        else PurrWeb.kept.network_supply = [supplied, datagram];
     },
+    PurrWebTickRate__deps: ['$PurrWeb'],
+    PurrWebTickRate: function (rate) {
+        var x = PurrWeb.program();
+        if (x) x.purr_page_tick_rate(rate);
+        else PurrWeb.kept.tick_rate = [rate];
+    },
+    PurrWebConsensusSnapshotBytes__deps: ['$PurrWeb'],
+    PurrWebConsensusSnapshotBytes: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_consensus_snapshot_bytes() : 0;
+    },
+    PurrWebConsensusReady__deps: ['$PurrWeb'],
+    PurrWebConsensusReady: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_consensus_ready() : 0;
+    },
+    PurrWebConsensusMargin__deps: ['$PurrWeb'],
+    PurrWebConsensusMargin: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_consensus_margin() : 0;
+    },
+    PurrWebConsensusWorlds__deps: ['$PurrWeb'],
+    PurrWebConsensusWorlds: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_consensus_worlds() : 0;
+    },
+    PurrWebConsensusOmit__deps: ['$PurrWeb'],
+    PurrWebConsensusOmit: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_consensus_omit() : 0;
+    },
+    PurrWebConsensusTrip__deps: ['$PurrWeb'],
+    PurrWebConsensusTrip: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_consensus_trip() : 0;
+    },
+    PurrWebConsensusRate__deps: ['$PurrWeb'],
+    PurrWebConsensusRate: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_consensus_rate() : 0;
+    },
+    PurrWebNetworkPeer__deps: ['$PurrWeb'],
+    PurrWebNetworkPeer: function (serial, peer, connected) {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_network_peer(serial, peer, connected) : 0;
+    },
+    PurrWebNetworkSelf__deps: ['$PurrWeb'],
+    PurrWebNetworkSelf: function (number) {
+        var x = PurrWeb.program();
+        if (x) x.purr_page_network_self(number);
+        else PurrWeb.kept.network_self = [number];
+    },
+    PurrWebProofWanted__deps: ['$PurrWeb'],
+    PurrWebProofWanted: function () {
+        var x = PurrWeb.program();
+        return x ? x.purr_page_proof_wanted() : 0;
+    },
+    // </embed_api>
 
     PurrWebNetwork__deps: ['$PurrWeb'],
     PurrWebNetwork: function (state, size) {
@@ -519,12 +544,6 @@ var PurrWebLibrary = {
         while (HEAPU8[text + n]) n++;
         var at = PurrWeb.copyIn(x, text, n + 1);
         if (at) x.purr_page_network_address(serial, at);
-    },
-
-    PurrWebNetworkPeer__deps: ['$PurrWeb'],
-    PurrWebNetworkPeer: function (serial, peer, connected) {
-        var x = PurrWeb.program();
-        return x ? x.purr_page_network_peer(serial, peer, connected) : 0;
     },
 
     PurrWebNetworkFailed__deps: ['$PurrWeb'],
@@ -553,12 +572,6 @@ var PurrWebLibrary = {
         return x.purr_page_network_place(serial, peer, at);
     },
 
-    PurrWebNetworkSelf__deps: ['$PurrWeb'],
-    PurrWebNetworkSelf: function (number) {
-        var x = PurrWeb.program();
-        if (x) x.purr_page_network_self(number);
-    },
-
     PurrWebNetworkIn__deps: ['$PurrWeb'],
     PurrWebNetworkIn: function (serial, records, size) {
         var x = PurrWeb.program();
@@ -582,12 +595,6 @@ var PurrWebLibrary = {
         if (!x) return 0;
         x.purr_page_authenticates(on);
         return 1;
-    },
-
-    PurrWebProofWanted__deps: ['$PurrWeb'],
-    PurrWebProofWanted: function () {
-        var x = PurrWeb.program();
-        return x ? x.purr_page_proof_wanted() : 0;
     },
 
     PurrWebProve__deps: ['$PurrWeb'],

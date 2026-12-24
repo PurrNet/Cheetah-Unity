@@ -32,20 +32,16 @@ namespace PurrNet.Cheetah.Editor
         // Unity's own .NET: NetCoreRuntime's, or DotNetSdk's where an editor has that alone (7000.0); 6000.6 has both
         static readonly string[] DotnetFolders = { "NetCoreRuntime", "DotNetSdk" };
 
-        internal static string Dotnet
-        {
-            get
-            {
-                string exe = Application.platform == RuntimePlatform.WindowsEditor ? "dotnet.exe" : "dotnet";
-                foreach (var folder in DotnetFolders)
-                {
-                    var path = Path.Combine(EditorApplication.applicationContentsPath, folder, exe);
-                    if (File.Exists(path))
-                        return path;
-                }
-                return null;
-            }
-        }
+        internal static string Dotnet =>
+            DotnetIn(EditorApplication.applicationContentsPath, Application.platform == RuntimePlatform.WindowsEditor ? "dotnet.exe" : "dotnet");
+
+        static string DotnetIn(string contents, string exe) =>
+            DotnetFolders.SelectMany(folder => ScriptingFolders(contents, folder)).Select(folder => Path.Combine(folder, exe)).FirstOrDefault(File.Exists);
+
+        // Where an editor may keep a folder of its scripting tools: in its contents, or on macOS from 6000.3 in their
+        // Resources/Scripting (Unity's EditorApplication.applicationScriptingPath, which is internal)
+        internal static string[] ScriptingFolders(string contents, string folder) =>
+            new[] { Path.Combine(contents, folder), Path.Combine(contents, "Resources", "Scripting", folder) };
 
         static string Porter
         {
@@ -161,7 +157,7 @@ namespace PurrNet.Cheetah.Editor
             var dotnet = Dotnet;
             if (dotnet == null)
             {
-                ran.failed = $"this Unity has no .NET in {string.Join(" or ", DotnetFolders.Select(f => Path.Combine(EditorApplication.applicationContentsPath, f)))}. "
+                ran.failed = $"this Unity has no .NET in {string.Join(" or ", DotnetFolders.SelectMany(f => ScriptingFolders(EditorApplication.applicationContentsPath, f)))}. "
                     + "Run `purr port` in a terminal instead";
                 return ran;
             }

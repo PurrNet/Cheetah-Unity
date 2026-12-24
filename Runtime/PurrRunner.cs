@@ -143,6 +143,11 @@ namespace PurrNet.Cheetah.Unity
         [Min(0.1f)]
         public float keepSeconds = 10f;
 
+        [Tooltip("How softly objects move to their right place after a wrong prediction. 1 adapts to the player's ping, 2 takes twice as long, 0 jumps at once. Changes only what this machine shows.")]
+        [Range(0f, 4f)]
+        public float correctionSmoothing = 1f;
+        float smoothingApplied; // What the embed has, which is 1 as it starts
+
         // Makes and lets go of the GameObjects of the prefabs entities show through, in place of Instantiate and
         // Destroy, or the pool: null for those
         public IPurrSpawner spawner { get; set; }
@@ -960,6 +965,7 @@ namespace PurrNet.Cheetah.Unity
             embed = Create();
             disconnectsHeard = 0;
             profilingApplied = false; // A new embed measures nothing until it's told
+            smoothingApplied = 1f;
             if (embed != IntPtr.Zero && FindDesyncCheck != null && FindDesyncCheck()) library.DesyncCheck(embed, 1);
             if (embed != IntPtr.Zero && networkSelf != 0) library.NetworkSelf(embed, networkSelf);
             if (embed != IntPtr.Zero) AuthenticationStart(); // Before its first frame: the match it starts with asks too
@@ -1935,6 +1941,8 @@ namespace PurrNet.Cheetah.Unity
                 Bind();
                 InputAgain(); // The input a script set, to a game that hasn't had it
                 SendReads(); // What the frame's packet carries
+                if (!correctionSmoothing.Equals(smoothingApplied)) // Equals: a NaN is said once, not each frame
+                    library.CorrectionSmoothing(embed, smoothingApplied = correctionSmoothing);
                 ApplySingletonComponents(); // Before the frame, so its views see them
                 Sampled?.Invoke(this);      // ...what the code asks of the camera and the screen (PurrRunner.Screen.cs)
                 BeforeFrame?.Invoke(this);  // ...and what plain C# wrote of a simulated class's [Local] fields
@@ -5377,11 +5385,11 @@ namespace PurrNet.Cheetah.Unity
         }
 
         internal uint ConsensusSnapshotBytes => library?.ConsensusSnapshotBytes() ?? 0;
-        internal bool ConsensusReady => library?.ConsensusReady() == true;
-        internal bool ConsensusMargin => library?.ConsensusMargin() == true;
-        internal bool ConsensusWorlds => library?.ConsensusWorlds() == true;
-        internal bool ConsensusOmit => library?.ConsensusOmit() == true;
-        internal bool ConsensusTrip => library?.ConsensusTrip() == true;
+        internal bool ConsensusReady => library?.ConsensusReady() == 1;
+        internal bool ConsensusMargin => library?.ConsensusMargin() == 1;
+        internal bool ConsensusWorlds => library?.ConsensusWorlds() == 1;
+        internal bool ConsensusOmit => library?.ConsensusOmit() == 1;
+        internal bool ConsensusTrip => library?.ConsensusTrip() == 1;
         internal uint ConsensusRate => library?.ConsensusRate() ?? 0;
 
         // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.
