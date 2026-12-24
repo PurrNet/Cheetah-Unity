@@ -61,7 +61,7 @@ they share.
 | [Spawning, owners and finding objects](spawning.md) | An object for each player, removing it, owners and players, finding objects, parents, teleporting |
 | [Commands and ownership](commands.md) | Buttons and menus that change the match, and who may send them |
 | [Events](events.md) | Events between objects, the built-in ones, and handlers on this machine |
-| [What only this machine shows](views.md) | Animation, sound and UI beside the match, never in it |
+| [What only this machine shows](views.md) | Animation, sound, UI, and showing or hiding an object, beside the match and never in it |
 | [Effects](effects.md) | Particles and sounds made on each machine once the tick has run |
 | [Simulated classes under other classes](inheritance.md) | Abstract and virtual classes, overrides, finding every one of a base |
 | [The match clock, pausing and slow motion](time-scale.md) | The match's time, and pausing it on every machine |
@@ -74,7 +74,7 @@ they share.
 
 | Page | What it answers |
 |---|---|
-| [Turning objects off](active.md) | `SetActive(false)` and `enabled = false` in the match, pools and physics |
+| [Turning objects off](active.md) | `SetActive(false)` and `enabled = false`: a child you only show or hide, objects of the match, pools and physics |
 | [Long work on another thread](workers.md) | Call a `[Worker]` method and `await` its result, with or without a match |
 | [Read-only data assets](scriptable-objects.md) | `ScriptableObject` assets read in simulated code |
 | [Curves](curves.md) | An `AnimationCurve` or a `Gradient` read in simulated code |

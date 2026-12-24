@@ -328,7 +328,7 @@ namespace PurrNet.Cheetah.Editor
         static void FollowMain()
         {
             if (!EditorApplication.isPlaying) return;
-            if (!PurrRemotePlay.Active) FollowMap();
+            if (!PurrRemotePlay.KeepsMap) FollowMap();
             FollowRunner();
             var runner = PurrRunner.current;
             if (ReferenceEquals(runner, null) || runner.buildsTaken == mainTaken) return;
@@ -508,7 +508,7 @@ namespace PurrNet.Cheetah.Editor
             }
             if (EditorApplication.isPlaying)
             {
-                if (!PurrRemotePlay.Active) FollowMap(); // With others in the match, it keeps the layout and scenes it has
+                if (!PurrRemotePlay.KeepsMap) FollowMap(); // With others in the match, it keeps the layout and scenes it has
                 if (!leavingPlay)
                 {
                     HoldScripts();

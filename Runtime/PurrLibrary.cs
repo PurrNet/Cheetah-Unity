@@ -132,10 +132,22 @@ namespace PurrNet.Cheetah.Unity
         internal byte ConsensusUnregistered(IntPtr embed, byte* simulation, uint* players) => consensusUnregisteredFn(embed, simulation, players);
         internal void ConsensusRegistered(IntPtr embed, byte* why) => consensusRegisteredFn(embed, why);
         internal byte* ConsensusRefusal(IntPtr embed) => consensusRefusalFn(embed);
+
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, void> shareFn;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, byte> shareSayFn;
+        delegate* unmanaged[Cdecl]<IntPtr, byte**, uint*, uint> shareNextFn;
+        delegate* unmanaged[Cdecl]<byte*, uint, byte*, uint, byte*, uint, uint*, byte*, byte*> shareMergeFn;
+
+        // Edits in every editor of a match (purr/share.h, Editor/PurrMatchEdits.cs)
+        internal void Share(IntPtr embed, byte* machine, uint answer) => shareFn(embed, machine, answer);
+        internal byte ShareSay(IntPtr embed, uint word, byte* bytes, uint size) => shareSayFn(embed, word, bytes, size);
+        internal uint ShareNext(IntPtr embed, byte** bytes, uint* size) => shareNextFn(embed, bytes, size);
+        internal byte* ShareMerge(byte* basis, uint basisSize, byte* mine, uint mineSize, byte* theirs, uint theirsSize, uint* size, byte* clean) =>
+            shareMergeFn(basis, basisSize, mine, mineSize, theirs, theirsSize, size, clean);
 #endif
 
         // What purr/embed.h's PURR_EMBED_ABI says: a library that says otherwise was built by another purr.
-        public const uint Abi = 58;
+        public const uint Abi = 59;
 
         public static string LibraryName =>
             Application.platform == RuntimePlatform.Android ? AndroidLibrary
@@ -463,6 +475,10 @@ namespace PurrNet.Cheetah.Unity
             consensusUnregisteredFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint*, byte>)Find("purr_embed_consensus_unregistered");
             consensusRegisteredFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, void>)Find("purr_embed_consensus_registered");
             consensusRefusalFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*>)Find("purr_embed_consensus_refusal");
+            shareFn = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, void>)Find("purr_embed_share");
+            shareSayFn = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, byte>)Find("purr_embed_share_say");
+            shareNextFn = (delegate* unmanaged[Cdecl]<IntPtr, byte**, uint*, uint>)Find("purr_embed_share_next");
+            shareMergeFn = (delegate* unmanaged[Cdecl]<byte*, uint, byte*, uint, byte*, uint, uint*, byte*, byte*>)Find("purr_embed_share_merge");
 #endif
             if (createFn == null || destroyFn == null || frameFn == null || statusFn == null || requestFn == null || backgroundFn == null
                 || viewFn == null || schemaFn == null || commandFn == null
@@ -477,6 +493,7 @@ namespace PurrNet.Cheetah.Unity
                 || builtByFn == null || reloadCheckFn == null || reloadFromFn == null || profileFn == null || profileOfFn == null
 #if UNITY_EDITOR
                 || consensusRegistersFn == null || consensusUnregisteredFn == null || consensusRegisteredFn == null || consensusRefusalFn == null
+                || shareFn == null || shareSayFn == null || shareNextFn == null || shareMergeFn == null
 #endif
                 )
             {

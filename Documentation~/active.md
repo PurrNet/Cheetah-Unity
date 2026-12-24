@@ -11,7 +11,70 @@ tick is one step of the match ([its rate](settings.md#the-tick-rate)).
 A script can be turned off on its own too, with `enabled = false`, as in Unity (see "Turning a script off").
 
 This page says what is taken, what is refused and what to write instead, where the simulation behaves differently
-from Unity, and what isn't carried yet (see "Not yet").
+from Unity, and what isn't carried yet (see "Not yet"). It starts with the case that needs none of this: a child you
+only show or hide.
+
+## Show or hide a child
+
+Two poses of a racket, a lamp, a panel: if only players see it, it isn't the match's to turn off. Keep a field that says
+which one is seen, and call `SetActive` in a `[View]` method:
+
+```csharp
+public class Racket : SimulatedIdentity
+{
+    public bool raised;              // the match's, changed in your simulated code
+    public GameObject racketUp;      // two children of the prefab, one for each pose
+    public GameObject racketDown;
+
+    [Simulate, With<Owner>]
+    void Swing()
+    {
+        if (Input.GetKeyDown(KeyCode.Mouse0)) raised = !raised;
+    }
+
+    [View]
+    void ShowPose()
+    {
+        racketUp.SetActive(raised);
+        racketDown.SetActive(!raised);
+    }
+}
+```
+
+The `[View]` runs on each machine every frame, so the pose is right from the first frame and for a player who joins later.
+An `[OnChanged(nameof(raised)), Local]` method runs only when the field changes: use it for a sound, not for the pose (see
+[What only this machine shows](views.md#show-or-hide-an-object)).
+
+**It's the match's when another object has to feel it**: the child has a collider that should stop touching, or
+`[Simulate]` methods that should stop. A `[View]` would only hide it, and its collider would still touch. Give the child a
+simulated class of its own, and turn it off in your simulated code:
+
+```csharp
+public class SolidRacket : SimulatedIdentity
+{
+    public bool raised;
+    public RacketPose poseUp;        // two children, each with a collider
+    public RacketPose poseDown;
+
+    [On<Events.Spawned>] void Begin() => TurnPoses();
+    [OnChanged(nameof(raised))] void OnRaised() => TurnPoses();
+
+    void TurnPoses()
+    {
+        poseUp.gameObject.SetActive(raised);
+        poseDown.gameObject.SetActive(!raised);
+    }
+}
+```
+
+The class on each pose can be empty:
+
+```csharp
+public class RacketPose : SimulatedIdentity { }
+```
+
+A collider that is part of a `PurrRigidbody` above it needs one more line: see "Not yet". The rest of this page is about
+objects the match turns off.
 
 ## Turning one off and on
 

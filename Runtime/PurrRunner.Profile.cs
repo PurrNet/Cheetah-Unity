@@ -12,6 +12,7 @@ namespace PurrNet.Cheetah.Unity
     // (purr_embed_profile_of), which the window takes twice and subtracts.
 
     /// <summary>The measured times of one system or view.</summary>
+    [Serializable]
     internal sealed class PurrProfileRow
     {
         public string name;          // purrc's: the C# lowering's for a class's method
@@ -24,16 +25,16 @@ namespace PurrNet.Cheetah.Unity
     }
 
     /// <summary>The times measured since the match began.</summary>
+    [Serializable]
     internal sealed class PurrProfile
     {
-        public double readAt;        // Time.realtimeSinceStartupAsDouble
         public uint ticks;           // Ticks measured
         public double systemsMs;     // ...their systems, all together
         public double afterMs;       // ...and what follows them in a tick: structural changes, handlers, tasks
         public uint ticksAgain;      // Among the ticks, the ones a client ran again after a correction (its rollbacks)
         public double againMs;       // ...and what they took, systems and what follows them together
-        public readonly List<PurrProfileRow> systems = new List<PurrProfileRow>();
-        public readonly List<PurrProfileRow> views = new List<PurrProfileRow>();
+        public List<PurrProfileRow> systems = new List<PurrProfileRow>();
+        public List<PurrProfileRow> views = new List<PurrProfileRow>();
     }
 
     public sealed unsafe partial class PurrRunner
@@ -65,7 +66,7 @@ namespace PurrNet.Cheetah.Unity
             if (p == null || size < 32) return null;
             var at = 0u;
             if (U32(p, ref at) != 1) return null; // Another layout than this package reads
-            var profile = new PurrProfile { readAt = Time.realtimeSinceStartupAsDouble };
+            var profile = new PurrProfile();
             profile.ticks = U32(p, ref at);
             profile.systemsMs = F64(p, ref at);
             profile.afterMs = F64(p, ref at);

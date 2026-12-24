@@ -17,10 +17,13 @@ namespace PurrNet.Cheetah.Editor
     {
         static PurrRemotePlay current;
         // The match takes its builds from here and no longer from the project's build folder
-        internal static bool Active => current != null && current.held;
+        internal static bool Active => current != null && current.held || PurrMatchEdits.Active;
+        // ...and its prefabs and scenes stay as they are, but where a room's players all took in the project's own build
+        internal static bool KeepsMap => Active && !PurrMatchEdits.RunsTheProject;
         // A follower's own saves wait for the match's end, and the host's for the edit under way
-        internal static bool HoldBuild => Active && (!current.host || current.phase != Phase.Idle);
-        internal static bool Asking => current != null && current.asking;
+        internal static bool HoldBuild =>
+            current != null && current.held && (!current.host || current.phase != Phase.Idle) || PurrMatchEdits.HoldBuild;
+        internal static bool Asking => current != null && current.asking || PurrMatchEdits.Asking;
         static double Now => EditorApplication.timeSinceStartup;
 
         struct Arrived
@@ -125,6 +128,7 @@ namespace PurrNet.Cheetah.Editor
         // The project was built while its game plays
         internal static void Built()
         {
+            if (PurrMatchEdits.Built()) return;
             if (!Active) PurrRunner.CheckBuild();
             else if (current.host) current.built = true;
         }
@@ -132,6 +136,7 @@ namespace PurrNet.Cheetah.Editor
         // The answer to "The host changed the game's code. Run their edits on this machine?"
         internal static void Answer(bool yes, bool always = false)
         {
+            if (PurrMatchEdits.Asking) PurrMatchEdits.Answer(yes, always);
             if (!Asking) return;
             if (yes && always)
             {

@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // Asked once the host of a joined match has an edit to send, and not before. A window of its own and not a dialog:
+    // Asked once the host of a joined match has an edit to send, or another player of a Consensus room, and not before. A window of its own and not a dialog:
     // a dialog stops the editor, and the match would time out behind it.
     internal sealed class PurrEditsPrompt : EditorWindow
     {
@@ -11,7 +11,7 @@ namespace PurrNet.Cheetah.Editor
         {
             if (Application.isBatchMode) return; // Unseen: a test answers for itself (PurrRemotePlay.Answer)
             var window = CreateInstance<PurrEditsPrompt>();
-            window.titleContent = new GUIContent("Host's edits");
+            window.titleContent = new GUIContent(PurrMatchEdits.Room ? "Player's edits" : "Host's edits");
             var main = EditorGUIUtility.GetMainWindowPosition();
             var size = new Vector2(500, 130);
             window.minSize = window.maxSize = size;
@@ -37,7 +37,7 @@ namespace PurrNet.Cheetah.Editor
         void OnGUI()
         {
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("The host changed the game's code. Run their edits on this machine?", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField((PurrMatchEdits.Room ? "Another player" : "The host") + " changed the game's code. Run their edits on this machine?", EditorStyles.boldLabel);
             EditorGUILayout.LabelField("Only accept from someone you trust. This compiles and runs their code in your editor. " +
                 "Your project files don't change.", EditorStyles.wordWrappedLabel);
             GUILayout.FlexibleSpace();

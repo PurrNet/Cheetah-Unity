@@ -24,9 +24,9 @@ namespace PurrNet.Cheetah
     /// </summary>
     [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class SimulateAttribute : Attribute { }
 
-    // Simulate, View, On<T> and Command hand their method to the simulation, which calls it: JetBrains' mark (in Unity's
-    // UnityEngine.CoreModule) tells Rider so, so it isn't shown unused; the analyzer's UnusedSuppressor tells Visual Studio's
-    // and VS Code's IDE0051 the same.
+    // Simulate, View, On<T>, OnChanged and Command hand their method to the simulation, which calls it: JetBrains' mark (in
+    // Unity's UnityEngine.CoreModule) tells Rider so, so it isn't shown unused; the analyzer's UnusedSuppressor tells Visual
+    // Studio's and VS Code's IDE0051 the same.
     /// <summary>
     /// Runs this method every frame on Unity's main thread: once per object for a simulated class, or once for a static
     /// method. It can read the match, write <c>[Local]</c> fields and use Unity's objects. Add <see

@@ -23,7 +23,7 @@ namespace PurrNet.Cheetah
 
     // Runs when the named simulated field changes value: takes (), (T newValue), or (T oldValue, T newValue).
     // Combine with [Local] (and optionally [Verified]) to run on this machine instead of in the match.
-    [AttributeUsage(AttributeTargets.Method)]
+    [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse]
     public sealed class OnChangedAttribute : Attribute
     {
         public string Field { get; }

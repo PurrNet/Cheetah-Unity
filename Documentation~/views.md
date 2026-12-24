@@ -63,6 +63,40 @@ public partial class Knight : SimulatedIdentity
   simulated identity there gives PCS0543. For example, write `View(verified: true, () => flashes++)` for a
   `[Local] int flashes` field. Keep `[Local]` on the field. A plain helper cannot take that attribute.
 
+## Show or hide an object
+
+Keep a field of the match that says which object is seen, and set both from it in a `[View]` method:
+
+```csharp
+public class Racket : SimulatedIdentity
+{
+    public bool raised;              // the match's
+    public GameObject racketUp;      // two children, one for each pose
+    public GameObject racketDown;
+
+    [Command, WithOwnership] public void Lift(bool up) => raised = up;
+
+    [View]
+    void ShowPose()                  // this machine, every frame
+    {
+        racketUp.SetActive(raised);
+        racketDown.SetActive(!raised);
+    }
+}
+```
+
+Every frame shows the field as it is now: from this machine's first frame, for a player who joins later, and after a
+prediction the server didn't agree with. Code that runs once, when the field changes, misses all three. Keep that for what
+plays once, such as a sound.
+
+That goes for `View(() => racketUp.SetActive(raised))`, a `[ViewCall]` method and an `[OnChanged(nameof(raised)), Local]`
+one: each runs once.
+
+This only shows and hides. When another object has to feel it (a collider that should stop touching, simulated code that
+should stop), it's the match's to change, in your simulated code.
+
+There, call `SetActive` on an object with a simulated class of its own: see [Turning objects off](active.md#show-or-hide-a-child).
+
 ## Smooth corrections on a model you place yourself
 
 The simulation already smooths prediction errors on the position and rotation of simulated transforms and physics
@@ -164,7 +198,7 @@ public class Convoy : SimulatedIdentity
 
 In the match's code, a line that reaches Unity's objects or plain C# (an `Animator`, an `AudioSource`, a UI panel, a plain script) is refused at its line.
 
-The error (PCS0548) says where it goes, with the wrap first among its fixes:
+The error (PCS0548) says where it goes:
 
 ```csharp
 [On<Damage>] void Hurt(Damage d)
@@ -176,7 +210,8 @@ The error (PCS0548) says where it goes, with the wrap first among its fixes:
 
 Your IDE's fix wraps it where it stands, and **Make Simulated** wraps such lines when it ports a script (see
 [Making your scripts simulated](porting.md)). An effect, an `Instantiate` of particles or a sound, is written the
-same way (see [Effects](effects.md)).
+same way (see [Effects](effects.md)). A wrapped line runs once: one that should always match a field
+(`bar.value = hp;`) goes in a `[View]` method instead (see [Show or hide an object](#show-or-hide-an-object)).
 
 ## A View with a name
 

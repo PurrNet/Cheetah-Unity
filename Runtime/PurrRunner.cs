@@ -171,6 +171,47 @@ namespace PurrNet.Cheetah.Unity
             if (folder == null) library.ReloadFrom(embed, null);
             else fixed (byte* text = Encoding.UTF8.GetBytes(folder + "\0")) library.ReloadFrom(embed, text);
         }
+
+        // Edits between the editors of its match, as `machine`'s, over the match's own connection. null turns it off.
+        internal void ShareEdits(string machine, bool accepts)
+        {
+            if (library == null || embed == IntPtr.Zero) return;
+            if (machine == null) library.Share(embed, null, 0);
+            else fixed (byte* text = Encoding.UTF8.GetBytes(machine + "\0")) library.Share(embed, text, accepts ? 1u : 0u);
+        }
+
+        internal bool SayOfEdits(uint word, byte[] bytes)
+        {
+            if (library == null || embed == IntPtr.Zero) return false;
+            fixed (byte* text = bytes) return library.ShareSay(embed, word, text, (uint)(bytes?.Length ?? 0)) != 0;
+        }
+
+        // What the match says of them, 0 for nothing more this frame
+        internal uint ToldOfEdits(out byte[] bytes)
+        {
+            bytes = null;
+            if (library == null || embed == IntPtr.Zero) return 0;
+            byte* at;
+            uint size;
+            var told = library.ShareNext(embed, &at, &size);
+            bytes = new byte[size];
+            if (size != 0) new ReadOnlySpan<byte>(at, (int)size).CopyTo(bytes);
+            return told;
+        }
+
+        // `theirs` with what `mine` changed of `basis`: mine where both changed the same lines, and `clean` false then
+        internal byte[] MergeEdits(byte[] basis, byte[] mine, byte[] theirs, out bool clean)
+        {
+            uint size;
+            byte cleanly;
+            fixed (byte* b = basis, m = mine, t = theirs)
+            {
+                var merged = library.ShareMerge(b, (uint)basis.Length, m, (uint)mine.Length, t, (uint)theirs.Length, &size, &cleanly);
+                if (merged == null) throw new OutOfMemoryException();
+                clean = cleanly != 0;
+                return new ReadOnlySpan<byte>(merged, (int)size).ToArray();
+            }
+        }
 #endif
 
         /// <summary>Turns the desync check on or off. It runs each tick twice and compares the results.</summary>

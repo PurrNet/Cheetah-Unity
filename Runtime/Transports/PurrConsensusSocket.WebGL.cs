@@ -16,7 +16,8 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern unsafe int PurrConsensusPoll(int id, byte* bytes, out int size);
         [DllImport("__Internal")] static extern void PurrConsensusCancel(int id);
 
-        readonly string room, build;
+        readonly string room, openedWith;
+        string build;
         readonly string[] regions;
         int regionAt; // The region asked for a new room
         readonly bool create;
@@ -31,7 +32,7 @@ namespace PurrNet.Cheetah.Unity
         Uri address;
         int request, frame = -1;
         double deadline, retryAt;
-        bool offerBatch, welcome;
+        bool offerBatch, welcome, changing;
 
         internal string Error => error;
         internal int Protocol { get; private set; }
@@ -39,7 +40,7 @@ namespace PurrNet.Cheetah.Unity
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
-            bool offerOmit = false, bool offerTrip = false)
+            bool offerOmit = false, bool offerTrip = false, byte[] opened = null)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -54,6 +55,7 @@ namespace PurrNet.Cheetah.Unity
             this.snapshotBytes = snapshotBytes;
             this.regions = regions;
             build = Hex(simulation);
+            openedWith = opened == null || create ? build : Hex(opened);
             claim = create ? null : reservation.token;
             OffersReady = capacity != 0 && offerReady;
             OffersMargin = capacity != 0 && offerMargin;
@@ -106,6 +108,18 @@ namespace PurrNet.Cheetah.Unity
                 // The room this player just left is still closing. Ask again.
                 if (create && status == 409 && JustLeft(reservation, room))
                     retryAt = UnityEngine.Time.realtimeSinceStartupAsDouble + DepartureRetryMs / 1000.0;
+                // The room's players just changed the game's code.
+                else if (!create && status == 425)
+                {
+                    changing = true;
+                    retryAt = UnityEngine.Time.realtimeSinceStartupAsDouble + ChangingRetryMs / 1000.0;
+                }
+                // A relay from before 2026-12-24 knows it by the build it was opened with.
+                else if (!create && status == 409 && build != openedWith)
+                {
+                    build = openedWith;
+                    Ask();
+                }
                 // This region has no Consensus to give: ask the next.
                 else if (create && status == 503 && regionAt + 1 < regions?.Length)
                 {
@@ -147,6 +161,7 @@ namespace PurrNet.Cheetah.Unity
         {
             address = endpoint;
             reservation.lastTicket = ticket;
+            changing = false;
             offerBatch = ticket != null && capacity != 0;
             client = PurrWebClient.Create(Mtu, 128, default);
             client.onConnect += Open;
@@ -248,7 +263,7 @@ namespace PurrNet.Cheetah.Unity
             if (incoming.First.Count == 0 && error == null && frame != UnityEngine.Time.frameCount)
             {
                 frame = UnityEngine.Time.frameCount;
-                if (UnityEngine.Time.realtimeSinceStartupAsDouble >= deadline) Fail("Timed out waiting for PurrLay.");
+                if (UnityEngine.Time.realtimeSinceStartupAsDouble >= deadline) Fail(changing ? Changing : "Timed out waiting for PurrLay.");
                 else if (request != 0) Poll();
                 else if (retryAt != 0)
                 {

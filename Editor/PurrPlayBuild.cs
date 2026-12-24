@@ -42,7 +42,7 @@ namespace PurrNet.Cheetah.Editor
         bool taken; // The edit is the main editor's build, staged with none made here
 
         // A source by its path from the project's folder, which a virtual player doesn't run in
-        static string Full(string name) => Path.Combine(PurrSettings.ProjectFolder, name);
+        internal static string Full(string name) => Path.Combine(PurrSettings.ProjectFolder, name);
 
         sealed class Source
         {
@@ -84,9 +84,10 @@ namespace PurrNet.Cheetah.Editor
             return file;
         }
 
-        static string Game(string folder) => Newest(folder, "game-", PurrLibrary.LibrarySuffix);
-        static string Pack(string folder) => Newest(folder, "pack-", "");
-        static string Hash(string file)
+        internal static string Game(string folder) => Newest(folder, "game-", PurrLibrary.LibrarySuffix);
+        internal static string Pack(string folder) => Newest(folder, "pack-", "");
+        internal static int PackNumber(string folder) => Pack(folder) is string file ? int.Parse(Path.GetFileName(file).Substring("pack-".Length)) : 0;
+        internal static string Hash(string file)
         {
             if (file == null) return "";
             using var sha = SHA256.Create();
@@ -94,10 +95,10 @@ namespace PurrNet.Cheetah.Editor
             return Convert.ToBase64String(sha.ComputeHash(stream));
         }
 
-        static string Layout(string folder) =>
+        internal static string Layout(string folder) =>
             JsonUtility.FromJson<PurrSchema>(File.ReadAllText(Path.Combine(folder, "schema.json"))).hash;
 
-        static string Identity(string folder)
+        internal static string Identity(string folder)
         {
             const string prefix = "#define PURR_SIMULATION_ID \"";
             foreach (var line in File.ReadLines(Path.Combine(folder, "gen", "game_identity.c")))
@@ -107,7 +108,7 @@ namespace PurrNet.Cheetah.Editor
         }
 
         // A source file's bytes. An IDE saving it, or a virus scanner, has it to itself for a moment: waited for
-        static byte[] Read(string path)
+        internal static byte[] Read(string path)
         {
             for (var wait = Stopwatch.StartNew(); ;)
             {
@@ -119,6 +120,16 @@ namespace PurrNet.Cheetah.Editor
             }
         }
 
+        // Only project files Unity imported and analyzer outputs: what another editor may name
+        internal static IEnumerable<string> Sources()
+        {
+            foreach (var path in AssetDatabase.GetAllAssetPaths())
+                if (path.StartsWith("Assets/", StringComparison.Ordinal) && path.EndsWith(".purr", StringComparison.Ordinal)
+                    && File.Exists(Full(path))) yield return path;
+            if (!Directory.Exists(Full(Lowered))) yield break;
+            foreach (var path in Directory.EnumerateFiles(Full(Lowered), "*.purr")) yield return Lowered + "/" + Path.GetFileName(path);
+        }
+
         internal PurrPlayBuild(bool host, PurrSchema running = null)
         {
             layout = running?.hash ?? Layout(Local);
@@ -127,12 +138,7 @@ namespace PurrNet.Cheetah.Editor
             Directory.CreateDirectory(Watch);
             var opening = pack = Pack(Local);
             packHash = Task.Run(() => Hash(opening));
-            // Only project files Unity imported and analyzer outputs: what another editor may name
-            foreach (var path in AssetDatabase.GetAllAssetPaths())
-                if (path.StartsWith("Assets/", StringComparison.Ordinal) && path.EndsWith(".purr", StringComparison.Ordinal)
-                    && File.Exists(path)) names.Add(path);
-            if (Directory.Exists(Full(Lowered)))
-                foreach (var path in Directory.EnumerateFiles(Full(Lowered), "*.purr")) names.Add(Lowered + "/" + Path.GetFileName(path));
+            names.AddRange(Sources());
             if (!host)
             {
                 joined = Task.Run(() =>
@@ -246,25 +252,42 @@ namespace PurrNet.Cheetah.Editor
             foreach (var source in sources)
                 if (!seen.Contains(source.Key) && File.GetLastWriteTimeUtc(Full(source.Key)) != source.Value.written)
                     Overlay(source.Key, source.Value.bytes);
+            process = Run(Staging, Path.Combine(root, "compile.log"));
+        }
+
+        // purr's build of the project with `files` in place of its own, in a folder of its own
+        internal static Process Run(string staging, string log, Dictionary<string, byte[]> files)
+        {
+            var inputs = Path.Combine(staging, "inputs");
+            if (Directory.Exists(inputs)) Directory.Delete(inputs, true);
+            Directory.CreateDirectory(inputs);
+            foreach (var one in files) Put(inputs, one.Key, one.Value);
+            return Run(staging, log);
+        }
+
+        static Process Run(string staging, string log)
+        {
             var purr = PurrSettings.Find(out var why);
             if (purr == null) throw new InvalidOperationException(why);
             var info = new ProcessStartInfo
             {
                 FileName = purr,
-                Arguments = "unity Assets -o \"" + Staging + "\" --assets Assets --once --dev" + PurrOptimizedPlay.Flags,
+                Arguments = "unity Assets -o \"" + staging + "\" --assets Assets --once --dev" + PurrOptimizedPlay.Flags,
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
             info.EnvironmentVariables["PURR_PLAY_INPUTS"] = "1";
             info.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1";
-            info.EnvironmentVariables["PURR_BUILD_LOG"] = Path.Combine(root, "compile.log");
-            process = Process.Start(info);
+            info.EnvironmentVariables["PURR_BUILD_LOG"] = log;
+            return Process.Start(info);
         }
 
-        void Overlay(string name, byte[] text)
+        void Overlay(string name, byte[] text) => Put(Inputs, name, text);
+
+        static void Put(string inputs, string name, byte[] text)
         {
-            var path = Path.Combine(Inputs, name);
+            var path = Path.Combine(inputs, name);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllBytes(path, text);
         }

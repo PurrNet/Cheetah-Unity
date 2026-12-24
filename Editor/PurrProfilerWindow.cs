@@ -12,12 +12,12 @@ namespace PurrNet.Cheetah.Editor
     // each system of a tick and each view of a frame, by its name in C# and a link to its line, slowest first, over
     // the last second, the last five or since it was cleared; a tick's time over the last seconds as bars; and the
     // runner's own part of Unity's frame. The match times them only while Record is on (PurrRunner.Profiling), which
-    // reads the clock around each system and view; off, nothing is timed. Read four times a second while playing.
+    // reads the clock around each system and view; off, nothing is timed. Read four times a second while playing. What
+    // was read stays to be looked at while the game is paused, with Record off and after Play, until another match runs.
     public sealed class PurrProfilerWindow : EditorWindow
     {
         const string MenuPath = "Tools/PurrNet Cheetah/Profiler";
         const string RecordKey = "PurrNet.Cheetah.ProfilerRecord";
-        const double ReadEvery = 0.25, KeptSeconds = 16;
         const float Pad = 6, Number = 76, Graph = 64;
 
         static readonly GUIContent[] SpanNames =
@@ -30,23 +30,13 @@ namespace PurrNet.Cheetah.Editor
         [SerializeField] bool record;
         Vector2 scroll;
 
-        // What was read while this runner played: the oldest first, and what Clear left as the start
-        [NonSerialized] readonly List<Read> history = new List<Read>();
-        [NonSerialized] Read cleared;
-        [NonSerialized] PurrRunner of;
-        [NonSerialized] double readAt;
+        [NonSerialized] PurrProfilerHistory history = new PurrProfilerHistory();
+        [NonSerialized] PurrRunner of; // Whose it is
         // A name of purrc's as the C# has it, with its line, made once (PurrSchedule.Made)
         [NonSerialized] readonly Dictionary<string, (string shown, PurrPlace place)> names = new Dictionary<string, (string, PurrPlace)>();
         // The runner's own markers in Unity's frame (PurrRunner.Frame, Show)
         [NonSerialized] ProfilerRecorder frameRecorder, showRecorder;
-        [NonSerialized] GUIStyle right, link, header;
-
-        // What was measured, and Unity's frame then
-        sealed class Read
-        {
-            public PurrProfile profile;
-            public int frame;
-        }
+        [NonSerialized] GUIStyle right, link, header, summary;
 
         // A row worked out over the span
         struct Shown
@@ -67,8 +57,11 @@ namespace PurrNet.Cheetah.Editor
         {
             titleContent = PurrWindowIcons.Title<PurrProfilerWindow>("Simulation Profiler", "Shows how long each system and view takes while Record is on");
             record = EditorPrefs.GetBool(RecordKey, true);
+            history = PurrProfilerHistory.Saved();
             Apply();
             EditorApplication.update += Follow;
+            EditorApplication.pauseStateChanged += Paused;
+            EditorApplication.playModeStateChanged += Played;
             frameRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "PurrNet.Cheetah.Frame", 256);
             showRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "PurrNet.Cheetah.Show", 256);
         }
@@ -76,6 +69,9 @@ namespace PurrNet.Cheetah.Editor
         void OnDisable()
         {
             EditorApplication.update -= Follow;
+            EditorApplication.pauseStateChanged -= Paused;
+            EditorApplication.playModeStateChanged -= Played;
+            history.Save();
             frameRecorder.Dispose();
             showRecorder.Dispose();
             // Nothing is timed with no window to show it: another one open says so again in its next Follow
@@ -87,47 +83,28 @@ namespace PurrNet.Cheetah.Editor
             PurrRunner.Profiling = record;
         }
 
-        void Clear()
-        {
-            cleared = history.Count > 0 ? history[history.Count - 1] : null;
-            history.Clear();
-            if (cleared != null) history.Add(cleared);
-        }
+        // Which numbers these are is said in the window (State)
+        void Paused(PauseState _) => Repaint();
+        void Played(PlayModeStateChange _) => Repaint();
+
+        bool Running => EditorApplication.isPlaying && PurrRunner.current != null;
 
         // Between the editor's frames: what the match measured, read four times a second while it plays
         void Follow()
         {
             Apply();
-            if (!EditorApplication.isPlaying) return;
-            var runner = PurrRunner.current;
-            if (!ReferenceEquals(runner, of))
+            var runner = EditorApplication.isPlaying ? PurrRunner.current : null;
+            if (runner != null && !ReferenceEquals(runner, of)) // The last match's numbers stay until another one's come
             {
                 of = runner;
-                history.Clear();
-                cleared = null;
+                history.Restart();
+                Repaint();
             }
-            if (runner == null || !record || EditorApplication.timeSinceStartup - readAt < ReadEvery) return;
-            readAt = EditorApplication.timeSinceStartup;
+            if (!history.Goes(EditorApplication.timeSinceStartup, Time.frameCount, runner != null && record, EditorApplication.isPaused)) return;
             var profile = runner.ReadProfile();
             if (profile == null) return;
-            var read = new Read { profile = profile, frame = Time.frameCount };
-            history.Add(read);
-            cleared ??= read;
-            while (history.Count > 2 && read.profile.readAt - history[0].profile.readAt > KeptSeconds && history[0] != cleared) history.RemoveAt(0);
+            history.Add(profile, Average(frameRecorder), Average(showRecorder));
             Repaint();
-        }
-
-        // The read `seconds` before the last, or the one Clear left for 0
-        Read Before(double seconds)
-        {
-            var last = history[history.Count - 1];
-            if (seconds <= 0) return cleared;
-            var best = history[0];
-            foreach (var read in history)
-            {
-                if (read.profile.readAt <= last.profile.readAt - seconds) best = read;
-            }
-            return best;
         }
 
         void Styles()
@@ -136,6 +113,7 @@ namespace PurrNet.Cheetah.Editor
             right = new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleRight, padding = new RectOffset(0, 4, 0, 0) };
             link = new GUIStyle(EditorStyles.label) { clipping = TextClipping.Clip };
             link.normal.textColor = link.hover.textColor = EditorStyles.linkLabel.normal.textColor;
+            summary = new GUIStyle(EditorStyles.boldLabel) { wordWrap = true };
             header = new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleRight, padding = new RectOffset(0, 4, 0, 0) };
         }
 
@@ -144,41 +122,30 @@ namespace PurrNet.Cheetah.Editor
             Styles();
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                var recording = GUILayout.Toggle(record, new GUIContent("Record", "Time each system and view of the match"), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false));
+                var recording = GUILayout.Toggle(record, new GUIContent("Record", "Time each system and view of the match. Turn it off to hold the numbers still while the game goes on"), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false));
                 if (recording != record)
                 {
                     record = recording;
                     EditorPrefs.SetBool(RecordKey, record);
                     Apply();
                 }
-                if (GUILayout.Button(new GUIContent("Clear", "Restart \"Since cleared\""), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) Clear();
+                if (GUILayout.Button(new GUIContent("Clear", "Restart \"Since cleared\""), EditorStyles.toolbarButton, GUILayout.ExpandWidth(false))) history.Clear(Running);
                 GUILayout.Space(8);
                 span = EditorGUILayout.Popup(span, SpanNames, EditorStyles.toolbarPopup, GUILayout.Width(110));
                 GUILayout.FlexibleSpace();
+                if (history.Before(0) != null && State() is { } state) GUILayout.Label(state, EditorStyles.miniLabel);
             }
-            if (!EditorApplication.isPlaying)
+            var older = history.Before(SpanSeconds[span]);
+            if (older == null)
             {
-                Say("Enter Play with Record on to time the match's systems and views.");
+                Say(!EditorApplication.isPlaying ? "Enter Play with Record on to time the match's systems and views."
+                    : PurrRunner.current == null ? "No match is running. Open a scene with a PurrRunner."
+                    : !record ? "Turn on Record to see where the match's time goes."
+                    : "Measuring...");
                 return;
             }
-            if (PurrRunner.current == null)
-            {
-                Say("No match is running. Open a scene with a PurrRunner.");
-                return;
-            }
-            if (!record)
-            {
-                Say("Turn on Record to see where the match's time goes.");
-                return;
-            }
-            if (history.Count < 2 || Before(SpanSeconds[span]) == null || ReferenceEquals(Before(SpanSeconds[span]), history[history.Count - 1]))
-            {
-                Say("Measuring...");
-                return;
-            }
-            var newest = history[history.Count - 1];
-            var older = Before(SpanSeconds[span]);
-            var seconds = newest.profile.readAt - older.profile.readAt;
+            var newest = history.Last;
+            var seconds = newest.at - older.at;
             var ticks = newest.profile.ticks - older.profile.ticks;
             var frames = Math.Max(1, newest.frame - older.frame);
             var systems = Rows(newest.profile.systems, older.profile.systems, (int)Math.Max(1u, ticks));
@@ -186,7 +153,7 @@ namespace PurrNet.Cheetah.Editor
 
             scroll = EditorGUILayout.BeginScrollView(scroll);
             GUILayout.Space(Pad);
-            Summary(newest.profile, older.profile, ticks, seconds);
+            Summary(newest, older.profile, ticks, seconds);
             GUILayout.Space(Pad);
             Bars();
             GUILayout.Space(Pad);
@@ -204,24 +171,32 @@ namespace PurrNet.Cheetah.Editor
             EditorGUILayout.LabelField(text, EditorStyles.wordWrappedLabel);
         }
 
-        void Summary(PurrProfile newest, PurrProfile older, uint ticks, double seconds)
+        // Which numbers these are, where they aren't the match's as it runs: null where they are
+        GUIContent State()
         {
+            if (!Running) return new GUIContent("Last Play", "The match that ran last. These stay until another one runs");
+            if (!record) return new GUIContent("Record is off", "The match goes on, and these are from before Record was turned off");
+            return EditorApplication.isPaused || history.Still ? new GUIContent("Paused", "These are from before the pause") : null;
+        }
+
+        void Summary(PurrProfilerHistory.Read read, PurrProfile older, uint ticks, double seconds)
+        {
+            var newest = read.profile;
             var systems = newest.systemsMs - older.systemsMs;
             var after = newest.afterMs - older.afterMs;
-            var line = ticks == 0
-                ? "No tick ran."
-                : $"{ticks / seconds:0} ticks a second, {Ms((systems + after) / ticks)} a tick: systems {Ms(systems / ticks)}, then {Ms(after / ticks)} for adds, removes, handlers and tasks";
-            EditorGUILayout.LabelField(line, EditorStyles.boldLabel);
+            // A client's rollbacks are among the ticks, and said apart: the rest are as many a second as the match's rate
             var again = newest.ticksAgain - older.ticksAgain;
-            if (again > 0 && newest.ticksAgain >= older.ticksAgain) // A client's rollbacks, among the ticks above
+            GUILayout.Label(ticks == 0
+                ? "No tick ran."
+                : $"{(ticks - again) / seconds:0} ticks a second, {Ms((systems + after) / ticks)} a tick: systems {Ms(systems / ticks)}, then {Ms(after / ticks)} for adds, removes, handlers and tasks", summary);
+            if (again > 0)
             {
                 var againMs = newest.againMs - older.againMs;
-                EditorGUILayout.LabelField($"Predicted again after corrections: {again / seconds:0} ticks a second, {Ms(againMs / again)} each, {Ms(againMs / seconds)} a second");
+                GUILayout.Label(new GUIContent($"Run again after corrections: {again / seconds:0} more ticks a second, {Ms(againMs / again)} each. All ticks take {Ms((systems + after) / seconds)} a second",
+                    "This machine guesses the other players' inputs. Where a guess was wrong, it runs that tick and the ones after it again"), EditorStyles.wordWrappedLabel);
             }
-            var frame = Average(frameRecorder);
-            var show = Average(showRecorder);
-            if (frame > 0 || show > 0)
-                EditorGUILayout.LabelField($"In Unity's frame: the match {Ms(frame)}, updating Unity's objects {Ms(show)}");
+            if (read.matchMs > 0 || read.showMs > 0)
+                GUILayout.Label($"In Unity's frame: the match {Ms(read.matchMs)}, updating Unity's objects {Ms(read.showMs)}", EditorStyles.wordWrappedLabel);
         }
 
         // A tick's time in each quarter second kept, as bars: the last 16 seconds, the newest at the right
@@ -232,16 +207,17 @@ namespace PurrNet.Cheetah.Editor
             rect.xMax -= Pad;
             EditorGUI.DrawRect(rect, new Color(0, 0, 0, EditorGUIUtility.isProSkin ? 0.25f : 0.08f));
             var each = new List<double>();
-            for (var i = 1; i < history.Count; i++)
+            var reads = history.reads;
+            for (var i = 1; i < reads.Count; i++)
             {
-                var a = history[i - 1].profile;
-                var b = history[i].profile;
+                var a = reads[i - 1].profile;
+                var b = reads[i].profile;
                 var ticks = b.ticks - a.ticks;
                 each.Add(ticks == 0 ? 0 : (b.systemsMs - a.systemsMs + b.afterMs - a.afterMs) / ticks);
             }
             if (each.Count == 0) return;
             var most = Math.Max(each.Max(), 1e-6);
-            var width = rect.width / (float)(KeptSeconds / ReadEvery);
+            var width = rect.width / (float)(PurrProfilerHistory.KeptSeconds / PurrProfilerHistory.ReadEvery);
             var bar = EditorGUIUtility.isProSkin ? new Color(0.35f, 0.65f, 1f) : new Color(0.15f, 0.45f, 0.85f);
             for (var i = 0; i < each.Count; i++)
             {
@@ -250,7 +226,7 @@ namespace PurrNet.Cheetah.Editor
                 if (x < rect.xMin) continue;
                 EditorGUI.DrawRect(new Rect(x + 1, rect.yMax - height, Math.Max(1, width - 2), height), bar);
             }
-            GUI.Label(new Rect(rect.x + 4, rect.y + 2, 260, 16), $"slowest tick {Ms(most)}", EditorStyles.miniLabel);
+            GUI.Label(new Rect(rect.x + 4, rect.y + 2, 260, 16), $"highest bar: {Ms(most)} a tick", EditorStyles.miniLabel);
         }
 
         List<Shown> Rows(List<PurrProfileRow> newest, List<PurrProfileRow> older, int per)

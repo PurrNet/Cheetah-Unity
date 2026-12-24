@@ -148,6 +148,8 @@ namespace PurrNet.Cheetah.Unity
                 return true;
             }
 
+            internal int Count => count;
+
             internal ArraySegment<byte> First => count == 0 ? default : new ArraySegment<byte>(bytes, head * Mtu, sizes[head]);
 
             internal void Remove()
@@ -168,6 +170,10 @@ namespace PurrNet.Cheetah.Unity
         readonly SemaphoreSlim ready, space;
         readonly CancellationTokenSource lifetime;
         bool finished, waitingForSpace;
+        // Coming back to a room whose players changed the code, `build` is what its match runs and this the build it was
+        // opened with, which a relay from before 2026-12-24 still knows it by
+        readonly string openedWith;
+        volatile bool changing; // Its players just changed the code: they take nobody in until there's a world of the new one
 #if UNITY_EDITOR
         PurrConsensusRegistration editor;
 #endif
@@ -175,7 +181,7 @@ namespace PurrNet.Cheetah.Unity
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
-            bool offerOmit = false, bool offerTrip = false)
+            bool offerOmit = false, bool offerTrip = false, byte[] opened = null)
         {
             if (port < 1 || port > 65535 || simulation == null || simulation.Length != 32 || !ValidRoom(room))
             {
@@ -197,6 +203,7 @@ namespace PurrNet.Cheetah.Unity
 #endif
             var previous = reservation.closed;
             var build = Hex(simulation);
+            openedWith = opened == null || create ? build : Hex(opened);
             incoming = new Packets();
             outgoing = new Packets();
             ready = new SemaphoreSlim(0);
@@ -229,6 +236,9 @@ namespace PurrNet.Cheetah.Unity
                 + (OffersMargin ? ",\"margin\":1" : "")
                 + (OffersWorlds ? ",\"worlds\":1" : "")
                 + (OffersOmit ? ",\"omit\":1" : "")
+#if UNITY_EDITOR
+                + (capacity != 0 ? ",\"tools\":1" : "") // Carries edits between the editors of a room (0x1b, 0x90, 0x91)
+#endif
                 + (offerBatch ? ",\"batch\":1" : "")
                 + ticket + (claim == null ? "" : ",\"resume\":\"" + Hex(claim) + "\"") + "}");
         }
@@ -257,6 +267,16 @@ namespace PurrNet.Cheetah.Unity
                 return true;
             }
         }
+
+#if UNITY_EDITOR
+        // An editor's packet to another, which is sent again where it's lost: the match's own go first on a slow line
+        internal void SendEdits(byte[] data, int size)
+        {
+            lock (gate)
+                if (closing || error != null || outgoing.Count >= 24) return;
+            Send(data, 0, size);
+        }
+#endif
 
         // The queue goes out after the hello
         internal bool SendFirst(byte[] data, int size) => Send(data, 0, size);
@@ -330,6 +350,9 @@ namespace PurrNet.Cheetah.Unity
             return true;
         }
 
+        const string Changing = "The players in this room just changed the game's code, and couldn't take this player in yet. Join again in a few seconds.";
+        const int ChangingRetryMs = 1000;
+
         static string Declined(HttpStatusCode code, bool create, string room, Uri balancer, bool unlinked) => (int)code switch
         {
             401 when unlinked => "This Master Server takes Consensus rooms of a linked project only. Link a free one in Tools/PurrNet/PurrServices.",
@@ -346,6 +369,7 @@ namespace PurrNet.Cheetah.Unity
                 ? "A room named '" + room + "' is already running in this project. Join it with StartClient() or set another Room Name. " +
                   "A room closes when its last player leaves, or two minutes after the last connection is lost."
                 : "The room '" + room + "' runs a different simulation build. Run the same build as its creator: rebuild both after a simulation or scene change.",
+            425 => Changing,
             410 => "The room '" + room + "' has closed: its match ended or everyone left. Create a new room with StartHost().",
             428 => "This simulation build is not registered. Use a matching build or register it from a signed-in Unity Editor.",
             503 => create ? "No room could be opened: hosted Consensus is unavailable in the region asked for, or in every one with Region on Auto. " +
@@ -373,7 +397,7 @@ namespace PurrNet.Cheetah.Unity
 
 #if PURR_NATIVE_CONSENSUS
         // Request a fresh grant even when reclaiming an existing seat.
-        async Task<(Uri address, string ticket)> Route(string room, bool create, string build, string[] regions, uint capacity, CancellationToken token)
+        async Task<(Uri address, string ticket, string build)> Route(string room, bool create, string build, string[] regions, uint capacity, CancellationToken token)
         {
             bool register = false;
             int at = 0; // The region asked
@@ -388,11 +412,22 @@ namespace PurrNet.Cheetah.Unity
                 while (true)
                 {
                     var answer = await GrantRequest(room, create, build, regions, at, capacity, token, register);
-                    if (answer.again == 0) return (answer.address, answer.ticket);
+                    if (answer.again == 0) return (answer.address, answer.ticket, build);
                     // Neither answer requested a ticket or charged for the attempt.
                     if (answer.again == 503)
                     {
                         at++;
+                        continue;
+                    }
+                    if (answer.again == 425)
+                    {
+                        changing = true;
+                        await Task.Delay(ChangingRetryMs, token);
+                        continue;
+                    }
+                    if (answer.again == 409 && !create)
+                    {
+                        build = openedWith;
                         continue;
                     }
                     if (answer.again == 409)
@@ -426,6 +461,8 @@ namespace PurrNet.Cheetah.Unity
         // `again` is 0 for a final answer, 428 for a build to register first,
         // 409 for a name that this player's own departure is freeing and 503
         // for a region with no Consensus to give, where another is left to ask.
+        // Joining, 409 is for the build the room was opened with to be asked
+        // with, and 425 for a room whose players just changed the code.
         async Task<(Uri address, string ticket, int again)> GrantRequest(string room, bool create, string build,
             string[] regions, int at, uint capacity, CancellationToken token, bool allowRegistration)
         {
@@ -452,6 +489,8 @@ namespace PurrNet.Cheetah.Unity
             {
                 if (allowRegistration && (int)response.StatusCode == 428) return (null, null, 428);
                 if (create && (int)response.StatusCode == 409 && JustLeft(reservation, room)) return (null, null, 409);
+                if (!create && (int)response.StatusCode == 409 && build != openedWith) return (null, null, 409);
+                if (!create && (int)response.StatusCode == 425) return (null, null, 425);
                 if (create && (int)response.StatusCode == 503 && at + 1 < regions?.Length) return (null, null, 503);
                 Fail(Declined(response.StatusCode, create, room, reservation.balancer, reservation.project.Length == 0));
                 return default;
@@ -535,7 +574,7 @@ namespace PurrNet.Cheetah.Unity
                 if (reservation.balancer != null)
                 {
                     string grant;
-                    try { (address, grant) = await Route(room, create, build, regions, capacity, lifetime.Token); }
+                    try { (address, grant, build) = await Route(room, create, build, regions, capacity, lifetime.Token); }
                     catch (OperationCanceledException) { throw; }
                     catch (HttpRequestException e)
                     {
@@ -553,6 +592,7 @@ namespace PurrNet.Cheetah.Unity
                         if (closing) return;
                     lifetime.Token.ThrowIfCancellationRequested();
                     reservation.lastTicket = grant;
+                    changing = false;
                     ticket = ",\"ticket\":\"" + grant + "\"";
                 }
                 else address = new UriBuilder("ws", "127.0.0.1", port).Uri;
@@ -568,7 +608,7 @@ namespace PurrNet.Cheetah.Unity
                 await socket.SendAsync(new ArraySegment<byte>(hello), WebSocketMessageType.Binary, true, lifetime.Token);
                 await Task.WhenAll(Read(socket, claim, address, offerBatch), Write(socket));
             }
-            catch (OperationCanceledException) { Fail("Timed out connecting to PurrLay. Check the service and network connection."); }
+            catch (OperationCanceledException) { Fail(changing ? Changing : "Timed out connecting to PurrLay. Check the service and network connection."); }
             catch (Exception) { Fail("Could not connect to PurrLay. Check the relay address and network connection."); }
             finally
             {
@@ -703,7 +743,8 @@ namespace PurrNet.Cheetah.Unity
                         if (!Admit(packet, size, claim, address, offerBatch)) return;
                         continue;
                     }
-                    if (requireV3)
+                    // What the others' editors say (0x90, 0x91) can come before the welcome
+                    if (requireV3 && packet[0] != 0x90 && packet[0] != 0x91)
                     {
                         if (size < 56 || packet[0] != 0x80 || packet[1] != 3)
                         {
@@ -743,7 +784,7 @@ namespace PurrNet.Cheetah.Unity
         internal PurrConsensusSocket(int port, string room, bool create, byte[] simulation,
             Reservation reservation, uint capacity = 0, uint snapshotBytes = 0, string[] regions = null,
             bool offerReady = false, bool offerMargin = false, uint rate = 0, bool offerWorlds = false,
-            bool offerOmit = false, bool offerTrip = false) { }
+            bool offerOmit = false, bool offerTrip = false, byte[] opened = null) { }
         internal int Protocol => 0;
         internal static void Departed(Reservation from, string room) { }
         internal string Error => "Use the Unity Editor, a desktop, Android, iOS or WebGL player for Consensus.";

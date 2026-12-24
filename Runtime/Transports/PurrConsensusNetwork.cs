@@ -114,7 +114,8 @@ namespace PurrNet.Cheetah.Unity
         {
             public int port;
             public string room;
-            public byte[] build;
+            public byte[] build; // The room was opened with this simulation, and the relay knows it by it...
+            public byte[] runs;  // ...and its match runs this one, once its players changed the code
             public PurrConsensusSocket.Reservation reservation;
         }
 
@@ -136,19 +137,19 @@ namespace PurrNet.Cheetah.Unity
                     saved.RemoveAt(i);
                 else if (candidate.port == room.port && candidate.room == room.room &&
                          candidate.reservation.balancer == balancer && candidate.reservation.project == project &&
-                         candidate.build.AsSpan().SequenceEqual(simulation))
+                         candidate.runs.AsSpan().SequenceEqual(simulation))
                     seat = candidate;
             }
             if (seat == null)
             {
-                seat = new Seat { port = room.port, room = room.room, build = simulation,
+                seat = new Seat { port = room.port, room = room.room, build = simulation, runs = simulation,
                     reservation = new PurrConsensusSocket.Reservation { balancer = balancer, project = project } };
                 saved.Add(seat);
             }
-            socket = new PurrConsensusSocket(room.port, room.room, room.create, simulation, seat.reservation,
+            socket = new PurrConsensusSocket(room.port, room.room, room.create, seat.runs, seat.reservation,
                 capacity, runner.ConsensusSnapshotBytes,
                 regions, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate,
-                runner.ConsensusWorlds, runner.ConsensusOmit, runner.ConsensusTrip);
+                runner.ConsensusWorlds, runner.ConsensusOmit, runner.ConsensusTrip, seat.build);
             return true;
         }
 
@@ -273,6 +274,26 @@ namespace PurrNet.Cheetah.Unity
                     rosters[rosterCount++] = length == 17 ? (Words(data + 1), Words(data + 9))
                         : length == 9 ? (Word(data + 1), Word(data + 5)) : (data[1], length == 3 ? data[2] : 0ul);
                 }
+                else if (data[0] == 3 && length == 33)
+                {
+                    // Another build of the simulation went into the match: coming back, it is this one that asks
+                    var runs = new byte[32];
+                    fixed (byte* dest = runs) Buffer.MemoryCopy(data + 1, dest, 32, 32);
+                    seat.runs = runs;
+                    // The relay takes in those who have it from now on. One from before 2026-12-24 passes over it
+                    packet[0] = 0x1c;
+                    Buffer.BlockCopy(runs, 0, packet, 1, 32);
+                    if (!socket.Send(packet, 0, 33)) return false;
+                }
+#if UNITY_EDITOR
+                else if (data[0] == 0x1b)
+                {
+                    // What this editor says to another's: the seat it goes to, and at least a byte
+                    if (length < 3) return false;
+                    fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
+                    socket.SendEdits(packet, (int)length);
+                }
+#endif
                 else if (data[0] == 0x1a)
                 {
                     // The world its player had before a lost connection, said
