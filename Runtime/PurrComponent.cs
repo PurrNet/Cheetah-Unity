@@ -319,40 +319,6 @@ namespace PurrNet.Cheetah.Unity
             return new PurrList { handle = (uint)entryCount };
         }
 
-        // A command's list from C# (PurrCommandValues.Pack, which checked its items' type): each item `size` bytes, a
-        // player as its place in the match, an enum as its number, a struct as it's laid out
-        internal PurrList Items(System.Collections.IList items, int size)
-        {
-            if (items.Count == 0) return default;
-            var at = Entry(items.Count * size);
-            fixed (byte* to = &held[at])
-            {
-                for (var i = 0; i < items.Count; i++)
-                {
-                    var into = to + i * size;
-                    switch (items[i])
-                    {
-                        case int n: *(int*)into = n; break;
-                        case float f: *(float*)into = f; break;
-                        case double d: *(double*)into = d; break;
-                        case long l: *(long*)into = l; break;
-                        case bool b: *into = b ? (byte)1 : (byte)0; break;
-                        case byte u: *into = u; break;
-                        case global::PurrNet.PlayerID player: *(uint*)into = PurrRunner.PlaceAt(player); break;
-                        case Enum e:
-                            var number = Convert.ToInt64(e);
-                            if (size == 1) *into = (byte)number;
-                            else if (size == 2) *(ushort*)into = (ushort)number;
-                            else if (size == 8) *(long*)into = number;
-                            else *(int*)into = (int)number;
-                            break;
-                        default: System.Runtime.InteropServices.Marshal.StructureToPtr(items[i], (IntPtr)into, false); break;
-                    }
-                }
-            }
-            return new PurrList { handle = (uint)entryCount };
-        }
-
         // An entity field's handle: the entity a GameObject shows this frame, none for null or one that shows none
         public PurrEntityId Entity(GameObject shown)
         {
@@ -372,15 +338,7 @@ namespace PurrNet.Cheetah.Unity
             valueSize = sizeof(T);
         }
 
-        // The value as its bytes, laid out as the schema has it (PurrRunner.SendCommand's)
-        internal void Raw(byte[] bytes)
-        {
-            if (value.Length < bytes.Length) value = new byte[Math.Max(bytes.Length, value.Length * 2)];
-            Buffer.BlockCopy(bytes, 0, value, 0, bytes.Length);
-            valueSize = bytes.Length;
-        }
-
-        // ...or from where they were written (PurrRunner.CommandSend's)
+        // The value as its bytes, laid out as the schema has it, from where they were written (PurrRunner.CommandSend's)
         internal void Raw(byte* bytes, int size)
         {
             if (value.Length < size) value = new byte[Math.Max(size, value.Length * 2)];

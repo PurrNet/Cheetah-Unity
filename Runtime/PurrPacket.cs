@@ -4,29 +4,20 @@ using System.Text;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // What a section of a view packet holds (purr/embed.h, the view packet).
-    public enum PurrSectionKind : uint
-    {
-        Component = 1,      // Rows (indices into the entities), then their values: the match's, then local entities'
-        Singleton = 2,      // One value
-        ComponentLocal = 3, // A match component's local fields: rows, then values
-        SingletonLocal = 4, // A match singleton's local fields: one value
-        Strings = 5,        // Text and lists: {offset, length} entries, then their bytes
-        Events = 6,         // The match's events this machine heard since the last packet: records, each its own size
-    }
-
     // An event a packet's EVENTS holds: heard as this machine's local handlers hear it.
     public struct PurrHeard
     {
         public uint Type;   // The schema's type index
-        public uint Flags;  // 1: heard as predicted; 2: once the server confirmed its tick
+        public uint Flags;  // 1: heard as predicted; 2: once the server confirmed its tick; 4 beside one: Again
         public uint Tick;   // The tick that sent it
         public ulong TargetBirth, TargetLineage; // The entity it was sent to (zeros: the world)
         public uint TargetPlace;                   // ...its index among the packet's entities, uint.MaxValue for none
         public uint Value;  // Where its value is in the packet
         public uint Size;   // ...and its bytes
 
-        public bool Verified => (Flags & 2u) != 0;
+        public bool Verified => (Flags & PurrHeardAs.Verified) != 0;
+        // The last packet had it too, when its entity's scene was still loading: only that entity's object hears it now
+        public bool Again => (Flags & PurrHeardAs.Again) != 0;
         public bool HasTarget => TargetPlace != uint.MaxValue;
     }
 
@@ -38,14 +29,12 @@ namespace PurrNet.Cheetah.Unity
         public uint flags;  // PurrEntityFlags
         public uint prefab; // The schema's prefab index, or uint.MaxValue for none
         public uint parent; // Its parent's index among the packet's entities, or uint.MaxValue for a root
-        // Optional presentation metadata; identity is solely the complete Birth/Lineage key.
-        public uint born;
 
-        public bool mine => (flags & 1u) != 0;  // This machine owns it
-        public bool owned => (flags & 2u) != 0; // Some player owns it
+        public bool mine => (flags & PurrPacketNumbers.EntityOwnedByMe) != 0; // This machine owns it
+        public bool owned => (flags & PurrPacketNumbers.EntityOwned) != 0;    // Some player owns it
         // One of this machine's local entities (a view rule shows it), after the match's: its Birth and Lineage are the
         // local world's, a namespace of their own, and its parent is a local entity
-        public bool local => (flags & 4u) != 0;
+        public bool local => (flags & PurrPacketNumbers.EntityLocal) != 0;
         // The prefab it's the root of (the schema's prefabs, by number): a local entity says where local code spawned or
         // loaded one; a match entity says none yet
         public bool hasPrefab => prefab != uint.MaxValue;
@@ -71,11 +60,11 @@ namespace PurrNet.Cheetah.Unity
     // size, and a packet whose schema isn't the bindings' isn't read at all.
     public sealed unsafe class PurrPacket
     {
-        public const uint Magic = 0x56444954; // "TIDV"
-        public const uint Version = 6;
-        const int HeaderSize = 48;
-        const int EntitySize = 32;
-        const int SectionHeaderSize = 24;
+        public const uint Magic = PurrPacketNumbers.Magic; // "TIDV"
+        public const uint Version = PurrPacketNumbers.Version;
+        const int HeaderSize = (int)PurrPacketNumbers.Header;
+        const int EntitySize = (int)PurrPacketNumbers.Entity;
+        const int SectionHeaderSize = (int)PurrPacketNumbers.Section;
         const uint MaxTypes = 1u << 20; // A schema's types are far fewer: a packet saying more is read without its table
 
         byte* bytes;
@@ -173,7 +162,7 @@ namespace PurrNet.Cheetah.Unity
         // An EVENTS section's records, each a 40-byte header and its value: false where one isn't whole.
         bool ReadHeard(byte* data, Section s, uint entityCount)
         {
-            const uint head = 40;
+            const uint head = PurrPacketNumbers.Event;
             uint at = 0;
             for (uint i = 0; i < s.Count; i++)
             {
@@ -234,7 +223,7 @@ namespace PurrNet.Cheetah.Unity
         {
             if ((uint)i >= (uint)EntityCount) throw new ArgumentOutOfRangeException(nameof(i));
             var p = (uint*)(bytes + entities + (uint)i * EntitySize);
-            return new PurrEntityRow { birth = (ulong)p[0] | (ulong)p[1] << 32, lineage = (ulong)p[2] | (ulong)p[3] << 32, flags = p[4], prefab = p[5], parent = p[6], born = p[7] };
+            return new PurrEntityRow { birth = (ulong)p[0] | (ulong)p[1] << 32, lineage = (ulong)p[2] | (ulong)p[3] << 32, flags = p[4], prefab = p[5], parent = p[6] };
         }
 
         int Find(PurrSectionKind kind, uint type)

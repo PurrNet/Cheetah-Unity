@@ -1,3 +1,4 @@
+// Shared by the Unity package and the Godot addon (compiler/csharp/Analyzer/build.mjs).
 // State machines in simulated code: lowers to packages/statemachines.
 // The state is an enum field of the script, set to change state; the machine names each state's methods and runs
 // them from a [Simulate] method:
@@ -8,7 +9,7 @@
 //       .State(State.Chase, enter: g => g.Shout(), simulate: g => g.Chase(), exit: g => g.Calm());
 //   [Simulate] void Think() => Machine.Run(this);
 // A state set is entered at the next Run: the old state's exit, the new one's enter, then its simulate.
-// See Documentation~/state-machines.md.
+// The packages' page: state-machines.md.
 
 using System;
 

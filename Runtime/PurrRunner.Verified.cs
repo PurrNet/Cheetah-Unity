@@ -40,6 +40,20 @@ namespace PurrNet.Cheetah.Unity
             return confirmedRead = true;
         }
 
+        // Whether the frame has an entity: the match's, as this machine predicts it or as the server confirmed it, or
+        // one of this machine's own
+        internal bool There(ulong birth, ulong lineage)
+        {
+            if (PlaceOf(birth, lineage) >= 0) return true;
+            var id = new PurrEntityId { birth = birth, lineage = lineage };
+            for (int i = 0, count = packet.EntityCount; i < count; i++)
+            {
+                var row = packet.Entity(i);
+                if (row.local && row.Key.Equals(id)) return true;
+            }
+            return Confirmed() && confirmedPlaces.ContainsKey(id);
+        }
+
         // Each of the confirmed packet's entities' row in type `type`'s section, -1 for one without it
         int[] ConfirmedRowsOf(int type, bool local)
         {

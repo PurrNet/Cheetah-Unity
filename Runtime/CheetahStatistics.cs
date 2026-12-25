@@ -6,31 +6,6 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // What the match counts, a second: from one look at its status to the next
-    struct PurrMatchRates
-    {
-        ulong sent, received;
-        uint again, match;
-        double lookedAt;
-
-        internal float upload, download, resimulated; // KB, KB and ticks
-
-        internal double Since(double now) => now - lookedAt;
-
-        internal void Look(bool on, in PurrEmbedStatus status, double now)
-        {
-            var passed = (float)(now - lookedAt);
-            // The counts are a match's: the first look at another has none before it to compare with
-            var same = on && lookedAt > 0 && status.match == match;
-            upload = same ? Rate(sent, status.sentBytes, passed) / 1024f : 0;
-            download = same ? Rate(received, status.receivedBytes, passed) / 1024f : 0;
-            resimulated = same ? Rate(again, status.againTicks, passed) : 0;
-            (sent, received, again, match, lookedAt) = (status.sentBytes, status.receivedBytes, status.againTicks, status.match, now);
-        }
-
-        static float Rate(ulong before, ulong now, float seconds) => now > before && seconds > 0 ? (now - before) / seconds : 0;
-    }
-
     /// <summary>Shows the match's ping, bandwidth and resimulated ticks on the screen.</summary>
     [AddComponentMenu("PurrNet Cheetah/Cheetah Statistics")]
     [HelpURL("https://purrnet.dev/docs/cheetah/multiplayer/where-a-match-is-played")]
@@ -67,28 +42,29 @@ namespace PurrNet.Cheetah.Unity
         /// <summary>Round trip to the host in milliseconds, 0 on the host.</summary>
         public int ping => PurrRunner.current != null ? PurrRunner.current.ping : 0;
         /// <summary>KB sent a second.</summary>
-        public float upload => rates.upload;
+        public float upload { get; private set; }
         /// <summary>KB received a second.</summary>
-        public float download => rates.download;
+        public float download { get; private set; }
         /// <summary>Predicted ticks run again a second, after one went otherwise than guessed.</summary>
-        public float resimulated => rates.resimulated;
+        public float resimulated { get; private set; }
         /// <summary>Times in this match the host sent the world again because it came out differently here (a desync).</summary>
         public int desyncs { get; private set; }
 
         const int Padding = 10;
-        PurrMatchRates rates;
+        double lookedAt;
         string text = "";
         GUIStyle style;
 
         void Update()
         {
             var now = Time.realtimeSinceStartupAsDouble;
-            if (rates.Since(now) < checkInterval) return;
+            if (now - lookedAt < checkInterval) return;
+            lookedAt = now;
             var runner = PurrRunner.current;
             var on = runner != null && runner.running && runner.state == PurrSessionState.Connected;
             var status = on ? runner.status : default;
             desyncs = (int)status.resyncs;
-            rates.Look(on, status, now);
+            (upload, download, resimulated) = (status.sentRate / 1024f, status.receivedRate / 1024f, status.againRate);
             text = on ? Text(status) : "";
         }
 

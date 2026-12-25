@@ -159,7 +159,7 @@ namespace PurrNet.Cheetah.Editor
             if (bytes.AsSpan().SequenceEqual(had)) return true;
             var done = mine ? now.runner.SetLocalField(type, f.offset, view.local ? view.entity.localId.birth : view.entity.id.birth, view.local ? view.entity.localId.lineage : view.entity.id.lineage, bytes)
                             : now.runner.SetMatchField(type, f.offset, view.entity.id, bytes);
-            why = done ? null : WithNoPlace(now, value) ?? "the field can't hold that value";
+            why = done ? null : WithNoPlace(now, value) ?? now.runner.Refused();
             if (done)
             {
                 written[key] = value;
@@ -356,39 +356,18 @@ namespace PurrNet.Cheetah.Editor
 
             bool Items(PurrValue v, Type element, IList from)
             {
-                if (v.type.kind != PurrValueType.Kind.List) return Fixed(v, element, from);
                 var count = from?.Count ?? 0;
+                if (v.type.kind == PurrValueType.Kind.Array && count != v.type.count)
+                {
+                    why = $"it has {v.type.count} elements, always ([Length({v.type.count})])"; // A length said, [Length(4)] int[]
+                    return false;
+                }
+                if (v.type.kind != PurrValueType.Kind.Array && v.type.kind != PurrValueType.Kind.List) return false;
                 while (v.items.Count > count) v.items.RemoveAt(v.items.Count - 1);
                 while (v.items.Count < count) v.items.Add(PurrValue.Zero(now.types, v.type.element));
                 for (var i = 0; i < count; i++)
                 {
                     if (!Whole(v.items[i], element, from[i])) return false;
-                }
-                return true;
-            }
-
-            // A length said, [Length(4)] int[]: its elements are where the field is
-            bool Fixed(PurrValue v, Type element, IList from)
-            {
-                var name = v.type.name;
-                var open = name.LastIndexOf('[');
-                if (v.bytes == null || open <= 0 || !name.EndsWith("]", StringComparison.Ordinal) || !int.TryParse(name.Substring(open + 1, name.Length - open - 2), out var count) || count <= 0) return false;
-                if (from == null || from.Count != count)
-                {
-                    why = $"it has {count} elements, always ([Length({count})])";
-                    return false;
-                }
-                var t = now.types.Named(name.Substring(0, open));
-                var size = v.bytes.Length / count;
-                if (t.size != size || t.Holds) return false;
-                for (var i = 0; i < count; i++)
-                {
-                    PurrValue one;
-                    fixed (byte* at = v.bytes) one = PurrValue.Read(now.types, t, at + i * size, now.packet);
-                    if (!Whole(one, element, from[i])) return false;
-                    var bytes = one.Write();
-                    if (bytes.Length != size) return false; // Text or a list inside it
-                    bytes.CopyTo(v.bytes, i * size);
                 }
                 return true;
             }

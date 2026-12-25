@@ -17,7 +17,10 @@ namespace PurrNet.Cheetah.Editor
         const string AdvancedKey = "PurrNet.Cheetah.RunnerAdvanced";
         bool consensus;
         int managerRate;
-        string starts, rateSays;
+        string starts;
+#if PURR_PURRNET
+        string rateSays;
+#endif
         PurrStatusGUI.Box status;
         double drawnAt;
 

@@ -247,9 +247,7 @@ namespace PurrNet.Cheetah.Editor
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                 };
-                start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1";
-                using var process = Process.Start(start);
-                if (process == null) return null;
+                using var process = PurrProcesses.Begin(start);
                 // purr reads every name before it says anything, so the names are written whole and then its answer read
                 process.StandardInput.Write(string.Join("\n", names));
                 process.StandardInput.Close();

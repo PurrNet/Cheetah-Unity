@@ -71,6 +71,8 @@ namespace PurrNet.Cheetah.Unity
                 return place >= 0 && runner.RowOf(type, place) >= 0;
             }
 
+            internal override bool There(Entity entity) => Runner != null && Runner.There(entity.birth, entity.lineage);
+
             // The simulated classes on the GameObject showing the entity, as Tell left them there
             internal override SimulatedIdentity[] Beside(Entity entity)
             {
@@ -263,16 +265,17 @@ namespace PurrNet.Cheetah.Unity
                 return local;
             }
 
-            internal override bool Field(int type, string field, out int offset, out int size, out string kind, out int of, out int element, out string purr)
+            internal override bool Field(int type, string field, out int offset, out int size, out string kind, out int of, out int element, out string purr, out int shape)
             {
                 var schema = Runner != null ? Runner.schema : null;
                 var found = schema?.Type(type)?.Field(field);
                 offset = found != null ? (int)found.offset : 0;
                 size = found != null ? (int)found.size : 0;
                 kind = found?.kind;
-                of = found != null && found.kind == "struct" ? found.@ref : -1;
+                of = found != null && (found.kind == "struct" || found.kind == "list") ? found.@ref : -1;
                 element = found != null ? (int)found.element : 0;
                 purr = found?.type;
+                shape = found?.shape ?? -1;
                 return found != null;
             }
 
@@ -283,10 +286,9 @@ namespace PurrNet.Cheetah.Unity
 
             internal readonly List<(int Offset, PurrCodec Codec)> Collections = new List<(int, PurrCodec)>();
 
-            internal override int BindCollection(Type type, string purr, int offset, int size, int element)
+            internal override int BindCollection(Type type, int shape, int offset)
             {
-                var codec = PurrCodecs.Make(type, purr, Runner.schema, (uint)element) as PurrCodec;
-                if (codec == null || codec.Size != size) return -1;
+                if (!(PurrCodecs.Make(type, Runner.schema, shape) is PurrCodec codec)) return -1;
                 Collections.Add((offset, codec));
                 return Collections.Count - 1;
             }
@@ -367,6 +369,8 @@ namespace PurrNet.Cheetah.Unity
             {
                 return Runner != null && Runner.CommandSend(type, target.birth, target.lineage, (byte*)scratch, size);
             }
+
+            internal override string Refused() => Runner != null ? Runner.Refused() : "the game isn't running.";
 
             internal override void Say(string message, object about)
             {
@@ -1824,7 +1828,7 @@ namespace PurrNet.Cheetah.Unity
                     of.Put(one, (IntPtr)bytes, wrote);
                     if (runner.LocalSend(of.Local, view.entity.birth, view.entity.lineage) || refused) continue;
                     refused = true;
-                    host.Say($"Purr: the game refused {of.Type.FullName}'s [Local] fields set on {one.name}. Either a text isn't valid UTF-8, or the scripts changed since the game was built. Build the game again (see the Console if it fails).", one);
+                    host.Say($"Purr: {of.Type.FullName}'s [Local] fields weren't set on {one.name}: {runner.Refused()}", one);
                 }
             }
             pending.RemoveRange(kept, pending.Count - kept);

@@ -47,10 +47,43 @@ namespace PurrNet.Cheetah.Unity
             return ViewFor(heard.TargetBirth, heard.TargetLineage);
         }
 
+        bool[] later = Array.Empty<bool>(); // By the place of the frame's heard event: it's for later
+        uint[] laterPlaces = Array.Empty<uint>();
+        int laterCount;
+
+        // Whether the frame's heard event at `at` is for later, as the scene of the entity it's for is still loading: the
+        // next frame hears it again (PurrHeard.Again), in its place before what's sent since, until the entity's
+        // GameObject is there or the entity is gone. One rule for the lines shown once (PurrShown), the simulated
+        // classes' handlers and subscriptions (PurrViews), and a PurrEntity's own listeners (Hear).
+        internal bool HearLater(int at, ulong birth, ulong lineage)
+        {
+            if (!WaitingForScene(birth, lineage)) return false;
+            if (later.Length <= at) Array.Resize(ref later, Math.Max(at + 1, later.Length * 2));
+            if (later[at]) return true;
+            later[at] = true;
+            laterCount++;
+            return true;
+        }
+
+        // Once the frame's are heard: the game keeps those for its next one (purr_embed_hear_again), in the order heard
+        void AskLater()
+        {
+            if (laterPlaces.Length < laterCount) laterPlaces = new uint[Math.Max(laterCount, laterPlaces.Length * 2)];
+            var count = 0;
+            for (var i = 0; i < later.Length && count < laterCount; i++)
+            {
+                if (!later[i]) continue;
+                later[i] = false;
+                laterPlaces[count++] = (uint)i;
+            }
+            laterCount = 0;
+            if (embed == IntPtr.Zero) return;
+            fixed (uint* places = laterPlaces) library.HearAgain(embed, places, (uint)count);
+        }
+
         // Whether the match entity of a handle is alive in the frame's packet, has no GameObject yet, and belongs to a
-        // Unity scene that is still loading (async LoadScene or waiting for PurrNet's SceneCame): its entity-targeted
-        // events are held until the scene binds its GameObjects instead of being dropped.
-        internal bool WaitingForScene(ulong birth, ulong lineage)
+        // Unity scene that is still loading (async LoadScene or waiting for PurrNet's SceneCame)
+        bool WaitingForScene(ulong birth, ulong lineage)
         {
             if (waitingSources.Count == 0 || sourceType < 0 || sceneOf.Count >= sceneRoots.Count && placeTaken == 0) return false;
             for (var k = 0; k < waitingSources.Count; k++)

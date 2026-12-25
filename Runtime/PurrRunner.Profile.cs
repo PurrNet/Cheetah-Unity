@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using Unity.Profiling;
 using UnityEngine;
@@ -8,33 +9,56 @@ namespace PurrNet.Cheetah.Unity
 {
     // Where the match's time goes, for the editor's Profiler window (Tools > PurrNet Cheetah > Profiler;
     // notes/unity/profiler-window.md): the embed times each system of a tick and each view of a frame while it is
-    // asked to (purr_embed_profile), and hands what it measured over as numbers that add up from the start
-    // (purr_embed_profile_of), which the window takes twice and subtracts.
+    // asked to (purr_embed_profile), and gives what the window shows of the last seconds, worked out and in words
+    // (purr_embed_profile_window, which lays the bytes out). Unity's own Profiler reads the totals (Count).
 
-    /// <summary>The measured times of one system or view.</summary>
-    [Serializable]
+    /// <summary>A row of the Profiler window: a system or a view, over the span shown.</summary>
     internal sealed class PurrProfileRow
     {
-        public string name;          // purrc's: the C# lowering's for a class's method
-        public string file;          // As the build named it; null in a build without names
+        public string name, file;    // As the C# has them; no file in a build without names
         public int line, column;
-        public ulong revision;       // Another when the row is another declaration's, after a reload
-        public ulong measurements;   // Times it ran while measured
-        public double totalMs;       // ...and how long those took, all together
-        public double lastMs;        // The last one
+        public double ms, share;     // In a tick (a view's: a frame), and of the time of all the table's (0 to 1)
+        public readonly string[] columns = new string[5]; // Milliseconds, percent, milliseconds a run, the last run's, runs
     }
 
-    /// <summary>The times measured since the match began.</summary>
-    [Serializable]
-    internal sealed class PurrProfile
+    /// <summary>What the Profiler window shows of a span of the match.</summary>
+    internal sealed class PurrProfileShown
     {
-        public uint ticks;           // Ticks measured
-        public double systemsMs;     // ...their systems, all together
-        public double afterMs;       // ...and what follows them in a tick: structural changes, handlers, tasks
-        public uint ticksAgain;      // Among the ticks, the ones a client ran again after a correction (its rollbacks)
-        public double againMs;       // ...and what they took, systems and what follows them together
-        public List<PurrProfileRow> systems = new List<PurrProfileRow>();
-        public List<PurrProfileRow> views = new List<PurrProfileRow>();
+        public uint number;          // Another whenever the rest is
+        public bool paused;          // No tick runs
+        public uint ticks, ticksAgain, rollbacks, frames;
+        public double seconds, systemsMs, afterMs, againMs, rollbackMs;
+        public string summary, cost, highest; // The window's sentences: the second is what rollbacks cost, empty where no tick ran
+        public double[] bars;        // A tick's time in each quarter second kept, the newest last
+        public readonly List<PurrProfileRow> systems = new List<PurrProfileRow>(), views = new List<PurrProfileRow>();
+
+        // Null for none, or bytes of another layout than this package's
+        internal static PurrProfileShown Read(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < 4) return null;
+            using var from = new BinaryReader(new MemoryStream(bytes), Encoding.UTF8);
+            if (from.ReadUInt32() != 1) return null;
+            string Text() => Encoding.UTF8.GetString(from.ReadBytes(from.ReadUInt16()));
+            var read = new PurrProfileShown
+            {
+                number = from.ReadUInt32(), paused = from.ReadUInt32() == 1, ticks = from.ReadUInt32(), ticksAgain = from.ReadUInt32(),
+                rollbacks = from.ReadUInt32(), frames = from.ReadUInt32(),
+                seconds = from.ReadDouble(), systemsMs = from.ReadDouble(), afterMs = from.ReadDouble(), againMs = from.ReadDouble(),
+                rollbackMs = from.ReadDouble(), summary = Text(), cost = Text(), highest = Text(),
+                bars = new double[from.ReadUInt32()],
+            };
+            for (var i = 0; i < read.bars.Length; i++) read.bars[i] = from.ReadDouble();
+            foreach (var rows in new[] { read.systems, read.views })
+            {
+                for (var left = from.ReadUInt32(); left > 0; left--)
+                {
+                    var row = new PurrProfileRow { ms = from.ReadDouble(), share = from.ReadDouble(), line = (int)from.ReadUInt32(), column = (int)from.ReadUInt32(), name = Text(), file = Text() };
+                    for (var i = 0; i < row.columns.Length; i++) row.columns[i] = Text();
+                    rows.Add(row);
+                }
+            }
+            return read;
+        }
     }
 
     public sealed unsafe partial class PurrRunner
@@ -53,54 +77,27 @@ namespace PurrNet.Cheetah.Unity
             library.Profile(embed, (byte)(want ? 1 : 0));
         }
 
-        // A name is made once for its row (a system's or a view's, at its place), while the row is the same
-        // declaration: a revision counts a row's own declarations
-        readonly Dictionary<(uint row, ulong revision, int which), string> profileNames = new Dictionary<(uint, ulong, int), string>();
-
-        /// <summary>The times measured since the match began, or null if there are none yet.</summary>
-        internal PurrProfile ReadProfile()
+        /// <summary>
+        /// What the Profiler window shows of the last <paramref name="seconds"/> timed, or since <see cref="ClearProfile"/>
+        /// for 0, as <see cref="PurrProfileShown.Read"/> reads it. Null if there is nothing yet.
+        /// </summary>
+        internal byte[] ReadProfile(float seconds)
         {
             if (embed == IntPtr.Zero) return null;
             uint size;
-            var p = library.ProfileOf(embed, &size);
-            if (p == null || size < 32) return null;
-            var at = 0u;
-            if (U32(p, ref at) != 1) return null; // Another layout than this package reads
-            var profile = new PurrProfile();
-            profile.ticks = U32(p, ref at);
-            profile.systemsMs = F64(p, ref at);
-            profile.afterMs = F64(p, ref at);
-            var systems = U32(p, ref at);
-            var views = U32(p, ref at);
-            for (var i = 0u; i < systems + views; i++)
-            {
-                if (at + 40 > size) return null;
-                var row = new PurrProfileRow
-                {
-                    revision = U64(p, ref at),
-                    measurements = U64(p, ref at),
-                    totalMs = F64(p, ref at),
-                    lastMs = F64(p, ref at),
-                    line = (int)U32(p, ref at),
-                    column = (int)U32(p, ref at),
-                };
-                row.name = Text(p, size, ref at, (i, row.revision, 0));
-                row.file = Text(p, size, ref at, (i, row.revision, 1));
-                if (row.name == null) return null;
-                (i < systems ? profile.systems : profile.views).Add(row);
-            }
-            if (at + 12 <= size)
-            {
-                profile.ticksAgain = U32(p, ref at);
-                profile.againMs = F64(p, ref at);
-            }
-            return profile;
+            var p = library.ProfileWindow(embed, seconds, &size);
+            return p == null ? null : new ReadOnlySpan<byte>(p, (int)size).ToArray();
+        }
+
+        internal void ClearProfile()
+        {
+            if (embed != IntPtr.Zero) library.ProfileClear(embed);
         }
 
         // Unity's Profiler: the match's counters, which the editor's PurrNet Cheetah module charts
         // (Editor/PurrProfilerModule.cs). Set each frame the match is timed, from what it measured since the last one.
         // Tick and Systems are a tick's, the frame's ticks on the whole, and stay until another tick; Run again is
-        // the time this frame's corrections took to run ticks again (a client's rollbacks)
+        // the time this frame's corrections took whole (a client's rollbacks), restoring the world included
         internal const string TickCounter = "Purr Tick", SystemsCounter = "Purr Systems", AgainCounter = "Purr Run again",
             TicksCounter = "Purr Ticks", TicksAgainCounter = "Purr Ticks run again";
         static readonly Counter tickCounter = new Counter(TickCounter, ProfilerMarkerDataUnit.TimeNanoseconds, false);
@@ -131,10 +128,9 @@ namespace PurrNet.Cheetah.Unity
 
         // The totals as the last frame read them: a frame's are what was added since
         bool counted;
-        uint countedTicks, countedAgain;
-        double countedSystems, countedAfter, countedAgainMs;
+        PurrEmbedProfileTotals countedTotals;
 
-        // After the frame: what it measured, into the counters. Reads the block in place, allocating nothing
+        // After the frame: what it measured, into the counters
         void Count()
         {
             if (!profilingApplied || embed == IntPtr.Zero)
@@ -147,82 +143,22 @@ namespace PurrNet.Cheetah.Unity
                 counted = false;
                 return;
             }
-            uint size;
-            var p = library.ProfileOf(embed, &size);
-            if (p == null || size < 32 || *(uint*)p != 1) return;
-            var ticks = *(uint*)(p + 4);
-            var systemsMs = *(double*)(p + 8);
-            var afterMs = *(double*)(p + 16);
-            var rows = *(uint*)(p + 24) + *(uint*)(p + 28);
-            var at = 32u;
-            for (var i = 0u; i < rows && at + 42 <= size; i++)
+            PurrEmbedProfileTotals now;
+            library.ProfileOf(embed, &now);
+            if (counted && now.ticks >= countedTotals.ticks)
             {
-                at += 40;
-                at += 2u + *(ushort*)(p + at);   // The name
-                if (at + 2 > size) return;
-                at += 2u + *(ushort*)(p + at);   // ...and the file
-            }
-            uint again = 0;
-            double againMs = 0;
-            if (at + 12 <= size)
-            {
-                again = *(uint*)(p + at);
-                againMs = *(double*)(p + at + 4);
-            }
-            if (counted && ticks >= countedTicks)
-            {
-                var ran = ticks - countedTicks;
+                var ran = now.ticks - countedTotals.ticks;
                 if (ran > 0)
                 {
-                    tickCounter.Value = (long)((systemsMs - countedSystems + afterMs - countedAfter) / ran * 1e6);
-                    systemsCounter.Value = (long)((systemsMs - countedSystems) / ran * 1e6);
+                    tickCounter.Value = (long)((now.systemsMs - countedTotals.systemsMs + now.afterMs - countedTotals.afterMs) / ran * 1e6);
+                    systemsCounter.Value = (long)((now.systemsMs - countedTotals.systemsMs) / ran * 1e6);
                 }
                 ticksCounter.Value = (int)ran;
-                ticksAgainCounter.Value = (int)(again - countedAgain);
-                againCounter.Value = (long)((againMs - countedAgainMs) * 1e6);
+                ticksAgainCounter.Value = (int)(now.ticksAgain - countedTotals.ticksAgain);
+                againCounter.Value = (long)((now.rollbackMs - countedTotals.rollbackMs) * 1e6);
             }
             counted = true;
-            countedTicks = ticks;
-            countedAgain = again;
-            countedSystems = systemsMs;
-            countedAfter = afterMs;
-            countedAgainMs = againMs;
-        }
-
-        static uint U32(byte* p, ref uint at)
-        {
-            var value = *(uint*)(p + at);
-            at += 4;
-            return value;
-        }
-
-        static ulong U64(byte* p, ref uint at)
-        {
-            var value = *(ulong*)(p + at);
-            at += 8;
-            return value;
-        }
-
-        static double F64(byte* p, ref uint at)
-        {
-            var value = *(double*)(p + at);
-            at += 8;
-            return value;
-        }
-
-        string Text(byte* p, uint size, ref uint at, (uint row, ulong revision, int which) key)
-        {
-            if (at + 2 > size) return null;
-            var n = *(ushort*)(p + at);
-            at += 2;
-            if (at + n > size) return null;
-            var start = at;
-            at += n;
-            if (n == 0) return key.which == 1 ? null : "";
-            if (profileNames.TryGetValue(key, out var known)) return known;
-            var text = Encoding.UTF8.GetString(p + start, n);
-            profileNames[key] = text;
-            return text;
+            countedTotals = now;
         }
     }
 }

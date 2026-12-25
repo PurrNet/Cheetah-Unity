@@ -104,12 +104,15 @@ namespace PurrNet.Cheetah.Unity
             MeshesMoved = MeshesSeen = 0;
             var all = PurrWheelCollider.Meshed;
             if (all.Count == 0 || !Lay(runner)) return;
+            var now = default(IdentityWheel); // Its pose alone, read of each
             // (one a script destroyed the mesh of, or another runner's, is passed over)
             for (var i = 0; i < all.Count; i++)
             {
                 var w = all[i];
                 var mesh = w.wheelMesh;
-                if (mesh == null || !Read(runner, w, out var now)) continue;
+                var at = mesh == null ? null : RowOf(runner, w);
+                if (at == null) continue;
+                Pose(at, ref now);
                 MeshesSeen++;
                 w.Seen(now, out var pos, out var quat);
                 if (!ReferenceEquals(w.Placed, mesh) || float.IsNaN(w.PutAt.x) && !mesh.localRotation.Equals(w.LeftAs))
@@ -134,8 +137,8 @@ namespace PurrNet.Cheetah.Unity
                 // moved the mesh since
                 if (pos.Equals(w.PutAt) && quat.Equals(w.Put))
                 {
-                    mesh.GetPositionAndRotation(out var at, out var turn);
-                    if (at.Equals(w.HadAt) && turn.Equals(w.Had)) continue;
+                    mesh.GetPositionAndRotation(out var stands, out var turn);
+                    if (stands.Equals(w.HadAt) && turn.Equals(w.Had)) continue;
                 }
                 mesh.SetPositionAndRotation(pos, quat);
                 mesh.GetPositionAndRotation(out w.HadAt, out w.Had);
@@ -155,38 +158,48 @@ namespace PurrNet.Cheetah.Unity
             w.PutAt = new Vector3(float.NaN, 0, 0);
         }
 
+        // What the frame has of a wheel this runner shows, once it's Laid: null for none
+        static byte* RowOf(PurrRunner runner, PurrWheelCollider w)
+        {
+            var view = EntityOf(w);
+            var row = view == null || view.runner != runner || view.Row < 0 ? -1 : runner.RowOf(type, view.Row);
+            return row < 0 ? null : runner.packet.Row((uint)type, row, out _);
+        }
+
+        // ...what says where it's shown (PurrWheelCollider.Seen)
+        static void Pose(byte* at, ref IdentityWheel wheel)
+        {
+            wheel.Center = Vector(at + center);
+            wheel.SuspensionDistance = *(float*)(at + suspensionDistance);
+            wheel.TargetPosition = *(float*)(at + targetPosition);
+            wheel.SteerAngle = *(float*)(at + steerAngle);
+            wheel.Turned = *(float*)(at + turned);
+            wheel.Compression = *(float*)(at + compression);
+        }
+
         // What the frame has of the wheel `of` (a PurrWheelCollider) is
         internal static bool Read(PurrRunner runner, Component of, out IdentityWheel wheel)
         {
             wheel = default;
-            if (runner == null || !(of is PurrWheelCollider w) || of == null) return false;
-            var view = EntityOf(w);
-            if (view == null || view.runner != runner || view.Row < 0 || !Lay(runner)) return false;
-            var row = runner.RowOf(type, view.Row);
-            if (row < 0) return false;
-            var at = runner.packet.Row((uint)type, row, out _);
+            if (runner == null || !(of is PurrWheelCollider w) || of == null || !Lay(runner)) return false;
+            var at = RowOf(runner, w);
             if (at == null) return false;
-            wheel.Center = Vector(at + center);
+            Pose(at, ref wheel);
             wheel.Radius = *(float*)(at + radius);
             wheel.Mass = *(float*)(at + mass);
             wheel.DampingRate = *(float*)(at + dampingRate);
-            wheel.SuspensionDistance = *(float*)(at + suspensionDistance);
             wheel.ForceAppPointDistance = *(float*)(at + forceAppPointDistance);
             wheel.Spring = *(float*)(at + spring);
             wheel.Damper = *(float*)(at + damper);
-            wheel.TargetPosition = *(float*)(at + targetPosition);
             wheel.ForwardFriction = Friction((float*)(at + forwardFriction));
             wheel.SidewaysFriction = Friction((float*)(at + sidewaysFriction));
             wheel.MotorTorque = *(float*)(at + motorTorque);
             wheel.BrakeTorque = *(float*)(at + brakeTorque);
-            wheel.SteerAngle = *(float*)(at + steerAngle);
             wheel.Mask = *(long*)(at + mask);
             wheel.Enabled = at[enabled] != 0;
             wheel.ExpansionLimited = at[expansionLimited] != 0;
-            wheel.Turned = *(float*)(at + turned);
             wheel.Grounded = at[grounded] != 0;
             wheel.Spin = *(float*)(at + spin);
-            wheel.Compression = *(float*)(at + compression);
             wheel.SprungMass = *(float*)(at + sprungMass);
             wheel.Point = Vector(at + point);
             wheel.Normal = Vector(at + normal);

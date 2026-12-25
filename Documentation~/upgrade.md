@@ -23,11 +23,13 @@ The editor fetches the matching `purr` on first use and shows progress in Backgr
 
 ## Another purr
 
-A `purr` you built yourself, or a cache of your own on a build server, is named here. It must match the package's
-version.
+A `purr` you built yourself, or a cache of your own on a build server, is named here. It must be the version of the
+package, or a development build of it: another one is refused, with both versions.
 
-**Project Settings > PurrNet Cheetah**, or the `PURR_COMMAND` environment variable. `PURR_TOOLCHAINS` names the
-folder the editor keeps its downloads in.
+On a build server, or for one run, name it in the `PURR_COMMAND` environment variable. That comes before the project's own
+setting. `PURR_TOOLCHAINS` names the folder downloads are kept in.
+
+The setting is in **Project Settings > PurrNet Cheetah**.
 
 ## What purr writes
 
@@ -40,7 +42,7 @@ so:
 ```csharp
 // Packages/dev.purrnet.cheetah.generated is purr's: purr unity writes it of the game's types, and an edit here
 // doesn't last. Where it doesn't compile after dev.purrnet.cheetah or purr changed, run
-// `purr unity Assets -o Library/Purr --assets Assets --once --dev` in the project's folder, with a purr built from the
+// `purr unity Assets -o Library/Purr --assets Assets --dev` in the project's folder, with a purr built from the
 // package's sources: it writes the folder again. Deleting the folder does too, where the project compiles without it.
 ```
 
@@ -93,7 +95,7 @@ nothing is said in the Console: Unity's own error names a file in the folder, an
 run. Run it in the project's folder, with the purr built from the package's sources:
 
 ```
-purr unity Assets -o Library/Purr --assets Assets --once --dev
+purr unity Assets -o Library/Purr --assets Assets --dev
 ```
 
 Or delete `Packages/dev.purrnet.cheetah.generated`, where none of your own scripts names your game's types: the

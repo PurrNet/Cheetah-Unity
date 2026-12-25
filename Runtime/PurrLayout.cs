@@ -60,10 +60,10 @@ namespace PurrNet.Cheetah.Unity
                              field.FieldType.Namespace != "UnityEngine" && !IsNullable(field.FieldType);
                 // Text, lists and what holds them are handles in the schema's bytes and references in C#: read and
                 // written by what they hold, never copied into one. A player the same: the match's place of it in
-                // the schema's bytes, PurrNet's PlayerID in C# (PurrPlayerCodec)
-                if ((!UnsafeUtility.IsUnmanaged(field.FieldType) || field.FieldType == typeof(PlayerID)) && !nested)
+                // the schema's bytes, PurrNet's PlayerID in C# (PurrPlayerCodec); and a character (PurrCharCodec)
+                if ((!UnsafeUtility.IsUnmanaged(field.FieldType) || field.FieldType == typeof(PlayerID) || field.FieldType == typeof(char)) && !nested)
                 {
-                    var made = held != null ? PurrHeld.Make(field.FieldType, purr.type, purr.element, schema, path + "." + field.Name) : null;
+                    var made = held != null ? PurrHeld.Make(field.FieldType, schema, purr.shape) : null;
                     if (made == null)
                     {
                         Say($"Purr: {path}.{field.Name} is a {field.FieldType.Name}, which can't be read from the match, so it stays empty.");
@@ -196,11 +196,11 @@ namespace PurrNet.Cheetah.Unity
         // Where nothing reads it: what it holds emptied, a reference kept
         internal abstract void Clear(byte* value);
 
-        // What reads `cs` (a field's C# type) from Purr's `purr` (as the schema writes its type: "List<Pin>"), or null
-        // for one it can't: a list's elements `element` bytes each where the schema says
-        internal static PurrHeld Make(Type cs, string purr, uint element, PurrSchema schema, string path)
+        // What reads `cs` (a field's C# type) from what the match has there, the schema's shape `shape`, or null for one it
+        // can't
+        internal static PurrHeld Make(Type cs, PurrSchema schema, int shape)
         {
-            var codec = PurrCodecs.Make(cs, purr, schema, element);
+            var codec = PurrCodecs.Make(cs, schema, shape);
             if (codec == null) return null;
             return (PurrHeld)Activator.CreateInstance(typeof(PurrHeldField<>).MakeGenericType(cs), codec);
         }
@@ -250,6 +250,9 @@ namespace PurrNet.Cheetah.Unity
     {
         internal int Size;
         internal bool Direct; // True when C# bytes match the packet representation verbatim (unmanaged, same layout and size)
+
+        // `value`, one of the codec's own type
+        internal abstract unsafe void WriteAny(object value, byte* at, PurrLocalWriter writer);
     }
 
     internal abstract unsafe class PurrCodec<F> : PurrCodec
@@ -258,29 +261,23 @@ namespace PurrNet.Cheetah.Unity
         internal abstract F Read(byte* at, PurrPacket packet, PurrRunner runner, F had);
         internal abstract void Write(in F value, byte* at, PurrLocalWriter writer, int offset);
         internal abstract bool Same(in F a, in F b);
+        internal override void WriteAny(object value, byte* at, PurrLocalWriter writer) => Write((F)value, at, writer, -1);
     }
 
     internal static class PurrCodecs
     {
-        // The sizes of Purr's plain types as the game's C lays them out, which C#'s own of that size reads as they are
-        static readonly Dictionary<string, int> plain = new Dictionary<string, int>
-        {
-            { "bool", 1 }, { "byte", 1 }, { "int", 4 }, { "long", 8 }, { "float", 4 }, { "double", 8 }, { "PlayerID", 4 },
-            { "float2", 8 }, { "float3", 12 }, { "float4", 16 }, { "int2", 8 }, { "int3", 12 }, { "int4", 16 },
-            { "double2", 16 }, { "double3", 24 }, { "double4", 32 }, { "quaternion", 16 }, { "Color", 16 }, { "Rect", 16 },
-            { "float2x2", 16 }, { "float3x3", 36 }, { "float4x4", 64 }, { "Entity", 16 }, { "LocalEntity", 16 },
-        };
-
-        // What reads a value of `cs` that Purr has as `purr`, or null for none; `element` a list's element size the
-        // schema says (0 where it doesn't)
-        internal static object Make(Type cs, string purr, PurrSchema schema, uint element = 0)
+        // What reads a value of `cs` that the match has as the schema's shape `index` (PurrSchema.shapes), or null for one
+        // nothing does
+        internal static object Make(Type cs, PurrSchema schema, int index)
         {
             // A struct holding a list of itself would make its codec without end: that deep, none
-            if (purr == null || depth > 16) return null;
+            var shape = schema?.Shape(index);
+            if (shape == null || depth > 16) return null;
             depth++;
             try
             {
-                return Made(cs, purr, schema, element);
+                var made = Made(cs, schema, shape);
+                return made != null && SizeOf(made) == shape.size ? made : null;
             }
             finally
             {
@@ -294,95 +291,92 @@ namespace PurrNet.Cheetah.Unity
         // assembly has the API's types). Null with none, and for a type that names no entity
         internal static Func<Type, object> Reference;
 
-        static object Made(Type cs, string purr, PurrSchema schema, uint element)
+        static object Made(Type cs, PurrSchema schema, PurrSchemaShape shape)
         {
-            var cut = purr.IndexOf('#');
-            if (cut >= 0) purr = purr.Substring(0, cut);
-            purr = purr.Trim();
-            object made = null;
-            if (purr.EndsWith("?", StringComparison.Ordinal))
+            var generic = cs.IsGenericType ? cs.GetGenericTypeDefinition() : null;
+            switch (shape.kind)
             {
-                // A value that may be none (`int?`, a `string` or a list that may be null): Purr stores its value
-                // and whether there is one, a type of the schema's under that name
-                var stored = schema.Type(schema.TypeIndex(purr));
-                var value = stored?.Field("value");
-                var ok = stored?.Field("ok");
-                var under = Nullable.GetUnderlyingType(cs);
-                if (value == null || ok == null || (under == null && cs.IsValueType)) return null;
-                var inner = Make(under ?? cs, purr.Substring(0, purr.Length - 1), schema, value.element);
-                if (inner == null || SizeOf(inner) != value.size) return null;
-                return Activator.CreateInstance((under != null ? typeof(PurrMaybeCodec<>) : typeof(PurrMaybeHeldCodec<>)).MakeGenericType(under ?? cs),
-                                                inner, (int)value.offset, (int)ok.offset, (int)stored.size);
-            }
-            if (cs == typeof(string))
-            {
-                if (purr == "string") made = new PurrTextCodec();
-            }
-            else if (cs.IsArray && cs.GetArrayRank() == 1 && Generic(purr, "List", out var of) && of.Count == 1)
-            {
-                // An array, which Purr has as a list
-                var e = cs.GetElementType();
-                var inner = Make(e, of[0], schema);
-                if (inner != null && (element == 0 || element == SizeOf(inner)))
+                case "optional":
                 {
-                    var direct = inner is PurrCodec c && c.Direct && UnsafeUtility.IsUnmanaged(e) && c.Size == UnsafeUtility.SizeOf(e);
-                    made = Of(direct ? typeof(PurrDirectArrayCodec<>) : typeof(PurrArrayCodec<>), e, inner);
+                    // A value that may be none (`int?`, a `string` or a list that may be null): Purr stores its value and
+                    // whether there is one, a type of the schema's
+                    var stored = schema.Type(shape.@ref);
+                    var value = stored?.Field("value");
+                    var ok = stored?.Field("ok");
+                    var under = Nullable.GetUnderlyingType(cs);
+                    if (value == null || ok == null || (under == null && cs.IsValueType)) return null;
+                    var inner = Make(under ?? cs, schema, shape.item);
+                    if (inner == null) return null;
+                    return Activator.CreateInstance((under != null ? typeof(PurrMaybeCodec<>) : typeof(PurrMaybeHeldCodec<>)).MakeGenericType(under ?? cs),
+                                                    inner, (int)value.offset, (int)ok.offset, (int)stored.size);
                 }
-            }
-            else if (cs == typeof(PlayerID))
-            {
-                if (purr == "PlayerID") made = new PurrPlayerCodec();
-            }
-            else if (cs.IsGenericType && cs.GetGenericTypeDefinition() == typeof(List<>) && Generic(purr, "List", out var args) && args.Count == 1)
-            {
-                var e = cs.GetGenericArguments()[0];
-                var inner = Make(e, args[0], schema);
-                if (inner != null && (element == 0 || element == SizeOf(inner))) made = Of(typeof(PurrListCodec<>), e, inner);
-            }
-            else if (cs.IsGenericType && cs.GetGenericTypeDefinition() == typeof(HashSet<>) && Generic(purr, "Set", out args) && args.Count == 1)
-            {
-                var e = cs.GetGenericArguments()[0];
-                var inner = Make(e, args[0], schema);
-                if (inner != null) made = Of(typeof(PurrSetCodec<>), e, inner);
-            }
-            else if (cs.IsGenericType && cs.GetGenericTypeDefinition() == typeof(Dictionary<,>) && Generic(purr, "Map", out args) && args.Count == 2)
-            {
-                var kv = cs.GetGenericArguments();
-                var key = Make(kv[0], args[0], schema);
-                var value = Make(kv[1], args[1], schema);
-                if (key != null && value != null)
+                case "text": return cs == typeof(string) ? new PurrTextCodec() : null;
+                case "player": return cs == typeof(PlayerID) ? new PurrPlayerCodec() : Plain(cs, shape);
+                case "char": return cs == typeof(char) ? new PurrCharCodec() : Plain(cs, shape);
+                case "list":
                 {
-                    made = Activator.CreateInstance(typeof(PurrMapCodec<,>).MakeGenericType(kv[0], kv[1]), key, value);
+                    // An array is one too, copied whole where its elements' bytes are the match's as they are
+                    var array = cs.IsArray && cs.GetArrayRank() == 1;
+                    if (!array && generic != typeof(List<>)) return null;
+                    var e = array ? cs.GetElementType() : cs.GetGenericArguments()[0];
+                    var inner = Make(e, schema, shape.item);
+                    if (inner == null) return null;
+                    var direct = array && inner is PurrCodec c && c.Direct && UnsafeUtility.IsUnmanaged(e) && c.Size == UnsafeUtility.SizeOf(e);
+                    return Of(direct ? typeof(PurrDirectArrayCodec<>) : array ? typeof(PurrArrayCodec<>) : typeof(PurrListCodec<>), e, inner);
                 }
+                case "array":
+                {
+                    // A length said, [Length(4)] int[]: its elements are where the value is
+                    if (!cs.IsArray || cs.GetArrayRank() != 1) return null;
+                    var inner = Make(cs.GetElementType(), schema, shape.item);
+                    return inner != null ? Activator.CreateInstance(typeof(PurrFixedArrayCodec<>).MakeGenericType(cs.GetElementType()), inner, (int)shape.count) : null;
+                }
+                case "set":
+                {
+                    if (generic != typeof(HashSet<>)) return null;
+                    var e = cs.GetGenericArguments()[0];
+                    var inner = Make(e, schema, shape.item);
+                    return inner != null ? Of(typeof(PurrSetCodec<>), e, inner) : null;
+                }
+                case "map":
+                {
+                    if (generic != typeof(Dictionary<,>)) return null;
+                    var kv = cs.GetGenericArguments();
+                    var key = Make(kv[0], schema, shape.item);
+                    var value = Make(kv[1], schema, shape.value);
+                    return key != null && value != null ? Activator.CreateInstance(typeof(PurrMapCodec<,>).MakeGenericType(kv[0], kv[1]), key, value) : null;
+                }
+                case "entity" when !cs.IsValueType:
+                    return Reference?.Invoke(cs); // Another object: a simulated class, a body, a Transform
+                case "object":
+                    return typeof(UnityEngine.Object).IsAssignableFrom(cs) ? Activator.CreateInstance(typeof(PurrObjectCodec<>).MakeGenericType(cs)) : null;
+                case "struct" when cs.IsValueType && !cs.IsPrimitive && !cs.IsEnum && cs.Namespace != "UnityEngine":
+                {
+                    // A struct of the game's, by its fields
+                    var held = new List<PurrHeld>();
+                    var plan = PurrLayout.Plan(cs, schema, shape.@ref, false, new List<string>(), held);
+                    return Activator.CreateInstance(typeof(PurrStructCodec<>).MakeGenericType(cs), plan, held.ToArray(), (int)shape.size,
+                                                    UnsafeUtility.SizeOf(cs));
+                }
+                case "enum":
+                case "prefab":
+                    return cs.IsEnum ? Plain(cs, shape) : null;
+                case "bool": case "byte": case "int": case "long": case "float": case "double": case "quaternion": case "color": case "rect":
+                case "matrix": case "doubleMatrix": case "entity": case "localEntity":
+                    return Plain(cs, shape);
+                default:
+                    return null;
             }
-            else if (!cs.IsValueType && (purr == "Entity" || purr.StartsWith("Entity<", StringComparison.Ordinal)))
-            {
-                // Another object: a simulated class, a body, a Transform
-                made = Reference?.Invoke(cs);
-            }
-            else if (typeof(UnityEngine.Object).IsAssignableFrom(cs))
-            {
-                if (purr.StartsWith("UnityEngine.", StringComparison.Ordinal)) made = Activator.CreateInstance(typeof(PurrObjectCodec<>).MakeGenericType(cs));
-            }
-            else if (cs.IsValueType && !cs.IsPrimitive && !cs.IsEnum && cs.Namespace != "UnityEngine" && schema.TypeIndex(purr) is var index &&
-                     index >= 0 && schema.types[index].kind == "struct" && !purr.EndsWith("?", StringComparison.Ordinal))
-            {
-                // A struct of the game's, by its fields
-                var names = new List<string>();
-                var held = new List<PurrHeld>();
-                var plan = PurrLayout.Plan(cs, schema, index, false, names, held);
-                made = Activator.CreateInstance(typeof(PurrStructCodec<>).MakeGenericType(cs), plan, held.ToArray(), (int)schema.types[index].size,
-                                                UnsafeUtility.SizeOf(cs));
-            }
-            else if (cs.IsValueType && UnsafeUtility.IsUnmanaged(cs))
-            {
-                // A number, a vector, an entity, an enum: its bytes, where they're as many as Purr's
-                var size = UnsafeUtility.SizeOf(cs);
-                var known = plain.TryGetValue(purr, out var bytes);
-                var named = !known && Enum(schema, purr);
-                if ((known && bytes == size) || (named && cs.IsEnum)) made = Activator.CreateInstance(typeof(PurrPlainCodec<>).MakeGenericType(cs));
-            }
-            return made;
+        }
+
+        // A number, a vector, an entity, an enum: its bytes, where they're as many as the match's and a number is of its kind
+        static object Plain(Type cs, PurrSchemaShape shape)
+        {
+            if (!cs.IsValueType || !UnsafeUtility.IsUnmanaged(cs) || UnsafeUtility.SizeOf(cs) != shape.size) return null;
+            var whole = shape.kind == "byte" || shape.kind == "int" || shape.kind == "long" || shape.kind == "player" || shape.kind == "char";
+            var fits = !cs.IsPrimitive || (cs == typeof(bool) ? shape.kind == "bool" : cs == typeof(float) ? shape.kind == "float"
+                : cs == typeof(double) ? shape.kind == "double" : whole);
+            return fits ? Activator.CreateInstance(typeof(PurrPlainCodec<>).MakeGenericType(cs)) : null;
         }
 
         static object Of(Type codec, Type element, object inner)
@@ -390,40 +384,30 @@ namespace PurrNet.Cheetah.Unity
             return Activator.CreateInstance(codec.MakeGenericType(element), inner);
         }
 
-        static bool Enum(PurrSchema schema, string name)
-        {
-            foreach (var e in schema.enums)
-            {
-                if (e.name == name) return true;
-            }
-            return false;
-        }
-
         // A codec's Size, whatever it reads
         internal static int SizeOf(object codec) => codec is PurrCodec c ? c.Size : -1;
+    }
 
-        // `purr` as `name<...>`: its arguments, split at the commas outside brackets
-        static bool Generic(string purr, string name, out List<string> args)
+    // A character: the match keeps one as a Unicode code point, 4 bytes, C# as UTF-16, 2. One past those is C#'s '\uFFFD'
+    internal sealed unsafe class PurrCharCodec : PurrCodec<char>
+    {
+        [Preserve]
+        public PurrCharCodec()
         {
-            args = null;
-            if (!purr.StartsWith(name + "<", StringComparison.Ordinal) || !purr.EndsWith(">", StringComparison.Ordinal)) return false;
-            args = new List<string>();
-            var depth = 0;
-            var start = name.Length + 1;
-            for (var i = start; i < purr.Length - 1; i++)
-            {
-                var c = purr[i];
-                if (c == '<' || c == '[' || c == '(') depth++;
-                else if (c == '>' || c == ']' || c == ')') depth--;
-                else if (c == ',' && depth == 0)
-                {
-                    args.Add(purr.Substring(start, i - start).Trim());
-                    start = i + 1;
-                }
-            }
-            args.Add(purr.Substring(start, purr.Length - 1 - start).Trim());
-            return true;
+            Size = 4;
         }
+
+        internal override char Read(byte* at, PurrPacket packet, PurrRunner runner, char had)
+        {
+            return at == null ? default : *(uint*)at <= 0xFFFFu ? (char)*(uint*)at : '\uFFFD';
+        }
+
+        internal override void Write(in char value, byte* at, PurrLocalWriter writer, int offset)
+        {
+            *(uint*)at = value;
+        }
+
+        internal override bool Same(in char a, in char b) => a == b;
     }
 
     internal sealed unsafe class PurrTextCodec : PurrCodec<string>
@@ -731,6 +715,49 @@ namespace PurrNet.Cheetah.Unity
         }
     }
 
+    // An array of a length said ([Length(4)] int[]): its elements side by side, where the value is
+    internal sealed unsafe class PurrFixedArrayCodec<E> : PurrCodec<E[]>
+    {
+        readonly PurrCodec<E> inner;
+        readonly int count;
+
+        [Preserve]
+        public PurrFixedArrayCodec(PurrCodec<E> inner, int count)
+        {
+            this.inner = inner;
+            this.count = count;
+            Size = inner.Size * count;
+        }
+
+        internal override E[] Read(byte* at, PurrPacket packet, PurrRunner runner, E[] had)
+        {
+            var array = had != null && had.Length == count ? had : new E[count];
+            for (var i = 0; i < count; i++) array[i] = inner.Read(at != null ? at + i * inner.Size : null, packet, runner, array[i]);
+            return array;
+        }
+
+        // Zeros past what is given, as where nothing is
+        internal override void Write(in E[] value, byte* at, PurrLocalWriter writer, int offset)
+        {
+            if (value != null && value.Length != count)
+            {
+                PurrLayout.Say($"Purr: an array of {value.Length} {typeof(E).Name} was given where the game keeps {count} ([Length({count})]): it has the first {Math.Min(count, value.Length)} and zeros after them. " +
+                               $"Give it an array of {count}.");
+            }
+            for (var i = 0; i < Size; i++) at[i] = 0;
+            for (var i = 0; value != null && i < value.Length && i < count; i++) inner.Write(value[i], at + i * inner.Size, writer, -1);
+        }
+
+        internal override bool Same(in E[] a, in E[] b)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                if (!inner.Same(a != null && i < a.Length ? a[i] : default, b != null && i < b.Length ? b[i] : default)) return false;
+            }
+            return true;
+        }
+    }
+
     // A value that may be none (`int?`): Purr's `T?` as it is stored, its value at `value` and whether there is one
     // at `ok`
     internal sealed unsafe class PurrMaybeCodec<E> : PurrCodec<E?> where E : struct
@@ -963,106 +990,122 @@ namespace PurrNet.Cheetah.Unity
         internal override bool Same(in O a, in O b) => PurrSame.Object(a, b);
     }
 
-    // A command's payload values from C# (PurrRunner.SendCommand), each into its field of the command's value as the
-    // schema lays it out
+    // A command's payload values given as objects (PurrRunner.SendCommand), each into its field of the command's value as
+    // the schema lays it out
     internal static unsafe class PurrCommandValues
     {
-        // Null once `value` is in `bytes` at `field`'s place; else what's wrong, said after the field's name
-        internal static string Pack(byte[] bytes, PurrSchemaField field, object value, PurrCommandWriter writer)
+        // Null once `value` is at `at`, `field`'s place; else what's wrong, said after the field's name
+        internal static string Pack(byte* at, PurrSchema schema, PurrSchemaField field, object value, PurrLocalWriter writer)
         {
-            if (field.offset + field.size > bytes.Length) return "doesn't fit in the command";
-            fixed (byte* start = bytes)
+            var shape = schema.Shape(field.shape);
+            if (shape == null) return $"is a {field.type}, which can't be sent from here";
+            if (value is IConvertible number && !(value is string)) return Number(at, schema, shape, number);
+            if (value == null)
             {
-                var at = start + field.offset;
-                if (field.kind == "text")
+                switch (shape.kind)
                 {
-                    if (value != null && !(value is string)) return $"is text, but got a {value.GetType().Name}";
-                    *(PurrText*)at = writer.Text((string)value);
-                    return null;
-                }
-                if (field.kind == "list")
-                {
-                    // A List<T> or a T[] of the list's items, and none for an empty one
-                    if (value == null)
-                    {
-                        *(PurrList*)at = default;
+                    // None: an empty text or list, no entity, a value that isn't there
+                    case "text": case "list": case "entity": case "localEntity": case "optional":
+                        UnsafeUtility.MemClear(at, shape.size);
                         return null;
-                    }
-                    var type = value.GetType();
-                    var item = type.IsArray ? type.GetElementType()
-                        : type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) ? type.GetGenericArguments()[0] : null;
-                    if (item == null) return $"is a {field.type}, but got a {type.Name}";
-                    var element = field.type.StartsWith("List<") && field.type.EndsWith(">") ? field.type.Substring(5, field.type.Length - 6) : "";
-                    if (!ItemFits(item, element, field.element)) return $"is a {field.type}, but got a list of {item.Name}";
-                    *(PurrList*)at = writer.Items((System.Collections.IList)value, (int)field.element);
-                    return null;
+                    default: return "needs a value";
                 }
-                if (value == null) return "needs a value";
-                if (value is IConvertible number && !(value is string))
-                {
-                    try
-                    {
-                        switch (field.type)
-                        {
-                            case "float": *(float*)at = Convert.ToSingle(number); return null;
-                            case "double": *(double*)at = Convert.ToDouble(number); return null;
-                            case "bool": *at = Convert.ToBoolean(number) ? (byte)1 : (byte)0; return null;
-                            case "byte": *at = Convert.ToByte(number); return null;
-                            case "long": *(long*)at = Convert.ToInt64(number); return null;
-                        }
-                        if (field.size == 4 && (field.kind == "int" || field.kind == "enum"))
-                        {
-                            *(int*)at = value is Enum ? Convert.ToInt32(number) : unchecked((int)Convert.ToInt64(number));
-                            return null;
-                        }
-                        // An enum stored as a byte or a ushort (`enum Voxel : byte`)
-                        if (field.kind == "enum" && (field.size == 1 || field.size == 2))
-                        {
-                            var n = Convert.ToInt64(number);
-                            if (n < 0 || n >= 1L << (int)(field.size * 8)) return $"is a {field.type}, but got {value}";
-                            if (field.size == 1) *at = (byte)n;
-                            else *(ushort*)at = (ushort)n;
-                            return null;
-                        }
-                    }
-                    catch (Exception e) when (e is InvalidCastException || e is OverflowException || e is FormatException)
-                    {
-                        return $"is a {field.type}, but got {value}";
-                    }
-                    return $"is a {field.type}, but got a {value.GetType().Name}";
-                }
-                // A player: PurrNet's, sent as its place in the match
-                if (value is PlayerID player)
-                {
-                    if (field.type != "PlayerID" || field.size != 4) return $"is a {field.type}, but got a PlayerID";
-                    *(uint*)at = PurrRunner.PlaceAt(player);
-                    return null;
-                }
-                // A struct laid out as Purr's is: vectors, colors, quaternions, an Entity
-                var size = System.Runtime.InteropServices.Marshal.SizeOf(value.GetType());
-                if (size != field.size) return $"is a {field.type} of {field.size} bytes, but got a {value.GetType().Name} of {size}";
-                System.Runtime.InteropServices.Marshal.StructureToPtr(value, (IntPtr)at, false);
-                return null;
             }
+            var type = value.GetType();
+            var codec = schema.Given(type, field.shape, out var why);
+            if (codec == null) return why ?? $"is a {field.type}, but got {Named(type)}";
+            codec.WriteAny(value, at, writer);
+            return null;
         }
 
-        // Whether a C# list's items are the command's list's (`element`, its Purr type, of `size` bytes): a number
-        // or a player as itself, a struct (a vector, an Entity, an enum) laid out in as many bytes. Text isn't sent yet.
-        static bool ItemFits(Type item, string element, uint size)
+        // A number, a bool, a character or an enum's member
+        static string Number(byte* at, PurrSchema schema, PurrSchemaShape shape, IConvertible value)
         {
-            switch (element)
+            if (shape.kind == "optional")
             {
-                case "int": return item == typeof(int);
-                case "float": return item == typeof(float);
-                case "double": return item == typeof(double);
-                case "long": return item == typeof(long);
-                case "bool": return item == typeof(bool);
-                case "byte": return item == typeof(byte);
-                case "PlayerID": return item == typeof(PlayerID);
-                case "string": return false;
+                var stored = schema.Type(shape.@ref);
+                var inside = schema.Shape(shape.item);
+                if (stored == null || inside == null) return $"is a {shape.type}, but got {value}";
+                var no = Number(at + stored.Field("value").offset, schema, inside, value);
+                if (no == null) at[stored.Field("ok").offset] = 1;
+                return no;
             }
-            if (item.IsPrimitive || !item.IsValueType || item == typeof(PlayerID)) return false;
-            return System.Runtime.InteropServices.Marshal.SizeOf(item.IsEnum ? Enum.GetUnderlyingType(item) : item) == size;
+            var few = shape.size < 4;
+            try
+            {
+                if (shape.dim <= 1)
+                {
+                    switch (shape.kind)
+                    {
+                        case "float": *(float*)at = Convert.ToSingle(value); return null;
+                        case "double": *(double*)at = Convert.ToDouble(value); return null;
+                        case "bool": *at = Convert.ToBoolean(value) ? (byte)1 : (byte)0; return null;
+                        case "long": return Whole(at, shape, value, long.MinValue, long.MaxValue);
+                        case "byte": return Whole(at, shape, value, 0, byte.MaxValue);
+                        case "char": return Whole(at, shape, value, 0, 0x10FFFF);
+                        // A uint is its bits; an enum kept in a byte or two has no negative numbers
+                        case "int": return Whole(at, shape, value, int.MinValue, value is uint ? uint.MaxValue : int.MaxValue);
+                        case "enum": return Whole(at, shape, value, few ? 0 : int.MinValue, few ? (1L << (int)(shape.size * 8)) - 1 : uint.MaxValue);
+                    }
+                }
+            }
+            catch (Exception e) when (e is InvalidCastException || e is OverflowException || e is FormatException)
+            {
+                return $"is a {shape.type}, but got {value}";
+            }
+            return $"is a {shape.type}, but got {Named(value.GetType())}";
+        }
+
+        static string Whole(byte* at, PurrSchemaShape shape, IConvertible value, long least, long most)
+        {
+            var n = Convert.ToInt64(value); // Which rounds 2.5: a whole number is one
+            if (n < least || n > most || (value is float || value is double || value is decimal) && Convert.ToDouble(value) != n)
+            {
+                return shape.kind == "enum" || shape.kind == "long" ? $"is a {shape.type}, but got {value}"
+                    : $"is a {shape.type}, a whole number from {least} to {most}, but got {value}";
+            }
+            if (shape.size == 1) *at = (byte)n;
+            else if (shape.size == 2) *(ushort*)at = (ushort)n;
+            else if (shape.size == 4) *(int*)at = unchecked((int)n);
+            else *(long*)at = n;
+            return null;
+        }
+
+        static string Named(Type type)
+        {
+            var item = type.IsArray ? type.GetElementType()
+                : type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) ? type.GetGenericArguments()[0] : null;
+            return item != null ? $"a list of {item.Name}" : $"a {type.Name}";
+        }
+
+        // Why a value of `cs` isn't the shape `index`: a struct has each of the game's fields and no other, by their names.
+        // Null where it is, and for a type the codecs refuse
+        internal static string Unlike(Type cs, PurrSchema schema, int index, int depth = 0)
+        {
+            var shape = schema.Shape(index);
+            if (shape == null || depth > 16) return null;
+            if (shape.kind == "optional") return Unlike(Nullable.GetUnderlyingType(cs) ?? cs, schema, shape.item, depth + 1);
+            if (shape.kind == "list")
+            {
+                return cs.IsArray ? Unlike(cs.GetElementType(), schema, shape.item, depth + 1)
+                    : cs.IsGenericType ? Unlike(cs.GetGenericArguments()[0], schema, shape.item, depth + 1) : null;
+            }
+            if (shape.kind != "struct" || !cs.IsValueType || cs.IsPrimitive || cs.IsEnum) return null;
+            var laid = schema.Type(shape.@ref);
+            var fields = cs.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            foreach (var field in fields)
+            {
+                var has = laid.Field(field.Name);
+                if (has == null) return $"is a {shape.type}, which has no `{field.Name}` as the {cs.Name} given has";
+                if (PurrCodecs.Make(field.FieldType, schema, has.shape) == null) return $"is a {shape.type}, whose `{field.Name}` is {has.type}, but got one with a {field.FieldType.Name}";
+                var inside = Unlike(field.FieldType, schema, has.shape, depth + 1);
+                if (inside != null) return inside;
+            }
+            foreach (var has in laid.fields)
+            {
+                if (!Array.Exists(fields, field => field.Name == has.name)) return $"is a {shape.type}, whose `{has.name}` the {cs.Name} given hasn't";
+            }
+            return null;
         }
     }
 

@@ -1,9 +1,15 @@
+// Shared by the Unity package and the Godot addon (compiler/csharp/Analyzer/build.mjs).
 // Procedural geometry in simulated code: lowers to packages/geometry (`Geometry.Mesh`, `Geometry.Bounds`).
 // Deterministic on every machine so procedural meshes built from the match's seed match bit-for-bit.
 // notes/geometry.md, notes/csharp-surface.md (ag).
 
 using System.Collections.Generic;
+#if GODOT
+using Godot;
+using Vector2Int = Godot.Vector2I;
+#else
 using UnityEngine;
+#endif
 
 namespace PurrNet.Cheetah
 {
@@ -11,24 +17,59 @@ namespace PurrNet.Cheetah
     {
         public struct Bounds
         {
+#if GODOT
+            public Vector3 Min;
+            public Vector3 Max;
+            public bool Empty;
+
+            public Vector3 Center() => Empty ? Vector3.Zero : (Min + Max) * 0.5f;
+            public Vector3 Extents() => Empty ? Vector3.Zero : (Max - Min) * 0.5f;
+#else
             public Vector3 min;
             public Vector3 max;
             public bool empty;
 
-            public Vector3 Center() => throw PlainCSharp.Simulated("Geometry.Bounds.Center");
-            public Vector3 Extents() => throw PlainCSharp.Simulated("Geometry.Bounds.Extents");
+            public Vector3 Center() => empty ? Vector3.zero : (min + max) * 0.5f;
+            public Vector3 Extents() => empty ? Vector3.zero : (max - min) * 0.5f;
+#endif
         }
 
         public struct Mesh
         {
+#if GODOT
+            public List<Vector3> Vertices;
+            public List<Vector3> Normals;
+            public List<Vector4> Tangents;
+            public List<Vector2> Uvs;
+            public List<int> Indices;
+
+            public int TriangleCount() => (Indices?.Count ?? 0) / 3;
+            public void Clear()
+            {
+                Vertices?.Clear();
+                Normals?.Clear();
+                Tangents?.Clear();
+                Uvs?.Clear();
+                Indices?.Clear();
+            }
+#else
             public List<Vector3> vertices;
             public List<Vector3> normals;
             public List<Vector4> tangents;
             public List<Vector2> uvs;
             public List<int> indices;
 
-            public int TriangleCount() => throw PlainCSharp.Simulated("Geometry.Mesh.TriangleCount");
-            public void Clear() => throw PlainCSharp.Simulated("Geometry.Mesh.Clear");
+            public int TriangleCount() => (indices?.Count ?? 0) / 3;
+            public void Clear()
+            {
+                vertices?.Clear();
+                normals?.Clear();
+                tangents?.Clear();
+                uvs?.Clear();
+                indices?.Clear();
+            }
+#endif
+
             public Bounds GetBounds() => throw PlainCSharp.Simulated("Geometry.Mesh.GetBounds");
             public bool Valid() => throw PlainCSharp.Simulated("Geometry.Mesh.Valid");
             public bool AddBox(Vector3 center, Vector3 size) => throw PlainCSharp.Simulated("Geometry.Mesh.AddBox");

@@ -335,7 +335,7 @@ namespace PurrNet.Cheetah
         /// This wheel as it was at the start of the tick: <c>speed = target.Previous().rpm;</c>. Reading it doesn't wait
         /// for the methods of the tick that change the wheel, and it can't be changed.
         /// </summary>
-        public static PurrWheelCollider Previous(this PurrWheelCollider wheel) => throw SimulatedIdentity.Simulated("Previous");
+        public static PurrWheelCollider Previous(this PurrWheelCollider wheel) => throw PlainCSharp.Simulated("PurrWheelCollider.Previous");
     }
 }
 #endif

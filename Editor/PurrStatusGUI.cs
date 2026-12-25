@@ -50,17 +50,7 @@ namespace PurrNet.Cheetah.Editor
         }
 
         // What the match is now, in a few words
-        internal static string Describe(PurrRunner runner)
-        {
-            if (runner == null || !runner.running) return "Not running";
-            var status = runner.status;
-            if (status.consensus == 1) return "Opening a Consensus room…";
-            if (runner.state == PurrSessionState.Connecting) return "Connecting…";
-            if (runner.state == PurrSessionState.Offline) return "Offline";
-            if (status.consensus == 2) return $"In a Consensus room as player {status.player}, {status.pingMs} ms";
-            if (status.server == 0) return $"Joined as player {status.player}, {status.pingMs} ms";
-            return status.open == 1 ? "Hosting" : "Playing alone";
-        }
+        internal static string Describe(PurrRunner runner) => runner == null || !runner.running ? "Not running" : runner.Words(PurrWords.Session);
 
         internal static string PlayerName(PurrRunner runner, uint place) => $"Player {place}" + (place == runner.LocalPlayer ? " (this machine)" : "");
 
@@ -143,15 +133,15 @@ namespace PurrNet.Cheetah.Editor
             readonly HashSet<uint> open = new HashSet<uint>();
             readonly List<uint> places = new List<uint>();
             readonly List<(uint place, GameObject shown)> owned = new List<(uint, GameObject)>();
-            PurrMatchRates rates;
+            double lookedAt;
             bool on;
 
             internal void Look(PurrRunner runner)
             {
                 var now = Time.realtimeSinceStartupAsDouble;
                 on = runner.running && runner.state == PurrSessionState.Connected;
-                if (rates.Since(now) < Every) return;
-                rates.Look(on, runner.status, now);
+                if (now - lookedAt < Every) return;
+                lookedAt = now;
                 if (!on) return;
                 runner.PlayersPresent(places);
                 if (SessionState.GetBool(PlayersKey, false)) ReadPlayers(runner);
@@ -184,15 +174,15 @@ namespace PurrNet.Cheetah.Editor
                 if (guest) Number("Ping", "Round trip to the host, or to the relay in a Consensus room.", $"{runner.ping} ms");
                 if (guest || status.open == 1)
                 {
-                    Number("Upload", "Sent a second.", $"{rates.upload:F1} KB/s");
-                    Number("Download", "Received a second.", $"{rates.download:F1} KB/s");
+                    Number("Upload", "Sent a second.", $"{status.sentRate / 1024f:F1} KB/s");
+                    Number("Download", "Received a second.", $"{status.receivedRate / 1024f:F1} KB/s");
                 }
                 Number("Tick", "The match's latest tick on this machine.", status.predictedTick.ToString());
                 if (guest)
                 {
-                    Number("Ticks Ahead", "Ticks this machine has run past the last confirmed one.", (status.predictedTick > status.verifiedTick ? status.predictedTick - status.verifiedTick : 0).ToString());
+                    Number("Ticks Ahead", "Ticks this machine has run past the last confirmed one.", status.aheadTicks.ToString());
                     Number("Input Delay", "Ticks this machine's input waits before it is used.", status.delayTicks.ToString());
-                    Number("Resimulated", "Ticks run again a second, after one went otherwise than guessed.", $"{rates.resimulated:F0} ticks/s");
+                    Number("Resimulated", "Ticks run again a second, after one went otherwise than guessed.", $"{status.againRate} ticks/s");
                     Number("Desyncs", "Times the world was sent again because it came out differently here. It should stay 0.", status.resyncs.ToString());
                 }
                 Number("Simulated Objects", "GameObjects that show an entity of the match.", runner.Views.Count.ToString());
@@ -243,7 +233,7 @@ namespace PurrNet.Cheetah.Editor
                 var now = EditorGUILayout.Foldout(was, name, true);
                 if (now == was) return was;
                 SessionState.SetBool(key, now);
-                rates = default;
+                lookedAt = 0;
                 GUIUtility.ExitGUI();
                 return was;
             }

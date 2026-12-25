@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Text.RegularExpressions;
 using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
@@ -108,6 +107,7 @@ namespace PurrNet.Cheetah.Editor
                 if (EditorApplication.isPlaying)
                 {
                     if (ok) Taken();
+                    else PurrMatchEdits.Failed();
                     return;
                 }
                 if (!ok)
@@ -190,7 +190,7 @@ namespace PurrNet.Cheetah.Editor
         static void Taken()
         {
             PurrNative.Built();
-            PurrRemotePlay.Built();
+            PurrMatchEdits.Built();
         }
 
         // ---- The build ----
@@ -208,17 +208,17 @@ namespace PurrNet.Cheetah.Editor
             var start = new ProcessStartInfo
             {
                 FileName = purr,
-                Arguments = $"unity Assets -o {Into} --assets Assets --once --dev -O3" + (PurrBuild.HoldsFiles ? " --batch" : ""),
+                Arguments = $"unity Assets -o {Into} --assets Assets --messages json --dev -O3" + (PurrBuild.HoldsFiles ? " --batch" : ""),
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
-            start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1";
             start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
             start.EnvironmentVariables["PURR_BUILD_LOG"] = log;
+            PurrMatchEdits.Building();
             try
             {
-                process = Process.Start(start);
+                process = PurrProcesses.Begin(start);
             }
             catch (Exception e)
             {
@@ -238,21 +238,22 @@ namespace PurrNet.Cheetah.Editor
         static bool End()
         {
             var left = LimitSeconds - (EditorApplication.timeSinceStartup - started);
-            var lines = new List<string>();
+            var heard = new PurrOutput();
             int code;
             if (process.WaitForExit((int)(Math.Max(0, left) * 1000))) code = process.ExitCode;
             else
             {
                 process.Kill();
                 code = 1;
-                lines.Add($"it was stopped after {LimitSeconds} seconds");
+                heard.Error($"it was stopped after {LimitSeconds} seconds");
             }
             process.Dispose();
             process = null;
-            code = PurrBuild.ReadBuildResult(log, code, lines);
+            code = PurrBuild.ReadBuildResult(log, code, heard);
             Done();
+            heard.Ended("it", code);
             if (code == 0) SessionState.SetInt(BuiltKey, buildingSerial);
-            else Failed(string.Join("\n", lines));
+            else Failed(heard.Text(false));
             return code == 0;
         }
 
@@ -296,21 +297,14 @@ namespace PurrNet.Cheetah.Editor
             task = -1;
         }
 
-        static readonly Regex compiled = new Regex(@"^purr: compiled \[(\d+)/(\d+)\]", RegexOptions.Multiline);
-
         static void Report()
         {
             if (EditorApplication.timeSinceStartup < nextReport) return;
             nextReport = EditorApplication.timeSinceStartup + 0.2;
             try
             {
-                using var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                stream.Position = Math.Max(0, stream.Length - 2048);
-                using var reader = new StreamReader(stream);
-                var all = compiled.Matches(reader.ReadToEnd());
-                if (all.Count == 0) return;
-                var last = all[all.Count - 1];
-                Progressed = Mathf.Clamp01(float.Parse(last.Groups[1].Value) / Math.Max(1, int.Parse(last.Groups[2].Value)));
+                var at = PurrOutput.Latest(log);
+                if (at != null && at.of > 0) Progressed = at.Fraction;
             }
             catch (IOException) { } // Not there yet, or being written
         }

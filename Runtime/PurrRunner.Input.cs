@@ -7,8 +7,8 @@ namespace PurrNet.Cheetah.Unity
     // keeps in the local state and each tick's Sample starts from (purr_embed_local_value by the schema's "input").
     public sealed unsafe partial class PurrRunner
     {
-        PurrGivenInput inputGiven; // The last one set, given again to a game started or laid out since
-        int inputRun = -1;         // The assetsRun it was last given in
+        PurrGivenInput inputGiven; // The last one set, which a game keeps over a new build of it itself
+        bool inputWaits;           // For a game that hasn't had it: one that isn't there yet, or was started since
 
         /// <summary>
         /// Sets this player's input: the struct your simulated code reads as <c>in PlayerInput input</c>. The last
@@ -21,19 +21,19 @@ namespace PurrNet.Cheetah.Unity
         {
             if (!(inputGiven is PurrGivenInput<T> given)) inputGiven = given = new PurrGivenInput<T>();
             given.Value = input;
-            if (embed == IntPtr.Zero || schema == null) return true; // Given as it starts (InputAgain)
-            return given.Give(this);
+            inputWaits = embed == IntPtr.Zero || schema == null;
+            return inputWaits || given.Give(this);
         }
 
-        // Before a frame: the last input set, where the game it was given to is another now
-        void InputAgain()
+        // Before a frame of a game that hasn't had it
+        void GiveInput()
         {
-            if (inputGiven != null && inputRun != assetsRun) inputGiven.Give(this);
+            inputWaits = false;
+            inputGiven.Give(this);
         }
 
         internal bool GiveInput<T>(in T input) where T : struct
         {
-            inputRun = assetsRun;
             var type = PurrValue<T>.Index(schema);
             if (type < 0 || type != schema.input)
             {
@@ -55,10 +55,7 @@ namespace PurrNet.Cheetah.Unity
             PurrValue<T>.Write(input, into, laid.size, localWriter, true);
             var bytes = localWriter.Bytes(out var size);
             if (library.LocalValue(embed, (uint)type, 0, 0, bytes, size) != 0) return true;
-            if (FirstRefusal(typeof(T), GameRefused))
-            {
-                Debug.LogError($"Purr: the game refused the {typeof(T).Name} that SetInput gave it, as it is from another build. Build the game again.", this);
-            }
+            NotTaken(typeof(T), $"the {typeof(T).Name} that SetInput gave", this);
             return false;
         }
 

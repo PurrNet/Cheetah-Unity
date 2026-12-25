@@ -1,7 +1,15 @@
+// Shared by the Unity package and the Godot addon (compiler/csharp/Analyzer/build.mjs).
 // Endless worlds & chunk streaming in simulated code: lowers to packages/chunks.
 // notes/chunks.md, notes/csharp-surface.md (ah).
 
+#if GODOT
+using Godot;
+using Shown = Godot.Node;
+using Vector3Int = Godot.Vector3I;
+#else
 using UnityEngine;
+using Shown = PurrNet.Cheetah.SimulatedIdentity;
+#endif
 
 namespace PurrNet.Cheetah
 {
@@ -36,7 +44,7 @@ namespace PurrNet.Cheetah
         public static void Attach(Entity target, Chunk chunk) => throw PlainCSharp.Simulated("Chunks.Attach");
 
         /// <summary>Sends <paramref name="target"/> only to players who can see <paramref name="chunk"/>.</summary>
-        public static void Attach(SimulatedIdentity target, Chunk chunk) => throw PlainCSharp.Simulated("Chunks.Attach");
+        public static void Attach(Shown target, Chunk chunk) => throw PlainCSharp.Simulated("Chunks.Attach");
     }
 
     /// <summary>A loaded chunk.</summary>

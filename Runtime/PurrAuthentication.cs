@@ -16,9 +16,6 @@ namespace PurrNet.Cheetah.Unity
         internal static Func<byte[], Task<(string account, string message)>> Check;
 
         internal static string Named => Name?.Invoke();
-
-        // What a player reads whose check threw: what it threw is the host's to read, in its Console
-        internal const string Broke = "The host couldn't check this player. Try again.";
     }
 
     // A network that finds out who a player is before the match hears of it: PurrNet's connection, whose

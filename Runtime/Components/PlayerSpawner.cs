@@ -5,7 +5,8 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah
 {
-    /// <summary>Spawns the player prefab for each player who joins the match, and gives it to them.</summary>
+    /// <summary>Spawns the player prefab for each player who joins the match, and gives it to them. One who comes back to
+    /// a body they still have goes on in it.</summary>
     [AddComponentMenu("PurrNet Cheetah/Player Spawner")]
     public class PlayerSpawner : SimulatedIdentity
     {
@@ -24,8 +25,13 @@ namespace PurrNet.Cheetah
         [On<Events.PlayerJoined>]
         void Joined(Events.PlayerJoined e)
         {
-            // Theirs is there yet where a checkpoint was loaded, which sends no PlayerLeft
-            if (despawnOnLeave && players.TryGetValue(e.player, out var last) && last != null) Destroy(last);
+            if (players.TryGetValue(e.player, out var last) && last != null)
+            {
+                if (e.rejoined) return; // They still have their body
+                // It was somebody else's, who had their number before them, and isn't theirs to steer
+                if (despawnOnLeave) Destroy(last);
+                else last.GetComponent<SimulatedIdentity>().RemoveOwnership();
+            }
             var at = transform;
             if (spawnPoints.Count > 0)
             {
@@ -40,9 +46,9 @@ namespace PurrNet.Cheetah
         [On<Events.PlayerLeft>]
         void Left(Events.PlayerLeft e)
         {
-            if (!players.TryGetValue(e.player, out var spawned)) return;
+            if (!despawnOnLeave || !players.TryGetValue(e.player, out var spawned)) return; // It is theirs still, should they come back
             players.Remove(e.player);
-            if (despawnOnLeave && spawned != null) Destroy(spawned);
+            if (spawned != null) Destroy(spawned);
         }
     }
 }

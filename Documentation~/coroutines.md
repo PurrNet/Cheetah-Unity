@@ -4,8 +4,9 @@
 
 Simulated code can wait: a mine that arms itself after a moment, a reload, a door that closes three seconds after it
 opened. A wait runs in the match's time, the same on every machine. It is rolled back and replayed with the match,
-and what the code changes after it is checked every tick like the rest. A wait in seconds counts whole ticks; it holds
-while the match is paused and slows with it ([The match clock](time-scale.md)).
+and what the code changes after it is checked every tick like the rest. A wait in seconds counts whole ticks, at least one,
+so a loop with a wait of 0 seconds in it goes round once a tick. It holds while the match is paused and slows with it
+([The match clock](time-scale.md)).
 
 ```csharp
 public class TimedMine : SimulatedIdentity
@@ -84,15 +85,14 @@ As in Unity, `StartCoroutine` runs the coroutine until its first `yield` inside 
 what it did; the rest runs after the tick's `[Simulate]` methods, as Unity's coroutines run after its
 `Update`s. A coroutine ends with its object.
 
-**The waits:** `yield return null` and `new WaitForFixedUpdate()` wait a tick; `new WaitForSeconds(seconds)` waits in
-the match's time (whole ticks, and at least one, as Unity waits a frame at least); `new WaitUntil(() => ready)` and
+**The waits:** `yield return null` waits a tick, and `new WaitForFixedUpdate()` for the next physics step;
+`new WaitForSeconds(seconds)` waits in the match's time (whole ticks, and at least one, as Unity waits a frame at least); `new WaitUntil(() => ready)` and
 `new WaitWhile(() => busy)` test once a tick; `yield return Other();` runs another coroutine in this one and goes on
 when it ends; `yield return routine;` waits for one started before (what `StartCoroutine` returned); `yield break`
 ends it. A `WaitForSeconds` can be kept: in a local, or in a field made with a constant
-(`readonly WaitForSeconds beat = new WaitForSeconds(0.5f);`). Refused, each with what to write: `WaitForSecondsRealtime` (this machine's clock, which no two machines
-agree on) and `WaitForEndOfFrame` (the simulation draws nothing). In a game whose code sets `Match.timeScale`
-([The match clock](time-scale.md)), `WaitForSeconds` waits the match's scaled time, and
-`WaitForSecondsRealtime` is taken: it waits the ticks' own time, through a pause.
+(`readonly WaitForSeconds beat = new WaitForSeconds(0.5f);`). `new WaitForSecondsRealtime(seconds)` waits the ticks' own
+time, so it goes on through a pause ([The match clock](time-scale.md)). `WaitForEndOfFrame` is refused, with what to
+write: the simulation draws nothing.
 
 **A method that starts one** is an ordinary method, and may return a value:
 `void Hurt() { hp -= 1; StartCoroutine(Flash()); }`.
@@ -179,8 +179,8 @@ hint PCS0915 says where.
 A coroutine that searches (`FindObjectsOfType<Enemy>()`, `GameObject.FindGameObjectsWithTag("Enemy")`) makes the
 method that starts it read what it searches, since its first step runs inside `StartCoroutine`: that method then waits
 for every method that changes those objects. Where the coroutine's first line is a wait (`yield return null;`,
-`yield return new WaitForFixedUpdate();`, `yield return new WaitForSeconds(0.5f);` with a number written there), it
-searches only after the wait, and the method that starts it reads nothing for it.
+`yield return new WaitForFixedUpdate();`, `yield return new WaitForSeconds(delay);`), it searches only after the wait,
+and the method that starts it reads nothing for it.
 
 Most stops cost nothing: your own `StopAllCoroutines()`, your own stop by a name of a coroutine you start only by its
 name, and `CancelInvoke` are a number the class keeps, and leave the method on every thread. These stops end the

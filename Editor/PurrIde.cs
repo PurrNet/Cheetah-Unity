@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security;
 using UnityEditor;
 using UnityEngine;
@@ -16,11 +17,13 @@ namespace PurrNet.Cheetah.Editor
     // build that built. An IDE reads an additional file again when it is written, so a hint comes and goes there
     // with the editor's builds, with nothing to reopen.
     //
-    // Not the build's own Library/Purr/schedule.txt: purr removes that one where a build fails, and a project
-    // naming a file that isn't there is one more thing an IDE may complain of. A failed build leaves this file as
-    // the last good build wrote it: the analyzer holds a hint by its method's name against the code as it is now, so
-    // an old schedule can keep a hint that was true or drop one, and never puts one on another line.
-    // notes/unity.md, The hints the schedule holds.
+    // Its lines are what a hint of code that isn't built yet is held to, one a system: `Link_Drift<TAB>on one thread: it
+    // changes Transform, ...` (compiler/csharp/Lowering/ScheduleHold.cs), and one a use of a reference nothing tested, as purr
+    // wrote it (UntestedUses.cs), which the analysis says as PCS0938. Not the build's own Library/Purr/schedule.json:
+    // purr removes that one where a build fails, and a project naming a file that isn't there is one more thing an IDE may
+    // complain of. A failed build leaves this file as the last good build wrote it: the analyzer holds a hint by its
+    // method's name against the code as it is now, so an old schedule can keep a hint that was true or drop one, and never
+    // puts one on another line. notes/unity/thread-hints.md.
     sealed class PurrIde : AssetPostprocessor
     {
         // The file's name, which the analyzer finds it by (PurrAnalyzer.ScheduleFile)
@@ -67,13 +70,14 @@ namespace PurrNet.Cheetah.Editor
             }
         }
 
-        // A build built, and wrote `schedule`: the IDEs' file follows where it says otherwise
-        internal static void Built(string schedule)
+        // A build left this schedule: the IDEs' file follows where it says otherwise
+        internal static void Built(PurrScheduleFile built)
         {
-            if (schedule == null) return;
             try
             {
                 var path = SchedulePath;
+                var schedule = string.Concat(built.systems.Where(system => system.kind != "(a view)").Select(system => system.purr + "\t" + system.threads + "\n")
+                    .Concat((built.untested ?? Array.Empty<PurrScheduleFile.Use>()).Where(use => !string.IsNullOrEmpty(use.ide)).Select(use => use.ide + "\n")));
                 if (!File.Exists(path) || File.ReadAllText(path) != schedule)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(path));

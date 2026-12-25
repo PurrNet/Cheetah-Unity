@@ -1,5 +1,7 @@
+// Shared by the Unity package and the Godot addon (compiler/csharp/Analyzer/build.mjs).
 // Purr's language as C#, beside PurrNet.Cheetah.cs: queries, the World, results, tasks, parallel loops, commands and the
-// attributes that say what code is. The lowering reads these declarations; nothing runs their bodies as game code.
+// attributes that say what code is. The lowering reads these declarations and runs none of their bodies: plain C# that
+// calls one is told where the line belongs (PlainCSharp.Simulated; notes/csharp/plain-members.md).
 
 using System;
 using System.Collections;
@@ -97,6 +99,13 @@ namespace PurrNet.Cheetah
     [AttributeUsage(AttributeTargets.Field)] public sealed class DontPredictAttribute : Attribute { }
     [AttributeUsage(AttributeTargets.Field)] public sealed class SnapAttribute : Attribute { }
 
+    /// <summary>
+    /// What the match came to, like <c>[MatchResult] static RaceResult result;</c>: a static of a struct of yours, one
+    /// for the game. Set it or change it in any tick. A finished match's result is what it was when the match ended,
+    /// and a replay of the match reads the same one back.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)] public sealed class MatchResultAttribute : Attribute { }
+
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Parameter)]
     public sealed class ClampAttribute : Attribute
     {
@@ -177,9 +186,9 @@ namespace PurrNet.Cheetah
 
         // A row by ref, `foreach (ref var f in fighters)`: in local code, what the loop writes of a row's local
         // fields is written (Purr's `mut` binding)
-        public Enumerator GetEnumerator() => default;
-        IEnumerator<TRow> IEnumerable<TRow>.GetEnumerator() => throw new InvalidOperationException("Queries only work in simulated code");
-        IEnumerator IEnumerable.GetEnumerator() => throw new InvalidOperationException("Queries only work in simulated code");
+        public Enumerator GetEnumerator() => throw PlainCSharp.Simulated("Query<TRow>");
+        IEnumerator<TRow> IEnumerable<TRow>.GetEnumerator() => throw PlainCSharp.Simulated("Query<TRow>");
+        IEnumerator IEnumerable.GetEnumerator() => throw PlainCSharp.Simulated("Query<TRow>");
 
         public struct Enumerator
         {
@@ -188,7 +197,7 @@ namespace PurrNet.Cheetah
             Enumerator(TRow[] row) => this.row = row;
 
             public ref TRow Current => ref row[0];
-            public bool MoveNext() => throw new InvalidOperationException("Queries only work in simulated code");
+            public bool MoveNext() => throw PlainCSharp.Simulated("Query<TRow>");
         }
     }
 
@@ -196,42 +205,42 @@ namespace PurrNet.Cheetah
     // Not named Snapping, which UnityEngine has: a script with both usings would find two
     public static class SnapOperations
     {
-        public static void Snap(this Entity entity) { }
-        public static void Snap<T>(this ref T value) where T : struct { }
+        public static void Snap(this Entity entity) => throw PlainCSharp.Simulated("Entity.Snap");
+        public static void Snap<T>(this ref T value) where T : struct => throw PlainCSharp.Simulated("Snap");
     }
 
     // An input's bool against the previous tick, in match code: `input.jump.Down()` is Purr's `input.jump.down`.
     public static class InputEdges
     {
-        public static bool Down(this bool held) => false;
-        public static bool Up(this bool held) => false;
+        public static bool Down(this bool held) => throw PlainCSharp.Simulated("bool.Down");
+        public static bool Up(this bool held) => throw PlainCSharp.Simulated("bool.Up");
     }
 
     public static class EntityOperations
     {
-        public static void Add<T>(this Entity entity, T component) where T : IComponent { }
-        public static void Remove<T>(this Entity entity) where T : IComponent { }
-        public static void Add<T>(this LocalEntity entity, T component) where T : IComponent { }
-        public static void Remove<T>(this LocalEntity entity) where T : IComponent { }
+        public static void Add<T>(this Entity entity, T component) where T : IComponent => throw PlainCSharp.Simulated("Entity.Add");
+        public static void Remove<T>(this Entity entity) where T : IComponent => throw PlainCSharp.Simulated("Entity.Remove");
+        public static void Add<T>(this LocalEntity entity, T component) where T : IComponent => throw PlainCSharp.Simulated("LocalEntity.Add");
+        public static void Remove<T>(this LocalEntity entity) where T : IComponent => throw PlainCSharp.Simulated("LocalEntity.Remove");
     }
 
     // `local Spawn(...)`: this machine's own entities.
     public static class Local
     {
-        public static LocalEntity Spawn<T1>(T1 a) where T1 : IComponent => default;
-        public static LocalEntity Spawn<T1, T2>(T1 a, T2 b) where T1 : IComponent where T2 : IComponent => default;
+        public static LocalEntity Spawn<T1>(T1 a) where T1 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
+        public static LocalEntity Spawn<T1, T2>(T1 a, T2 b) where T1 : IComponent where T2 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
         public static LocalEntity Spawn<T1, T2, T3>(T1 a, T2 b, T3 c)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
         public static LocalEntity Spawn<T1, T2, T3, T4>(T1 a, T2 b, T3 c, T4 d)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
         public static LocalEntity Spawn<T1, T2, T3, T4, T5>(T1 a, T2 b, T3 c, T4 d, T5 e)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
         public static LocalEntity Spawn<T1, T2, T3, T4, T5, T6>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
         public static LocalEntity Spawn<T1, T2, T3, T4, T5, T6, T7>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
         public static LocalEntity Spawn<T1, T2, T3, T4, T5, T6, T7, T8>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g, T8 h)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => throw PlainCSharp.Simulated("Local.Spawn");
     }
 
     // ---- Parallel loops ----
@@ -242,15 +251,17 @@ namespace PurrNet.Cheetah
     public static class Parallel
     {
         // `parallel (var f in fighters) { ... }`
-        public static void ForEach<TRow>(Query<TRow> rows, Action<TRow> step) where TRow : struct, IRow { }
-        public static void ForEach<TRow>(Query<TRow> rows, RefAction<TRow> step) where TRow : struct, IRow { }
+        public static void ForEach<TRow>(Query<TRow> rows, Action<TRow> step) where TRow : struct, IRow => throw PlainCSharp.Simulated("Parallel.ForEach");
+        public static void ForEach<TRow>(Query<TRow> rows, RefAction<TRow> step) where TRow : struct, IRow => throw PlainCSharp.Simulated("Parallel.ForEach");
 
         // `parallel (var i in items by 2 offset o) { ... }`: an element's index
-        public static void For<T>(List<T> items, Action<int> step, int by = 1, int offset = 0) { }
+        public static void For<T>(List<T> items, Action<int> step, int by = 1, int offset = 0) => throw PlainCSharp.Simulated("Parallel.For");
+#if !GODOT
 
         // `parallel (var at in cells by int2(1, 2) offset int2(0, 1)) { ... }`: a cell's place
-        public static void For<T>(Grid2<T> cells, Action<global::Unity.Mathematics.int2> step, global::Unity.Mathematics.int2 by = default, global::Unity.Mathematics.int2 offset = default) where T : struct { }
-        public static void For<T>(Grid3<T> cells, Action<global::Unity.Mathematics.int3> step, global::Unity.Mathematics.int3 by = default, global::Unity.Mathematics.int3 offset = default) where T : struct { }
+        public static void For<T>(Grid2<T> cells, Action<global::Unity.Mathematics.int2> step, global::Unity.Mathematics.int2 by = default, global::Unity.Mathematics.int2 offset = default) where T : struct => throw PlainCSharp.Simulated("Parallel.For");
+        public static void For<T>(Grid3<T> cells, Action<global::Unity.Mathematics.int3> step, global::Unity.Mathematics.int3 by = default, global::Unity.Mathematics.int3 offset = default) where T : struct => throw PlainCSharp.Simulated("Parallel.For");
+#endif
     }
 
     // Parallel loops as a foreach, whose body can change `ref` parameters as a lambda's can't
@@ -260,13 +271,16 @@ namespace PurrNet.Cheetah
         public static Query<TRow> Parallel<TRow>(this Query<TRow> rows) where TRow : struct, IRow => throw PlainCSharp.Simulated("Query<TRow>.Parallel");
         // `foreach (var i in items.Parallel(by: 2, offset: o))`: an element's index
         public static IEnumerable<int> Parallel<T>(this List<T> items, int by = 1, int offset = 0) => throw PlainCSharp.Simulated("List<T>.Parallel");
+#if !GODOT
         // `foreach (var at in cells.Parallel(by: new int2(1, 2)))`: a cell's place
         public static IEnumerable<global::Unity.Mathematics.int2> Parallel<T>(this Grid2<T> cells, global::Unity.Mathematics.int2 by = default, global::Unity.Mathematics.int2 offset = default) where T : struct => throw PlainCSharp.Simulated("Grid2<T>.Parallel");
         public static IEnumerable<global::Unity.Mathematics.int3> Parallel<T>(this Grid3<T> cells, global::Unity.Mathematics.int3 by = default, global::Unity.Mathematics.int3 offset = default) where T : struct => throw PlainCSharp.Simulated("Grid3<T>.Parallel");
+#endif
         // `indexed foreach` over a list
         public static List<T> Indexed<T>(this List<T> items) => items;
     }
 
+#if !GODOT
     // ---- Meshes ----
 
     public partial struct Mesh<V>
@@ -276,26 +290,31 @@ namespace PurrNet.Cheetah
         public List<int> indices => throw PlainCSharp.Simulated("Mesh<V>.indices");
     }
 
+    // Purr's Color(float3 rgb, float a), which UnityEngine's Color has no constructor for: `Colors.Of(rgb, 1)`
+    public static class Colors
+    {
+        public static UnityEngine.Color Of(global::Unity.Mathematics.float3 rgb, float a) => new UnityEngine.Color(rgb.x, rgb.y, rgb.z, a);
+    }
+#endif
+
     // ---- Commands: what the generated PurrCommands hands out ----
 
     // Where a command called from plain C# goes. Lowered code never runs this: Purr calls the command itself.
-    // The Unity integration sets `Sink` to submit to the running match.
+    // Unity's runtime sets `Sink` to submit to the running match, and Godot's bridge submits where no one set it.
     public static class Commands
     {
         public static Action<string, Entity?, object[]> Sink;
 
         public static void Submit(string command, Entity? entity, object[] values)
         {
+#if GODOT
+            if (Sink == null) PurrGodotBridge.SubmitCommand(command, entity, values);
+#else
             if (Sink == null)
                 throw new InvalidOperationException($"`{command}` was called with no match running");
-            Sink(command, entity, values);
+#endif
+            else Sink(command, entity, values);
         }
-    }
-
-    // Purr's Color(float3 rgb, float a), which UnityEngine's Color has no constructor for: `Colors.Of(rgb, 1)`
-    public static class Colors
-    {
-        public static UnityEngine.Color Of(global::Unity.Mathematics.float3 rgb, float a) => new UnityEngine.Color(rgb.x, rgb.y, rgb.z, a);
     }
 
     // ---- Results: `fails`, `try`, `??`, `is`, `!` ----
@@ -312,30 +331,32 @@ namespace PurrNet.Cheetah
         public static Failure<E> Fail<E>(E error) => new Failure<E>(error);
     }
 
+    // A Result is what a function of the simulation gives, and what holds one there is the compiler's own: plain C# has
+    // none to read, so making one and asking one both say so
     public readonly struct Result<T, E>
     {
-        public static implicit operator Result<T, E>(T value) => default;
-        public static implicit operator Result<T, E>(Failure<E> failure) => default;
+        public static implicit operator Result<T, E>(T value) => throw PlainCSharp.Simulated("Result<T, E>");
+        public static implicit operator Result<T, E>(Failure<E> failure) => throw PlainCSharp.Simulated("Result<T, E>");
 
-        public T Try() => throw new InvalidOperationException("Results only work in simulated code");          // try F()
-        public T Or(T fallback) => fallback;                                                   // F() ?? fallback
-        public T OrDefault() => default;                                                       // F()!
-        public bool TryGet(out T value) { value = default; return false; }                     // F() is T value
-        public bool Failed(out E error) { error = default; return false; }                     // F() is E error
-        public bool Is(E error) => false;                                                      // F() is E.Member
+        public T Try() => throw PlainCSharp.Simulated("Result<T, E>.Try");                      // try F()
+        public T Or(T fallback) => throw PlainCSharp.Simulated("Result<T, E>.Or");              // F() ?? fallback
+        public T OrDefault() => throw PlainCSharp.Simulated("Result<T, E>.OrDefault");          // F()!
+        public bool TryGet(out T value) => throw PlainCSharp.Simulated("Result<T, E>.TryGet");  // F() is T value
+        public bool Failed(out E error) => throw PlainCSharp.Simulated("Result<T, E>.Failed");  // F() is E error
+        public bool Is(E error) => throw PlainCSharp.Simulated("Result<T, E>.Is");              // F() is E.Member
     }
 
     public readonly struct Result<E>
     {
-        public static implicit operator Result<E>(Failure<E> failure) => default;
+        public static implicit operator Result<E>(Failure<E> failure) => throw PlainCSharp.Simulated("Result<E>");
 
-        public static Result<E> Ok => default;                                                 // return; in a function that fails
+        public static Result<E> Ok => throw PlainCSharp.Simulated("Result<E>.Ok");              // return; in a function that fails
 
-        public void Try() => throw new InvalidOperationException("Results only work in simulated code");       // try F();
-        public void OrDefault() { }                                                            // F()!;
-        public bool Succeeded() => false;
-        public bool Failed(out E error) { error = default; return false; }
-        public bool Is(E error) => false;
+        public void Try() => throw PlainCSharp.Simulated("Result<E>.Try");                      // try F();
+        public void OrDefault() => throw PlainCSharp.Simulated("Result<E>.OrDefault");          // F()!;
+        public bool Succeeded() => throw PlainCSharp.Simulated("Result<E>.Succeeded");
+        public bool Failed(out E error) => throw PlainCSharp.Simulated("Result<E>.Failed");
+        public bool Is(E error) => throw PlainCSharp.Simulated("Result<E>.Is");
     }
 
     // (Tasks, `async` and `await`: PurrTask.cs)

@@ -11,156 +11,102 @@ namespace PurrNet.Cheetah.Editor
     // + 1, 0 for empty, 0xFFFFFFFF for one left as it is. notes/unity/inspect.md.
     internal sealed class PurrValueType
     {
-        internal enum Kind { Int, UInt, Long, Float, Double, Bool, Byte, Short, Char, Enum, Struct, Text, Entity, List, Map, Set, Grid, Plain }
+        internal enum Kind { Int, UInt, Long, Float, Double, Bool, Byte, Char, Enum, Struct, Text, Entity, List, Map, Set, Grid, Array, Plain }
 
         public Kind kind;
         public string name;   // As the schema names it
         public int dim = 1;   // Numbers: how many
+        public int count;     // An array's elements
         public uint size;     // Its bytes in a value
         public int @struct = -1; // A struct's type index
         public PurrSchemaEnum @enum;
-        public PurrValueType element, key, value; // A list's, a map's or a set's
-
-        public bool Number => kind <= Kind.Char;
-        public bool Holds => kind == Kind.Text || kind == Kind.List || kind == Kind.Map || kind == Kind.Set || kind == Kind.Grid;
+        public PurrValueType element, key, value; // A list's, an array's, a map's or a set's
     }
 
-    // The types of one schema, by name, made as they're first asked for
+    // What the values of one schema are, by its shapes, made as they're first asked for (notes/language/shapes.md)
     internal sealed class PurrValueTypes
     {
         public readonly PurrSchema schema;
-        readonly Dictionary<string, PurrValueType> byName = new Dictionary<string, PurrValueType>();
-        readonly Dictionary<string, PurrSchemaEnum> enums = new Dictionary<string, PurrSchemaEnum>();
-        readonly Dictionary<string, uint> enumSizes = new Dictionary<string, uint>();
-        // What a field holding text, a list, a map or a grid takes: as the schema's fields say
-        uint textSize = 8, listSize = 8, mapSize = 8, gridSize = 8;
+        readonly PurrValueType[] made;
 
         public PurrValueTypes(PurrSchema schema)
         {
             this.schema = schema;
-            foreach (var e in schema.enums) enums[e.name] = e;
-            foreach (var t in schema.types)
-            {
-                foreach (var f in t.fields)
-                {
-                    switch (f.kind)
-                    {
-                        case "text": textSize = f.size; break;
-                        case "list": listSize = f.size; break;
-                        case "map": mapSize = f.size; break;
-                        case "grid": gridSize = f.size; break;
-                        case "enum": enumSizes[Bare(f.type)] = f.size; break;
-                    }
-                }
-            }
+            made = new PurrValueType[schema.shapes.Length];
         }
 
         // A field's type
-        public PurrValueType Of(PurrSchemaField f)
+        public PurrValueType Of(PurrSchemaField f) => At(f.shape) ?? new PurrValueType { kind = PurrValueType.Kind.Plain, name = f.type, size = f.size };
+
+        // The type of the shape `index`: null for none
+        public PurrValueType At(int index)
         {
-            var t = Named(f.type);
-            if (t.size == 0 || t.kind == PurrValueType.Kind.Plain) t = Sized(t, f.size);
+            var shape = schema.Shape(index);
+            if (shape == null) return null;
+            return made[index] ??= Make(shape, index);
+        }
+
+        PurrValueType Make(PurrSchemaShape shape, int index)
+        {
+            // "Map<int, Entity>#map-order-2" is a Map<int, Entity>
+            var mark = shape.type.IndexOf('#');
+            var t = new PurrValueType { kind = PurrValueType.Kind.Plain, name = mark < 0 ? shape.type : shape.type.Substring(0, mark), size = shape.size };
+            var dim = Math.Max(1, (int)shape.dim);
+            // What it holds is before it in the table, so no table goes round
+            var item = shape.item < index ? At(shape.item) : null;
+            var value = shape.value < index ? At(shape.value) : null;
+            switch (shape.kind)
+            {
+                case "bool": Numbers(PurrValueType.Kind.Bool, 1); break;
+                case "byte": Numbers(PurrValueType.Kind.Byte, 1); break;
+                case "char": Numbers(PurrValueType.Kind.Char, 1); break;
+                case "int": Numbers(PurrValueType.Kind.Int, dim); break;
+                case "player": Numbers(PurrValueType.Kind.UInt, 1); break;
+                case "long": Numbers(PurrValueType.Kind.Long, 1); break;
+                case "float": Numbers(PurrValueType.Kind.Float, dim); break;
+                case "double": Numbers(PurrValueType.Kind.Double, dim); break;
+                case "quaternion": case "color": case "rect": Numbers(PurrValueType.Kind.Float, 4); break;
+                case "matrix": Numbers(PurrValueType.Kind.Float, dim * dim); break;
+                case "doubleMatrix": Numbers(PurrValueType.Kind.Double, dim * dim); break;
+                case "enum": case "prefab":
+                    if ((uint)shape.@ref >= (uint)schema.enums.Length) break;
+                    t.kind = PurrValueType.Kind.Enum;
+                    t.@enum = schema.enums[shape.@ref];
+                    break;
+                case "struct": case "optional":
+                    if (schema.Type(shape.@ref) == null) break;
+                    t.kind = PurrValueType.Kind.Struct;
+                    t.@struct = shape.@ref;
+                    break;
+                case "text": t.kind = PurrValueType.Kind.Text; break;
+                case "entity": case "localEntity": t.kind = PurrValueType.Kind.Entity; break;
+                case "list" when item != null:
+                    t.kind = PurrValueType.Kind.List;
+                    t.element = item;
+                    break;
+                case "array" when item != null && item.size * shape.count == shape.size:
+                    t.kind = PurrValueType.Kind.Array;
+                    t.element = item;
+                    t.count = (int)shape.count;
+                    break;
+                case "set" when item != null:
+                    t.kind = PurrValueType.Kind.Set;
+                    t.key = item;
+                    break;
+                case "map" when item != null && value != null:
+                    t.kind = PurrValueType.Kind.Map;
+                    t.key = item;
+                    t.value = value;
+                    break;
+                case "grid": t.kind = PurrValueType.Kind.Grid; break;
+            }
             return t;
-        }
 
-        static PurrValueType Sized(PurrValueType t, uint size)
-        {
-            if (t.size == size) return t;
-            return new PurrValueType { kind = t.kind, name = t.name, dim = t.dim, size = size, @struct = t.@struct, @enum = t.@enum, element = t.element, key = t.key, value = t.value };
-        }
-
-        // "Map<int, Entity>#map-order-2" is a Map<int, Entity>
-        static string Bare(string name)
-        {
-            var hash = name.IndexOf('#');
-            return (hash >= 0 ? name.Substring(0, hash) : name).Trim();
-        }
-
-        public PurrValueType Named(string full)
-        {
-            var name = Bare(full);
-            if (byName.TryGetValue(name, out var had)) return had;
-            var t = Make(name);
-            byName[name] = t;
-            return t;
-        }
-
-        PurrValueType Make(string name)
-        {
-            var open = name.IndexOf('<');
-            if (open > 0 && name.EndsWith(">"))
+            void Numbers(PurrValueType.Kind kind, int many)
             {
-                var outer = name.Substring(0, open);
-                var args = Split(name.Substring(open + 1, name.Length - open - 2));
-                switch (outer)
-                {
-                    case "List":
-                        return new PurrValueType { kind = PurrValueType.Kind.List, name = name, size = listSize, element = Named(args[0]) };
-                    case "Map":
-                        return new PurrValueType { kind = PurrValueType.Kind.Map, name = name, size = mapSize, key = Named(args[0]), value = Named(args.Count > 1 ? args[1] : "int") };
-                    case "Set":
-                        return new PurrValueType { kind = PurrValueType.Kind.Set, name = name, size = mapSize, key = Named(args[0]) };
-                    case "Grid2":
-                    case "Grid3":
-                        return new PurrValueType { kind = PurrValueType.Kind.Grid, name = name, size = gridSize };
-                }
+                t.kind = kind;
+                t.dim = many;
             }
-            switch (name)
-            {
-                case "string": return new PurrValueType { kind = PurrValueType.Kind.Text, name = name, size = textSize };
-                case "Entity":
-                case "LocalEntity": return new PurrValueType { kind = PurrValueType.Kind.Entity, name = name, size = 16 };
-                case "PlayerID": return new PurrValueType { kind = PurrValueType.Kind.UInt, name = name, size = 4 };
-                case "bool": return new PurrValueType { kind = PurrValueType.Kind.Bool, name = name, size = 1 };
-                case "byte": return new PurrValueType { kind = PurrValueType.Kind.Byte, name = name, size = 1 };
-                case "short": return new PurrValueType { kind = PurrValueType.Kind.Short, name = name, size = 2 };
-                case "char": return new PurrValueType { kind = PurrValueType.Kind.Char, name = name, size = 4 };
-                case "uint": return new PurrValueType { kind = PurrValueType.Kind.UInt, name = name, size = 4 };
-                case "long": return new PurrValueType { kind = PurrValueType.Kind.Long, name = name, size = 8 };
-                case "double": return new PurrValueType { kind = PurrValueType.Kind.Double, name = name, size = 8 };
-                case "quaternion":
-                case "Color": return new PurrValueType { kind = PurrValueType.Kind.Float, name = name, dim = 4, size = 16 };
-            }
-            foreach (var (prefix, kind, each) in Vectors)
-            {
-                if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                var rest = name.Substring(prefix.Length);
-                var dim = rest.Length == 0 ? 1 : rest.Length == 1 && rest[0] >= '2' && rest[0] <= '4' ? rest[0] - '0' : 0;
-                if (dim > 0) return new PurrValueType { kind = kind, name = name, dim = dim, size = (uint)(dim * each) };
-            }
-            if (enums.TryGetValue(name, out var e))
-            {
-                return new PurrValueType { kind = PurrValueType.Kind.Enum, name = name, @enum = e, size = enumSizes.TryGetValue(name, out var s) ? s : 4 };
-            }
-            var index = schema.TypeIndex(name);
-            if (index >= 0) return new PurrValueType { kind = PurrValueType.Kind.Struct, name = name, @struct = index, size = schema.types[index].size };
-            return new PurrValueType { kind = PurrValueType.Kind.Plain, name = name };
-        }
-
-        static readonly (string, PurrValueType.Kind, int)[] Vectors =
-        {
-            ("int", PurrValueType.Kind.Int, 4), ("float", PurrValueType.Kind.Float, 4), ("uint", PurrValueType.Kind.UInt, 4),
-            ("double", PurrValueType.Kind.Double, 8), ("bool", PurrValueType.Kind.Bool, 1),
-        };
-
-        // A type's arguments, at its own level: "int, Map<int, int>" is two
-        static List<string> Split(string args)
-        {
-            var parts = new List<string>();
-            var depth = 0;
-            var start = 0;
-            for (var i = 0; i < args.Length; i++)
-            {
-                if (args[i] == '<') depth++;
-                else if (args[i] == '>') depth--;
-                else if (args[i] == ',' && depth == 0)
-                {
-                    parts.Add(args.Substring(start, i - start).Trim());
-                    start = i + 1;
-                }
-            }
-            parts.Add(args.Substring(start).Trim());
-            return parts;
         }
     }
 
@@ -171,7 +117,7 @@ namespace PurrNet.Cheetah.Editor
         public byte[] bytes;     // Numbers, bools, enums, entities, and what's plain: its bytes; a struct's own (what of it isn't a child)
         public string text;      // Text
         public List<(PurrSchemaField field, PurrValue value)> fields; // A struct's
-        public List<PurrValue> items;  // A list's elements, a set's keys, a map's keys
+        public List<PurrValue> items;  // A list's or an array's elements, a set's keys, a map's keys
         public List<PurrValue> values; // A map's values
         public uint kept;        // A grid's handle in the packet, kept as it is
         public int gridChunks;
@@ -193,6 +139,10 @@ namespace PurrNet.Cheetah.Editor
                     for (uint i = 0; i + each <= length; i += each) v.items.Add(Read(types, t.element, bytes + i, packet));
                     return v;
                 }
+                case PurrValueType.Kind.Array:
+                    v.items = new List<PurrValue>(t.count);
+                    for (var i = 0; i < t.count; i++) v.items.Add(Read(types, t.element, at + i * t.element.size, packet));
+                    return v;
                 case PurrValueType.Kind.Map:
                 case PurrValueType.Kind.Set:
                 {
@@ -280,6 +230,9 @@ namespace PurrNet.Cheetah.Editor
                         Handle(into, at, Entry(bytes));
                         return;
                     }
+                    case PurrValueType.Kind.Array:
+                        for (var i = 0; i < v.items.Count; i++) Put(v.items[i], into, at + i * (int)t.element.size);
+                        return;
                     case PurrValueType.Kind.Map:
                     case PurrValueType.Kind.Set:
                     {
@@ -360,6 +313,10 @@ namespace PurrNet.Cheetah.Editor
                 case PurrValueType.Kind.List:
                 case PurrValueType.Kind.Set: v.items = new List<PurrValue>(); break;
                 case PurrValueType.Kind.Map: v.items = new List<PurrValue>(); v.values = new List<PurrValue>(); break;
+                case PurrValueType.Kind.Array:
+                    v.items = new List<PurrValue>(t.count);
+                    for (var i = 0; i < t.count; i++) v.items.Add(Zero(types, t.element));
+                    break;
                 case PurrValueType.Kind.Grid: break;
                 case PurrValueType.Kind.Struct:
                     v.bytes = new byte[t.size];

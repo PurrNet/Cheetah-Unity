@@ -99,6 +99,9 @@ public class Spawner : SimulatedIdentity
     [On<Events.PlayerJoined>]
     void Join(Events.PlayerJoined e)
     {
+        foreach (var mover in FindAll<Mover>())
+            if (mover.owner == e.player) return; // They came back, and still have theirs
+
         var body = Instantiate(playerPrefab, new Vector3(joined * 2, 0, 0), Quaternion.identity);
         // Set any initial fields here, before giving ownership.
         body.GiveOwnership(e.player); // Their input steers it

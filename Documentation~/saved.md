@@ -117,10 +117,18 @@ or cancel outstanding orders in game logic if they require a connected player.
 1. On the host, after `LoadCheckpoint` succeeds, call `Session.Open(port)` again if you opened the
    match from code. Wait until `runner.status.open` is nonzero.
 2. On each guest, call `Session.Connect(address, port)` again. The host sends the restored world.
-3. Check ownership after joining. Only the saving player's slot is restored by the checkpoint.
-   A guest can get the same `PlayerID` again by join order. Use a stable account ID if you need to
-   give a returning player their saved character.
+3. Check ownership after joining, as in [Who comes back to a saved match](#who-comes-back-to-a-saved-match).
 
 Both operations need a build with the game’s data layout. Check the return value even when the status
 message has text. After a code change, fields are matched by name and some may reset. Keep a backup
 before overwriting a save, and try a fresh launch with the player build you plan to ship.
+
+## Who comes back to a saved match
+
+A loaded [checkpoint](testing.md#save-and-restore-the-match) starts a session with the player who saved it, and nobody
+hears `PlayerLeft` for the others. As each one joins it, the match hears them join with `e.rejoined` true, since their
+player number was in the saved match ([A player who comes back](events.md#a-player-who-comes-back)).
+
+**Only the player who saved it is known to be the same person.** The others get their numbers in the order they join, so a
+friend may come back as the player somebody else was, with what that player had. Where that matters, keep what a
+person owns by their [account](who-joins.md#when-a-player-number-is-reused), in storage you trust.

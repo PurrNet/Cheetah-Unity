@@ -64,11 +64,11 @@ namespace PurrNet.Cheetah.Editor
             }
             var replay = t.state == PurrTravelState.Replay;
             var paused = t.state == PurrTravelState.Paused || (replay && t.playing == 0);
-            var can = t.state != PurrTravelState.None;
+            bool Can(PurrTravelCan what) => (t.can & what) != 0;
 
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                using (new EditorGUI.DisabledScope(!can))
+                using (new EditorGUI.DisabledScope(!Can(PurrTravelCan.Pause)))
                 {
                     var pause = GUILayout.Toggle(paused, new GUIContent(paused ? "Paused" : "Pause", paused ? "Resume from the latest tick" : "Pause at the latest tick"),
                         EditorStyles.toolbarButton, GUILayout.Width(60));
@@ -77,43 +77,36 @@ namespace PurrNet.Cheetah.Editor
                         if (pause) runner.Pause();
                         else runner.Resume();
                     }
-                    using (new EditorGUI.DisabledScope(!paused || t.shown <= t.first))
-                    {
-                        if (GUILayout.Button(new GUIContent("◀ Back", "Show the previous tick"), EditorStyles.toolbarButton, GUILayout.Width(56))) runner.ShowTick(t.shown - 1);
-                    }
-                    using (new EditorGUI.DisabledScope(!paused))
-                    {
-                        if (GUILayout.Button(new GUIContent("Step ▶", "Show the next tick, or run one at the latest"), EditorStyles.toolbarButton, GUILayout.Width(56))) runner.Step();
-                    }
-                    using (new EditorGUI.DisabledScope(!paused || replay))
-                    {
-                        if (GUILayout.Button(new GUIContent("Live", "Resume from the latest tick"), EditorStyles.toolbarButton, GUILayout.Width(40))) runner.Resume();
-                    }
+                }
+                using (new EditorGUI.DisabledScope(!Can(PurrTravelCan.Back)))
+                {
+                    if (GUILayout.Button(new GUIContent("◀ Back", "Show the previous tick"), EditorStyles.toolbarButton, GUILayout.Width(56))) runner.ShowTick(t.shown - 1);
+                }
+                using (new EditorGUI.DisabledScope(!Can(PurrTravelCan.Step)))
+                {
+                    if (GUILayout.Button(new GUIContent("Step ▶", "Show the next tick, or run one at the latest"), EditorStyles.toolbarButton, GUILayout.Width(56))) runner.Step();
+                }
+                using (new EditorGUI.DisabledScope(!paused || replay))
+                {
+                    if (GUILayout.Button(new GUIContent("Live", "Resume from the latest tick"), EditorStyles.toolbarButton, GUILayout.Width(40))) runner.Resume();
                 }
                 GUILayout.Space(8);
-                GUILayout.Label(Where(t), EditorStyles.miniLabel);
+                GUILayout.Label(runner.Words(PurrWords.Travel), EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
             }
 
-            if (!can)
-            {
-                EditorGUILayout.HelpBox(string.IsNullOrEmpty(t.why) ? "No match yet." : t.why, MessageType.None);
-            }
-            else
-            {
-                Timeline(runner, t, paused);
-            }
+            if (t.state != PurrTravelState.None) Timeline(runner, t, paused);
 
             using (new EditorGUILayout.HorizontalScope())
             {
-                using (new EditorGUI.DisabledScope(!paused || replay || t.followed != 0))
+                using (new EditorGUI.DisabledScope(!Can(PurrTravelCan.Continue)))
                 {
                     if (GUILayout.Button(new GUIContent("Continue From Here", "Resume the match from this tick and drop the later ones, for every player"), GUILayout.ExpandWidth(false)))
                     {
                         runner.ContinueFromHere();
                     }
                 }
-                using (new EditorGUI.DisabledScope(replay || t.state == PurrTravelState.None))
+                using (new EditorGUI.DisabledScope(!Can(PurrTravelCan.Save)))
                 {
                     if (GUILayout.Button(new GUIContent("Save Recording...", "Save the match from its start as a .purrrec file"), GUILayout.ExpandWidth(false))) Save(runner);
                 }
@@ -127,20 +120,8 @@ namespace PurrNet.Cheetah.Editor
                 }
                 GUILayout.FlexibleSpace();
             }
-            Said(t, replay);
-        }
-
-        static string Where(PurrTravel t)
-        {
-            switch (t.state)
-            {
-                case PurrTravelState.Live: return $"tick {t.last} · keeping {t.first}-{t.last} at {t.tickRate} Hz";
-                case PurrTravelState.Paused:
-                    return $"tick {t.shown}{(t.shown < t.last ? $" of {t.last}" : "")} · kept {t.first}-{t.last}{(t.background != 0 ? " · the match keeps running" : "")}";
-                case PurrTravelState.Replay:
-                    return $"recording: tick {t.shown} of {t.last}{(t.playing != 0 ? " · playing" : "")}";
-                default: return "";
-            }
+            var note = runner.Words(PurrWords.TravelNote);
+            if (note.Length > 0) EditorGUILayout.HelpBox(note, t.differs != 0 || t.unreadable != 0 || !string.IsNullOrEmpty(t.refused) ? MessageType.Warning : MessageType.Info);
         }
 
         // The ticks kept as a bar: the playhead at the tick shown, dragged or clicked to show another
@@ -177,24 +158,6 @@ namespace PurrNet.Cheetah.Editor
                 dragging = false;
                 e.Use();
             }
-        }
-
-        static void Said(PurrTravel t, bool replay)
-        {
-            if (!replay) return;
-            if (t.differs != 0)
-            {
-                EditorGUILayout.HelpBox($"Tick {t.differs} gives a different result in this build than in the recording (world hash {t.got:x16}, recorded {t.expected:x16}).", MessageType.Warning);
-            }
-            else if (t.unreadable != 0)
-            {
-                EditorGUILayout.HelpBox($"This build can't replay tick {t.unreadable} of the recording.", MessageType.Warning);
-            }
-            else if (t.otherBuild == 2)
-            {
-                EditorGUILayout.HelpBox($"This recording comes from a build with other data. Its ticks weren't checked: {t.fieldsReset} fields were reset, {t.entitiesDropped} entities and {t.tasksDropped} tasks were dropped.", MessageType.Info);
-            }
-            if (!string.IsNullOrEmpty(t.refused)) EditorGUILayout.HelpBox(t.refused, MessageType.Warning);
         }
 
         static void Save(PurrRunner runner)

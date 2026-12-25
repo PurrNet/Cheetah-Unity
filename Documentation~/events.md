@@ -107,7 +107,7 @@ leaving, bodies touching.
 | `Events.Spawned` | Then, once every `EarlySpawned` of what was made with it has run |
 | `Events.Destroyed` | The entity is destroyed |
 | `Events.Shown`, `Events.Hidden` | This machine starts showing it (made, or there as it joined) / stops without its destruction (a rollback took it back). `[On<T>, Local]` only |
-| `Events.PlayerJoined`, `Events.PlayerLeft` | A player (`e.player`) joined or left |
+| `Events.PlayerJoined`, `Events.PlayerLeft` | A player (`e.player`) joined or left. A join says whether they [were here before](#a-player-who-comes-back): `e.rejoined` |
 | `Events.Enabled`, `Events.Disabled` | The object is turned on or off (see [Turning objects off](active.md)) |
 | `Events.Touched`, `Events.Parted`, `Events.Hit`; `Events.Touched2D`, `Events.Parted2D`, `Events.Hit2D` | Bodies start touching, stop, meet fast (see [Physics](physics.md), [2D physics](physics2d.md)) |
 | `Events.JointBroke` | A joint broke |
@@ -116,6 +116,44 @@ leaving, bodies touching.
 Unity's own `Awake`, `Start`, `OnEnable`, `OnDisable` and `OnDestroy` stay Unity's, on this machine: the match's are
 `[On<Events.EarlySpawned>]`, `Spawned`, `Enabled`, `Disabled` and `Destroyed`, on a method of your own name
 (`PCS0584` says so, with a quick fix).
+
+### A player who comes back
+
+A player who left, or whose connection was lost, joins again when they come back. `e.rejoined` says so:
+
+- **True**: this player was in this match before. After a [checkpoint](saved.md#who-comes-back-to-a-saved-match) is loaded,
+  it's true for every player number the saved match had seen.
+- **False**: someone new, also where a full match gave them the number of a player who left long ago. Start over what
+  you keep for each player, such as a score.
+- **False** as a scene opens and its objects hear the players already in the match: nobody left.
+
+Whether they still have a body is another question, since your game may have removed it as they left. Look for it:
+
+```csharp
+using System.Collections.Generic;
+using PurrNet;
+
+public class Lobby : SimulatedIdentity
+{
+    public Player player;                                                       // a prefab
+    public Dictionary<PlayerID, int> scores = new Dictionary<PlayerID, int>();
+    public Dictionary<PlayerID, Player> bodies = new Dictionary<PlayerID, Player>();
+
+    [On<Events.PlayerJoined>]
+    void Joined(Events.PlayerJoined e)
+    {
+        if (!e.rejoined) scores[e.player] = 0;                                  // someone new
+        if (bodies.TryGetValue(e.player, out var body) && body != null) return; // they still have their body
+
+        var made = Instantiate(player);
+        made.GiveOwnership(e.player);
+        bodies[e.player] = made;
+    }
+}
+```
+
+A player is known by the run of the game they joined with. One who closes the game and starts it again comes back as
+someone new, unless your game [checks who joins](who-joins.md): the same account is the same player.
 
 ## On this machine
 
@@ -134,6 +172,11 @@ that a remote musician pressed no keys, then hear the chord only when the server
 If you want immediate feedback for your own notes and one sound for each remote chord, play
 your own notes on prediction and other players' chords on confirmation. Include the player
 in the event so each handler can tell which sounds to play.
+
+**In a web build, a tab in the background hears its events late.** The match goes on, but the browser stops the frames your
+scripts run in. When the player comes back, the handlers hear what happened meanwhile, in order and all in one frame. Only the
+latest 1024 events are kept, and the browser's console says how many were lost. So keep what must be right after a break, such
+as the score or whose turn it is, in a field, and show it from there. Events are for what matters as it happens.
 
 Plain code, a HUD or a sound player, hears the match's events too, as predicted or once confirmed:
 

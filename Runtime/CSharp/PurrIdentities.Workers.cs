@@ -136,7 +136,8 @@ namespace PurrNet.Cheetah.Unity
             abstract class Waiting
             {
                 internal Worker Of;
-                internal string Method;
+                internal string Method, Name; // The method's, and its worker's in the game
+                internal int ResultType, Generation; // Its result's type, as the game of that generation numbers it
                 internal abstract TaskState State { get; }
                 internal abstract bool Read(PurrPacket packet, byte* value, uint stride, PurrRunner runner);
             }
@@ -215,7 +216,7 @@ namespace PurrNet.Cheetah.Unity
                 var field = kept.Inputs[input];
                 if (kept.Writes[input] == null)
                 {
-                    var made = PurrCodecs.Make(typeof(P), field.type, Queue.Schema, field.element);
+                    var made = PurrCodecs.Make(typeof(P), Queue.Schema, field.shape);
                     if (!(made is PurrCodec<P> fits) || fits.Size != field.size || field.offset + field.size > kept.Size)
                     {
                         PurrLayout.Say($"Purr: {worker.Method} takes `{worker.Inputs[input]}`, a {typeof(P).Name} the game's worker can't be given ({field.type} there). " +
@@ -236,7 +237,7 @@ namespace PurrNet.Cheetah.Unity
                 if (kept.Refused || queue == null) return false;
                 if (kept.Reads == null)
                 {
-                    var made = PurrCodecs.Make(typeof(T), kept.Result.type, queue.Schema, kept.Result.element);
+                    var made = PurrCodecs.Make(typeof(T), queue.Schema, kept.Result.shape);
                     if (!(made is PurrCodec<T> fits) || fits.Size != kept.Result.size)
                     {
                         PurrLayout.Say($"Purr: {worker.Method} returns a {typeof(T).Name} the game's worker can't give back ({kept.Result.type} there). " +
@@ -252,7 +253,10 @@ namespace PurrNet.Cheetah.Unity
                 var work = queue.WorkStart(kept.Index, worker.Priority, kept.Size > 0);
                 if (work == 0) return false;
                 var state = new TaskState<T> { work = work, host = this };
-                working[work] = new Waiting<T> { Of = kept, Method = worker.Method, Task = state };
+                working[work] = new Waiting<T>
+                {
+                    Of = kept, Method = worker.Method, Name = worker.Name, ResultType = kept.ResultType, Generation = Generation, Task = state,
+                };
                 task = new PurrTask<T>(state);
                 Schedule();
                 return true;
@@ -269,8 +273,8 @@ namespace PurrNet.Cheetah.Unity
             }
 
             // The work that came back since the last frame: each one's result read, its work ended, and what awaits
-            // its task run. One the game refused throws where it is awaited; one the game dropped (it was built again
-            // while the work ran) is abandoned, so a [View] that waited for it is run again.
+            // its task run. One the game refused throws why where it is awaited. A game built again while the work ran
+            // has started it again, so its result comes in that game's own numbering of types.
             internal void Worked()
             {
                 if (working.Count == 0) return;
@@ -283,17 +287,29 @@ namespace PurrNet.Cheetah.Unity
                         continue;
                     }
                     working.Remove(work);
-                    var became = queue.WorkResult(work, waiting.Of.ResultType, out var packet, out var value, out var stride);
+                    if (waiting.Generation != Generation) waiting.ResultType = ResultOf(waiting.Name, queue.Schema);
+                    var became = queue.WorkResult(work, waiting.ResultType, out var packet, out var value, out var stride);
                     var read = became == 2 && waiting.Read(packet, value, stride, Runner);
+                    var why = read ? null : became == 3 ? queue.Refused()
+                        : "the running game's worker returned another type than this code's. Build the game again.";
                     queue.WorkEnd(work);
                     var state = waiting.State;
                     state.work = 0;
                     if (read) state.Finish();
                     else if (became == 2 || became == 3)
-                        state.Fail(new InvalidOperationException($"{waiting.Method}'s worker in the running game takes or returns other values than this code's. Build the game again."));
+                        state.Fail(new InvalidOperationException($"{waiting.Method} has no result: {why}"));
                     else state.Abandon();
                     if (working.Count == 0) return;
                 }
+            }
+
+            static int ResultOf(string name, PurrSchema schema)
+            {
+                foreach (var worker in schema.workers)
+                {
+                    if (worker.name == name) return worker.result;
+                }
+                return -1;
             }
 
             // The game ended: nothing it was asked comes back

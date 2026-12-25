@@ -1,7 +1,8 @@
-// Purr as C#: what game code compiles against. The lowering reads these declarations; nothing runs their bodies.
+// Shared by the Unity package and the Godot addon (compiler/csharp/Analyzer/build.mjs).
+// Purr as C#: what game code compiles against. The lowering reads these declarations and runs none of their bodies: plain
+// C# that calls one is told where the line belongs (PlainCSharp.Simulated; notes/csharp/plain-members.md).
 
 using System;
-using UnityEngine;
 
 namespace PurrNet.Cheetah
 {
@@ -18,18 +19,19 @@ namespace PurrNet.Cheetah
     /// Runs this method every simulation tick, once per matching entity, or once if it needs none. <para> Methods that
     /// touch the same data run in script path order, then from top to bottom in each script. Moving or renaming a
     /// script can change that order. To fix an order, use <see cref="BeforeAttribute"/>, <see cref="AfterAttribute"/>,
-    /// <see cref="BeforeAttribute{T}"/>, <see cref="AfterAttribute{T}"/> or <see cref="StageAttribute"/>. Unity's
-    /// Script Execution Order has no effect. </para> <para> <c>Match.deltaTime</c> is the tick's length. Don't name the
-    /// method after a Unity message like <c>Update</c>. </para>
+    /// <see cref="BeforeAttribute{T}"/>, <see cref="AfterAttribute{T}"/> or <see cref="StageAttribute"/>. The
+    /// engine's own order, like Unity's Script Execution Order or Godot's process priority, has no effect. </para>
+    /// <para> <see cref="Match"/> has the tick's length. Don't name the method after one the engine calls, like Unity's
+    /// <c>Update</c> or Godot's <c>_Process</c>. </para>
     /// </summary>
     [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class SimulateAttribute : Attribute { }
 
     // Simulate, View, On<T>, OnChanged and Command hand their method to the simulation, which calls it: JetBrains' mark (in
-    // Unity's UnityEngine.CoreModule) tells Rider so, so it isn't shown unused; the analyzer's UnusedSuppressor tells Visual
-    // Studio's and VS Code's IDE0051 the same.
+    // Unity's UnityEngine.CoreModule, and Godot's addon has its own) tells Rider so, so it isn't shown unused; the
+    // analyzer's UnusedSuppressor tells Visual Studio's and VS Code's IDE0051 the same.
     /// <summary>
-    /// Runs this method every frame on Unity's main thread: once per object for a simulated class, or once for a static
-    /// method. It can read the match, write <c>[Local]</c> fields and use Unity's objects. Add <see
+    /// Runs this method every frame on the main thread: once per object for a simulated class, or once for a static
+    /// method. It can read the match, write <c>[Local]</c> fields and use the engine's objects. Add <see
     /// cref="NativeAttribute"/> to compile it with the simulation.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method), JetBrains.Annotations.MeansImplicitUse] public sealed class ViewAttribute : Attribute { }
@@ -37,7 +39,7 @@ namespace PurrNet.Cheetah
     /// <summary>
     /// Makes a call of this method from simulated code a view: <c>PlayHit(amount);</c> means <c>View(() =>
     /// PlayHit(amount));</c>. The arguments are worked out at the call, and the method runs once on each machine after
-    /// the tick, as plain C# that can use Unity's objects but can't change the match. It runs as predicted and isn't
+    /// the tick, as plain C# that can use the engine's objects but can't change the match. It runs as predicted and isn't
     /// undone; add <see cref="VerifiedAttribute"/> to wait until the server confirms the tick. Called on another
     /// simulated object (<c>enemy.PlayHit(5)</c>) it runs on that object. A static one runs once on each machine.
     /// From a <c>[View]</c>, an <c>[On&lt;T&gt;, Local]</c> method or plain C#, it is an ordinary call.
@@ -48,10 +50,11 @@ namespace PurrNet.Cheetah
     /// On a standalone static method, runs compiled code synchronously on the caller's values and
     /// borrows arrays for the duration of the call. Requires no runner.
     /// Compiles a <c>[View]</c> to native code that runs before the frame's other views. It can read the match and
-    /// write <c>[Local]</c> fields, but can't use Unity's objects.
+    /// write <c>[Local]</c> fields, but can't use the engine's objects.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method)] public sealed class NativeAttribute : Attribute { }
 
+#if !GODOT
     /// <summary>Built-in simulation events, handled with <c>[On&lt;Events.Spawned&gt;]</c>.</summary>
     public static partial class Events
     {
@@ -66,6 +69,7 @@ namespace PurrNet.Cheetah
         /// </summary>
         public struct Disabled : IEvent { }
     }
+#endif
 
     // Entity filters of a system, handler or view, of a query's row struct, or of one query parameter
     // (`[With<Fighter>] Query<Placed> rivals`), added to its row's own: PurrNet.Cheetah.Generic.cs. These two, the typeof
@@ -127,8 +131,8 @@ namespace PurrNet.Cheetah
             this.lineage = lineage;
         }
 
-        public void Destroy() { }
-        public void Send<T>(T value) where T : struct, IEvent { }
+        public void Destroy() => throw PlainCSharp.Simulated("Entity.Destroy");
+        public void Send<T>(T value) where T : struct, IEvent => throw PlainCSharp.Simulated("Entity.Send");
 
         public static bool operator ==(Entity a, Entity b) => a.birth == b.birth && a.lineage == b.lineage;
         public static bool operator !=(Entity a, Entity b) => !(a == b);
@@ -165,29 +169,29 @@ namespace PurrNet.Cheetah
 
     // What match code does to the world: `using static PurrNet.Cheetah.Match;`. A component is a struct that implements
     // IComponent, or a simulated identity (a class, whose `new` here is the component's value).
-    public static class Match
+    public static partial class Match
     {
-        public static Entity Spawn<T1>(T1 a) where T1 : IComponent => default;
-        public static Entity Spawn<T1, T2>(T1 a, T2 b) where T1 : IComponent where T2 : IComponent => default;
+        public static Entity Spawn<T1>(T1 a) where T1 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
+        public static Entity Spawn<T1, T2>(T1 a, T2 b) where T1 : IComponent where T2 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3>(T1 a, T2 b, T3 c)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3, T4>(T1 a, T2 b, T3 c, T4 d)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3, T4, T5>(T1 a, T2 b, T3 c, T4 d, T5 e)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3, T4, T5, T6>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3, T4, T5, T6, T7>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3, T4, T5, T6, T7, T8>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g, T8 h)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => default;
-        public static Entity Spawn<T1>(T1 a, Chunk inChunk) where T1 : IComponent => default;
-        public static Entity Spawn<T1, T2>(T1 a, T2 b, Chunk inChunk) where T1 : IComponent where T2 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
+        public static Entity Spawn<T1>(T1 a, Chunk inChunk) where T1 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
+        public static Entity Spawn<T1, T2>(T1 a, T2 b, Chunk inChunk) where T1 : IComponent where T2 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3>(T1 a, T2 b, T3 c, Chunk inChunk)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent => default;
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
         public static Entity Spawn<T1, T2, T3, T4>(T1 a, T2 b, T3 c, T4 d, Chunk inChunk)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => default;
-        public static void Send<T>(T value) where T : struct, IEvent { }
+            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => throw PlainCSharp.Simulated("Match.Spawn");
+        public static void Send<T>(T value) where T : struct, IEvent => throw PlainCSharp.Simulated("Match.Send");
 
         /// <summary>
         /// Mark this simulation tick as the last one. The rest of the tick runs, and a prediction can still
@@ -198,6 +202,11 @@ namespace PurrNet.Cheetah
 
         // Every entity that has the identity, in a foreach: a query over it, each row a typed handle. In plain C#, the
         // rows of a component struct this frame shows (Found).
+#if GODOT
+        public static Found<T> FindAll<T>() => PurrGodotBridge.FindAll<T>();
+
+        // (The clock, which plain C# reads in Godot, in Godot's casing: PurrNet.Cheetah.Godot.cs)
+#else
         public static Found<T> FindAll<T>() => FoundRows.Of<T>();
 
         /// <summary>
@@ -221,10 +230,10 @@ namespace PurrNet.Cheetah
         /// <summary>The match's time at the last fixed step, in seconds.</summary>
         public static float fixedTime => throw PlainCSharp.Simulated("Match.fixedTime");
 
-        /// <summary>The tick's length in seconds, not scaled. For matches that set <c>Match.timeScale</c>.</summary>
+        /// <summary>The tick's length in seconds, not scaled.</summary>
         public static float unscaledDeltaTime => throw PlainCSharp.Simulated("Match.unscaledDeltaTime");
 
-        /// <summary>Seconds since the match started, not scaled. For matches that set <c>Match.timeScale</c>.</summary>
+        /// <summary>Seconds since the match started, not scaled.</summary>
         public static float unscaledTime => throw PlainCSharp.Simulated("Match.unscaledTime");
 
         /// <summary>The match's speed: 0 pauses it, 1 is normal speed.</summary>
@@ -238,5 +247,6 @@ namespace PurrNet.Cheetah
 
         /// <summary>Seconds since the match started.</summary>
         public static float t => throw PlainCSharp.Simulated("Match.t");
+#endif
     }
 }

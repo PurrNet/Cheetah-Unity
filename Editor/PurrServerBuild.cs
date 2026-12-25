@@ -1,9 +1,7 @@
 using System;
 using System.Globalization;
-using System.Text.RegularExpressions;
 #if UNITY_EDITOR
 using System.Collections.Generic;
-using System.Diagnostics;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
@@ -18,11 +16,6 @@ namespace PurrNet.Cheetah.Editor
     {
         public const string MenuPath = "Tools/PurrNet Cheetah/Build Dedicated Server...";
         const int LimitSeconds = 1800;
-
-        // Matches purr's progress output so the Editor progress bar tracks compiles and links while keeping errors,
-        // warnings and notes intact.
-        static readonly Regex progressLine = new Regex(
-            @"^purr: (compiled \[(\d+)/(\d+)\].*|compiling .*|linking.*|linked .*|optimizing .*|resolving .*|built .*|Purr code and assets .*|nothing changed.*|.* up to date.*)$");
 
         static readonly char[] invalidFileChars = System.IO.Path.GetInvalidFileNameChars();
 
@@ -127,37 +120,10 @@ namespace PurrNet.Cheetah.Editor
             return true;
         }
 
-        internal static bool IsProgressLine(string line, out string step, out float progress)
-        {
-            step = null;
-            progress = 0f;
-            if (string.IsNullOrEmpty(line)) return false;
-            var match = progressLine.Match(line);
-            if (!match.Success) return false;
-            step = line.Substring(6);
-            if (match.Groups[2].Success
-                && float.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
-                && float.TryParse(match.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var of)
-                && of > 0f)
-            {
-                progress = at / of;
-            }
-            return true;
-        }
-
-        // 0 = progress/note (suppressed from Console), 1 = warning, 2 = error
-        internal static int MessageKind(string message)
-        {
-            if (string.IsNullOrEmpty(message)) return 0;
-            var newline = message.IndexOf('\n');
-            var first = newline >= 0 ? message.Substring(0, newline) : message;
-            if (first.Contains(": error") || first.StartsWith("purr: can't", StringComparison.Ordinal) || first.Contains("FAILED")) return 2;
-            return first.Contains(": warning") ? 1 : 0;
-        }
-
 #if UNITY_EDITOR
         const int ConsoleErrorId = 0x70757273;   // "purs": dedicated server build errors
         const int ConsoleWarningId = 0x70757276; // "purv": dedicated server build warnings
+        const string Error = "purr: error: ";
 
         [MenuItem(MenuPath, false, 55)]
         static void OpenWindow()
@@ -228,106 +194,9 @@ namespace PurrNet.Cheetah.Editor
                 Debug.LogWarning($"Purr: the matches of the build's scenes have different Tick Rates (their NetworkManager's, or their PurrRunner's where it overrides that). The dedicated server runs at {rate}. Set the same rate on all of them, or start the server with --tick-rate <n>.");
             }
             var arguments = BuildArguments(fullOutput, release, linux, rate);
-            var start = new ProcessStartInfo
-            {
-                FileName = purr,
-                Arguments = arguments,
-                WorkingDirectory = project,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1";
-
-            var rawLines = new List<string>();
-            var step = "Building dedicated server";
-            var done = 0f;
-            void Heard(string line)
-            {
-                if (line == null) return;
-                lock (rawLines)
-                {
-                    if (IsProgressLine(line, out var nextStep, out var nextDone))
-                    {
-                        step = nextStep;
-                        if (nextDone > 0f) done = nextDone;
-                        return;
-                    }
-                    rawLines.Add(line);
-                }
-            }
-
-            Process process;
-            try
-            {
-                process = new Process { StartInfo = start };
-                process.OutputDataReceived += (_, e) => Heard(e.Data);
-                process.ErrorDataReceived += (_, e) => Heard(e.Data);
-                process.Start();
-            }
-            catch (Exception e)
-            {
-                error = $"Purr: can't start {purr} ({where}) to build the dedicated server: {e.Message}";
-                LogFailure(error);
-                return false;
-            }
-
-            int exitCode;
-            var ended = true;
-            using (process)
-            {
-                process.StandardInput.Close();
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-                var watch = Stopwatch.StartNew();
-                try
-                {
-                    while (!process.WaitForExit(100))
-                    {
-                        if (watch.Elapsed.TotalSeconds > LimitSeconds)
-                        {
-                            ended = false;
-                            try { process.Kill(); } catch (Exception) { }
-                            break;
-                        }
-                        if (Application.isBatchMode) continue;
-                        string at;
-                        float fraction;
-                        lock (rawLines)
-                        {
-                            at = step;
-                            fraction = done;
-                        }
-                        EditorUtility.DisplayProgressBar("PurrNet Cheetah: building dedicated server", at, fraction);
-                    }
-                    if (ended) process.WaitForExit();
-                }
-                finally
-                {
-                    if (!Application.isBatchMode) EditorUtility.ClearProgressBar();
-                }
-                exitCode = ended ? process.ExitCode : 1;
-            }
-
-            List<string> snapshot;
-            lock (rawLines) snapshot = new List<string>(rawLines);
-
-            if (!ended)
-            {
-                var tail = snapshot.Count > 0 ? "\n" + string.Join("\n", snapshot) : "";
-                error = $"Purr: the dedicated server build was stopped after {LimitSeconds} seconds. Run `purr {arguments}` in the project folder to see where it hangs.{tail}";
-                LogFailure(error);
-                return false;
-            }
-
-            var reportedError = ReportMessages(snapshot, exitCode);
-            if (exitCode != 0)
-            {
-                error = reportedError ?? $"Purr: the dedicated server build failed with exit code {exitCode}.";
-                return false;
-            }
+            var heard = new PurrOutput();
+            if (!PurrRun.Wait(purr, where, arguments, "the dedicated server build", LimitSeconds, heard)) return Refused(heard, out error);
+            Say(heard);
 
             if (!System.IO.File.Exists(fullOutput))
             {
@@ -337,13 +206,14 @@ namespace PurrNet.Cheetah.Editor
             }
 
             var said = new List<string>();
-            if (!Application.isBatchMode) EditorUtility.DisplayProgressBar("PurrNet Cheetah: building dedicated server", "Adding the game's authenticator", 1f);
+            heard = new PurrOutput();
+            if (!Application.isBatchMode) EditorUtility.DisplayProgressBar("PurrNet Cheetah: the dedicated server build", "Adding the game's authenticator", 1f);
             try
             {
-                if (!PurrAuthenticatorBuild.Publish(fullOutput, release, linux ? purr : null, said))
+                if (!PurrAuthenticatorBuild.Publish(fullOutput, release, purr, linux, said))
                 {
-                    error = ReportMessages(said, 1);
-                    return false;
+                    foreach (var line in said) heard.Error(line.StartsWith(Error, StringComparison.Ordinal) ? line.Substring(Error.Length) : line);
+                    return Refused(heard, out error);
                 }
             }
             catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
@@ -390,48 +260,19 @@ namespace PurrNet.Cheetah.Editor
                 Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}", message);
         }
 
-        static string ReportMessages(List<string> lines, int exitCode)
+        // What the build said, in the Console in place of what the last one did
+        static void Say(PurrOutput heard)
         {
             PurrBuild.RemoveLocated(ConsoleErrorId);
             PurrBuild.RemoveLocated(ConsoleWarningId);
+            foreach (var said in heard.messages) said.Log(said.Error ? ConsoleErrorId : ConsoleWarningId);
+        }
 
-            // Group indented continuation lines (source line, caret, notes) with their header, matching PurrBuild.Ended.
-            var grouped = new List<string>();
-            foreach (var line in lines)
-            {
-                if (grouped.Count > 0 && line.Length > 0 && line[0] == ' ') grouped[grouped.Count - 1] += "\n" + line;
-                else if (line.Length > 0) grouped.Add(line);
-            }
-
-            var errors = new List<string>();
-            var worth = new List<string>();
-            foreach (var entry in grouped)
-            {
-                var kind = MessageKind(entry);
-                if (kind == 0) continue;
-                worth.Add(entry);
-                if (kind == 2) errors.Add(entry);
-            }
-            if (exitCode != 0 && errors.Count == 0)
-            {
-                var fallback = $"purr: error: the dedicated server build exited with {exitCode}"
-                    + (lines.Count > 0 ? ":\n" + string.Join("\n", lines) : " and no output");
-                errors.Add(fallback);
-                worth.Add(fallback);
-            }
-
-            foreach (var entry in worth)
-            {
-                var message = entry;
-                var isError = MessageKind(message) == 2;
-                var context = PurrBuild.Locate(ref message, out var file, out var line, out var column);
-                if (!message.StartsWith("purr: ", StringComparison.Ordinal)) message = "purr: " + message;
-                var id = isError ? ConsoleErrorId : ConsoleWarningId;
-                if (PurrBuild.LogLocated(message, file ?? "", line, column, isError, id)) continue;
-                Debug.LogFormat(isError ? LogType.Error : LogType.Warning, LogOption.NoStacktrace, context, "{0}", message);
-            }
-
-            return errors.Count > 0 ? string.Join("\n", errors) : null;
+        static bool Refused(PurrOutput heard, out string error)
+        {
+            Say(heard);
+            error = heard.Text(false);
+            return false;
         }
 
         sealed class PurrServerBuildWindow : EditorWindow

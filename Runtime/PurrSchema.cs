@@ -17,6 +17,7 @@ namespace PurrNet.Cheetah.Unity
         public string typesHash;
         public string game;
         public PurrSchemaType[] types = Array.Empty<PurrSchemaType>();
+        public PurrSchemaShape[] shapes = Array.Empty<PurrSchemaShape>(); // What the values are and hold: a field's by its `shape`
         public PurrSchemaEnum[] enums = Array.Empty<PurrSchemaEnum>();
         public int[] components = Array.Empty<int>(); // Match components, by type index
         public int[] singletons = Array.Empty<int>(); // Match singletons, by type index
@@ -50,6 +51,23 @@ namespace PurrNet.Cheetah.Unity
             return schema;
         }
 
+        [NonSerialized] Dictionary<(Type, int), (PurrCodec, string)> given;
+
+        // What writes a value of `cs`, given as an object, as the shape `index`; null, and why where it's known, for one
+        // that isn't that. Made once each
+        internal PurrCodec Given(Type cs, int index, out string why)
+        {
+            given ??= new Dictionary<(Type, int), (PurrCodec, string)>();
+            if (!given.TryGetValue((cs, index), out var made))
+            {
+                made.Item2 = PurrCommandValues.Unlike(cs, this, index);
+                made.Item1 = made.Item2 == null ? PurrCodecs.Make(cs, this, index) as PurrCodec : null;
+                given[(cs, index)] = made;
+            }
+            why = made.Item2;
+            return made.Item1;
+        }
+
         [NonSerialized] bool[] placed;
 
         // Whether the type `index` is a component this machine's local entities can have (a placement names it)
@@ -67,6 +85,12 @@ namespace PurrNet.Cheetah.Unity
         public PurrSchemaType Type(int index)
         {
             return (uint)index < (uint)types.Length ? types[index] : null;
+        }
+
+        // What a value is and holds, by a field's `shape` or another shape's `item` or `value`: null for none
+        public PurrSchemaShape Shape(int index)
+        {
+            return (uint)index < (uint)shapes.Length ? shapes[index] : null;
         }
 
         public int PrefabIndex(string name)
@@ -109,6 +133,24 @@ namespace PurrNet.Cheetah.Unity
         }
     }
 
+    // What a value is, however deep it is held: said by purr, so nothing reads it out of a type's name
+    // (notes/language/shapes.md)
+    [Serializable]
+    public sealed class PurrSchemaShape
+    {
+        public string type; // Its Purr type, to be named by: List<int>
+        // "bool", "byte", "char", "int", "long", "float", "double", "quaternion", "color", "rect", "matrix",
+        // "doubleMatrix", "enum", "prefab", "struct", "optional", "text", "list", "map", "set", "grid", "array",
+        // "entity", "localEntity", "player", "object" or "other"
+        public string kind;
+        public uint dim;      // Numbers: how many (a matrix's: its columns); a grid's: its axes
+        public uint size;     // Its bytes, where it is held
+        public uint count;    // An array's: its elements
+        public int @ref = -1; // A struct's or an optional's type's index, an enum's or a prefab's enum's
+        public int item = -1; // The shape of a list's, an array's, a grid's or an optional's value, a map's or a set's keys
+        public int value = -1; // ...and of a map's values
+    }
+
     [Serializable]
     public sealed class PurrSchemaField
     {
@@ -116,10 +158,11 @@ namespace PurrNet.Cheetah.Unity
         public string type;   // Its Purr type: float3, quaternion, Body, List<int>...
         public string kind;   // "int", "float", "bool", "struct", "enum", "text", "list", "entity" or "plain"
         public uint dim;      // Numbers: how many
-        public int @ref = -1; // A struct's or enum's index; a list's element type's
+        public int @ref = -1; // A struct's or enum's index; a list's of structs, theirs
         public uint offset;
         public uint size;
         public uint element;  // A list's element size
+        public int shape = -1; // What it is and holds (PurrSchema.shapes)
     }
 
     [Serializable]

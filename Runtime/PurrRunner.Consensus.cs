@@ -1,6 +1,7 @@
 // Consensus rooms with no PurrNet network: the runner's Hosting Mode, handed to the embed, whose room client carries
 // them on desktop and the web (platform/src/consensus.c, notes/standalone-consensus.md). In the editor, the build a
-// project doesn't know is registered here as its first room opens, with the account this editor is signed in to.
+// project doesn't know is registered here as its first room opens, with the account this editor is signed in to: for
+// these and for a NetworkManager's rooms (Transports/PurrConsensusNetwork.cs).
 
 using System;
 using System.Collections.Generic;
@@ -83,18 +84,31 @@ namespace PurrNet.Cheetah.Unity
 
         void ConsensusFrame()
         {
-            if (embed == IntPtr.Zero || statusNow.consensus != 1) return;
+            if (embed == IntPtr.Zero) return;
+            // Opening one of its own, or of the NetworkManager's, which the match waits in
+            if (statusNow.consensus != 1 && !(networkNow is IConsensusNetwork && state == PurrSessionState.Connecting))
+            {
+                if (registering != null) ConsensusStop(); // It took too long, or its room was left: the game said so
+                return;
+            }
             var simulation = stackalloc byte[32];
             uint players = 0;
             if (library.ConsensusUnregistered(embed, simulation, &players) == 0) return;
             if (registering == null)
             {
-                registeringEnds = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                registeringEnds = new CancellationTokenSource();
                 registering = RegisterBuild(simulation, players, registeringEnds.Token);
             }
             if (!registering.IsCompleted) return;
-            var why = registering.IsCanceled ? "Registering the build took too long. Check the network connection and try again."
-                : registering.IsFaulted ? registering.Exception.GetBaseException().Message : registering.Result;
+            string why;
+            try
+            {
+                why = registering.GetAwaiter().GetResult();
+            }
+            catch (Exception e)
+            {
+                why = e.Message;
+            }
             ConsensusStop();
             fixed (byte* text = Encoding.UTF8.GetBytes((why ?? "") + "\0")) library.ConsensusRegistered(embed, text);
         }
@@ -114,8 +128,9 @@ namespace PurrNet.Cheetah.Unity
             // A relay on this machine is a test's, whose registry its fixture names: no signed-in account goes to it
             var address = string.IsNullOrEmpty(relay) ? Environment.GetEnvironmentVariable("PURR_RELAY") : relay;
             var local = address != null && address.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
-            var editor = PurrConsensusRegistration.Capture(effectiveProjectKey, local);
-            return PurrConsensusRegistration.Register(editor, build.ToString(), (int)Math.Min(players, 64u), token);
+            var editor = networkNow is IConsensusNetwork its ? PurrConsensusRegistration.Capture(its.Project, its.Local)
+                : PurrConsensusRegistration.Capture(effectiveProjectKey, local);
+            return PurrConsensusRegistration.RegisterMatch(editor, build.ToString(), players, token);
         }
 #else
         void ConsensusStart() { }

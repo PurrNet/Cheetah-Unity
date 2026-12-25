@@ -1,18 +1,14 @@
-using System;
-using System.Globalization;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using PurrNet.Cheetah.Unity;
 using UnityEditor;
-using UnityEditor.Build;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // Read the release compilation, even when building for another system. The Editor's
-    // simulation may differ under #if DEBUG. An older tool can leave a stale file behind.
+    // How the matches of a player build meet: the scenes whose transport is hosted, and the projects of its own runners
     internal static class PurrConsensusBuild
     {
         // Unity may reuse a scene without calling OnProcessScene. Store
@@ -118,37 +114,6 @@ namespace PurrNet.Cheetah.Editor
             if (runners == 0) Add((int)PurrHostingMode.ProjectDefault, null); // One is made as it starts
             unlinked = without;
             return projects;
-        }
-
-        internal static (string build, int maxPlayers) Read(string folder)
-        {
-            var path = Path.Combine(folder, "player.simulation");
-            const string update = "Purr: hosted consensus needs the player's simulation ID and capacity. " +
-                                  "Update purr in Project Settings > PurrNet Cheetah and rebuild the player.";
-            string[] lines;
-            string tool;
-            try
-            {
-                lines = File.ReadAllLines(path);
-                tool = File.ReadAllText(Path.Combine(folder, PurrLibrary.MadeByFile));
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                throw new BuildFailedException(update + " " + ex.Message);
-            }
-            if (lines.Length != 3 || lines[0].Length != 64 || tool.Length == 0 || lines[2] != tool ||
-                !int.TryParse(lines[1], NumberStyles.None, CultureInfo.InvariantCulture, out var players))
-                throw new BuildFailedException(update);
-            bool nonzero = false;
-            foreach (char c in lines[0])
-            {
-                if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) throw new BuildFailedException(update);
-                nonzero |= c != '0';
-            }
-            if (!nonzero) throw new BuildFailedException(update);
-            if (players < 2)
-                throw new BuildFailedException("Purr: set maxPlayers to at least 2 for hosted consensus and rebuild the player.");
-            return (lines[0], Math.Min(players, 64));
         }
     }
 }

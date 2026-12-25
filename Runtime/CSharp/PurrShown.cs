@@ -52,22 +52,12 @@ namespace PurrNet.Cheetah.Unity
             internal bool Gone; // ...that one of its entity's object was let go before the server confirmed: once a game
         }
 
-        // A line shown once whose entity's Unity scene was still loading asynchronously: held until its GameObject
-        // binds, then played in order before later frames' lines
-        struct Deferred
-        {
-            internal ulong Birth, Lineage;
-            internal Made Sent;
-            internal byte[] Data;
-        }
-
         static Made[] made = Array.Empty<Made>(); // By the schema's type: null for a type that is none
         static bool hears;                        // The game has such events, and a class here plays lines shown once
         static PurrRunner running;
         // The watched classes with lines kept true, and the objects told their entity whose lines haven't run for it
         static readonly List<IdentityClass> kept = new List<IdentityClass>();
         static readonly List<SimulatedIdentity> fresh = new List<SimulatedIdentity>();
-        static readonly List<Deferred> pending = new List<Deferred>();
         // By class in `kept`: how many times the frame's pass had gone through the class when its instances' fields
         // were last compared with their copies (PurrIdentities.Fills; -1 for never), and how many times they were
         // (the tests)
@@ -121,7 +111,6 @@ namespace PurrNet.Cheetah.Unity
             hears = false;
             kept.Clear();
             fresh.Clear();
-            pending.Clear();
             Array.Clear(heardBy, 0, heardBy.Length);
             Array.Clear(heardCall, 0, heardCall.Length);
             calls = false;
@@ -139,7 +128,6 @@ namespace PurrNet.Cheetah.Unity
             hears = false;
             calls = false;
             kept.Clear();
-            pending.Clear();
             if (!Plays) return;
             for (var w = 0; w < watched.Count; w++)
             {
@@ -275,17 +263,6 @@ namespace PurrNet.Cheetah.Unity
                 scans[k]++;
                 Changed(kept[k]);
             }
-            if (pending.Count > 0)
-            {
-                if (!Timed) FlushPending(runner);
-                else
-                {
-                    var pendingStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                    FlushPending(runner);
-                    TimedOnce += System.Diagnostics.Stopwatch.GetTimestamp() - pendingStarted;
-                }
-                if (runner != running) return;
-            }
             if (heardCount == 0) return;
             if (!Timed)
             {
@@ -406,15 +383,7 @@ namespace PurrNet.Cheetah.Unity
                 var view = runner.ViewFor(*(ulong*)bytes, *(ulong*)(bytes + 8));
                 if (ReferenceEquals(view, null))
                 {
-                    var birth = *(ulong*)bytes;
-                    var lineage = *(ulong*)(bytes + 8);
-                    if (runner.WaitingForScene(birth, lineage))
-                    {
-                        var copy = new byte[sent.Size];
-                        fixed (byte* dst = copy) Buffer.MemoryCopy(bytes, dst, sent.Size, sent.Size);
-                        pending.Add(new Deferred { Birth = birth, Lineage = lineage, Sent = sent, Data = copy });
-                        continue;
-                    }
+                    if (runner.HearLater(i, *(ulong*)bytes, *(ulong*)(bytes + 8))) continue; // Its scene is loading
                     // No GameObject shows it: an entity with none, or one spawned and gone between two frames, or
                     // (for a View that waits for the server) one let go before the server confirmed the tick
                     Dropped++;
@@ -428,43 +397,6 @@ namespace PurrNet.Cheetah.Unity
                 if (view.Seen) heardBy[i] = view;
                 else One(view, sent, bytes);
             }
-        }
-
-        // Deferred lines shown once whose scene was loading: played once their entity's GameObject binds, or dropped
-        // if the entity left the match before the scene finished loading
-        static void FlushPending(PurrRunner runner)
-        {
-            var total = pending.Count;
-            var keep = 0;
-            for (var i = 0; i < total; i++)
-            {
-                if (runner != running) return;
-                var d = pending[i];
-                var view = runner.ViewFor(d.Birth, d.Lineage);
-                if (ReferenceEquals(view, null))
-                {
-                    if (runner.WaitingForScene(d.Birth, d.Lineage))
-                    {
-                        pending[keep++] = d;
-                    }
-                    else
-                    {
-                        Dropped++;
-                        if (d.Sent.Verified && !d.Sent.Gone)
-                        {
-                            d.Sent.Gone = true;
-                            var line = d.Data.Length >= 20 ? BitConverter.ToInt32(d.Data, 16) : 0;
-                            global::UnityEngine.Debug.LogWarning($"Purr: a `View(verified: true, ...)` ({d.Sent.Name}, line {line}) didn't play, because its entity's GameObject was already gone when the server confirmed it. Use `View(() => ...)`, which plays right away.");
-                        }
-                    }
-                    continue;
-                }
-                fixed (byte* p = d.Data) One(view, d.Sent, p);
-            }
-            if (runner != running) return;
-            var extra = pending.Count - total;
-            for (var i = 0; i < extra; i++) pending[keep + i] = pending[total + i];
-            pending.RemoveRange(keep + extra, pending.Count - (keep + extra));
         }
 
         // At the frame's end: the lines of the objects that stay, in the order they were sent

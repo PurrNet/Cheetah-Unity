@@ -3,9 +3,7 @@
     "rootNamespace": "PurrNet.Cheetah.Unity",
     "references": [
         "PurrNet.Cheetah.Runtime",
-        "PurrNet.Runtime",
-        "LiteNetLib",
-        "SimpleWebTransport"
+        "PurrNet.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

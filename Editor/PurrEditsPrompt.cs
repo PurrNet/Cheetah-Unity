@@ -3,15 +3,15 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // Asked once the host of a joined match has an edit to send, or another player of a Consensus room, and not before. A window of its own and not a dialog:
-    // a dialog stops the editor, and the match would time out behind it.
+    // Asked once a match has another player's edit to take in, and not before (PurrMatchEdits). A window of its own and
+    // not a dialog: a dialog stops the editor, and the match would time out behind it.
     internal sealed class PurrEditsPrompt : EditorWindow
     {
         internal static void Open()
         {
-            if (Application.isBatchMode) return; // Unseen: a test answers for itself (PurrRemotePlay.Answer)
+            if (Application.isBatchMode) return; // Unseen: a test answers for itself (PurrMatchEdits.Answer)
             var window = CreateInstance<PurrEditsPrompt>();
-            window.titleContent = new GUIContent(PurrMatchEdits.Room ? "Player's edits" : "Host's edits");
+            window.titleContent = new GUIContent(PurrMatchEdits.Asked(0));
             var main = EditorGUIUtility.GetMainWindowPosition();
             var size = new Vector2(500, 130);
             window.minSize = window.maxSize = size;
@@ -26,33 +26,29 @@ namespace PurrNet.Cheetah.Editor
 
         void OnInspectorUpdate()
         {
-            if (!PurrRemotePlay.Asking) Close(); // The match ended, or the scripts loaded
+            if (!PurrMatchEdits.Asking) Close(); // The match ended, or the scripts loaded
         }
 
-        void OnDestroy()
-        {
-            if (PurrRemotePlay.Asking) PurrRemotePlay.Answer(false); // Closed with no answer is no
-        }
+        void OnDestroy() => PurrMatchEdits.Answer("no"); // Closed with no answer is no
 
         void OnGUI()
         {
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField((PurrMatchEdits.Room ? "Another player" : "The host") + " changed the game's code. Run their edits on this machine?", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("Only accept from someone you trust. This compiles and runs their code in your editor. " +
-                "Your project files don't change.", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField(PurrMatchEdits.Asked(1), EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(PurrMatchEdits.Asked(2), EditorStyles.wordWrappedLabel);
             GUILayout.FlexibleSpace();
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("This match")) Say(true, false);
-                if (GUILayout.Button("Always in this project")) Say(true, true);
-                if (GUILayout.Button("No")) Say(false, false);
+                if (GUILayout.Button(new GUIContent(PurrMatchEdits.Asked(3), PurrMatchEdits.Asked(6)))) Say("yes");
+                if (GUILayout.Button(new GUIContent(PurrMatchEdits.Asked(4), PurrMatchEdits.Asked(7)))) Say("always");
+                if (GUILayout.Button(new GUIContent(PurrMatchEdits.Asked(5), PurrMatchEdits.Asked(8)))) Say("no");
             }
             EditorGUILayout.Space();
         }
 
-        void Say(bool yes, bool always)
+        void Say(string answer)
         {
-            PurrRemotePlay.Answer(yes, always);
+            PurrMatchEdits.Answer(answer);
             Close();
             GUIUtility.ExitGUI();
         }

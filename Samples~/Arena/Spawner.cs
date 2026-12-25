@@ -13,6 +13,9 @@ namespace Arena
         [On<Events.PlayerJoined>]
         void Join(Events.PlayerJoined e)
         {
+            foreach (var theirs in FindAll<Player>())
+                if (theirs.player == e.player) return; // They came back, and still have it
+
             var point = spawnPoints[joined % spawnPoints.Length];
             var body = Instantiate(playerPrefab, point, Quaternion.identity);
             body.player = e.player;

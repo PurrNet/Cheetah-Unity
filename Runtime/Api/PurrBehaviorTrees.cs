@@ -1,3 +1,4 @@
+// Shared by the Unity package and the Godot addon (compiler/csharp/Analyzer/build.mjs).
 // Deterministic behavior trees for simulated AI: lowers to packages/behaviortrees.
 // Declare a static readonly BehaviorTree<T> on a SimulatedIdentity and call Tree.Run(this) in [Simulate].
 // Example:
@@ -5,7 +6,7 @@
 //       g => g.HandleStunned(), g => g.Chase(), g => g.Patrol());
 // Note: Selector/Sequence resume a Running leaf directly on the next tick without re-checking earlier siblings;
 // return BehaviorStatus.Success from per-tick priority leaves (or call Brain.Reset(this) on interrupts).
-// See Documentation~/behavior-trees.md.
+// The packages' page: behavior-trees.md.
 
 using System;
 

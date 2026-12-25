@@ -187,7 +187,7 @@ namespace PurrNet.Cheetah
         /// This body as it was at the start of the tick: <c>weight = target.Previous().mass;</c>. Reading it doesn't wait
         /// for the methods of the tick that change the body, and it can't be changed.
         /// </summary>
-        public static PurrRigidbody Previous(this PurrRigidbody body) => throw SimulatedIdentity.Simulated("Previous");
+        public static PurrRigidbody Previous(this PurrRigidbody body) => throw PlainCSharp.Simulated("PurrRigidbody.Previous");
     }
 }
 #endif

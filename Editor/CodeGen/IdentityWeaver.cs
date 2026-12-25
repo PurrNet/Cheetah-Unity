@@ -49,10 +49,10 @@ namespace PurrNet.Cheetah.CodeGen
         const string Space = "PurrNet.Cheetah";
         const string Base = Space + ".SimulatedIdentity";
         // IdentityWeave's: how a value is laid out against C#'s
-        const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsFields = 7, AsList = 16, InLocal = 32;
+        const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsFields = 7, AsLetter = 9, AsList = 16, InLocal = 32;
         const int AsCollection = 8;
         const string ListName = "System.Collections.Generic.List`1";
-        const string ShownKinds = "numbers, bools, enums, text, Unity and Unity.Mathematics vectors, Entity, references to simulated classes and to a PurrRigidbody, PurrRigidbody2D, PurrWheelCollider, PurrAnimator, PurrCharacterController or CharacterController, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
+        const string ShownKinds = "numbers, bools, enums, characters, text, Unity and Unity.Mathematics vectors, Entity, references to simulated classes and to a PurrRigidbody, PurrRigidbody2D, PurrWheelCollider, PurrAnimator, PurrCharacterController or CharacterController, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
 
         // A field of a simulated class that is the simulation's: the match's state, or this machine's ([Local])
         sealed class State
@@ -79,7 +79,7 @@ namespace PurrNet.Cheetah.CodeGen
             public State Of;
             public FieldDefinition[] Path;    // The fields down to it, the class's own first
             public string Name;               // In the schema, a struct's by its path: stats.speed
-            public int Kind = AsNone;         // AsBytes, AsWhole, AsText, AsReference, AsRow or AsPlayer: a list's, each element's
+            public int Kind = AsNone;         // AsBytes, AsWhole, AsText, AsReference, AsRow, AsPlayer or AsLetter: a list's, each element's
             public int Size;                  // Its bytes, where they are the same everywhere; -1: asked of the runtime (sizeof)
             public MetadataType Whole;        // An enum's own number
             public TypeReference Type;        // The value's type: a list's, each element's
@@ -142,10 +142,11 @@ namespace PurrNet.Cheetah.CodeGen
         // the lowering's file for it, or null where there is none: the classes are then stamped with no
         // [RequireComponent], and named as the lowering names a class with no facts to say otherwise. `others` is what
         // the other assemblies' files say (IdentityFacts.Others), for an assembly with none of its own. True where the
-        // module was changed.
-        public static bool Weave(ModuleDefinition module, IdentityFacts facts, List<WeaveMessage> said, IdentityFacts others = null, bool release = false)
+        // module was changed. `player` is a player's compile, `release` one that is no Development Build.
+        public static bool Weave(ModuleDefinition module, IdentityFacts facts, List<WeaveMessage> said, IdentityFacts others = null, bool release = false, bool player = false)
         {
-            return new IdentityWeaver(module, facts, said, others) { release = release }.Run();
+            var woven = new IdentityWeaver(module, facts, said, others) { release = release }.Run();
+            return (player && LeaveOutMarks(module)) || woven;
         }
 
         bool release; // A player's compile that is no Development Build: nothing of what is [Dev] (IdentityWeaver.Dev.cs)
@@ -718,6 +719,8 @@ namespace PurrNet.Cheetah.CodeGen
             size = Number(type.MetadataType);
             if (size > 0) return AsBytes;
             if (type.MetadataType == MetadataType.String) return AsText;
+            // A character: two bytes in C#, a whole code point of four in the packet (IdentityWeave.Character)
+            if (type.MetadataType == MetadataType.Char) return AsLetter;
             // A player: PurrNet's PlayerID in C#, its place in the match in the packet (IdentityWeave.Player, PlaceOf)
             if (type.Namespace == "PurrNet" && type.Name == "PlayerID" && !type.IsNested)
             {
@@ -1058,7 +1061,7 @@ namespace PurrNet.Cheetah.CodeGen
             if (state.WarnedWrite) return false;
             state.WarnedWrite = true;
             var why = state.Bit >= 64 ? "only a class's first 64 [Local] fields do. Remove [Local] fields or split the class"
-                : $"{(state.Leaves.Count == 0 ? state.Lacks : "lists")} can't be passed yet. Use numbers, bools, enums, text, vectors, Entity, simulated class references or structs of them";
+                : $"{(state.Leaves.Count == 0 ? state.Lacks : "lists")} can't be passed yet. Use numbers, bools, enums, characters, text, vectors, Entity, simulated class references or structs of them";
             Say(Codes.Unsent, false, method, at, $"{field.DeclaringType.Name}.{state.Name} is set here in plain C#, but the value doesn't reach simulated code: {why}");
             return false;
         }
@@ -1424,6 +1427,9 @@ namespace PurrNet.Cheetah.CodeGen
                         case AsPlayer:
                             il.Emit(OpCodes.Call, Api("Player", 2));
                             break;
+                        case AsLetter:
+                            il.Emit(OpCodes.Call, Api("Character", 2));
+                            break;
                         default:
                             Current(il, one, leaf);
                             il.Emit(OpCodes.Call, Api("Text", 3));
@@ -1653,6 +1659,13 @@ namespace PurrNet.Cheetah.CodeGen
                 il.Emit(OpCodes.Shl);
                 il.Emit(OpCodes.Call, Api("Player", 2));
                 break;
+            case AsLetter:
+                // IdentityWeave.Character(element, stride << 24): C#'s character of the code point the list has there
+                il.Emit(OpCodes.Ldloc, locals.Stride);
+                il.Emit(OpCodes.Ldc_I4, 24);
+                il.Emit(OpCodes.Shl);
+                il.Emit(OpCodes.Call, Api("Character", 2));
+                break;
             default:
                 il.Emit(OpCodes.Ldc_I4_0);
                 if (had != null) had();
@@ -1697,6 +1710,9 @@ namespace PurrNet.Cheetah.CodeGen
                 break;
             case AsPlayer:
                 il.Emit(OpCodes.Call, Api("Player", 2));
+                break;
+            case AsLetter:
+                il.Emit(OpCodes.Call, Api("Character", 2));
                 break;
             default:
                 Holder();
@@ -1790,6 +1806,10 @@ namespace PurrNet.Cheetah.CodeGen
                         break;
                     case AsPlayer:
                         il.Emit(OpCodes.Call, Api("PlaceOf", 1));
+                        il.Emit(OpCodes.Call, Api("Whole", 3));
+                        break;
+                    case AsLetter:
+                        il.Emit(OpCodes.Conv_U8);
                         il.Emit(OpCodes.Call, Api("Whole", 3));
                         break;
                     default:

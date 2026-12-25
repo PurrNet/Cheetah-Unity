@@ -1,28 +1,5 @@
 namespace PurrNet.Cheetah.Unity
 {
-#if UNITY_EDITOR
-    // The editors of a match, one to another: the editor sends the host's edits (PurrRemotePlay). Only the transport
-    // knows who sent a message and how to send a reliable one back.
-    internal interface IPlayLink
-    {
-        void Send(uint peer, byte[] packet);
-        void Peers(System.Collections.Generic.List<uint> peers);
-        string Who(uint peer); // What a developer knows it by
-    }
-
-    internal static class PlayLink
-    {
-        internal static System.Action<IPlayLink, uint, bool, byte[], int, int> Receive;
-        internal const uint Magic = 0x31524c50;
-        internal static bool Take(IPlayLink link, uint peer, bool server, byte[] bytes, int at, int size)
-        {
-            if (Receive == null || size < 4 || System.BitConverter.ToUInt32(bytes, at) != Magic) return false;
-            Receive(link, peer, server, bytes, at, size);
-            return true;
-        }
-    }
-#endif
-
     // What carries the game's matches in the place of Purr's own rooms and ports: Unity's side of purr/embed.h's
     // "The match's network from the other program". With one, Session.Open() opens the match on it and
     // Session.Join(text) joins through it; Session.Connect is as it was.
@@ -73,7 +50,10 @@ namespace PurrNet.Cheetah.Unity
     // Explicit opt-in before the embed starts. A server packet or a room name cannot select it.
     internal interface IConsensusNetwork : IPurrNetwork, IPurrNetworkStart
     {
-        void Applied(in PurrEmbedStatus status);
+        void Applied(PurrRunner runner, in PurrEmbedStatus status);
+        // The project its room is of, "" for none, and whether its balancer is a test's on this machine
+        string Project { get; }
+        bool Local { get; }
         // Whether what Start says is a room this machine opens: it starts in the scenes loaded here
         bool Opens { get; }
     }

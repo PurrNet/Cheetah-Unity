@@ -15,6 +15,13 @@ namespace PurrNet.Cheetah.Unity
         // kept in the game's local singleton, which the input's Sample reads
         internal static Action<PurrRunner> Sampled;
 
+        // This machine's camera, as Unity has it: its place, its pitch, yaw and roll, and its lens, both kinds' numbers of it
+        internal void PlayerCamera(Vector3 place, Vector3 turned, Camera cam)
+        {
+            library.PlayerCamera(embed, place.x, place.y, place.z, turned.x, turned.y, turned.z, cam.fieldOfView, cam.aspect,
+                cam.nearClipPlane, cam.farClipPlane, cam.orthographicSize, (byte)(cam.orthographic ? 1 : 0));
+        }
+
         // Where the pointer is this frame, as the game's frame is handed it, in Unity's screen places (pixels from the
         // bottom left; the devices' are from the top left, PurrInputReader): the mouse, and the pointer, which is the
         // first touch where a finger is down and the mouse elsewhere

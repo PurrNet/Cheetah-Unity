@@ -16,7 +16,9 @@ alongside those objects.
 In Unity, the **Player Spawner** component does this without code: give it a player prefab and, if you like, spawn
 points. To do more than that, write your own.
 
-Hear each player join, make their object, and give it to them:
+Hear each player join, make their object, and give it to them. A player who comes back, or who joins a match loaded
+from a checkpoint, may still have theirs ([A player who comes back](events.md#a-player-who-comes-back)), so look for it
+first:
 
 ```csharp
 public class Arena : SimulatedIdentity
@@ -27,6 +29,9 @@ public class Arena : SimulatedIdentity
     [On<Events.PlayerJoined>]
     void Join(Events.PlayerJoined e)
     {
+        foreach (var body in FindAll<Player>())
+            if (body.owner == e.player) return;          // they still have theirs
+
         var player = Instantiate(playerPrefab, new Vector3(joined * 4, 1, 0), Quaternion.identity);
         player.number = joined;                          // its values: the lines right after Instantiate
         player.GiveOwnership(e.player);                  // its owner: their input steers it
@@ -234,15 +239,21 @@ var targets = UnityEngine.Object.FindObjectsByType<Target>(FindObjectsSortMode.N
 This searches the objects on this machine. In plain C#, `Match.FindAll<T>()` reads component structs such as
 `struct Bullet : IComponent`. Use `FindAll<Target>()` in simulated code to query the match.
 
-A reference to an object that is gone names nothing: a read through it gives zeros and a change through it does
-nothing, where Unity would throw.
-
 Every simulated object is also an entity of the match, an `Entity`. A field of a simulated class's type
 (`public Target target;`) names another object and reads better, but an `Entity` kept in a field does the same: it
 stays valid after the object is gone, and tests as gone. An entity is sent events (`target.Send(...)`), destroyed
 (`entity.Destroy()`) and snapped (`entity.Snap()`, below).
 
 An object's own is its `entity`.
+
+A reference to an object that is gone, or that was never set, names nothing. A read through it gives zeros, a change
+through it does nothing and the match goes on. While you develop, the line logs an error once that names the reference.
+Test it first, and it says nothing:
+
+```csharp
+if (target == null) return;
+target.Hurt(1);
+```
 
 ## Changing the parent
 

@@ -15,26 +15,7 @@ namespace PurrNet.Cheetah.Unity
     [AddComponentMenu("PurrNet Cheetah/Match Transport")]
     [DisallowMultipleComponent]
     public unsafe class PurrMatchTransport : MonoBehaviour, IPurrNetwork
-#if UNITY_EDITOR
-        , IPlayLink
-#endif
     {
-#if UNITY_EDITOR
-        void IPlayLink.Peers(List<uint> peers)
-        {
-            var all = net.connections;
-            for (var i = 0; i < all.Count; i++) peers.Add((uint)all[i].connectionId);
-        }
-
-        string IPlayLink.Who(uint peer) => "connection " + peer;
-
-        void IPlayLink.Send(uint peer, byte[] packet)
-        {
-            var data = new ByteData(packet, 0, packet.Length);
-            if (doing == PurrNetworkAsk.Host) net.SendToClient(new Connection((int)peer), data, Channel.ReliableOrdered);
-            else if (doing == PurrNetworkAsk.Join) net.SendToServer(data, Channel.ReliableOrdered);
-        }
-#endif
         [Tooltip("The PurrNet transport that carries the game's matches. Leave empty to use the one on this GameObject.")]
         public GenericTransport transport;
 
@@ -121,6 +102,23 @@ namespace PurrNet.Cheetah.Unity
         // The largest datagram every connection of `t` carries unreliably, from its first moment: 0 for 1,200 or more.
         protected virtual int Carries(GenericTransport t)
         {
+            int says = Carried(t, false);
+            return says >= Longest ? 0 : says;
+        }
+
+        // The most `t` says it carries, 0 where it doesn't: PurrManagerNetwork's to ask too, of a manager's transport.
+        // `server`: whether players join this machine
+        internal static int Carried(GenericTransport t, bool server)
+        {
+            // A Composite Transport carries a client's match on the one line it picked. A server's lines may differ:
+            // it says the most, and each player's session goes by what that player's own line carries
+            // (purr/session.h: the shorter of the two ends)
+            if (t is CompositeTransport several)
+            {
+                if (server) return 0;
+                t = several.clientTransport;
+            }
+            if (t == null) return 0;
             // LiteNetLib starts every connection at 1,024 bytes with one of its own in front, and finding the path's
             // size only raises that. (UDPTransport.GetMTU says 1,024 with no connection: one more than a send takes.)
             if (t is UDPTransport) return 1023;
@@ -135,12 +133,12 @@ namespace PurrNet.Cheetah.Unity
             {
                 says = 0;
             }
-            return says <= 0 || says >= Longest ? 0 : says;
+            return says <= 0 ? 0 : says;
         }
 
         // Datagrams go unreliably where the transport has that; where it has only reliable channels (a WebSocket,
         // PurrNet's Local Transport) they go on one of those, and a lost packet then holds back the ones behind it.
-        static Channel Pick(ITransport t)
+        internal static Channel Pick(ITransport t)
         {
             if (t.SupportsChannel(Channel.Unreliable)) return Channel.Unreliable;
             if (t.SupportsChannel(Channel.ReliableUnordered)) return Channel.ReliableUnordered;
@@ -629,9 +627,6 @@ namespace PurrNet.Cheetah.Unity
         {
             if (doing == PurrNetworkAsk.Idle || asServer != (doing == PurrNetworkAsk.Host)) return;
             var length = data.length;
-#if UNITY_EDITOR
-            if (PlayLink.Take(this, asServer ? (uint)from.connectionId : 0, asServer, data.data, data.offset, length)) return;
-#endif
             if (length <= 0 || length > Longest)
             {
                 Dropped++; // No session's: as a network drops one

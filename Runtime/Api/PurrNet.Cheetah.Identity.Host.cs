@@ -105,6 +105,9 @@ namespace PurrNet.Cheetah
         // ...and whether `entity` has it, shown through a GameObject or not: false for one the frame hasn't
         internal abstract bool Has(Entity entity, int type);
 
+        // ...and whether the frame has `entity` at all: the match's, as predicted or as confirmed, or this machine's
+        internal virtual bool There(Entity entity) => true;
+
         // The simulated classes on the GameObject that shows `entity` this frame: null where none shows it
         internal abstract SimulatedIdentity[] Beside(Entity entity);
 
@@ -154,16 +157,18 @@ namespace PurrNet.Cheetah
         internal abstract int LocalOf(int type, out int size);
 
         // Where the schema's type `type` has its field `field`: its offset, its size and its kind ("int", "float",
-        // "bool", "enum", "text", "entity", "plain", "struct", "list"); a struct's own type (`of`, -1 for none), a
-        // list's element's bytes (`element`), and its type as Purr writes it (`purr`: List<int>). False for no such
-        // field.
-        internal abstract bool Field(int type, string field, out int offset, out int size, out string kind, out int of, out int element, out string purr);
+        // "bool", "enum", "text", "entity", "plain", "struct", "list"); a struct's own type, and a list of structs' theirs
+        // (`of`, -1 for none), a list's element's bytes (`element`), its type as Purr writes it, to be named by (`purr`:
+        // List<int>), and what it is and holds (`shape`: its place among the schema's). False for no such field.
+        internal abstract bool Field(int type, string field, out int offset, out int size, out string kind, out int of, out int element, out string purr,
+            out int shape);
 
         // The frame's text of the packet's handle `handle`: `had` itself where that is what it says, so a text that
         // doesn't change makes no string
         internal abstract string Text(int handle, string had);
 
-        internal virtual int BindCollection(Type type, string purr, int offset, int size, int element) => -1;
+        // What reads the collection of the schema's shape `shape` at `offset` as C#'s `type`, for ReadCollection: -1 for none
+        internal virtual int BindCollection(Type type, int shape, int offset) => -1;
         internal virtual T ReadCollection<T>(IntPtr row, int slot, T had) => had;
 
         // The frame's list of the packet's handle `handle`, its elements `size` bytes each: where they are, and how
@@ -187,8 +192,11 @@ namespace PurrNet.Cheetah
         internal abstract byte[] CommandItems(int bytes, out int start, out int handle);
 
         // Sends the command begun, of the schema's type `type`, to `target` (none: the match). False where the game
-        // didn't take it.
+        // didn't take it, for what Refused says.
         internal abstract bool Send(int type, Entity target, int size);
+
+        // Why the game didn't take the last command or local fields sent: the same string while it's the same
+        internal abstract string Refused();
 
         // A text of the local fields being written (IdentityClass.Put): what its field holds
         internal abstract int LocalHold(string text);
@@ -660,7 +668,7 @@ namespace PurrNet.Cheetah
         {
             at = -1;
             if (type < 0) return $"is [Local] in C#, but the running game's `{component}` has no local fields";
-            int from = 0, start = 0, offset, size, element;
+            int from = 0, start = 0, offset, size, element, of, shape;
             string kind, purr;
             while (true)
             {
@@ -669,14 +677,14 @@ namespace PurrNet.Cheetah
                 // `posts[]`: an element of the list `posts`, whose values are found inside the game's element
                 var inList = dot >= 0 && part.EndsWith("[]", StringComparison.Ordinal);
                 if (inList) part = part.Substring(0, part.Length - 2);
-                if (!host.Field(type, part, out offset, out size, out kind, out var of, out element, out purr))
+                if (!host.Field(type, part, out offset, out size, out kind, out of, out element, out purr, out shape))
                     return start == 0 ? $"isn't a field of the running game's `{component}`" : $"has no `{part}` in the running game";
                 if (offset < 0 || size <= 0 || size > whole - from || offset > whole - from - size || from + offset >= 1 << 24) return $"is outside the running game's `{component}` ({size} bytes at {from + offset}, of {whole})";
                 from += offset;
                 if (dot < 0) break;
                 if (inList)
                 {
-                    var listed = ListedStruct(host, kind, size, element, purr);
+                    var listed = ListedStruct(kind, size, element, of);
                     if (listed < 0) return $"is a list of structs in C#, but the running game has its `{part}` as {purr ?? Told(kind, size)}";
                     type = listed;
                     whole = element;
@@ -694,13 +702,13 @@ namespace PurrNet.Cheetah
             {
                 // The registration's size slot names the closed C# type. The fill's place names
                 // its offset and codec together, so no schema or type lookup runs per row.
-                at = host.BindCollection(IdentityWeave.Collections[bytes], purr, from, size, element);
+                at = host.BindCollection(IdentityWeave.Collections[bytes], shape, from);
                 return at < 0 ? $"can't be read as {IdentityWeave.Collections[bytes].Name} from {purr}" : null;
             }
             if ((kinds & IdentityWeave.AsList) != 0 && value == IdentityWeave.AsFields)
             {
                 // A list of structs of the game's own: its element's bytes, which each element's values are found in
-                if (ListedStruct(host, kind, size, element, purr) < 0) return $"is a list of structs in C#, but the running game has it as {purr ?? Told(kind, size)}";
+                if (ListedStruct(kind, size, element, of) < 0) return $"is a list of structs in C#, but the running game has it as {purr ?? Told(kind, size)}";
                 if (element > 255) return $"is a list of structs of {element} bytes each in the running game, more than plain C# reads (255). Keep what plain C# reads of it in a list of a smaller struct";
                 at = from | element << 24;
                 return null;
@@ -712,9 +720,10 @@ namespace PurrNet.Cheetah
                 if (kind != "list" || size != 8) return $"is a list in C#, but the running game has it as {Told(kind, size)}";
                 var fits = value == IdentityWeave.AsWhole || value == IdentityWeave.AsRow ? element == 1 || element == 2 || element == 4 || element == 8
                     : value == IdentityWeave.AsPlayer ? element == 4
+                    : value == IdentityWeave.AsLetter ? element == 4
                     : value == IdentityWeave.AsReference ? element == 16
                     : element == bytes && element > 0 && element < 128;
-                if (!fits) return $"is a list of {(value == IdentityWeave.AsWhole ? "an enum" : value == IdentityWeave.AsRow ? "assets" : value == IdentityWeave.AsPlayer ? "players" : value == IdentityWeave.AsReference ? "references" : bytes + " bytes each")} in C#, but the running game has it as {purr ?? "a list"} of {element} bytes each";
+                if (!fits) return $"is a list of {(value == IdentityWeave.AsWhole ? "an enum" : value == IdentityWeave.AsRow ? "assets" : value == IdentityWeave.AsPlayer ? "players" : value == IdentityWeave.AsLetter ? "characters" : value == IdentityWeave.AsReference ? "references" : bytes + " bytes each")} in C#, but the running game has it as {purr ?? "a list"} of {element} bytes each";
                 at = from | element << 24;
                 return null;
             }
@@ -739,6 +748,10 @@ namespace PurrNet.Cheetah
                 if (purr != "PlayerID" || size != 4) return $"is a PlayerID in C#, but the running game has it as {Told(kind, size)}";
                 at = from | size << 24;
                 return null;
+            case IdentityWeave.AsLetter:
+                if (purr != "char" || size != 4) return $"is a char in C#, but the running game has it as {Told(kind, size)}";
+                at = from | size << 24;
+                return null;
             case IdentityWeave.AsReference:
                 if (kind != "entity" || size != 16) return $"is a reference to another entity in C#, but the running game has it as {Told(kind, size)}";
                 at = from;
@@ -756,17 +769,8 @@ namespace PurrNet.Cheetah
 
         static string Told(string kind, int size) => $"{kind} of {size} bytes";
 
-        // The game's struct type a list's elements are, from its Purr type (`List<Post>`): -1 where the list's
-        // elements aren't a struct
-        static int ListedStruct(IdentityHost host, string kind, int size, int element, string purr)
-        {
-            if (kind != "list" || size != 8 || element <= 0 || purr == null) return -1;
-            var open = purr.IndexOf('<');
-            var close = purr.LastIndexOf('>');
-            if (open < 0 || close <= open + 1) return -1;
-            var type = host.TypeNamed(purr.Substring(open + 1, close - open - 1), out var bytes, out var what);
-            return type >= 0 && what == "struct" && bytes == element ? type : -1;
-        }
+        // The game's struct type a list's elements are (`of`): -1 where the list's elements aren't a struct
+        static int ListedStruct(string kind, int size, int element, int of) => kind == "list" && size == 8 && element > 0 ? of : -1;
 
 #if UNITY_EDITOR
         // Where the running game has every value plain C# can be shown, read by plain code or not: what the Inspector
@@ -922,7 +926,8 @@ namespace PurrNet.Cheetah
         internal int Type = -1, Size;
         // What kept a call from being sent, each said once: with no game running, and of a running game on an object
         // that shows no entity, and that the game didn't take it
-        internal bool SaidNoGame, SaidNoEntity, SaidNotTaken;
+        internal bool SaidNoGame, SaidNoEntity;
+        internal string SaidRefused; // Why the game didn't take it, as last said
 
         public IdentityCommand(string name, string method, string[] fields, int[] sizes, int[] kinds)
         {
@@ -1036,7 +1041,9 @@ namespace PurrNet.Cheetah
         /// <summary>That view was run for <paramref name="entity"/>, and waits.</summary>
         public static void Began(IdentityWaits kept, Entity entity, PurrTask task)
         {
-            if (task.state == null || task.state.done || task.state.gone) return;
+            if (task.state == null || !task.state.Waits) return;
+            task.state.began = entity;
+            task.state.each = true; // Its result may be back in the frame its entity left in, before Waiting drops it
             kept.Tasks[entity] = new IdentityWaits.Waited { State = task.state, Met = kept.Run };
         }
     }
@@ -1070,6 +1077,7 @@ namespace PurrNet.Cheetah
         public const int AsPlayer = 6;    // A player's place in the match: the PlayerID PurrNet has for it
         public const int AsFields = 7;    // A struct of the game's own, a list's element: its values follow, each `list[].field`
         internal const int AsCollection = 8;
+        public const int AsLetter = 9;    // A character, a whole code point of the match's: C#'s of two bytes
         internal static bool HoldsEntries(int kind) => (kind & AsList) != 0 || (kind & Value) == AsText || (kind & Value) == AsCollection;
         internal static readonly List<Type> Collections = new List<Type>();
 
@@ -1228,6 +1236,13 @@ namespace PurrNet.Cheetah
         {
             var host = IdentityHost.Current;
             return host == null ? default : host.Player((uint)Integer(row, at));
+        }
+
+        /// <summary>Reads a character. '\uFFFD' for one past what a C# char holds, such as an emoji.</summary>
+        public static char Character(IntPtr row, int at)
+        {
+            var code = (uint)Integer(row, at);
+            return code <= 0xFFFFu ? (char)code : '\uFFFD';
         }
 
         /// <summary>
@@ -1503,7 +1518,8 @@ namespace PurrNet.Cheetah
         {
             command.Host = host;
             command.Generation = host.Generation;
-            command.SaidNoEntity = command.SaidNotTaken = false;
+            command.SaidNoEntity = false;
+            command.SaidRefused = null;
             command.Type = -1;
             var type = host.TypeNamed(command.Name, out command.Size, out var what);
             string why = null;
@@ -1516,16 +1532,17 @@ namespace PurrNet.Cheetah
                     if (mismatch != null) why = $"`{command.Fields[i]}` {mismatch}";
                     continue;
                 }
-                if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out var purr)) why = $"the running game's `{command.Name}` has no `{command.Fields[i]}`";
+                if (!host.Field(type, command.Fields[i], out var offset, out var size, out var kind, out _, out _, out var purr, out _)) why = $"the running game's `{command.Name}` has no `{command.Fields[i]}`";
                 else if (offset < 0 || size <= 0 || offset + size > command.Size) why = $"`{command.Fields[i]}` doesn't fit in the running game's command";
                 else if (command.Kinds[i] == AsNone) why = $"`{command.Fields[i]}` is a type plain C# can't pass yet (use plain values, text, structs with accessible fields or lists of plain values and structs without text or nested lists)";
                 else if (command.Kinds[i] == AsText ? kind != "text" || size != 8
                          : command.Kinds[i] == AsWhole ? (kind != "enum" && kind != "int") || (size != 1 && size != 2 && size != 4 && size != 8)
                          : command.Kinds[i] == AsRow ? kind != "enum" || (size != 1 && size != 2 && size != 4)
                          : command.Kinds[i] == AsPlayer ? purr != "PlayerID" || size != 4
+                         : command.Kinds[i] == AsLetter ? purr != "char" || size != 4
                          : kind == "text" || kind == "list" || kind == "struct" || size != command.Sizes[i])
                     why = $"`{command.Fields[i]}` is {kind} of {size} bytes in the running game, but C# passes another type";
-                else command.At[i] = command.Kinds[i] == AsWhole || command.Kinds[i] == AsRow || command.Kinds[i] == AsPlayer ? offset | size << 24 : offset;
+                else command.At[i] = command.Kinds[i] == AsWhole || command.Kinds[i] == AsRow || command.Kinds[i] == AsPlayer || command.Kinds[i] == AsLetter ? offset | size << 24 : offset;
             }
             if (why == null)
             {
@@ -1560,9 +1577,11 @@ namespace PurrNet.Cheetah
         /// <summary>Sends the command to an entity, or to the whole match if none.</summary>
         public static void Send(IdentityCommand command, Entity to)
         {
-            if (command.Host.Send(command.Type, to, command.Size) || command.SaidNotTaken) return;
-            command.SaidNotTaken = true;
-            command.Host.Say($"Purr: the game didn't take {command.Method}. This machine must be in a match, and at most 32 commands can wait to be sent.", null);
+            if (command.Host.Send(command.Type, to, command.Size)) return;
+            var why = command.Host.Refused();
+            if (why == command.SaidRefused) return;
+            command.SaidRefused = why;
+            command.Host.Say($"Purr: {command.Method} wasn't sent: {why}", null);
         }
     }
 }

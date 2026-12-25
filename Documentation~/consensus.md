@@ -83,7 +83,7 @@ Inspector shows no **Local Discovery**, update Lion or set room names as above.
 
 In `SprintRace.cs`, the clock is already running when the first player joins. The race waits for both
 players before accepting a step. Each `[Command]` uses the caller's `[Sender]` to select the lane, so a
-button can't choose another player's score. Store the winner in simulated state and call
+button can't choose another player's score. Store the winner in the [match's result](match-result.md) and call
 `Match.Finish()` to end a game. `View(verified: true, ...)` presents the result once the local simulation
 has applied the relay's closed tick. Competitive rewards still need independent validation.
 
@@ -129,7 +129,7 @@ Session.Leave();
 - `Session.Open(7777)` and `Session.Connect(address)` are always Player Hosted.
 - After a lost connection, call `Session.Join` with the same code to get your seat back.
 
-This path connects over secure WebSockets only.
+These rooms connect the same way: over UDP, or WebRTC in a browser, and over secure WebSockets where neither opens.
 
 ## When a room won't open
 

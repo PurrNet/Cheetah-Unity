@@ -27,6 +27,8 @@ public class WorldStreamer : SimulatedIdentity
     [On<Events.PlayerJoined>]
     static void Join(Events.PlayerJoined e)
     {
+        if (e.rejoined) return;   // they came back, and their explorer is still there
+
         // The player's entity: two chunks to each side, one up and down, kept loaded around it
         Spawn(new Explorer(),
             new PurrNet.Cheetah.Builtins.Transform { localPosition = new Unity.Mathematics.float3(0, 0, 0) },
@@ -86,6 +88,9 @@ public Island islandPrefab;
 [On<Events.PlayerJoined>]
 void Join(Events.PlayerJoined e)
 {
+    foreach (var theirs in FindAll<Ship>())
+        if (theirs.player == e.player) return;   // they came back, and still have it
+
     var ship = Instantiate(shipPrefab, Vector3.zero, Quaternion.identity);
     ship.player = e.player;
     ship.GiveOwnership(e.player);

@@ -65,7 +65,7 @@ namespace PurrNet.Cheetah.Unity
                 if (Why(done, out var thrown))
                 {
                     Debug.LogException(thrown, this);
-                    fixed (byte* p = Utf8(string.IsNullOrEmpty(thrown.Message) ? thrown.GetType().Name : thrown.Message)) library.ProveFailed(embed, p);
+                    fixed (byte* p = string.IsNullOrEmpty(thrown.Message) ? null : Utf8(thrown.Message)) library.ProveFailed(embed, p); // Null: the match's words
                 }
                 else
                 {
@@ -94,8 +94,9 @@ namespace PurrNet.Cheetah.Unity
                 var one = checking[i];
                 if (!one.task.IsCompleted) continue;
                 checking.RemoveAt(i--);
-                string account = null, message = PurrAuthentication.Broke;
-                if (Why(one.task, out var thrown)) Debug.LogException(thrown, this);
+                string account = null, message = null;
+                var broke = Why(one.task, out var thrown);
+                if (broke) Debug.LogException(thrown, this);
                 else (account, message) = one.task.Result;
                 if (!string.IsNullOrEmpty(account))
                 {
@@ -104,7 +105,7 @@ namespace PurrNet.Cheetah.Unity
                 }
                 else
                 {
-                    fixed (byte* p = Utf8(message)) library.CheckAnswer(embed, one.id, null, 0, p);
+                    fixed (byte* p = broke ? null : Utf8(message)) library.CheckAnswer(embed, one.id, null, 0, p); // Null: the match's words
                 }
             }
         }

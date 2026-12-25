@@ -2,6 +2,7 @@ using UnityEngine;
 #if PURR_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.LowLevel;
 #endif
 
 namespace PurrNet.Cheetah.Unity
@@ -14,25 +15,26 @@ namespace PurrNet.Cheetah.Unity
         // Purr's keys, in its keyboard's order (purr/devices.h, PURR_KEYBOARD_KEYS): Unity Input System names in camelCase.
         public static readonly string[] Keys =
         {
-            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
-            "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
-            "digit0", "digit1", "digit2", "digit3", "digit4", "digit5", "digit6", "digit7", "digit8", "digit9",
-            "space", "enter", "escape", "tab", "backspace",
-            "insert", "delete", "home", "end", "pageUp", "pageDown",
-            "upArrow", "downArrow", "leftArrow", "rightArrow",
-            "leftShift", "rightShift", "leftCtrl", "rightCtrl", "leftAlt", "rightAlt", "capsLock",
-            "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
-            "minus", "equals", "leftBracket", "rightBracket", "backslash",
-            "semicolon", "quote", "comma", "period", "slash", "backquote",
-            "numpad0", "numpad1", "numpad2", "numpad3", "numpad4", "numpad5", "numpad6", "numpad7", "numpad8", "numpad9",
-            "numpadEnter", "numpadPlus", "numpadMinus", "numpadMultiply", "numpadDivide", "numpadPeriod",
+            // <embed_api unityNames>
+            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u",
+            "v", "w", "x", "y", "z", "digit0", "digit1", "digit2", "digit3", "digit4", "digit5", "digit6", "digit7",
+            "digit8", "digit9", "space", "enter", "escape", "tab", "backspace", "insert", "delete", "home", "end",
+            "pageUp", "pageDown", "upArrow", "downArrow", "leftArrow", "rightArrow", "leftShift", "rightShift",
+            "leftCtrl", "rightCtrl", "leftAlt", "rightAlt", "capsLock", "f1", "f2", "f3", "f4", "f5", "f6", "f7",
+            "f8", "f9", "f10", "f11", "f12", "minus", "equals", "leftBracket", "rightBracket", "backslash",
+            "semicolon", "quote", "comma", "period", "slash", "backquote", "numpad0", "numpad1", "numpad2",
+            "numpad3", "numpad4", "numpad5", "numpad6", "numpad7", "numpad8", "numpad9", "numpadEnter",
+            "numpadPlus", "numpadMinus", "numpadMultiply", "numpadDivide", "numpadPeriod",
+            // </embed_api>
         };
 
         // The embed's pad button (its bit, purr/devices.h's order) of each of the Input Manager's joystick buttons by
         // Unity's number: Unity numbers them as on the pad its defaults are written for (an Xbox pad on Windows), 6
         // Back and 7 Start, 8 and 9 the sticks pressed in, where the embed has the sticks at 6 and 7, Start at 8 and
         // Select (Back) at 9. The lowering reads `KeyCode.JoystickButton6` and "joystick button 6" as Select.
+        // <embed_api unityJoystick>
         internal static readonly int[] JoystickButtonBits = { 0, 1, 2, 3, 4, 5, 9, 8, 6, 7 };
+        // </embed_api>
 
         // The Input Manager's entries the runner reads a pad's sticks, triggers and d-pad by, where the project reads
         // input with it alone: Unity gives a joystick's axis only under a name its file has. The editor adds them to the
@@ -64,41 +66,61 @@ namespace PurrNet.Cheetah.Unity
         // The Input Manager's KeyCode for each of Keys.
         static readonly KeyCode[] keyCodes =
         {
-            KeyCode.A, KeyCode.B, KeyCode.C, KeyCode.D, KeyCode.E, KeyCode.F, KeyCode.G, KeyCode.H, KeyCode.I, KeyCode.J,
-            KeyCode.K, KeyCode.L, KeyCode.M, KeyCode.N, KeyCode.O, KeyCode.P, KeyCode.Q, KeyCode.R, KeyCode.S, KeyCode.T,
-            KeyCode.U, KeyCode.V, KeyCode.W, KeyCode.X, KeyCode.Y, KeyCode.Z,
-            KeyCode.Alpha0, KeyCode.Alpha1, KeyCode.Alpha2, KeyCode.Alpha3, KeyCode.Alpha4,
-            KeyCode.Alpha5, KeyCode.Alpha6, KeyCode.Alpha7, KeyCode.Alpha8, KeyCode.Alpha9,
-            KeyCode.Space, KeyCode.Return, KeyCode.Escape, KeyCode.Tab, KeyCode.Backspace,
-            KeyCode.Insert, KeyCode.Delete, KeyCode.Home, KeyCode.End, KeyCode.PageUp, KeyCode.PageDown,
-            KeyCode.UpArrow, KeyCode.DownArrow, KeyCode.LeftArrow, KeyCode.RightArrow,
-            KeyCode.LeftShift, KeyCode.RightShift, KeyCode.LeftControl, KeyCode.RightControl,
-            KeyCode.LeftAlt, KeyCode.RightAlt, KeyCode.CapsLock,
-            KeyCode.F1, KeyCode.F2, KeyCode.F3, KeyCode.F4, KeyCode.F5, KeyCode.F6,
-            KeyCode.F7, KeyCode.F8, KeyCode.F9, KeyCode.F10, KeyCode.F11, KeyCode.F12,
+            // <embed_api unityKeyCodes>
+            KeyCode.A, KeyCode.B, KeyCode.C, KeyCode.D, KeyCode.E, KeyCode.F, KeyCode.G, KeyCode.H, KeyCode.I,
+            KeyCode.J, KeyCode.K, KeyCode.L, KeyCode.M, KeyCode.N, KeyCode.O, KeyCode.P, KeyCode.Q, KeyCode.R,
+            KeyCode.S, KeyCode.T, KeyCode.U, KeyCode.V, KeyCode.W, KeyCode.X, KeyCode.Y, KeyCode.Z, KeyCode.Alpha0,
+            KeyCode.Alpha1, KeyCode.Alpha2, KeyCode.Alpha3, KeyCode.Alpha4, KeyCode.Alpha5, KeyCode.Alpha6,
+            KeyCode.Alpha7, KeyCode.Alpha8, KeyCode.Alpha9, KeyCode.Space, KeyCode.Return, KeyCode.Escape,
+            KeyCode.Tab, KeyCode.Backspace, KeyCode.Insert, KeyCode.Delete, KeyCode.Home, KeyCode.End,
+            KeyCode.PageUp, KeyCode.PageDown, KeyCode.UpArrow, KeyCode.DownArrow, KeyCode.LeftArrow,
+            KeyCode.RightArrow, KeyCode.LeftShift, KeyCode.RightShift, KeyCode.LeftControl, KeyCode.RightControl,
+            KeyCode.LeftAlt, KeyCode.RightAlt, KeyCode.CapsLock, KeyCode.F1, KeyCode.F2, KeyCode.F3, KeyCode.F4,
+            KeyCode.F5, KeyCode.F6, KeyCode.F7, KeyCode.F8, KeyCode.F9, KeyCode.F10, KeyCode.F11, KeyCode.F12,
             KeyCode.Minus, KeyCode.Equals, KeyCode.LeftBracket, KeyCode.RightBracket, KeyCode.Backslash,
             KeyCode.Semicolon, KeyCode.Quote, KeyCode.Comma, KeyCode.Period, KeyCode.Slash, KeyCode.BackQuote,
-            KeyCode.Keypad0, KeyCode.Keypad1, KeyCode.Keypad2, KeyCode.Keypad3, KeyCode.Keypad4,
-            KeyCode.Keypad5, KeyCode.Keypad6, KeyCode.Keypad7, KeyCode.Keypad8, KeyCode.Keypad9,
-            KeyCode.KeypadEnter, KeyCode.KeypadPlus, KeyCode.KeypadMinus, KeyCode.KeypadMultiply,
-            KeyCode.KeypadDivide, KeyCode.KeypadPeriod,
+            KeyCode.Keypad0, KeyCode.Keypad1, KeyCode.Keypad2, KeyCode.Keypad3, KeyCode.Keypad4, KeyCode.Keypad5,
+            KeyCode.Keypad6, KeyCode.Keypad7, KeyCode.Keypad8, KeyCode.Keypad9, KeyCode.KeypadEnter,
+            KeyCode.KeypadPlus, KeyCode.KeypadMinus, KeyCode.KeypadMultiply, KeyCode.KeypadDivide,
+            KeyCode.KeypadPeriod,
+            // </embed_api>
         };
 #endif
 
 #if PURR_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
-        static Key[] inputSystemKeys;
-
-        static Key[] InputSystemKeys()
+        static readonly Key[] inputSystemKeys =
         {
-            if (inputSystemKeys != null) return inputSystemKeys;
-            inputSystemKeys = new Key[Keys.Length];
-            for (var i = 0; i < Keys.Length; i++)
-            {
-                var name = char.ToUpperInvariant(Keys[i][0]) + Keys[i].Substring(1);
-                inputSystemKeys[i] = System.Enum.TryParse(name, out Key key) ? key : Key.None;
-            }
-            return inputSystemKeys;
-        }
+            // <embed_api unityKeys>
+            Key.A, Key.B, Key.C, Key.D, Key.E, Key.F, Key.G, Key.H, Key.I, Key.J, Key.K, Key.L, Key.M, Key.N, Key.O,
+            Key.P, Key.Q, Key.R, Key.S, Key.T, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z, Key.Digit0, Key.Digit1,
+            Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9,
+            Key.Space, Key.Enter, Key.Escape, Key.Tab, Key.Backspace, Key.Insert, Key.Delete, Key.Home, Key.End,
+            Key.PageUp, Key.PageDown, Key.UpArrow, Key.DownArrow, Key.LeftArrow, Key.RightArrow, Key.LeftShift,
+            Key.RightShift, Key.LeftCtrl, Key.RightCtrl, Key.LeftAlt, Key.RightAlt, Key.CapsLock, Key.F1, Key.F2,
+            Key.F3, Key.F4, Key.F5, Key.F6, Key.F7, Key.F8, Key.F9, Key.F10, Key.F11, Key.F12, Key.Minus,
+            Key.Equals, Key.LeftBracket, Key.RightBracket, Key.Backslash, Key.Semicolon, Key.Quote, Key.Comma,
+            Key.Period, Key.Slash, Key.Backquote, Key.Numpad0, Key.Numpad1, Key.Numpad2, Key.Numpad3, Key.Numpad4,
+            Key.Numpad5, Key.Numpad6, Key.Numpad7, Key.Numpad8, Key.Numpad9, Key.NumpadEnter, Key.NumpadPlus,
+            Key.NumpadMinus, Key.NumpadMultiply, Key.NumpadDivide, Key.NumpadPeriod,
+            // </embed_api>
+        };
+
+        // Purr's buttons of a mouse and of a pad, in its order (purr/devices.h)
+        static ButtonControl[] ButtonsOf(UnityEngine.InputSystem.Mouse mouse) => new[]
+        {
+            // <embed_api unityMouse>
+            mouse.leftButton, mouse.rightButton, mouse.middleButton, mouse.backButton, mouse.forwardButton,
+            // </embed_api>
+        };
+
+        static ButtonControl[] ButtonsOf(Gamepad pad) => new[]
+        {
+            // <embed_api unityPad>
+            pad.buttonSouth, pad.buttonEast, pad.buttonWest, pad.buttonNorth, pad.leftShoulder, pad.rightShoulder,
+            pad.leftStickButton, pad.rightStickButton, pad.startButton, pad.selectButton, pad.dpad.up,
+            pad.dpad.down, pad.dpad.left, pad.dpad.right,
+            // </embed_api>
+        };
 #endif
 
 #if ENABLE_LEGACY_INPUT_MANAGER
@@ -135,6 +157,10 @@ namespace PurrNet.Cheetah.Unity
             axesThere = -1;
             mouseSeen = false;
 #endif
+#if PURR_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
+            gathers = false;
+#endif
+            lostFocus = lettingGo = false;
         }
 
         /// <summary>
@@ -169,28 +195,70 @@ namespace PurrNet.Cheetah.Unity
 #endif
         }
 
-        static void FocusChanged(bool focused)
+        internal static void FocusChanged(bool focused)
         {
             if (focused) DevicesMayHaveChanged();
+            else lostFocus = true;
+        }
+
+        // What was held as the game lost the focus is let go until it is pressed again, whatever device it is of
+        // (notes/input-devices.md): the keys' words, then the mouse's buttons and the pad's
+        static readonly uint[] letGo = new uint[6];
+        static bool lostFocus, lettingGo;
+
+        internal static unsafe void LetGo(ref PurrEmbedInput input)
+        {
+            if (!lostFocus && !lettingGo) return;
+            uint any = 0;
+            fixed (byte* keys = input.keys, pressed = input.keysPressed)
+            {
+                for (var i = 0; i < 4; i++) any |= LetGo(ref ((uint*)keys)[i], ((uint*)pressed)[i], i);
+            }
+            any |= LetGo(ref input.mouseButtons, input.mousePressed, 4);
+            any |= LetGo(ref input.gamepadButtons, input.gamepadPressed, 5);
+            lostFocus = false;
+            lettingGo = any != 0;
+        }
+
+        static uint LetGo(ref uint held, uint pressed, int i)
+        {
+            var gone = (lostFocus ? held : letGo[i]) & held & ~pressed;
+            held &= ~gone;
+            return letGo[i] = gone;
         }
 
         // This frame's input, for a screen of `logical` pixels at `scale` device pixels to one.
-        public static unsafe void Read(ref PurrEmbedInput input, float scale)
+        public static void Read(ref PurrEmbedInput input, float scale) => Read(ref input, scale, true);
+
+        // `first`: of a runner's reads in one of Unity's frames, which has the presses since the last
+        internal static void Read(ref PurrEmbedInput input, float scale, bool first)
         {
             input = default;
             if (!(scale > 0f)) scale = 1f;
-            var height = Screen.height;
+            if (!hearsFocus)
+            {
+                hearsFocus = true;
+                Application.focusChanged += FocusChanged;
+            }
+            ReadDevices(ref input, scale, Screen.height, first);
+            LetGo(ref input);
+        }
+
+        static void ReadDevices(ref PurrEmbedInput input, float scale, int height, bool first)
+        {
 #if PURR_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
-            if (ReadInputSystem(ref input, scale, height)) return;
+            if (ReadInputSystem(ref input, scale, height, first)) return;
 #endif
 #if ENABLE_LEGACY_INPUT_MANAGER
-            ReadInputManager(ref input, scale, height);
+            ReadInputManager(ref input, scale, height, first);
 #endif
         }
 
-        static unsafe void Hold(ref PurrEmbedInput input, int key)
+        // `pressed`: it went down since the last frame, so it counts as held for this one if it was let go since
+        static unsafe void Hold(ref PurrEmbedInput input, int key, bool pressed)
         {
-            fixed (byte* keys = input.keys) keys[key >> 3] |= (byte)(1 << (key & 7));
+            input.keys[key >> 3] |= (byte)(1 << (key & 7));
+            if (pressed) input.keysPressed[key >> 3] |= (byte)(1 << (key & 7));
         }
 
         static unsafe void Type(ref PurrEmbedInput input, string typed)
@@ -236,11 +304,14 @@ namespace PurrNet.Cheetah.Unity
         }
 
 #if ENABLE_LEGACY_INPUT_MANAGER
-        static void ReadInputManager(ref PurrEmbedInput input, float scale, int height)
+        static void ReadInputManager(ref PurrEmbedInput input, float scale, int height, bool first)
         {
-            for (var i = 0; i < keyCodes.Length; i++)
+            // Nothing held, and nothing that went down and up again: no key is asked
+            var any = Input.anyKey || first && Input.anyKeyDown;
+            for (var i = 0; any && i < keyCodes.Length; i++)
             {
-                if (Input.GetKey(keyCodes[i])) Hold(ref input, i);
+                var pressed = first && Input.GetKeyDown(keyCodes[i]);
+                if (pressed || Input.GetKey(keyCodes[i])) Hold(ref input, i, pressed);
             }
             Vector2 position = Input.mousePosition;
             var moved = mouseSeen ? position - lastMouse : Vector2.zero;
@@ -251,10 +322,12 @@ namespace PurrNet.Cheetah.Unity
                 ? new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * 10f
                 : moved;
             Mouse(ref input, position, Input.mouseScrollDelta, locked, scale, height);
-            for (var b = 0; b < 5; b++)
+            for (var b = 0; any && b < 5; b++)
             {
+                if (first && Input.GetMouseButtonDown(b)) input.mousePressed |= 1u << b;
                 if (Input.GetMouseButton(b)) input.mouseButtons |= 1u << b;
             }
+            input.mouseButtons |= input.mousePressed;
             Type(ref input, Input.inputString);
             input.touchscreen = (byte)(Input.touchSupported ? 1 : 0);
             for (var i = 0; i < Input.touchCount; i++)
@@ -266,11 +339,6 @@ namespace PurrNet.Cheetah.Unity
                 Touch(ref input, phase, t.fingerId, t.position, scale, height);
             }
             // The first gamepad, by the Input Manager's default joystick buttons, where it has one (`joystick`)
-            if (!hearsFocus)
-            {
-                hearsFocus = true;
-                Application.focusChanged += FocusChanged;
-            }
             if (joystickAsk)
             {
                 joystickAsk = false;
@@ -279,13 +347,14 @@ namespace PurrNet.Cheetah.Unity
                 joystick = names.Length > 0 && !string.IsNullOrEmpty(names[0]);
                 axesThere = -1;
             }
-            // With none known, its buttons are looked at in a frame where something is held (a joystick's buttons
-            // are keys to the Input Manager): one held is a joystick
-            if (!joystick && !Input.anyKey) return;
-            for (var b = 0; b < 10; b++)
+            // Its buttons are looked at in a frame where something is held (a joystick's buttons are keys to the Input
+            // Manager): with no joystick known, one held is a joystick
+            for (var b = 0; any && b < JoystickButtonBits.Length; b++)
             {
+                if (first && Input.GetKeyDown(KeyCode.JoystickButton0 + b)) input.gamepadPressed |= 1u << JoystickButtonBits[b];
                 if (Input.GetKey(KeyCode.JoystickButton0 + b)) input.gamepadButtons |= 1u << JoystickButtonBits[b];
             }
+            input.gamepadButtons |= input.gamepadPressed;
             if (input.gamepadButtons != 0) joystick = true;
             input.gamepad = (byte)(joystick ? 1 : 0);
             // Its sticks, triggers and d-pad, by the runner's entries where the project's file has them
@@ -313,20 +382,109 @@ namespace PurrNet.Cheetah.Unity
 #endif
 
 #if PURR_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
-        static bool ReadInputSystem(ref PurrEmbedInput input, float scale, int height)
+        // The devices there are, and their buttons in purr's order
+        static Keyboard keysOf;
+        static UnityEngine.InputSystem.Mouse mouseOf;
+        static Gamepad padOf;
+        static ButtonControl[] keyButtons, mouseButtons, padButtons;
+
+        // What went down in the Input System's updates since a frame's read, gathered as each ends: `wasPressedThisFrame` is
+        // of one update, and a project that has them in FixedUpdate, or runs them itself, has several in a frame, or none
+        static readonly byte[] pressedKeys = new byte[16];
+        static uint pressedMouse, pressedPad;
+        static int pressedFrame = -1; // Of the last update
+        static int pressedRead = -1;  // The frame that read them, -1 for none yet
+        static bool gathers;
+
+        static void Gather()
+        {
+            var update = InputState.currentUpdateType;
+            if (update == InputUpdateType.Editor || update == InputUpdateType.BeforeRender) return;
+            var frame = Time.frameCount;
+            if (pressedRead >= 0 || unchecked((uint)(frame - pressedFrame)) > 1) // What no frame read is of a time with no game
+            {
+                pressedRead = -1;
+                System.Array.Clear(pressedKeys, 0, pressedKeys.Length);
+                pressedMouse = pressedPad = 0;
+            }
+            pressedFrame = frame;
+            if (keysOf != null && keysOf.wasUpdatedThisFrame)
+            {
+                for (var i = 0; i < keyButtons.Length; i++)
+                {
+                    if (keyButtons[i].wasPressedThisFrame) pressedKeys[i >> 3] |= (byte)(1 << (i & 7));
+                }
+            }
+            if (mouseOf != null && mouseOf.wasUpdatedThisFrame) pressedMouse |= Pressed(mouseButtons);
+            if (padOf != null && padOf.wasUpdatedThisFrame) pressedPad |= Pressed(padButtons);
+        }
+
+        static uint Pressed(ButtonControl[] buttons)
+        {
+            uint pressed = 0;
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                if (buttons[i].wasPressedThisFrame) pressed |= 1u << i;
+            }
+            return pressed;
+        }
+
+        static uint Held(ButtonControl[] buttons)
+        {
+            uint held = 0;
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                if (buttons[i].isPressed) held |= 1u << i;
+            }
+            return held;
+        }
+
+        // Asking a button once has the Input System note each press of it from then on, one let go within an update too
+        // (its versions from 1.8), which Gather reads
+        static void Follow(Keyboard keyboard, UnityEngine.InputSystem.Mouse mouse, Gamepad pad)
+        {
+            if (keyboard != keysOf)
+            {
+                keysOf = keyboard;
+                keyButtons = keyboard == null ? null : System.Array.ConvertAll(inputSystemKeys, key => (ButtonControl)keyboard[key]);
+                if (keyboard != null) Pressed(keyButtons);
+            }
+            if (mouse != mouseOf)
+            {
+                mouseOf = mouse;
+                mouseButtons = mouse == null ? null : ButtonsOf(mouse);
+                if (mouse != null) Pressed(mouseButtons);
+            }
+            if (pad != padOf)
+            {
+                padOf = pad;
+                padButtons = pad == null ? null : ButtonsOf(pad);
+                if (pad != null) Pressed(padButtons);
+            }
+            if (gathers) return;
+            gathers = true;
+            InputSystem.onAfterUpdate -= Gather; // An editor that doesn't load its code again at Play had it
+            InputSystem.onAfterUpdate += Gather;
+        }
+
+        static unsafe bool ReadInputSystem(ref PurrEmbedInput input, float scale, int height, bool first)
         {
             var keyboard = Keyboard.current;
             var mouse = UnityEngine.InputSystem.Mouse.current;
             var pad = Gamepad.current;
             var screen = Touchscreen.current;
             if (keyboard == null && mouse == null && pad == null && screen == null) return false;
+            Follow(keyboard, mouse, pad);
+            var frame = Time.frameCount;
+            first &= unchecked((uint)(frame - pressedFrame)) <= 1 && (pressedRead < 0 || pressedRead == frame);
+            if (first) pressedRead = frame;
             if (keyboard != null)
             {
-                var keys = InputSystemKeys();
-                for (var i = 0; i < keys.Length; i++)
+                for (var i = 0; i < keyButtons.Length; i++)
                 {
-                    if (keys[i] != Key.None && keyboard[keys[i]].isPressed) Hold(ref input, i);
+                    if (keyButtons[i].isPressed) input.keys[i >> 3] |= (byte)(1 << (i & 7));
                 }
+                for (var i = 0; first && i < pressedKeys.Length; i++) input.keys[i] |= input.keysPressed[i] = pressedKeys[i];
             }
             if (typed.Length > 0)
             {
@@ -341,11 +499,8 @@ namespace PurrNet.Cheetah.Unity
                 var scroll = mouse.scroll.ReadValue();
                 if (Mathf.Abs(scroll.y) >= 60f || Mathf.Abs(scroll.x) >= 60f) scroll /= 120f;
                 Mouse(ref input, mouse.position.ReadValue(), scroll, delta, scale, height);
-                if (mouse.leftButton.isPressed) input.mouseButtons |= 1u << 0;
-                if (mouse.rightButton.isPressed) input.mouseButtons |= 1u << 1;
-                if (mouse.middleButton.isPressed) input.mouseButtons |= 1u << 2;
-                if (mouse.backButton.isPressed) input.mouseButtons |= 1u << 3;
-                if (mouse.forwardButton.isPressed) input.mouseButtons |= 1u << 4;
+                input.mousePressed = first ? pressedMouse : 0;
+                input.mouseButtons = Held(mouseButtons) | input.mousePressed;
             }
             if (pad != null)
             {
@@ -358,21 +513,8 @@ namespace PurrNet.Cheetah.Unity
                 input.rightY = -right.y;
                 input.leftTrigger = pad.leftTrigger.ReadValue();
                 input.rightTrigger = pad.rightTrigger.ReadValue();
-                // purr/devices.h's order
-                if (pad.buttonSouth.isPressed) input.gamepadButtons |= 1u << 0;
-                if (pad.buttonEast.isPressed) input.gamepadButtons |= 1u << 1;
-                if (pad.buttonWest.isPressed) input.gamepadButtons |= 1u << 2;
-                if (pad.buttonNorth.isPressed) input.gamepadButtons |= 1u << 3;
-                if (pad.leftShoulder.isPressed) input.gamepadButtons |= 1u << 4;
-                if (pad.rightShoulder.isPressed) input.gamepadButtons |= 1u << 5;
-                if (pad.leftStickButton.isPressed) input.gamepadButtons |= 1u << 6;
-                if (pad.rightStickButton.isPressed) input.gamepadButtons |= 1u << 7;
-                if (pad.startButton.isPressed) input.gamepadButtons |= 1u << 8;
-                if (pad.selectButton.isPressed) input.gamepadButtons |= 1u << 9;
-                if (pad.dpad.up.isPressed) input.gamepadButtons |= 1u << 10;
-                if (pad.dpad.down.isPressed) input.gamepadButtons |= 1u << 11;
-                if (pad.dpad.left.isPressed) input.gamepadButtons |= 1u << 12;
-                if (pad.dpad.right.isPressed) input.gamepadButtons |= 1u << 13;
+                input.gamepadPressed = first ? pressedPad : 0;
+                input.gamepadButtons = Held(padButtons) | input.gamepadPressed;
             }
             if (screen != null)
             {

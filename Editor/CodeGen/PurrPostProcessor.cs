@@ -127,7 +127,7 @@ namespace PurrNet.Cheetah.CodeGen
                 }
                 // A player's without Unity's Development Build has nothing of what is [Dev], as purr's build of its game
                 var release = !editors && Array.IndexOf(defines, "DEVELOPMENT_BUILD") < 0;
-                if (!IdentityWeaver.Weave(assembly.MainModule, facts, said, others, release)) return null;
+                if (!IdentityWeaver.Weave(assembly.MainModule, facts, said, others, release, player: !editors)) return null;
                 // (what is woven adds little to what was compiled)
                 var pe = new MemoryStream(compiled.InMemoryAssembly.PeData.Length * 5 / 4);
                 var written = new MemoryStream(symbols ? pdb.Length * 5 / 4 : 0);

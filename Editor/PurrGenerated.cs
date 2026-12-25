@@ -88,7 +88,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 Say($"purr: {Folder} doesn't compile ({SessionState.GetString(FailsKey, "")}). Purr generates this folder. " +
                     "To generate it again, turn on Build while editing in Project Settings > PurrNet Cheetah, or run " +
-                    "`purr unity Assets -o Library/Purr --assets Assets --once --dev` in the project folder. No script loads until it compiles.");
+                    "`purr unity Assets -o Library/Purr --assets Assets --dev` in the project folder. No script loads until it compiles.");
                 return;
             }
             var purr = Stamp(out var command, out var where);

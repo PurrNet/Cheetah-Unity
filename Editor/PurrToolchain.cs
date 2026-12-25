@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 using UnityEditor;
 using UnityEngine;
 
@@ -19,8 +20,10 @@ namespace PurrNet.Cheetah.Editor
     // archive (this repository's checkout) fetches nothing: PurrSettings.Find.
     //
     // It is fetched on a thread of its own, which Unity's script reload ends: what was fetched stays in a file and
-    // the next load goes on from there. Play and "Build now" wait for it (Wait), so that a press of Play either
-    // plays or says why not. notes/unity/purr-fetch.md.
+    // the next load goes on from there. One program of the machine's fetches it at a time, of any engine's (Hold).
+    // Play and "Build now" wait for it (Wait), so that a press of Play either
+    // plays or says why not. What it counts by and says is the one table every engine's has (PurrFetchWords).
+    // notes/unity/purr-fetch.md.
     [InitializeOnLoad]
     public static class PurrToolchain
     {
@@ -71,8 +74,9 @@ namespace PurrNet.Cheetah.Editor
         static Archive archive;  // The release's archive for it, or null
         static string url;       // Where it is
         static string folder;    // Where the purr is once fetched: <root>/<version>-<the hash's start>
-        static string part;      // The archive as far as it is fetched, this project's own
-        static string unpacked;  // The archive being unpacked, this project's own
+        static string part;      // The archive as far as it is fetched, by whichever program
+        static string unpacked;  // The archive being unpacked
+        static string locked;    // Whose fetch it is, of every program's on the machine
         static string missing;   // Why no archive is fetched though the release has some
 
         static readonly object gate = new object();
@@ -87,11 +91,9 @@ namespace PurrNet.Cheetah.Editor
         static Phase shown = Phase.Idle;
         static int task = -1;
 
-        // A test's: how long a request may say nothing, how often a fetch that gains nothing is asked again and the
-        // first wait between two
-        internal static int TimeoutMs = 30000;
-        internal static int Attempts = 6;
-        internal static int RetryDelayMs = 1000;
+        // A test's: how long a request may say nothing, and the first wait before asking again, which the others go by
+        internal static int TimeoutMs = PurrFetchWords.SilenceMs;
+        internal static int WaitMs = PurrFetchWords.WaitsMs[0];
 
         static PurrToolchain()
         {
@@ -138,9 +140,10 @@ namespace PurrNet.Cheetah.Editor
 
         static string ExecutableName => Application.platform == RuntimePlatform.WindowsEditor ? "purr.exe" : "purr";
 
-        // A test's: where the purr is once fetched, and the archive as far as this project has fetched it
+        // A test's: where the purr is once fetched, the archive as far as it is, and the file whose holder fetches it
         internal static string Folder => folder;
         internal static string PartFile => part;
+        internal static string LockFile => locked;
 
         static string Command => Path.Combine(folder, "bin", ExecutableName);
 
@@ -325,9 +328,9 @@ namespace PurrNet.Cheetah.Editor
                 {
                     read = JsonUtility.FromJson<Release>(release);
                 }
-                catch (ArgumentException e)
+                catch (ArgumentException)
                 {
-                    missing = $"The package's Release~/purr.json can't be read ({e.Message}). Reinstall the package, or set a purr in Project Settings > PurrNet Cheetah.";
+                    missing = PurrFetchWords.Unread();
                     return;
                 }
             }
@@ -346,13 +349,13 @@ namespace PurrNet.Cheetah.Editor
             }
             if (archive == null)
             {
-                missing = $"purr {version} isn't available for this system ({host}). Build purr from its repository and set it in Project Settings > PurrNet Cheetah, or in the environment variable {PurrSettings.CommandVariable}.";
+                missing = PurrFetchWords.Missing(version, host);
                 return;
             }
             var hash = (archive.sha256 ?? "").Trim().ToLowerInvariant();
             if (hash.Length != 64 || archive.bytes <= 0 || string.IsNullOrEmpty(archive.name) || archive.name.IndexOfAny(new[] { '/', '\\' }) >= 0)
             {
-                missing = $"The package's Release~/purr.json has an incomplete entry for {host}. Reinstall the package, or set a purr in Project Settings > PurrNet Cheetah.";
+                missing = PurrFetchWords.Invalid(host);
                 archive = null;
                 return;
             }
@@ -371,11 +374,9 @@ namespace PurrNet.Cheetah.Editor
             }
             root = Path.GetFullPath(root);
             folder = Path.Combine(root, $"{version}-{hash.Substring(0, 12)}");
-            // One editor has a project open, so what is half fetched is a project's own: two editors fetching one
-            // version write two files, and the first to finish makes the folder
-            var mine = Hash128.Compute(PurrSettings.ProjectFolder).ToString().Substring(0, 8);
-            part = folder + "." + mine + ".part";
-            unpacked = folder + "." + mine + ".unpacking";
+            part = folder + ".part";
+            unpacked = folder + ".unpacking";
+            locked = folder + ".lock";
             if (File.Exists(Command)) phase = (int)Phase.Ready;
             shown = (Phase)phase;
         }
@@ -397,9 +398,6 @@ namespace PurrNet.Cheetah.Editor
             }
         }
 
-        // What to do where the fetch can't be made to work: said after every failure
-        static string Otherwise => $"Press Play or Build now to try again, unpack {url} into {folder} yourself, or set another purr in Project Settings > PurrNet Cheetah.";
-
         // The fetch, on its own thread: nothing of Unity's is touched here
         static void Run()
         {
@@ -408,15 +406,9 @@ namespace PurrNet.Cheetah.Editor
                 Fetch();
                 phase = (int)(stop ? Phase.Idle : Phase.Ready);
             }
-            catch (Failure e)
-            {
-                failure = $"purr {version} couldn't be downloaded: {e.Message}. {Otherwise}";
-                phase = (int)(stop ? Phase.Idle : Phase.Failed);
-            }
             catch (Exception e)
             {
-                // Its files (a full disk, a folder it may not write) and anything unforeseen
-                failure = $"purr {version} couldn't be downloaded into {folder}: {e.GetType().Name}: {e.Message}. {Otherwise}";
+                failure = PurrFetchWords.Failed(version, e is Failure ? e.Message : $"{e.GetType().Name}: {e.Message}", url, folder);
                 phase = (int)(stop ? Phase.Idle : Phase.Failed);
             }
         }
@@ -429,34 +421,118 @@ namespace PurrNet.Cheetah.Editor
         {
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(folder));
-                // An archive that isn't the one named is fetched once more from its start: what was kept of an
-                // earlier fetch may be of another file
-                for (var whole = 0; ; whole++)
+                Folders(Path.GetDirectoryName(folder));
+                using (Hold())
                 {
-                    Download();
-                    var hash = Sha256(part);
-                    if (hash == archive.sha256) break;
-                    File.Delete(part);
-                    if (whole == 1)
-                    {
-                        throw new Failure($"{url} doesn't match this package version (SHA-256 {hash}, expected {archive.sha256})");
-                    }
-                    Interlocked.Exchange(ref got, 0);
+                    if (!File.Exists(Command)) Whole(); // Another program may have fetched it as this one waited
                 }
-                unpacking = true;
-                Unpack();
-                if (!File.Exists(Path.Combine(unpacked, "bin", ExecutableName)))
-                {
-                    Directory.Delete(unpacked, true);
-                    throw new Failure($"{url} has no bin/{ExecutableName}, so it isn't purr for this system");
-                }
-                Place();
-                File.Delete(part);
             }
             catch (Stopped)
             {
                 // The scripts are loaded again, or the editor closes: the next load goes on
+            }
+        }
+
+        // The lock, which every engine's fetch of this purr takes and the system frees with its program, once no other
+        // program has it (notes/frontends/purr-fetch.md, Between programs). On Windows the file is open, shared with
+        // nobody, and gone as it's closed; elsewhere it's under flock(2), and stays
+        static FileStream Hold()
+        {
+            var unix = Path.DirectorySeparatorChar == '/';
+            for (var refused = 0; ;)
+            {
+                FileStream file = null;
+                try
+                {
+                    file = new FileStream(locked, FileMode.OpenOrCreate, FileAccess.Write, unix ? FileShare.ReadWrite : FileShare.None, 1,
+                        unix ? FileOptions.None : FileOptions.DeleteOnClose);
+                    if (!unix || flock(file.SafeFileHandle, Exclusive | WithoutWaiting) == 0) return file;
+                    var error = Marshal.GetLastWin32Error();
+                    // A file system with no locks refuses otherwise: it goes on without, as the folder's rename decides
+                    if (error != (Application.platform == RuntimePlatform.OSXEditor ? 35 : 11)) return file; // EWOULDBLOCK
+                    file.Dispose();
+                    refused = 0;
+                }
+                catch (IOException e) when (file == null && !unix && (e.HResult & 0xFFFF) == 32) // ERROR_SHARING_VIOLATION
+                {
+                    refused = 0;
+                }
+                catch (Exception e) when (file == null && (e is IOException || e is UnauthorizedAccessException))
+                {
+                    // One that's being deleted is refused for a moment
+                    if (++refused >= PurrFetchWords.LockTries) throw new Failure(PurrFetchWords.NoWrite(locked));
+                }
+                // How far the other program is, is how far this is
+                Interlocked.Exchange(ref got, File.Exists(part) ? new FileInfo(part).Length : 0);
+                for (var waited = 0; waited < PurrFetchWords.LockWaitMs && !stop; waited += 50) Thread.Sleep(50);
+                if (stop) throw new Stopped();
+            }
+        }
+
+        const int Exclusive = 2, WithoutWaiting = 4; // LOCK_EX and LOCK_NB
+
+        [DllImport("libc", SetLastError = true)]
+        static extern int flock(SafeFileHandle file, int operation);
+
+        static void Whole()
+        {
+            // An archive that isn't the one named is fetched once more from its start: what was kept of an earlier
+            // fetch may be of another file
+            for (var whole = 0; ; whole++)
+            {
+                Download();
+                var hash = Sha256(part);
+                if (hash == archive.sha256) break;
+                File.Delete(part);
+                if (whole == 1)
+                {
+                    throw new Failure(PurrFetchWords.WrongHash(url, hash, archive.sha256));
+                }
+                Interlocked.Exchange(ref got, 0);
+            }
+            unpacking = true;
+            try
+            {
+                Unpack();
+                if (!File.Exists(Path.Combine(unpacked, "bin", ExecutableName))) throw new Failure(PurrFetchWords.NotPurr(url, ExecutableName));
+                Place();
+            }
+            finally
+            {
+                try
+                {
+                    if (Directory.Exists(unpacked)) Directory.Delete(unpacked, true);
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+                {
+                    // A scanner still holds one of its files: the next fetch starts by deleting it, and what failed is said
+                }
+            }
+            File.Delete(part);
+        }
+
+        // A folder, or a file, that can't be written is the disk's, which asking the source again doesn't mend
+        static void Folders(string path)
+        {
+            try
+            {
+                Directory.CreateDirectory(path);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                throw new Failure(PurrFetchWords.NoFolder(path));
+            }
+        }
+
+        static void Kept(string path, Action write)
+        {
+            try
+            {
+                write();
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                throw new Failure(PurrFetchWords.NoWrite(path));
             }
         }
 
@@ -485,9 +561,10 @@ namespace PurrNet.Cheetah.Editor
                     if (stop) throw new Stopped();
                     var now = File.Exists(part) ? new FileInfo(part).Length : 0;
                     if (now > have) failed = 0; // It gained something: the count is of fetches that gain nothing
-                    else if (++failed >= Attempts) throw new Failure($"{e.Message} (asked {Attempts} times)");
-                    var wait = Math.Min(RetryDelayMs << Math.Min(failed, 3), 8 * RetryDelayMs);
-                    for (var waited = 0; waited < wait && !stop; waited += 50) Thread.Sleep(50);
+                    else if (++failed >= PurrFetchWords.Attempts) throw new Failure(PurrFetchWords.Tried(e.Message, PurrFetchWords.Attempts));
+                    var waits = PurrFetchWords.WaitsMs;
+                    var wait = (int)((long)WaitMs * waits[Math.Min(Math.Max(failed, 1), waits.Length) - 1] / waits[0]);
+                    for (var waited = 0; waited < wait && !stop; waited += 50) Thread.Sleep(Math.Min(50, wait - waited));
                 }
             }
         }
@@ -500,15 +577,16 @@ namespace PurrNet.Cheetah.Editor
             {
                 response = Ask(have);
             }
-            catch (WebException e)
+            catch (Exception e) when (e is WebException || e is IOException)
             {
                 if (stop) throw new Stopped();
-                throw new Failure($"{url} couldn't be reached: {e.Message}", true);
-            }
-            catch (IOException e)
-            {
-                if (stop) throw new Stopped();
-                throw new Failure($"{url} couldn't be reached: {e.Message}", true);
+                switch ((e as WebException)?.Status)
+                {
+                    case WebExceptionStatus.Timeout: throw new Failure(PurrFetchWords.Silent(url, TimeoutMs / 1000), true);
+                    case WebExceptionStatus.TrustFailure:
+                    case WebExceptionStatus.SecureChannelFailure: throw new Failure(PurrFetchWords.NoTls(url), true);
+                    default: throw new Failure(PurrFetchWords.Unreachable(url, e.Message), true);
+                }
             }
             using (response)
             {
@@ -516,47 +594,50 @@ namespace PurrNet.Cheetah.Editor
                 if (code == 416)
                 {
                     File.Delete(part); // What is kept isn't a start of the file there
-                    throw new Failure($"{url} has fewer than {have} bytes", true);
+                    throw new Failure(PurrFetchWords.NoResume(url, have), true);
                 }
-                if (code == 404) throw new Failure($"{url} doesn't exist (404). This purr version wasn't released, or its release was removed");
-                if (code == 401 || code == 403) throw new Failure($"{url} was refused ({code})");
-                if (code == 408 || code == 429 || code >= 500) throw new Failure($"{url} answered {code}", true);
-                if (code != 200 && code != 206) throw new Failure($"{url} answered {code}");
+                if (code == 404) throw new Failure(PurrFetchWords.Gone(url));
+                if (code != 200 && code != 206) throw new Failure(PurrFetchWords.Status(url, code), code == 408 || code == 429 || code >= 500);
                 // A server that sends the whole file again, whatever was asked, is taken from the start
                 var append = code == 206 && have > 0 && Starts(response.Headers["Content-Range"], have);
-                if (code == 206 && !append && have > 0) throw new Failure($"{url} returned the wrong part of the file", true);
+                if (code == 206 && !append && have > 0) throw new Failure(PurrFetchWords.WrongPart(url), true);
                 if (!append) Interlocked.Exchange(ref got, 0);
-                try
+                var written = append ? have : 0;
+                using (var from = response.GetResponseStream())
                 {
-                    using (var from = response.GetResponseStream())
-                    using (var to = new FileStream(part, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read))
+                    // Each write reaches the file as it's made (no buffer of the stream's own), so one that fails is seen there
+                    FileStream to = null;
+                    Kept(part, () => to = new FileStream(part, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 1));
+                    using (to)
                     {
                         var buffer = new byte[64 * 1024];
-                        var written = append ? have : 0;
-                        while (true)
+                        while (written <= archive.bytes)
                         {
                             if (stop) throw new Stopped();
-                            var read = from.Read(buffer, 0, buffer.Length);
+                            int read;
+                            try
+                            {
+                                read = from.Read(buffer, 0, buffer.Length);
+                            }
+                            catch (Exception e) when (e is WebException || e is IOException)
+                            {
+                                if (stop) throw new Stopped();
+                                throw new Failure((e as WebException)?.Status == WebExceptionStatus.Timeout
+                                    ? PurrFetchWords.Silent(url, TimeoutMs / 1000) : PurrFetchWords.Cut(url, written, archive.bytes), true);
+                            }
                             if (read <= 0) break;
-                            if (written + read > archive.bytes) throw new Failure($"{url} is larger than the expected {archive.bytes} bytes");
-                            to.Write(buffer, 0, read);
+                            if (written + read <= archive.bytes) Kept(part, () => to.Write(buffer, 0, read));
                             written += read;
-                            Interlocked.Exchange(ref got, written);
+                            Interlocked.Exchange(ref got, Math.Min(written, archive.bytes));
                         }
-                        if (written < archive.bytes) throw new Failure($"{url} ended after {written} of {archive.bytes} bytes", true);
                     }
                 }
-                catch (WebException e)
+                if (written > archive.bytes)
                 {
-                    if (stop) throw new Stopped();
-                    throw new Failure($"{url} stopped responding: {e.Message}", true);
+                    File.Delete(part); // Another file's
+                    throw new Failure(PurrFetchWords.Longer(url, archive.bytes));
                 }
-                catch (IOException e) when (!(e is FileNotFoundException) && !(e is DirectoryNotFoundException) && e.GetType() != typeof(PathTooLongException))
-                {
-                    if (stop) throw new Stopped();
-                    // The connection's, or the disk's: the next ask says which, as a disk's stays
-                    throw new Failure($"{url} stopped responding, or {part} couldn't be written: {e.Message}", true);
-                }
+                if (written < archive.bytes) throw new Failure(PurrFetchWords.Cut(url, written, archive.bytes), true);
             }
         }
 
@@ -573,13 +654,16 @@ namespace PurrNet.Cheetah.Editor
         // with where it is for now (a link that ends), so each ask starts at the source again
         static HttpWebResponse Ask(long have)
         {
-            var at = new Uri(url);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var at) || at.Scheme != Uri.UriSchemeHttps && at.Scheme != Uri.UriSchemeHttp)
+            {
+                throw new Failure(PurrFetchWords.Address(url));
+            }
             var secure = at.Scheme == Uri.UriSchemeHttps;
-            for (var hop = 0; hop < 8; hop++)
+            for (var hop = 0; hop <= PurrFetchWords.Redirects; hop++)
             {
                 if (at.Scheme != Uri.UriSchemeHttps && (secure || at.Scheme != Uri.UriSchemeHttp))
                 {
-                    throw new Failure($"{url} redirects to {at.GetLeftPart(UriPartial.Authority)}, which isn't https");
+                    throw new Failure(PurrFetchWords.Insecure(url, at.GetLeftPart(UriPartial.Authority)));
                 }
 #pragma warning disable SYSLIB0014 // Its Abort ends a download from another thread, and Unity 6000.0's Mono has it
                 var request = (HttpWebRequest)WebRequest.Create(at);
@@ -605,10 +689,10 @@ namespace PurrNet.Cheetah.Editor
                 if (code < 300 || code >= 400 || code == 304) return response;
                 var to = response.Headers["Location"];
                 response.Close();
-                if (string.IsNullOrEmpty(to)) throw new Failure($"{url} redirects ({code}) without an address");
+                if (string.IsNullOrEmpty(to)) throw new Failure(PurrFetchWords.Nowhere(url, code));
                 at = new Uri(at, to);
             }
-            throw new Failure($"{url} redirects too many times");
+            throw new Failure(PurrFetchWords.Round(url));
         }
 
         static string Sha256(string file)
@@ -629,26 +713,44 @@ namespace PurrNet.Cheetah.Editor
         static void Unpack()
         {
             if (Directory.Exists(unpacked)) Directory.Delete(unpacked, true);
-            Directory.CreateDirectory(unpacked);
+            Folders(unpacked);
             var root = Path.GetFullPath(unpacked) + Path.DirectorySeparatorChar;
             var unix = Path.DirectorySeparatorChar == '/';
-            using (var zip = ZipFile.OpenRead(part))
+            ZipArchive zip;
+            try
             {
+                zip = ZipFile.OpenRead(part);
+            }
+            catch (InvalidDataException e)
+            {
+                throw new Failure(PurrFetchWords.Damaged(url, e.Message));
+            }
+            using (zip)
+            {
+                // Every name before anything is written
+                foreach (var entry in zip.Entries)
+                {
+                    if (Path.GetFullPath(Path.Combine(unpacked, entry.FullName)).StartsWith(root, StringComparison.Ordinal)) continue;
+                    throw new Failure(PurrFetchWords.Outside(url, entry.FullName));
+                }
                 foreach (var entry in zip.Entries)
                 {
                     if (stop) throw new Stopped();
                     var to = Path.GetFullPath(Path.Combine(unpacked, entry.FullName));
-                    if (!to.StartsWith(root, StringComparison.Ordinal))
-                    {
-                        throw new Failure($"{url} has a file outside its folder ({entry.FullName})");
-                    }
                     if (entry.FullName.EndsWith("/", StringComparison.Ordinal) || entry.FullName.EndsWith("\\", StringComparison.Ordinal))
                     {
-                        Directory.CreateDirectory(to);
+                        Folders(to);
                         continue;
                     }
-                    Directory.CreateDirectory(Path.GetDirectoryName(to));
-                    entry.ExtractToFile(to, true);
+                    Folders(Path.GetDirectoryName(to));
+                    try
+                    {
+                        Kept(to, () => entry.ExtractToFile(to, true));
+                    }
+                    catch (InvalidDataException e)
+                    {
+                        throw new Failure(PurrFetchWords.Damaged(url, $"{entry.FullName}: {e.Message}"));
+                    }
                     if (!unix) continue;
                     // A program stays one: the mode the archive has for it, and everything in bin whatever it has
                     var mode = (entry.ExternalAttributes >> 16) & 0x1FF;
@@ -658,17 +760,13 @@ namespace PurrNet.Cheetah.Editor
             }
         }
 
-        // The unpacked folder becomes the purr's, in one step: a folder of that name is whole. Another editor may have
-        // made it meanwhile, and a virus scanner may hold a file of this one for a moment.
+        // The unpacked folder becomes the purr's, in one step: a folder of that name is whole. A virus scanner may hold a
+        // file of this one for a moment.
         static void Place()
         {
-            for (var tries = 0; ; tries++)
+            for (var tries = 1; ; tries++)
             {
-                if (File.Exists(Command))
-                {
-                    Directory.Delete(unpacked, true);
-                    return;
-                }
+                if (File.Exists(Command)) return;
                 try
                 {
                     // What is there without its purr is no folder this made whole: one made by hand and left half
@@ -678,8 +776,8 @@ namespace PurrNet.Cheetah.Editor
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    if (tries >= 40) throw new Failure($"it was downloaded, but {unpacked} couldn't be renamed to {folder}: {e.Message}");
-                    Thread.Sleep(250);
+                    if (tries >= PurrFetchWords.Renames) throw new Failure(PurrFetchWords.NoRename(unpacked, folder));
+                    Thread.Sleep(PurrFetchWords.RenameWaitMs);
                 }
             }
         }

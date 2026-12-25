@@ -6,18 +6,16 @@
 //     running game: what the same call asks in a [View] method, taken at the frame's turn. The package's runtime sets
 //     what takes them as a program starts (PurrNet.Cheetah.Runtime.CSharp's PurrCSharpRuntime), as it sets
 //     Commands.Sink: this assembly doesn't know the runtime.
-//   - Every other member says in words that it is the simulation's, and where it may be called.
+//   - Every other member says in words that it is the simulation's, and where it may be called
+//     (PurrNet.Cheetah.PlainCSharp.Simulated.cs, which Godot's addon has too).
 //
 // notes/unity-transports.md, "Host and Join from a button".
 
 using System;
-using System.ComponentModel;
 
 namespace PurrNet.Cheetah
 {
-    /// <summary>What this API's members do when plain C# calls them. Not for game code.</summary>
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public static class PlainCSharp
+    public static partial class PlainCSharp
     {
         // Session's requests, by purr_session_request_kind's numbers (purr/session.h), which PurrRequest has too
         internal const int Start = 1, Join = 2, Connect = 3, Leave = 4, Open = 5, Close = 6, Kick = 7, KickAll = 8, End = 9, Ban = 13, Unban = 14;
@@ -60,39 +58,6 @@ namespace PurrNet.Cheetah
                     $"{member} needs a player of the match, like a simulated class's PlayerID field. The default PlayerID is the server.", "player");
             }
             requests(kind, member, text, unchecked((uint)number));
-        }
-
-        /// <summary>The exception for a member that only works in simulated code.</summary>
-        public static Exception Simulated(string member)
-        {
-            var dot = member.IndexOf('.');
-            var type = dot < 0 ? member : member.Substring(0, dot);
-            var angle = type.IndexOf('<');
-            if (angle >= 0) type = type.Substring(0, angle);
-            string instead;
-            switch (type)
-            {
-            case "Math": instead = " In plain C#, use Unity.Mathematics.math or UnityEngine.Mathf."; break;
-            case "Debug": instead = " In plain C#, use UnityEngine.Debug."; break;
-            case "Time":
-            case "Match": instead = " In plain C#, use UnityEngine.Time, and PurrRunner.current.status for the match's ticks."; break;
-            case "Random": instead = " In plain C#, use UnityEngine.Random or System.Random, but never to decide match results."; break;
-            case "File":
-            case "Directory":
-            case "Path": instead = " In plain C#, use System.IO."; break;
-            case "Application": instead = " In plain C#, use UnityEngine.Application."; break;
-            case "Clipboard": instead = " In plain C#, use UnityEngine.GUIUtility.systemCopyBuffer."; break;
-            case "Web":
-            case "WebRequest": instead = " In plain C#, use UnityEngine.Networking.UnityWebRequest."; break;
-            case "Json": instead = " In plain C#, use UnityEngine.JsonUtility."; break;
-            case "Session":
-                instead = " From plain C#, call Session's Start(), Open, Close, Kick, KickAll, Ban, Unban, Join, Connect, Leave or End " +
-                          "on the main thread. To start a match in a scene by name, call PurrRunner.current.Request(PurrRequest.Start, name).";
-                break;
-            default: instead = ""; break;
-            }
-            return new InvalidOperationException(
-                $"{member} only works in simulated code: a [Simulate], [On<T>], [View] or [Command] method, or a method one of those calls." + instead);
         }
     }
 }

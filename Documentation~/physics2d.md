@@ -368,7 +368,8 @@ public class Skater : SimulatedIdentity
 A `PhysicsMaterial2D` field holds the **Friction** and **Bounciness** of the material the Inspector gives it, Unity's
 default (0.4 and 0) where it gives none (it is then `null`, as in Unity); `new PhysicsMaterial2D { friction = 0, bounciness = 1 }` makes one. A collider
 given one meets others with it from the next step, mixed as above, and any code reads `collider.sharedMaterial` and
-its `friction` and `bounciness`. `collider.sharedMaterial = null;` gives a collider its `Rigidbody2D`'s **Material**
+its `friction` and `bounciness`. `collider.sharedMaterial == ice` says whether it is that material, as Unity's compares two
+objects: each `new` is a material of its own. `collider.sharedMaterial = null;` gives a collider its `Rigidbody2D`'s **Material**
 again, or Unity's default where that has none. An offset moves the collider on its body from the next step, through its object's
 scale and turn: what it touches and the body's center of mass follow, as in Unity, and its mass stays. As in Unity, a
 material made with a friction or a bounciness that is not a number or is infinite keeps the new material's own (0.4
@@ -379,7 +380,6 @@ nothing. An offset that is not a number is 0, and one past a million either way 
 |---|---|
 | `ice.friction = 0;`, a material's friction or bounciness set (PCS0533) | In Unity it changes every collider that has the material. Give the collider one made where it's set: `own.sharedMaterial = new PhysicsMaterial2D { friction = 0, bounciness = ice.bounciness };` |
 | `ice = rubber;`, a material field set (PCS0533) | Keep the materials in fields the Inspector sets, and give the collider the one it needs |
-| `own.sharedMaterial = null;` (PCS0533) | `new PhysicsMaterial2D()`, Unity's default |
 | A `frictionCombine` other than Mean or a `bounceCombine` other than Maximum (PCS0533) | Leave them out: every two colliders mix as Mean and Maximum |
 | `own.offset += v;`, or an offset set inside an expression (PCS0533) | `own.offset = own.offset + v;` on a line of its own |
 

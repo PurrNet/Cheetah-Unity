@@ -475,7 +475,7 @@ namespace PurrNet.Cheetah
         /// This animator as it was at the start of the tick: <c>speed = target.Previous().GetFloat("Speed");</c>. Reading
         /// it doesn't wait for the methods of the tick that change the animator, and it can't be changed.
         /// </summary>
-        public static PurrAnimator Previous(this PurrAnimator animator) => throw SimulatedIdentity.Simulated("Previous");
+        public static PurrAnimator Previous(this PurrAnimator animator) => throw PlainCSharp.Simulated("PurrAnimator.Previous");
     }
 }
 #endif

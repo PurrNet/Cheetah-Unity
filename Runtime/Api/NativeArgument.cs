@@ -31,8 +31,15 @@ namespace PurrNet.Cheetah
 #else
             int status = Invoke?.Invoke(id, args, count) ?? 0;
 #endif
-            if (status != 1)
-                throw new InvalidOperationException($"[Native] {method} {(status == 0 ? "is missing from the build" : "has an incompatible argument or result layout")}. Rebuild Cheetah and check the types and field order.");
+            if (status == 1) return;
+            // A page's program alone says the last two (purr.js, Purr.host.native)
+            throw new InvalidOperationException($"[Native] {method} " + (status switch
+            {
+                0 => "is missing from the build. Rebuild Cheetah and check the types and field order.",
+                -2 => "was given more than the 64 MiB a call takes on the web. Pass its arrays in parts, a call each.",
+                -3 => "can't run, as the game's program on this page has stopped. The error it stopped with says why.",
+                _ => "has an incompatible argument or result layout. Rebuild Cheetah and check the types and field order.",
+            }));
         }
     }
 }

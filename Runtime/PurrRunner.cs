@@ -167,55 +167,22 @@ namespace PurrNet.Cheetah.Unity
         }
 
 #if UNITY_EDITOR
-        // The editor holds what it builds back while others are in the match: newer builds are taken from `folder`,
-        // where it puts the ones every machine has. null: from the project's own build again, the newest at once
-        // (purr_embed_reload_from).
-        internal void ReloadFrom(string folder)
+        // Edits shared with everyone in its match (purr/embed.h), for the editor's tool (Editor/PurrMatchEdits.cs): a
+        // line the match says, null for nothing more this frame...
+        internal string EditsNext()
         {
-            if (library == null || embed == IntPtr.Zero) return;
-            if (folder == null) library.ReloadFrom(embed, null);
-            else fixed (byte* text = Encoding.UTF8.GetBytes(folder + "\0")) library.ReloadFrom(embed, text);
+            var line = library == null || embed == IntPtr.Zero ? null : library.EditsNext(embed);
+            if (line == null) return null;
+            var length = 0;
+            while (line[length] != 0) length++;
+            return Encoding.UTF8.GetString(line, length);
         }
 
-        // Edits between the editors of its match, as `machine`'s, over the match's own connection. null turns it off.
-        internal void ShareEdits(string machine, bool accepts)
-        {
-            if (library == null || embed == IntPtr.Zero) return;
-            if (machine == null) library.Share(embed, null, 0);
-            else fixed (byte* text = Encoding.UTF8.GetBytes(machine + "\0")) library.Share(embed, text, accepts ? 1u : 0u);
-        }
-
-        internal bool SayOfEdits(uint word, byte[] bytes)
+        // ...and one the tool answered: false where it's the editor's to do
+        internal bool EditsTake(string line)
         {
             if (library == null || embed == IntPtr.Zero) return false;
-            fixed (byte* text = bytes) return library.ShareSay(embed, word, text, (uint)(bytes?.Length ?? 0)) != 0;
-        }
-
-        // What the match says of them, 0 for nothing more this frame
-        internal uint ToldOfEdits(out byte[] bytes)
-        {
-            bytes = null;
-            if (library == null || embed == IntPtr.Zero) return 0;
-            byte* at;
-            uint size;
-            var told = library.ShareNext(embed, &at, &size);
-            bytes = new byte[size];
-            if (size != 0) new ReadOnlySpan<byte>(at, (int)size).CopyTo(bytes);
-            return told;
-        }
-
-        // `theirs` with what `mine` changed of `basis`: mine where both changed the same lines, and `clean` false then
-        internal byte[] MergeEdits(byte[] basis, byte[] mine, byte[] theirs, out bool clean)
-        {
-            uint size;
-            byte cleanly;
-            fixed (byte* b = basis, m = mine, t = theirs)
-            {
-                var merged = library.ShareMerge(b, (uint)basis.Length, m, (uint)mine.Length, t, (uint)theirs.Length, &size, &cleanly);
-                if (merged == null) throw new OutOfMemoryException();
-                clean = cleanly != 0;
-                return new ReadOnlySpan<byte>(merged, (int)size).ToArray();
-            }
+            fixed (byte* text = Encoding.UTF8.GetBytes(line + "\0")) return library.EditsTake(embed, text) != 0;
         }
 #endif
 
@@ -298,7 +265,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // The status's text as strings, made again only as the bytes change
-        struct StatusText
+        internal struct StatusText
         {
             byte[] bytes;
             int length;
@@ -343,6 +310,7 @@ namespace PurrNet.Cheetah.Unity
         PurrLibrary library;
         IntPtr embed;
         PurrEmbedInput input;
+        int readFrame = -1; // Unity's frame its devices were last read in
         PurrEmbedStatus statusNow;
         bool schemaWarned;
         bool quitHeard;
@@ -534,7 +502,9 @@ namespace PurrNet.Cheetah.Unity
             public string match;
             public GameObject prefab;
             public bool alive;
-            public Kept rows;
+            public int made;     // How many of the objects that show an entity it made
+            public Kept rows;    // The entities that had its component as the rules were last looked at...
+            public Kept rowsWas; // ...and before that, in a look that found others
         }
 
         ViewRuleState[] rules = Array.Empty<ViewRuleState>();
@@ -543,16 +513,22 @@ namespace PurrNet.Cheetah.Unity
 
         void ClearRuleSnapshot()
         {
-            for (var i = 0; i < rules.Length; i++) rules[i].rows.Free();
+            for (var i = 0; i < rules.Length; i++) FreeRule(ref rules[i]);
             rules = Array.Empty<ViewRuleState>();
             rulesDirty = false;
+        }
+
+        static void FreeRule(ref ViewRuleState rule)
+        {
+            rule.rows.Free();
+            rule.rowsWas.Free();
         }
 
         void CheckRules()
         {
             if (rules.Length != views.Count)
             {
-                for (var i = views.Count; i < rules.Length; i++) rules[i].rows.Free();
+                for (var i = views.Count; i < rules.Length; i++) FreeRule(ref rules[i]);
                 Array.Resize(ref rules, views.Count);
                 readsStale = rulesDirty = true;
             }
@@ -570,18 +546,69 @@ namespace PurrNet.Cheetah.Unity
             }
         }
 
+        // An object a rule made shows its entity from here on, or no more (-1)
+        void RuledBy(PurrEntity view, int rule)
+        {
+            if ((uint)view.Rule < (uint)rules.Length) rules[view.Rule].made--;
+            view.Rule = rule;
+            if ((uint)rule < (uint)rules.Length) rules[rule].made++;
+        }
+
+        // Every rule's rows are the frame's, which found each entity's object by the rules (ViewOf, Same)
+        void KeepRules(bool read)
+        {
+            CheckRules();
+            for (var i = 0; i < rules.Length; i++)
+            {
+                var type = read && !string.IsNullOrEmpty(rules[i].match) ? schema.TypeIndex(rules[i].match) : -1;
+                uint* entities = null;
+                var n = type < 0 ? 0 : packet.Rows((uint)type, out _, out entities, out _);
+                rules[i].rows.Same((byte*)entities, (long)n * sizeof(uint));
+            }
+        }
+
+        // The objects rule `i` made whose entities have its component no more: those of its rows the last time that
+        // are none of the frame's `n` now, each where its entity is in a carried frame
+        void Unmatched(int i, bool same, uint* now, int n, int count, bool carried)
+        {
+            ref var rule = ref rules[i];
+            var kept = same ? rule.rows : rule.rowsWas;
+            var had = (uint*)kept.At;
+            var at = 0;
+            for (long k = 0, m = kept.Held / sizeof(uint); k < m; k++)
+            {
+                var e = carried ? Now(had[k]) : (int)had[k];
+                if ((uint)e >= (uint)count) continue; // Its entity went
+                if (at >= n || now[at] != (uint)e) at = Lower(now, n, (uint)e); // (The next one, but where one came or went)
+                if (at < n && now[at] == (uint)e) at++;
+                else if (byRow[e] is { } view && view.Rule == i) ruleCandidates.Add(e);
+            }
+        }
+
+        // What the rules say of the frame's entities where that can be other than it was: an entity nothing showed gets
+        // the object of the first rule it matches, and one a rule's object shows gets another, or none, once that is
+        // another rule's or no rule's. True where one did.
         // An unchanged set of entity indices can still name different entities where carried rows shifted.
         // Collect indices before ViewOf, which can ask for more types and replace the packet. Only a change
         // to a rule naming a prefab needs to search for it among the entities.
-        bool RetryRules(int count, int shiftedFrom)
+        bool RetryRules(int count, int shiftedFrom, bool carried)
         {
             CheckRules();
             var changed = rulesDirty;
             rulesDirty = false;
-            ruleCandidates.Clear();
+            var later = 0; // How many objects the rules after the one at hand made
+            if (changed)
+            {
+                // Each object by the rule that made it, as the rules are now
+                for (var i = 0; i < rules.Length; i++) rules[i].made = 0;
+                RuledObjects(shown, count);
+                RuledObjects(shownLocal, count);
+            }
+            else for (var i = 0; i < rules.Length; i++) later += rules[i].made;
             for (var i = 0; i < rules.Length; i++)
             {
                 ref var rule = ref rules[i];
+                later -= rule.made;
                 if (!rule.alive || string.IsNullOrEmpty(rule.match)) continue;
                 if (changed)
                 {
@@ -595,13 +622,21 @@ namespace PurrNet.Cheetah.Unity
                 var type = schema.TypeIndex(rule.match);
                 if (type < 0) continue;
                 var n = packet.Rows((uint)type, out _, out var entities, out _);
-                var same = rule.rows.Same((byte*)entities, (long)n * sizeof(uint));
+                var same = rule.rows.Is((byte*)entities, (long)n * sizeof(uint));
+                if (!same)
+                {
+                    (rule.rows, rule.rowsWas) = (rule.rowsWas, rule.rows);
+                    rule.rows.Keep((byte*)entities, (long)n * sizeof(uint));
+                }
+                if (rule.made > 0 && !changed && (!same || shiftedFrom < count)) Unmatched(i, same, entities, n, count, carried);
                 var from = !same || changed ? 0 : shiftedFrom;
                 if (from >= count) continue;
                 for (var k = 0; k < n; k++)
                 {
                     var e = entities[k];
-                    if (e >= (uint)from && e < (uint)count && ReferenceEquals(byRow[e], null)) ruleCandidates.Add((int)e);
+                    if (e < (uint)from || e >= (uint)count) continue;
+                    var view = byRow[e];
+                    if (ReferenceEquals(view, null) || later > 0 && view.Rule > i) ruleCandidates.Add((int)e);
                 }
             }
 
@@ -613,10 +648,40 @@ namespace PurrNet.Cheetah.Unity
                 var row = ruleCandidates[k];
                 if (k > 0 && row == ruleCandidates[k - 1]) continue;
                 if (sourceType >= 0 && Row(sourceType, row) >= 0) continue;
-                UnshownDataRetries++;
+                var view = byRow[row];
+                if (ReferenceEquals(view, null)) UnshownDataRetries++;
+                else
+                {
+                    if (StillRules(view, row)) continue;
+                    (view.entity.local ? shownLocal : shown).Remove(view.entity.Key);
+                    Release(view);
+                    byRow[row] = null;
+                    found = true;
+                }
                 if (ViewOf(row) != null) found = true;
             }
+            ruleCandidates.Clear();
             return found;
+        }
+
+        // The rows of the objects a rule made, each to be asked of again
+        void RuledObjects(Dictionary<PurrEntityId, PurrEntity> byId, int count)
+        {
+            foreach (var view in byId.Values)
+            {
+                if (ReferenceEquals(view, null) || view.Rule < 0) continue;
+                view.Rule = int.MaxValue; // (Its number may be another rule's now: StillRules says which)
+                if ((uint)view.Row < (uint)count && ReferenceEquals(byRow[view.Row], view)) ruleCandidates.Add(view.Row);
+            }
+        }
+
+        // Whether the object a rule made is still the one its entity is shown by, by whichever rule
+        bool StillRules(PurrEntity view, int row)
+        {
+            var rule = RuleFor(packet.Entity(row), row);
+            if (rule < 0 || !ReferenceEquals(views[rule].prefab, view.MadeFrom)) return false;
+            RuledBy(view, rule);
+            return true;
         }
 
         // How many frames looked up every entity's GameObject, and how many went through them for what is on and off
@@ -974,6 +1039,7 @@ namespace PurrNet.Cheetah.Unity
             objects.Clear(); // Another game: its fields hold none of the last one's
             objectIds.Clear();
             assetsRun++;
+            inputWaits = inputGiven != null;
             assets ??= new PurrAssets(this);
             Said(); // Why it didn't start, or what its start said
             if (embed == IntPtr.Zero)
@@ -1530,6 +1596,7 @@ namespace PurrNet.Cheetah.Unity
                     view.Placed = false;
                     view.PlacedUnder = null;
                     view.Posed = false;
+                    view.Rule = -1;
                     // As Release: one that stays (a scene's, a spawner's) shows none from here, one destroyed knows
                     // its entity to its end
                     if (spawner != null && view.MadeFrom != null)
@@ -1649,7 +1716,7 @@ namespace PurrNet.Cheetah.Unity
             Frame(Time.unscaledDeltaTime);
             ConsensusFrame();
             // Manager callbacks may inspect this frame's views, leave or start another room.
-            if (embed != IntPtr.Zero && networkNow is IConsensusNetwork consensus) consensus.Applied(in statusNow);
+            if (embed != IntPtr.Zero && networkNow is IConsensusNetwork consensus) consensus.Applied(this, in statusNow);
             HearDisconnects();
             if (!enabled || embed == IntPtr.Zero) return; // A handler may have ended the runner
             if (dedicatedConnect && state != PurrSessionState.Offline) dedicatedSeenActive = true;
@@ -1675,24 +1742,49 @@ namespace PurrNet.Cheetah.Unity
         internal static Action<PurrDisconnect, string> Disconnected;
         uint disconnectsHeard; // The status' count, as last said
 
-        // Each match gone from since the last frame (one left for another it started or joined isn't counted). One that
-        // ended in a frame where another began (a leave, then a start) is heard as left
+        // Each match gone from since the last frame, with its own reason (purr_embed_disconnect_next). A handler may end
+        // the runner
         void HearDisconnects()
         {
-            var count = statusNow.disconnects;
-            if (embed == IntPtr.Zero || count == disconnectsHeard) return;
-            var left = count > disconnectsHeard ? count - disconnectsHeard - 1 : 0;
-            disconnectsHeard = count;
-            if (count == 0 || Disconnected == null) return;
-            // A refused Open leaves the solo match connected, with the refusal in its status.
-            var deniedOpen = state == PurrSessionState.Connected && statusNow.server != 0 && statusNow.open == 0
-                && statusNow.reason == (uint)PurrDisconnect.Denied;
-            var hasReason = state == PurrSessionState.Offline || deniedOpen;
-            var reason = hasReason ? (PurrDisconnect)statusNow.reason : PurrDisconnect.Left;
-            var message = hasReason ? this.message : "";
-            for (; left > 0; left--) Disconnected(PurrDisconnect.Left, "");
-            Disconnected(reason, message);
+            if (statusNow.disconnects == disconnectsHeard) return;
+            disconnectsHeard = statusNow.disconnects;
+            while (embed != IntPtr.Zero)
+            {
+                uint reason = 0;
+                var message = library.DisconnectNext(embed, &reason);
+                if (message == null) return;
+                Disconnected?.Invoke((PurrDisconnect)reason, Marshal.PtrToStringUTF8((IntPtr)message));
+            }
         }
+
+        // Why the last command, value or request did nothing (purr_embed_refused), "" where it was taken: the same string
+        // while it's the same
+        internal string Refused()
+        {
+            var why = embed != IntPtr.Zero && schema != null ? library.Refused(embed) : null;
+            return why != null ? refusedText.Of(why, 512) : "the game isn't running."; // (A page's hasn't loaded yet)
+        }
+
+        StatusText refusedText;
+
+        // Whether the game took a command, and in the Console why it didn't: once a command and reason this Play
+        bool Taken(byte taken, string command)
+        {
+            if (taken != 0) return true;
+            var why = Refused();
+            if (FirstRefusal(typeof(PurrCommand), command + why)) Debug.LogError($"Purr: {command} wasn't sent: {why}", this);
+            return false;
+        }
+
+        // ...and a value of the local state: once a type and reason this Play
+        void NotTaken(Type type, string what, UnityEngine.Object about)
+        {
+            var why = Refused();
+            if (FirstRefusal(type, why)) Debug.LogError($"Purr: {what} wasn't set: {why}", about);
+        }
+
+        // What the match or time travel does now, in the words every engine's windows show (purr_embed_words)
+        internal string Words(PurrWords kind) => embed != IntPtr.Zero ? Marshal.PtrToStringUTF8((IntPtr)library.Words(embed, (uint)kind)) ?? "" : "";
 
         int endedFrames; // Frames run since the network that starts the game said nothing does, the match offline
 
@@ -1719,16 +1811,12 @@ namespace PurrNet.Cheetah.Unity
         /// </summary>
         public byte[] SaveCheckpoint(out string said)
         {
-            said = "no game is running";
-            if (embed == IntPtr.Zero || library == null) return null;
-            const int textSize = 512;
-            var text = stackalloc byte[textSize];
-            text[0] = 0;
+            said = NoGameRuns;
+            if (embed == IntPtr.Zero) return null;
+            PurrEmbedCheckpoint made = default;
             uint size = 0;
-            var raw = library.CheckpointSaveBytes(embed, &size, text, textSize);
-            var length = 0;
-            while (length < textSize && text[length] != 0) length++;
-            said = Encoding.UTF8.GetString(text, length);
+            var raw = library.CheckpointSaveBytes(embed, &size, &made);
+            said = made.said;
             if (raw == null || size == 0) return null;
             var bytes = new byte[size];
             Marshal.Copy((IntPtr)raw, bytes, 0, (int)size);
@@ -1746,126 +1834,83 @@ namespace PurrNet.Cheetah.Unity
         /// </summary>
         public bool LoadCheckpoint(byte[] bytes, out string said)
         {
-            said = "no game is running";
-            if (embed == IntPtr.Zero || library == null) return false;
-            if (bytes == null || bytes.Length == 0)
-            {
-                said = "the checkpoint is empty";
-                return false;
-            }
-            const int textSize = 512;
-            var text = stackalloc byte[textSize];
-            text[0] = 0;
+            said = NoGameRuns;
+            if (embed == IntPtr.Zero) return false;
+            PurrEmbedCheckpoint made = default;
             byte done;
-            fixed (byte* p = bytes)
-            {
-                done = library.CheckpointLoadBytes(embed, p, (uint)bytes.Length, text, textSize);
-            }
+            fixed (byte* p = bytes) done = library.CheckpointLoadBytes(embed, p, (uint)(bytes?.Length ?? 0), &made);
             if (done != 0) restoringCheckpoint = true;
-            var length = 0;
-            while (length < textSize && text[length] != 0) length++;
-            said = Encoding.UTF8.GetString(text, length);
+            said = made.said;
             return done != 0;
         }
 
+        const string NoGameRuns = "no game is running";
+
         // The match as a file, `folder`/`name`.checkpoint: the world of the server this machine runs, with its
-        // layout, its tick and this machine's player (purr_embed_checkpoint_save). False with why in `said`: no
+        // layout, its tick and this machine's player (purr_embed_checkpoint_save). False with why in `made.said`: no
         // server here, a name that can't be a file's.
-        internal bool SaveMatch(string folder, string name, out string said) => Checkpoint(false, folder, name, out said);
+        internal bool SaveMatch(string folder, string name, out PurrEmbedCheckpoint made) => Checkpoint(false, folder, name, out made);
 
         // The game started again from a match saved so (purr_embed_checkpoint_go): closed, this machine's player the
-        // one who saved it, carried over by names where the game's data changed since. False with why in `said`,
+        // one who saved it, carried over by names where the game's data changed since. False with why in `made.said`,
         // and the game as it was: no such file, a world this build can't carry over, a match asked to be joined.
-        internal bool GoOnFrom(string folder, string name, out string said)
+        internal bool GoOnFrom(string folder, string name, out PurrEmbedCheckpoint made)
         {
-            if (!Checkpoint(true, folder, name, out said)) return false;
+            if (!Checkpoint(true, folder, name, out made)) return false;
             restoringCheckpoint = true;
             return true; // (With the scenes it was saved with: the start the editor's opened with went with it)
         }
 
         bool restoringCheckpoint;
 
-        bool Checkpoint(bool go, string folder, string name, out string said)
+        // A native program's: a page keeps no files of its own
+        bool Checkpoint(bool go, string folder, string name, out PurrEmbedCheckpoint made)
         {
-            said = "no game is running";
-            if (embed == IntPtr.Zero || library == null) return false;
+            made = default;
+#if !UNITY_WEBGL || UNITY_EDITOR
+            if (embed == IntPtr.Zero) return false;
             var folderText = Encoding.UTF8.GetBytes(folder + "\0");
             var nameText = Encoding.UTF8.GetBytes(name + "\0");
-            const int size = 512;
-            var text = stackalloc byte[size];
-            text[0] = 0;
-            byte done;
-            fixed (byte* f = folderText)
+            fixed (PurrEmbedCheckpoint* m = &made)
             {
-                fixed (byte* n = nameText)
+                fixed (byte* f = folderText)
                 {
-                    done = go ? library.CheckpointGo(embed, f, n, text, size) : library.CheckpointSave(embed, f, n, text, size);
+                    fixed (byte* n = nameText) return (go ? library.CheckpointGo(embed, f, n, m) : library.CheckpointSave(embed, f, n, m)) != 0;
                 }
             }
-            var length = 0;
-            while (length < size && text[length] != 0) length++;
-            said = Encoding.UTF8.GetString(text, length);
-            return done != 0;
+#else
+            return false;
+#endif
         }
 
-        // What the game and its host said since the last frame (purr_embed_log) into Unity's Console: the game's
-        // Debug.Log lines as logs, what went wrong on the host's side (a build that didn't load) and a reference the
-        // game's code used untested that named nothing (once a line, where Unity would have thrown) as errors, and what
-        // another machine did (a join of another build turned away) as warnings, which Error Pause doesn't stop for. A
-        // newer build of the game taken in while it plays is a log ("purr: reloaded", with what was carried over to
-        // another layout), and one the game had to start over with is a warning that says why. With no C# stack,
-        // which would be the runner's own: a game's line comes with where it was said (PURR_EMBED_LOG_PLACE, the
-        // record after it), the line under it as a stack's would be, which the Console links (SaidAt).
+        // What the game and its host said since the last frame (purr_embed_log_next) into Unity's Console, each line of
+        // the type its weight is. With no C# stack, which would be the runner's own: a game's line comes with where it
+        // was said, the line under it as a stack's would be, which the Console links (SaidAt).
         void Said()
         {
             if (library == null) return;
-            uint size = 0;
-            var records = library.Log(embed, &size);
-            for (uint at = 0; records != null && at + 8 <= size;)
+            PurrEmbedSaid one;
+            while (library.LogNext(embed, &one) != 0)
             {
-                var kind = *(uint*)(records + at);
-                var length = *(uint*)(records + at + 4);
-                if (length > size - at - 8) break;
-                var text = Encoding.UTF8.GetString(records + at + 8, (int)length);
-                at += 8 + ((length + 3) & ~3u);
-                if (kind == 6) continue; // PURR_EMBED_LOG_PLACE of no line: the line was left out
-                // A game's Debug.Log (1) or an error of its code it ran past (7, PURR_EMBED_LOG_GAME_ERROR: a
-                // reference it used untested named nothing), with where
-                if ((kind == 1 || kind == 7) && at + 8 <= size && *(uint*)(records + at) == 6)
+                var text = Encoding.UTF8.GetString(one.text, (int)one.size);
+                if (one.line != 0) text += SaidAt(Marshal.PtrToStringUTF8((IntPtr)one.file), (int)one.line);
+                if (one.kind == PurrLogKind.Reloaded || one.kind == PurrLogKind.StartedOver) // A new build of the game
                 {
-                    var placeLength = *(uint*)(records + at + 4);
-                    if (placeLength > size - at - 8) break;
-                    text += SaidAt(Encoding.UTF8.GetString(records + at + 8, (int)placeLength));
-                    at += 8 + ((placeLength + 3) & ~3u);
-                }
-                var type = LogType.Log;
-                if (kind == 2 || kind == 7) type = LogType.Error;
-                else if (kind == 5) type = LogType.Warning; // PURR_EMBED_LOG_NOTICE: what another machine did
-                else if (kind == 3 || kind == 4)
-                {
-                    // purr/embed.h's PURR_EMBED_LOG_RELOADED and PURR_EMBED_LOG_STARTED_OVER
-                    if (kind == 3) buildsTaken++;
-                    else
-                    {
-                        buildsStartedOver++;
-                        type = LogType.Warning;
-                    }
+                    if (one.kind == PurrLogKind.Reloaded) buildsTaken++;
+                    else buildsStartedOver++;
                     lastBuildSaid = text;
                 }
-                // A build the match took in and went on with needs nothing fixed: the editor says it in the Scene and
-                // Game views (PurrBuild.Notify), and the Console has no line of it
-                if (kind != 3) Debug.LogFormat(type, LogOption.NoStacktrace, this, "{0}", text);
+                // The editor says what is quiet in the Scene and Game views (PurrBuild.Notify)
+                if (one.weight == PurrSaidWeight.Quiet) continue;
+                Debug.LogFormat(one.weight == PurrSaidWeight.Error ? LogType.Error : one.weight == PurrSaidWeight.Warning ? LogType.Warning : LogType.Log,
+                    LogOption.NoStacktrace, this, "{0}", text);
             }
         }
 
-        // The line under a game's Debug.Log, from where it was said (`<purr file>:<line>`): in the editor a link the
+        // The line under a game's Debug.Log, from the Purr file and line it was said at: in the editor a link the
         // Console opens, at the C# that wrote the line where the game is C#; in a player the Purr's file and line
-        static string SaidAt(string place)
+        static string SaidAt(string purr, int purrLine)
         {
-            var colon = place.LastIndexOf(':');
-            if (colon <= 0 || !int.TryParse(place.Substring(colon + 1), System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out var purrLine)) return "";
-            var purr = place.Substring(0, colon);
             if (FindSource != null && FindSource(purr, purrLine, out var file, out var line))
                 return $"\n(at <a href=\"{file}\" line=\"{line}\">{file}:{line}</a>)";
             return $"\n(at {purr}:{purrLine})";
@@ -1929,17 +1974,19 @@ namespace PurrNet.Cheetah.Unity
                 OpenWithStartScenes();
             }
 #endif
-            PurrInputReader.Read(ref input, 1f);
+            PurrInputReader.Read(ref input, 1f, readFrame != Time.frameCount);
+            readFrame = Time.frameCount;
             editInput?.Invoke(ref input);
 #if PURR_HAS_DEV_CONSOLE
             if (ConsoleCapturesInput()) input = default;
             else if (boundKeys != 0) ConsoleShortcuts(ref input);
 #endif
+            input.PressedAreHeld();
             float width = Screen.width, height = Screen.height; // The screen the game's views are told of
             if (schema != null)
             {
                 Bind();
-                InputAgain(); // The input a script set, to a game that hasn't had it
+                if (inputWaits) GiveInput(); // The input a script set before the game was there
                 SendReads(); // What the frame's packet carries
                 if (!correctionSmoothing.Equals(smoothingApplied)) // Equals: a NaN is said once, not each frame
                     library.CorrectionSmoothing(embed, smoothingApplied = correctionSmoothing);
@@ -2068,8 +2115,8 @@ namespace PurrNet.Cheetah.Unity
                     }
                     waitingSources.RemoveRange(left, waitingSources.Count - left);
                 }
-                if (views.Count != 0) RetryRules(count, count);
-                found = came.Count != 0;
+                var ruled = (views.Count != 0 || rulesDirty) && RetryRules(count, count, false);
+                found = ruled || came.Count != 0;
                 if (found) entitiesMoved++;
                 Lookups = looked;
             }
@@ -2101,6 +2148,7 @@ namespace PurrNet.Cheetah.Unity
                 {
                     if (ViewOf(i) == null) WaitForSource(i);
                 }
+                KeepRules(read);
             }
             showFind.End();
             // The objects of scenes going whose entities stay, out of them before Unity unloads them (Scene.Keep)
@@ -2164,6 +2212,7 @@ namespace PurrNet.Cheetah.Unity
             if (read) AfterViews?.Invoke(this); // What they asked of the game for this frame (PurrAnimatorsShown.Late)
             timeLate.End();
             showShown.End();
+            if (laterCount > 0) AskLater();
             inHearing = heardKept = false;
             settled = read; // (A GameObject destroyed in this very Show said so before here: its entity went)
         }
@@ -2811,10 +2860,11 @@ namespace PurrNet.Cheetah.Unity
 
         readonly Dictionary<Type, PurrSingleton> singletons = new Dictionary<Type, PurrSingleton>();
 
-        // The match's singletons into the PurrSingletons the runner keeps (Get), as its components' go into theirs
+        // The match's singletons into the PurrSingletons the runner keeps (Get), as its components' go into theirs. Once the
+        // match is over the packet has only the one its result ([MatchResult]) is on
         void LiveSingletons(bool read)
         {
-            if (!read || !packet.InMatch || !live)
+            if (!read || !live)
             {
                 if (singletons.Count > 0) singletons.Clear();
                 return;
@@ -2854,7 +2904,8 @@ namespace PurrNet.Cheetah.Unity
             return true;
         }
 
-        // The match's singleton `T` this frame, as Purr's views see it: null outside a match. Its lists, maps, sets and
+        // The match's singleton `T` this frame, as Purr's views see it: null outside a match, but for the
+        // one with its result ([MatchResult]), which stays until the next. Its lists, maps, sets and
         // grids are the ones it had the frame before, filled again: copy what should outlast the frame. A singleton is
         // read from the match once this asked for it: the first time, the frame's packet is written again with it.
         // `T` is a PurrSingleton of purr's C#, or a struct the game's C# declares (one with no class of purr's: its
@@ -2865,8 +2916,7 @@ namespace PurrNet.Cheetah.Unity
             if (typeof(T).IsValueType)
             {
                 var type = PurrValue<T>.Index(schema);
-                // A local singleton of the game's is there outside a match too
-                if (type < 0 || !Ask(type) || (!packet.InMatch && !PurrValue<T>.WhollyLocal)) return default;
+                if (type < 0 || !Ask(type)) return default;
                 var bytes = packet.Singleton((uint)type, out var stride, PurrValue<T>.Local);
                 if (!PurrValue<T>.Holds) return ReadSingletonValue(type, bytes, stride, default(T));
                 // The value read before keeps its lists, maps, sets, grids and text, filled again: no garbage each frame
@@ -2883,7 +2933,7 @@ namespace PurrNet.Cheetah.Unity
                 if (name != null && askedNames.Add(name)) readsStale = true;
                 return default;
             }
-            if (!Ask(liveSingletons[b].type) || !packet.InMatch || !ReadSingleton(b)) return default;
+            if (!Ask(liveSingletons[b].type) || !ReadSingleton(b)) return default;
             return (T)(object)singletons[typeof(T)];
         }
 
@@ -2981,11 +3031,12 @@ namespace PurrNet.Cheetah.Unity
                 var verified = record.Verified;
                 var view = record.HasTarget && record.TargetPlace < (uint)count ? byRow[record.TargetPlace] : null;
                 var table = verified ? hearingVerified : hearing;
+                if (ReferenceEquals(view, null) && HearLater(i, record.TargetBirth, record.TargetLineage) && record.Again) continue;
                 if (binding.valueKind != null)
                 {
                     // As its struct (dev.purrnet.cheetah.generated's data struct, or the game's C#'s): its value, boxed once for its
                     // handlers, of any build, as no class of purr's is in between
-                    var valueRunners = PurrHearing.Hears(table, binding.valueKind);
+                    var valueRunners = !record.Again && PurrHearing.Hears(table, binding.valueKind);
                     var valueViews = !ReferenceEquals(view, null) && view.Hears(binding.valueKind, verified) && view != null;
                     var bytes = valueRunners || valueViews ? HeardPacket.HeardValue(record, binding.size) : null;
                     if (bytes != null)
@@ -2997,7 +3048,7 @@ namespace PurrNet.Cheetah.Unity
                     }
                 }
                 if (binding.kind == null || !live) continue;
-                var runners = PurrHearing.Hears(table, binding.kind);
+                var runners = !record.Again && PurrHearing.Hears(table, binding.kind);
                 var views = !ReferenceEquals(view, null) && view.Hears(binding.kind, verified) && view != null;
                 if (!runners && !views) continue;
                 var values = HeardPacket.HeardValue(record, binding.size);
@@ -3057,9 +3108,9 @@ namespace PurrNet.Cheetah.Unity
             var entity = packet.Entity(row);
             var byId = entity.local ? shownLocal : shown;
             Lookups++;
-            if (byId.TryGetValue(entity.Key, out var view) && view != null && !Same(view, entity, row))
+            if (byId.TryGetValue(entity.Key, out var view) && view != null && !Same(view, row))
             {
-                // A rollback gave the handle to another entity: the GameObject is the other one's
+                // Made for what the entity was: the GameObject is that prefab's
                 byId.Remove(entity.Key);
                 Release(view);
                 view = null;
@@ -3089,7 +3140,6 @@ namespace PurrNet.Cheetah.Unity
                 if (!entity.local && networkNow is IPurrNetworkViews shows) shows.Bound(this, view);
             }
             view.entity = entity;
-            if (entity.born != 0) view.Born = entity.born;
             view.Row = row;
             view.Seen = true;
             byRow[row] = view;
@@ -3097,13 +3147,13 @@ namespace PurrNet.Cheetah.Unity
             return view;
         }
 
-        // Whether `view` shows the packet's entity `row`, the one it was made for: what it was spawned as, where both
-        // are known, and its UnityEngine.Source are the same.
-        bool Same(PurrEntity view, PurrEntityRow entity, int row)
+        // Whether `view` shows the packet's entity `row` as what it was made for: its UnityEngine.Source is the same, or
+        // the view rule that shows it. The ticks run again can spawn another prefab under a handle (notes/spec.md, An
+        // entity after a rollback)
+        bool Same(PurrEntity view, int row)
         {
-            if (view.Born != 0 && entity.born != 0 && view.Born != entity.born) return false;
             SourceOf(row, out var asset, out var node);
-            return asset == view.SourceAsset && node == view.SourceNode;
+            return asset == view.SourceAsset && node == view.SourceNode && (view.Rule < 0 || StillRules(view, row));
         }
 
         bool PersistentSceneView(PurrEntity view) =>
@@ -3113,6 +3163,7 @@ namespace PurrNet.Cheetah.Unity
         // one made from a prefab, to the spawner, the pool or destroyed.
         void Release(PurrEntity view)
         {
+            if (!ReferenceEquals(view, null) && view.Rule >= 0) RuledBy(view, -1);
             if (view == null)
             {
                 // Destroyed already: with its root's entity, its scene, or by a script. Its classes show nothing now
@@ -3259,7 +3310,6 @@ namespace PurrNet.Cheetah.Unity
             var view = MakeView(entity, row);
             if (view == null) return null;
             SourceOf(row, out view.SourceAsset, out view.SourceNode);
-            view.Born = entity.born;
             view.PlacedAt = -1;
             view.Placed = false;
             view.PlacedUnder = null;
@@ -3272,8 +3322,11 @@ namespace PurrNet.Cheetah.Unity
         {
             if (!SourceOf(row, out var asset, out var node))
             {
-                var prefab = RuleFor(entity, row);
-                return prefab != null ? MakeFrom(prefab, entity) : null;
+                var rule = RuleFor(entity, row);
+                if (rule < 0) return null;
+                var shows = MakeFrom(views[rule].prefab, entity);
+                RuledBy(shows, rule);
+                return shows;
             }
             var a = map.Of(asset);
             var path = a != null && (uint)node < (uint)a.nodes.Length ? a.nodes[node] : null;
@@ -3318,17 +3371,19 @@ namespace PurrNet.Cheetah.Unity
             return view;
         }
 
-        GameObject RuleFor(PurrEntityRow entity, int row)
+        // The first rule an entity matches, by its place among them: -1 for none
+        int RuleFor(PurrEntityRow entity, int row)
         {
             var prefabName = entity.hasPrefab && entity.prefab < schema.prefabs.Length ? schema.prefabs[entity.prefab] : null;
-            foreach (var rule in views)
+            for (var i = 0; i < views.Count; i++)
             {
+                var rule = views[i];
                 if (rule == null || rule.prefab == null || string.IsNullOrEmpty(rule.match)) continue;
-                if (rule.match == prefabName) return rule.prefab;
+                if (rule.match == prefabName) return i;
                 var type = schema.TypeIndex(rule.match);
-                if (type >= 0 && RowOf(type, row) >= 0) return rule.prefab; // Asked for, where a rule's new
+                if (type >= 0 && RowOf(type, row) >= 0) return i; // Asked for, where a rule's new
             }
-            return null;
+            return -1;
         }
 
         // Before the simulation first writes a GameObject's Transform: where its prefab or its scene had it
@@ -3716,6 +3771,9 @@ namespace PurrNet.Cheetah.Unity
             public static bool operator !=(SceneRoot a, SceneRoot b) => !a.Equals(b);
         }
 
+        // The tests' switch: off, a scene the match has stays one that is loading, for as many frames as they want
+        internal bool LoadsScenes = true;
+
         // `same`: the frame's entities are the last frame's, each with the UnityEngine.Source it had, and so are
         // the scenes' roots among them. `read`: the frame has a packet.
         void FollowScenes(int count, bool same, bool read)
@@ -3787,7 +3845,7 @@ namespace PurrNet.Cheetah.Unity
                 foreach (var pair in sceneRoots)
                 {
                     if (pair.Key.local != (pass == 1) || sceneOf.ContainsKey(pair.Key) || Loading(pair.Key)) continue;
-                    if (scenesClosing.Contains(pair.Key)) continue;
+                    if (scenesClosing.Contains(pair.Key) || !LoadsScenes) continue;
                     var path = map.Of(pair.Value).path;
                     // What the last match left, for a match this machine started (a joined one's are its own)
                     var open = pair.Key.local || statusNow.server != 0 ? TakeLeft(path, pair.Key.local) : default;
@@ -4418,7 +4476,7 @@ namespace PurrNet.Cheetah.Unity
             var value = new byte[Math.Max(1, (int)t.size)];
             BitConverter.GetBytes(asset).CopyTo(value, (int)assetField.offset);
             if (onlyField != null) value[onlyField.offset] = (byte)(only ? 1 : 0);
-            fixed (byte* bytes = value) library.Command(embed, (uint)type, 0, 0, bytes, (uint)value.Length);
+            fixed (byte* bytes = value) Taken(library.Command(embed, (uint)type, 0, 0, bytes, (uint)value.Length), command);
         }
 
         static T Ensure<T>(GameObject on) where T : Component
@@ -4604,7 +4662,7 @@ namespace PurrNet.Cheetah.Unity
         internal const string NoGame = "no game", NoType = "no type", NoLocalSingleton = "no local singleton", NoSingleton = "no singleton",
                               NothingLocalToWrite = "nothing local", NotWritable = "not writable", NoMatch = "no match",
                               LocalComponent = "local component", NoComponent = "no component", NotThisFrame = "not this frame",
-                              GameRefused = "game refused", NoEntity = "no entity", NoInput = "no input";
+                              NoEntity = "no entity", NoInput = "no input";
 
         // The singleton `T` written: a local singleton of the game's whole (in a match or not), or a match singleton's
         // local fields ([Local]). False, saying why in the Console the first time, where nothing was written: no game
@@ -4778,10 +4836,7 @@ namespace PurrNet.Cheetah.Unity
             PurrValue<T>.Write(value, into, laid.size, localWriter, whole);
             var bytes = localWriter.Bytes(out var size);
             var ok = library.LocalValue(embed, (uint)local, id.birth, id.lineage, bytes, size) != 0;
-            if (!ok && FirstRefusal(typeof(T), GameRefused))
-            {
-                Debug.LogError($"Purr: the game refused the {PurrValue<T>.PurrName} set by a script. Either a text isn't valid UTF-8, or the value is from another build.", this);
-            }
+            if (!ok) NotTaken(typeof(T), PurrValue<T>.PurrName, this);
             for (var i = 0; ok && i < localWriter.ObjectCount; i++) GiveObject(local, localWriter.ObjectOffsets[i], id, localWriter.Objects[i]);
             written |= ok;
             return ok;
@@ -5017,10 +5072,7 @@ namespace PurrNet.Cheetah.Unity
             var ok = library.LocalValue(embed, (uint)type, 0, 0, bytes, size) != 0;
             if (!ok)
             {
-                if (frames > 0 && FirstRefusal(c.GetType(), GameRefused))
-                {
-                    Debug.LogError($"Purr: the game refused {c.name}'s {c.PurrName}. Either a text isn't valid UTF-8, or the value is from another build.", c);
-                }
+                if (frames > 0) NotTaken(c.GetType(), $"{c.name}'s {c.PurrName}", c);
                 return false;
             }
             assets.Type = type;
@@ -5194,7 +5246,8 @@ namespace PurrNet.Cheetah.Unity
             return done;
         }
 
-        // Session calls, as local code's, done at once: false when one can't be asked now. `text` is a room's code
+        // Session calls, as local code's, done at once: false when one does nothing, which the Console says (the game's
+        // own warning, purr_embed_request). `text` is a room's code
         // (Join), an address (Connect), a scene's name (Start) or a message (Kick, KickAll, Ban); `number` a port
         // (Open, Connect) or a player's number (Kick, Ban, Unban). Game C# writes Session.Open() and the rest, in
         // the simulation's own code or in plain C#, where it is taken at the frame's turn (Ask, below).
@@ -5210,6 +5263,9 @@ namespace PurrNet.Cheetah.Unity
                 var bytes = Encoding.UTF8.GetBytes(text + "\0");
                 fixed (byte* p = bytes) done = library.Request(embed, (uint)kind, p, number) != 0;
             }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (!done) Debug.LogWarning("Purr: " + Refused(), this); // Elsewhere it's among what the game says (Said)
+#endif
             // Held for them, where it's Main's, or a Consensus room's
             if (done && (kind == PurrRequest.Start || (kind == PurrRequest.Open && before.startHeld == 0))) OpenWithStartScenes();
             if (done && dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
@@ -5252,13 +5308,6 @@ namespace PurrNet.Cheetah.Unity
                 return;
             }
             if (dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
-            // No machine runs a Consensus match, so no one can end it for everyone: said, not done silently
-            if (kind == PurrRequest.End && (networkNow is IConsensusNetwork || statusNow.consensus == 2))
-            {
-                Debug.LogWarning(
-                    "Purr: Session.End() does nothing in Consensus: no machine runs the match. To end it for everyone, call Match.Finish() from simulated code; to leave on this machine only, call Session.Leave().", this);
-                return;
-            }
             sessionAsked.Add(new Asked { kind = kind, member = member, text = text, number = number });
         }
 
@@ -5321,9 +5370,7 @@ namespace PurrNet.Cheetah.Unity
                     sessionAsked.RemoveRange(0, i);
                     return;
                 }
-                if (Request(one.kind, one.text, one.number)) continue;
-                Debug.LogError(
-                    $"Purr: the game refused {one.member}. Either it isn't running yet (check PurrRunner.current.running), or the player isn't in the match.", this);
+                Request(one.kind, one.text, one.number);
             }
             sessionAsked.Clear();
         }
@@ -5382,13 +5429,23 @@ namespace PurrNet.Cheetah.Unity
             return bytes <= 0 || bytes > ushort.MaxValue ? 0u : (uint)bytes;
         }
 
-        internal uint ConsensusSnapshotBytes => library?.ConsensusSnapshotBytes() ?? 0;
-        internal bool ConsensusReady => library?.ConsensusReady() == 1;
-        internal bool ConsensusMargin => library?.ConsensusMargin() == 1;
-        internal bool ConsensusWorlds => library?.ConsensusWorlds() == 1;
-        internal bool ConsensusOmit => library?.ConsensusOmit() == 1;
-        internal bool ConsensusTrip => library?.ConsensusTrip() == 1;
-        internal uint ConsensusRate => library?.ConsensusRate() ?? 0;
+        // The Consensus room of the match `serial` asked for, as lines (purr_embed_consensus_room): purr reaches it itself
+        internal bool ConsensusRoom(uint serial, string route, int port, bool create)
+        {
+            if (embed == IntPtr.Zero) return false;
+            fixed (byte* p = Encoding.UTF8.GetBytes(route + "\0"))
+                return library.ConsensusRoom(embed, serial, p, (uint)port, (byte)(create ? 1 : 0)) != 0;
+        }
+
+        // The next change of who is in it, a bit each: 0 for none, or how the relay is reached (purr_embed_consensus_roster)
+        internal uint ConsensusRoster(out ulong active, out ulong returning)
+        {
+            var players = stackalloc ulong[2];
+            var way = embed != IntPtr.Zero ? library.ConsensusRoster(embed, players) : 0;
+            active = players[0];
+            returning = players[1];
+            return way;
+        }
 
         // What the match asks of the network now (purr_embed_network_of): what to do, and the serial that names it.
         public void NetworkState(out PurrEmbedNetwork state)
@@ -5521,20 +5578,19 @@ namespace PurrNet.Cheetah.Unity
 
         // A command, as local code's Send (PurrNet.Cheetah.Game's class of it): to the entity `target` shows, as local code's
         // entity.Send, or with none to the match. False for one that isn't the running build's, outside a match, text
-        // that can't be sent, or one too big for a command.
+        // that can't be sent, or one too big for a command: the Console says which.
         public bool Send(PurrCommand command, GameObject target = null)
         {
-            if (command == null || embed == IntPtr.Zero || schema == null) return false;
+            if (command == null) return false;
+            if (embed == IntPtr.Zero || schema == null) return Taken(0, command.GetType().Name);
             var type = schema.TypeIndex(command.PurrName);
-            if (type < 0 || schema.types[type].kind != "command") return false;
             writer ??= new PurrCommandWriter(this);
             writer.Reset();
             command.Pack(writer);
             var bytes = writer.Bytes(out var size);
-            if (size < schema.types[type].size) return false;
             if (ShowsLocal(target, command.GetType())) return false;
             var to = EntityOf(target);
-            fixed (byte* p = bytes) return library.Command(embed, (uint)type, to.birth, to.lineage, p, (uint)size) != 0;
+            fixed (byte* p = bytes) return Taken(library.Command(embed, (uint)type, to.birth, to.lineage, p, (uint)size), command.GetType().Name);
         }
 
         internal const string LocalTarget = "local target";
@@ -5568,7 +5624,7 @@ namespace PurrNet.Cheetah.Unity
 
         internal bool CommandSend(int type, ulong birth, ulong lineage, byte* value, int size)
         {
-            if (embed == IntPtr.Zero || schema == null || (uint)type >= (uint)schema.types.Length || size < schema.types[type].size) return false;
+            if (embed == IntPtr.Zero || schema == null) return false;
             writer.Raw(value, size);
             var bytes = writer.Bytes(out var packed);
             fixed (byte* p = bytes) return library.Command(embed, (uint)type, birth, lineage, p, (uint)packed) != 0;
@@ -5583,12 +5639,12 @@ namespace PurrNet.Cheetah.Unity
         // A command by its method's name in C#, with as much before it as says which (Toss, Balls.Toss, Game.Balls.Toss),
         // or by its Purr name (Game.Balls_Toss), with its payload's values
         // in its order: what a call of the game's C# (PurrCommands.Toss(...), through PurrNet.Cheetah.Commands.Submit) and any
-        // script send, to the entity `target` or with none to the match. Numbers, bools, enums, text, entities
-        // (PurrNet.Cheetah.Entity) and structs laid out as Purr has them (vectors, colors, PlayerID) are packed as the schema lays
-        // them out; lists aren't yet. False, saying why, for what can't be sent.
+        // script send, to the entity `target` or with none to the match. Numbers, bools, enums, text, players, entities
+        // (PurrNet.Cheetah.Entity, or an object showing one), vectors, colors, lists and arrays, and structs with the fields the
+        // game's has are packed as the schema lays them out. False, saying why, for what can't be sent.
         public bool SendCommand(string command, PurrEntityId target, object[] values)
         {
-            if (embed == IntPtr.Zero || schema == null) return false;
+            if (embed == IntPtr.Zero || schema == null) return Taken(0, command);
             var type = CommandType(command);
             if (type < 0)
             {
@@ -5602,19 +5658,17 @@ namespace PurrNet.Cheetah.Unity
                 Debug.LogError($"Purr: `{command}` takes {laid.fields.Length} values, but got {values.Length}.", this);
                 return false;
             }
-            writer ??= new PurrCommandWriter(this);
-            writer.Reset();
-            var bytes = laid.DefaultBytes() ?? new byte[laid.size];
+            localWriter ??= new PurrLocalWriter(this);
+            var into = localWriter.BeginField((int)laid.size);
             for (var i = 0; i < values.Length; i++)
             {
-                var why = PurrCommandValues.Pack(bytes, laid.fields[i], values[i], writer);
+                var why = PurrCommandValues.Pack(into + laid.fields[i].offset, schema, laid.fields[i], values[i], localWriter);
                 if (why == null) continue;
                 Debug.LogError($"Purr: `{command}`'s {laid.fields[i].name} {why}.", this);
                 return false;
             }
-            writer.Raw(bytes);
-            var packed = writer.Bytes(out var size);
-            fixed (byte* p = packed) return library.Command(embed, (uint)type, target.birth, target.lineage, p, (uint)size) != 0;
+            var packed = localWriter.Bytes(out var size);
+            return Taken(library.Command(embed, (uint)type, target.birth, target.lineage, packed, localWriter.Alone ? laid.size : size), command);
         }
 
         // ...to one of this machine's local entities, which no command goes to (a command is the match's): refused, said once
@@ -5669,10 +5723,9 @@ namespace PurrNet.Cheetah.Unity
 
         bool Send<T>(T value, ulong birth, ulong lineage) where T : unmanaged
         {
-            if (embed == IntPtr.Zero || schema == null) return false;
+            if (embed == IntPtr.Zero || schema == null) return Taken(0, typeof(T).Name);
             var type = TypeOf<T>.Index(schema);
-            if (type < 0) return false;
-            return library.Command(embed, (uint)type, birth, lineage, &value, (uint)sizeof(T)) != 0;
+            return Taken(library.Command(embed, (uint)type, birth, lineage, &value, (uint)sizeof(T)), typeof(T).Name);
         }
 
         // What `T` is to the schema: a Value of purr's C# (PurrTypeAttribute names its type, laid out as the game's C

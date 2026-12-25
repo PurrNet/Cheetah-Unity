@@ -81,6 +81,9 @@ namespace PurrNet.Cheetah.CodeGen
             case AsPlayer:
                 il.Emit(OpCodes.Call, Api("PlaceOf", 1));
                 break;
+            case AsLetter:
+                il.Emit(OpCodes.Conv_U8);
+                break;
             }
             il.Emit(OpCodes.Call, Api("Whole", 3));
         }

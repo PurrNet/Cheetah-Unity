@@ -139,16 +139,17 @@ namespace PurrNet.Cheetah.Unity
                 return;
             }
             var f = runner.schema.Type(c.Schema)?.Field(Named(field));
-            if (f == null || f.offset + f.size > c.Size || !Read(runner, field.FieldType, f, row + f.offset, had, out var value)) return;
+            if (f == null || f.offset + f.size > c.Size || !Read(runner, field.FieldType, runner.schema.Shape(f.shape), row + f.offset, had, out var value)) return;
             if (!ReferenceEquals(value, had)) field.SetValue(one, value);
         }
 
-        // The value at `at`, which the schema says is `f`, as C#'s `type`. `had` is what the field holds: a list, an
-        // array of the same length and a row of the game's own class are filled where they are. False where C# can't
-        // hold what is there.
-        static bool Read(PurrRunner runner, Type type, PurrSchemaField f, byte* at, object had, out object value)
+        // The value at `at`, which the schema says is `f`, one of its shapes, as C#'s `type`. `had` is what the field
+        // holds: a list, an array of the same length and a row of the game's own class are filled where they are. False
+        // where C# can't hold what is there.
+        static bool Read(PurrRunner runner, Type type, PurrSchemaShape f, byte* at, object had, out object value)
         {
             value = null;
+            if (f == null) return false;
             if (type.IsArray || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))) return ReadList(runner, type, f, at, had as IList, out value);
             if (type == typeof(string))
             {
@@ -159,7 +160,7 @@ namespace PurrNet.Cheetah.Unity
             if (typeof(global::UnityEngine.Object).IsAssignableFrom(type)) return ReadAsset(runner, type, f, at, out value);
             if (type == typeof(PlayerID))
             {
-                if (Bare(f.type) != "PlayerID" || f.size != 4) return false;
+                if (f.kind != "player") return false;
                 value = host.Player(*(uint*)at);
                 return true;
             }
@@ -173,7 +174,7 @@ namespace PurrNet.Cheetah.Unity
             return ReadPlain(type, f.size, at, out value);
         }
 
-        static bool ReadNumber(Type type, PurrSchemaField f, byte* at, out object value)
+        static bool ReadNumber(Type type, PurrSchemaShape f, byte* at, out object value)
         {
             value = null;
             if (f.kind == "float" || f.kind == "double")
@@ -235,10 +236,10 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // A prefab, or an asset that is a row of the game's data
-        static bool ReadAsset(PurrRunner runner, Type type, PurrSchemaField f, byte* at, out object value)
+        static bool ReadAsset(PurrRunner runner, Type type, PurrSchemaShape f, byte* at, out object value)
         {
             value = null;
-            if (f.kind != "enum" || (f.size != 1 && f.size != 2 && f.size != 4)) return false;
+            if ((f.kind != "enum" && f.kind != "prefab") || (f.size != 1 && f.size != 2 && f.size != 4)) return false;
             var number = IdentityWeave.Integer((IntPtr)at, (int)(f.size << 24));
             if (typeof(global::UnityEngine.ScriptableObject).IsAssignableFrom(type))
             {
@@ -247,29 +248,25 @@ namespace PurrNet.Cheetah.Unity
                 value = assets[number];
                 return true;
             }
-            var name = Bare(f.type);
-            if (name != "Prefab" && !name.StartsWith("Prefab<", StringComparison.Ordinal)) return false;
+            if (f.kind != "prefab") return false;
             if (number == 0) return true;
-            var prefab = runner.PrefabNamed(NameOf(runner.schema, name, number));
+            var prefab = runner.PrefabNamed(NameOf(runner.schema, f.@ref, number));
             if (prefab == null) return false;
             if (type == typeof(global::UnityEngine.GameObject)) value = prefab;
             else if (typeof(global::UnityEngine.Component).IsAssignableFrom(type) && prefab.TryGetComponent(type, out var part)) value = part;
             return value != null;
         }
 
-        static string NameOf(PurrSchema schema, string type, long number)
+        static string NameOf(PurrSchema schema, int of, long number)
         {
-            foreach (var e in schema.enums)
-            {
-                if (e.name != type) continue;
-                var i = Array.IndexOf(e.values, (int)number);
-                if (i >= 0 && i < e.members.Length) return e.members[i];
-            }
-            return null;
+            if ((uint)of >= (uint)schema.enums.Length) return null;
+            var e = schema.enums[of];
+            var i = Array.IndexOf(e.values, (int)number);
+            return i >= 0 && i < e.members.Length ? e.members[i] : null;
         }
 
         // A struct or a [Serializable] class of the game's own: read whole, or not at all
-        static bool ReadRow(PurrRunner runner, Type type, PurrSchemaField f, byte* at, object had, out object value)
+        static bool ReadRow(PurrRunner runner, Type type, PurrSchemaShape f, byte* at, object had, out object value)
         {
             value = null;
             var laid = runner.schema.Type(f.@ref);
@@ -281,7 +278,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 var inner = laid.Field(Named(field));
                 if (inner == null || inner.offset + inner.size > laid.size) return false;
-                if (!Read(runner, field.FieldType, inner, at + inner.offset, field.GetValue(row), out var one)) return false;
+                if (!Read(runner, field.FieldType, runner.schema.Shape(inner.shape), at + inner.offset, field.GetValue(row), out var one)) return false;
                 read.Add((field, one));
             }
             foreach (var (field, one) in read) field.SetValue(row, one);
@@ -289,33 +286,17 @@ namespace PurrNet.Cheetah.Unity
             return read.Count > 0;
         }
 
-        static bool ReadList(PurrRunner runner, Type type, PurrSchemaField f, byte* at, IList had, out object value)
+        static bool ReadList(PurrRunner runner, Type type, PurrSchemaShape f, byte* at, IList had, out object value)
         {
             value = null;
             if (type.IsArray && type.GetArrayRank() != 1) return false;
             var of = type.IsArray ? type.GetElementType() : type.GetGenericArguments()[0];
-            byte* from;
-            int count;
-            var element = new PurrSchemaField();
-            var name = Bare(f.type);
-            if (f.kind == "list" && name.StartsWith("List<", StringComparison.Ordinal) && name.EndsWith(">", StringComparison.Ordinal))
-            {
-                from = runner.packet.List(*(uint*)at, f.element, out count);
-                element.type = name.Substring(5, name.Length - 6);
-                element.size = f.element;
-            }
-            else if (name.EndsWith("]", StringComparison.Ordinal) && name.LastIndexOf('[') is var open && open > 0
-                && int.TryParse(name.Substring(open + 1, name.Length - open - 2), out count) && count > 0 && f.size % count == 0)
-            {
-                // A length said, [Length(4)] int[]: its elements are where the field is
-                from = at;
-                element.type = name.Substring(0, open);
-                element.size = f.size / (uint)count;
-            }
-            else return false;
+            var element = runner.schema.Shape(f.item);
+            if (element == null || element.size == 0 || (f.kind != "list" && f.kind != "array")) return false;
+            // A length said, [Length(4)] int[]: its elements are where the field is
+            var count = (int)f.count;
+            var from = f.kind == "array" ? at : runner.packet.List(*(uint*)at, element.size, out count);
             if (from == null) count = 0;
-            if (element.size == 0) return false;
-            element.kind = KindOf(runner.schema, element.type, out element.@ref);
 
             // Numbers laid out as C# has them, taken whole: an array of thousands costs one compare a look
             if (type.IsArray && of != typeof(bool) && of != typeof(char) && element.kind != "struct" && UnsafeUtility.IsBlittable(of) && UnsafeUtility.SizeOf(of) == element.size)
@@ -350,28 +331,6 @@ namespace PurrNet.Cheetah.Unity
             foreach (var item in items) list.Add(item);
             value = list;
             return true;
-        }
-
-        // What a list's element is, which the schema says by its type's name alone
-        static string KindOf(PurrSchema schema, string name, out int at)
-        {
-            at = -1;
-            if (name == "string") return "text";
-            if (name == "Entity") return "entity";
-            if (name == "float" || name == "double") return name;
-            foreach (var e in schema.enums)
-            {
-                if (e.name == name) return "enum";
-            }
-            at = schema.TypeIndex(name);
-            return at >= 0 ? "struct" : "plain";
-        }
-
-        // A type's name without what the compiler keeps beside it ("List<Prefab>#prefabs-028728AE")
-        static string Bare(string type)
-        {
-            var mark = type.IndexOf('#');
-            return mark < 0 ? type : type.Substring(0, mark);
         }
     }
 }

@@ -2993,47 +2993,47 @@ namespace PurrNet.Cheetah
         public static global::UnityEngine.Color Atan(global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Atan");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static float Atan2(float y, float x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static global::Unity.Mathematics.float2 Atan2(global::Unity.Mathematics.float2 y, global::Unity.Mathematics.float2 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static global::Unity.Mathematics.float3 Atan2(global::Unity.Mathematics.float3 y, global::Unity.Mathematics.float3 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static global::Unity.Mathematics.float4 Atan2(global::Unity.Mathematics.float4 y, global::Unity.Mathematics.float4 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static double Atan2(double y, double x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static global::Unity.Mathematics.double2 Atan2(global::Unity.Mathematics.double2 y, global::Unity.Mathematics.double2 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static global::Unity.Mathematics.double3 Atan2(global::Unity.Mathematics.double3 y, global::Unity.Mathematics.double3 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static global::Unity.Mathematics.double4 Atan2(global::Unity.Mathematics.double4 y, global::Unity.Mathematics.double4 x) => throw PlainCSharp.Simulated("Math.Atan2");
 
         /// <summary>
-        /// The angle of the point (x, y) in radians. Pass y first, as in Unity.
+        /// The angle of the point (x, y) in radians. Pass y first.
         /// </summary>
         public static global::UnityEngine.Color Atan2(global::UnityEngine.Color y, global::UnityEngine.Color x) => throw PlainCSharp.Simulated("Math.Atan2");
 
@@ -4392,6 +4392,12 @@ namespace PurrNet.Cheetah
         public struct PlayerJoined : IEvent
         {
             public PlayerID player;
+
+            /// <summary>
+            /// Whether they were in this match before. False for somebody new, even one given the number of a player who
+            /// left.
+            /// </summary>
+            public bool rejoined;
         }
 
         /// <summary>

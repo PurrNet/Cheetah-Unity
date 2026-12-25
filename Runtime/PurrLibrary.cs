@@ -62,12 +62,9 @@ namespace PurrNet.Cheetah.Unity
         internal byte* ConsensusRefusal(IntPtr embed) => purr_embed_consensus_refusal(embed);
 
 
-        // Edits in every editor of a match (purr/share.h, Editor/PurrMatchEdits.cs)
-        internal void Share(IntPtr embed, byte* machine, uint answer) => purr_embed_share(embed, machine, answer);
-        internal byte ShareSay(IntPtr embed, uint word, byte* bytes, uint size) => purr_embed_share_say(embed, word, bytes, size);
-        internal uint ShareNext(IntPtr embed, byte** bytes, uint* size) => purr_embed_share_next(embed, bytes, size);
-        internal byte* ShareMerge(byte* basis, uint basisSize, byte* mine, uint mineSize, byte* theirs, uint theirsSize, uint* size, byte* clean) =>
-            purr_embed_share_merge(basis, basisSize, mine, mineSize, theirs, theirsSize, size, clean);
+        // Edits shared with everyone in a match (Editor/PurrMatchEdits.cs)
+        internal byte* EditsNext(IntPtr embed) => purr_embed_edits_next(embed);
+        internal byte EditsTake(IntPtr embed, byte* line) => purr_embed_edits_take(embed, line);
 #endif
 
         public static string LibraryName =>
@@ -370,22 +367,32 @@ namespace PurrNet.Cheetah.Unity
         internal IntPtr Create(PurrEmbedDesc* desc) => PurrWebCreate(desc);
         public void Destroy(IntPtr embed) => PurrWebDestroy();
         public void ReloadCheck(IntPtr embed) { }
-        public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
-            PurrWebFrame(seconds, input, sizeof(PurrEmbedInput), width, height);
+        public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height)
+        {
+            if (PurrWebFrame(seconds, input, sizeof(PurrEmbedInput), width, height) == 0 || failureSaid) return 0;
+            // The page's program stopped for a fault, and Unity goes on without it: this says why, once
+            failureSaid = true;
+            Debug.LogError("Purr: " + Marshal.PtrToStringUTF8((IntPtr)PurrWebFailure()));
+            return 0;
+        }
+        bool failureSaid;
         public void Status(IntPtr embed, PurrEmbedStatus* status) => PurrWebStatus(status, sizeof(PurrEmbedStatus));
         public byte Request(IntPtr embed, uint kind, byte* text, uint port) => (byte)PurrWebRequest(kind, text, port);
         // Where the match's time goes is the editor's Profiler window's, which a page has none of
         public void Profile(IntPtr embed, byte on) { }
-        public byte* ProfileOf(IntPtr embed, uint* size)
+        public void ProfileClear(IntPtr embed) { }
+        public byte* ProfileWindow(IntPtr embed, float seconds, uint* size)
         {
             *size = 0;
             return null;
         }
+        internal void ProfileOf(IntPtr embed, PurrEmbedProfileTotals* totals) => *totals = default;
         public byte* View(IntPtr embed, uint* size) => PurrWebView(size);
         // `bits` holds what's read, then as many words again, the local entities shown (purr_embed_view_want's `local`), then
         // `prefabs` bits, those shown by the prefab they're the root of
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) => PurrWebViewWant(bits, types, prefabs);
         public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => (byte)PurrWebLateViews(entities, count, rebuild);
+        public void HearAgain(IntPtr embed, uint* events, uint count) => PurrWebHearAgain(events, count);
         public byte* ViewVerified(IntPtr embed, uint* size) => PurrWebViewVerified(size);
         public byte* Schema(IntPtr embed, uint* size) => PurrWebSchema(embed.ToInt32(), size);
         public byte Command(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
@@ -394,34 +401,13 @@ namespace PurrNet.Cheetah.Unity
         public void Travel(IntPtr embed, PurrTravel* travel) => PurrWebTravel(travel, sizeof(PurrTravel));
         public byte* Recording(IntPtr embed, uint* size) => PurrWebRecording(size);
         public byte Replay(IntPtr embed, byte* data, uint size) => (byte)PurrWebReplay(data, size);
-        // A page keeps no files of its own: no match is saved to one or gone on with from one, which is said
-        public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => NoFiles(said, saidSize);
-        public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => NoFiles(said, saidSize);
-        public byte* CheckpointSaveBytes(IntPtr embed, uint* size, byte* said, uint saidSize)
-        {
-            if (said != null && saidSize > 0) said[0] = 0;
-            return PurrWebCheckpointSave(size);
-        }
-        public byte CheckpointLoadBytes(IntPtr embed, byte* bytes, uint size, byte* said, uint saidSize)
-        {
-            if (said != null && saidSize > 0) said[0] = 0;
-            return (byte)PurrWebCheckpointLoad(bytes, size);
-        }
-
-        static byte NoFiles(byte* said, uint size)
-        {
-            const string text = "a page keeps no files of its own";
-            var length = 0;
-            for (; length < text.Length && length + 1 < size; length++) said[length] = (byte)text[length];
-            if (size > 0) said[length] = 0;
-            return 0;
-        }
+        internal byte* CheckpointSaveBytes(IntPtr embed, uint* size, PurrEmbedCheckpoint* made) => PurrWebCheckpointSave(size, made, sizeof(PurrEmbedCheckpoint));
+        internal byte CheckpointLoadBytes(IntPtr embed, byte* bytes, uint size, PurrEmbedCheckpoint* made) => (byte)PurrWebCheckpointLoad(bytes, size, made, sizeof(PurrEmbedCheckpoint));
         // A page's console has what Purr's program says
-        public byte* Log(IntPtr embed, uint* size)
-        {
-            *size = 0;
-            return null;
-        }
+        internal byte LogNext(IntPtr embed, PurrEmbedSaid* said) => 0;
+        internal byte* Refused(IntPtr embed) => PurrWebRefused();
+        internal byte* Words(IntPtr embed, uint kind) => PurrWebWords(kind);
+        internal byte* DisconnectNext(IntPtr embed, uint* reason) => PurrWebDisconnectNext(reason);
         public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
             (byte)PurrWebLocalObject(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), item);
         public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
@@ -455,6 +441,8 @@ namespace PurrNet.Cheetah.Unity
         public byte MatchField(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size) => 0;
         public void Network(IntPtr embed, PurrEmbedNetwork* state) => PurrWebNetwork(state, sizeof(PurrEmbedNetwork));
         public void NetworkAddress(IntPtr embed, uint serial, byte* text) => PurrWebNetworkAddress(serial, text);
+        internal byte ConsensusRoom(IntPtr embed, uint serial, byte* route, uint port, byte create) => (byte)PurrWebConsensusRoom(serial, route, port, create);
+        internal uint ConsensusRoster(IntPtr embed, ulong* players) => PurrWebConsensusRoster(players);
         public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => (byte)PurrWebNetworkFailed(serial, reason, message);
         public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => (byte)PurrWebNetworkPlace(serial, peer, where);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => PurrWebNetworkIn(serial, records, size);
@@ -466,10 +454,7 @@ namespace PurrNet.Cheetah.Unity
         public byte CheckNext(IntPtr embed, PurrEmbedCheck* check)
         {
             *check = default;
-            uint size = 0;
-            check->id = PurrWebCheckNext(&size);
-            check->proof = check->id != 0 ? PurrWebCheckProof() : null;
-            check->size = size;
+            check->id = PurrWebCheckNext(&check->proof, &check->size);
             return (byte)(check->id != 0 ? 1 : 0);
         }
         public byte CheckAnswer(IntPtr embed, ulong id, byte* account, uint size, byte* message) =>
@@ -478,12 +463,14 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern IntPtr PurrWebCreate(PurrEmbedDesc* desc);
         [DllImport("__Internal")] internal static extern int PurrWebLoaded();
         [DllImport("__Internal")] static extern void PurrWebDestroy();
-        [DllImport("__Internal")] static extern double PurrWebFrame(float seconds, PurrEmbedInput* input, int size, float width, float height);
+        [DllImport("__Internal")] static extern int PurrWebFrame(float seconds, PurrEmbedInput* input, int size, float width, float height);
+        [DllImport("__Internal")] static extern byte* PurrWebFailure();
         [DllImport("__Internal")] static extern void PurrWebStatus(PurrEmbedStatus* status, int size);
         [DllImport("__Internal")] static extern int PurrWebRequest(uint kind, byte* text, uint port);
         [DllImport("__Internal")] static extern byte* PurrWebView(uint* size);
         [DllImport("__Internal")] static extern void PurrWebViewWant(ulong* bits, uint types, uint prefabs);
         [DllImport("__Internal")] static extern int PurrWebLateViews(PurrEntityId* entities, uint count, byte rebuild);
+        [DllImport("__Internal")] static extern void PurrWebHearAgain(uint* events, uint count);
         [DllImport("__Internal")] static extern byte* PurrWebViewVerified(uint* size);
         [DllImport("__Internal")] static extern byte* PurrWebSchema(int embed, uint* size);
         [DllImport("__Internal")] static extern int PurrWebCommand(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
@@ -491,8 +478,11 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern void PurrWebTravel(PurrTravel* travel, int size);
         [DllImport("__Internal")] static extern byte* PurrWebRecording(uint* size);
         [DllImport("__Internal")] static extern int PurrWebReplay(byte* data, uint size);
-        [DllImport("__Internal")] static extern byte* PurrWebCheckpointSave(uint* size);
-        [DllImport("__Internal")] static extern int PurrWebCheckpointLoad(byte* data, uint size);
+        [DllImport("__Internal")] static extern byte* PurrWebCheckpointSave(uint* size, PurrEmbedCheckpoint* made, int madeSize);
+        [DllImport("__Internal")] static extern int PurrWebCheckpointLoad(byte* data, uint size, PurrEmbedCheckpoint* made, int madeSize);
+        [DllImport("__Internal")] static extern byte* PurrWebRefused();
+        [DllImport("__Internal")] static extern byte* PurrWebWords(uint kind);
+        [DllImport("__Internal")] static extern byte* PurrWebDisconnectNext(uint* reason);
         [DllImport("__Internal")] static extern int PurrWebLocalObject(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint item);
         [DllImport("__Internal")] static extern int PurrWebLocalValue(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern int PurrWebLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
@@ -504,6 +494,8 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern void PurrWebWorkPriority(int embed, uint low, uint high, uint priority);
         [DllImport("__Internal")] static extern void PurrWebNetwork(PurrEmbedNetwork* state, int size);
         [DllImport("__Internal")] static extern void PurrWebNetworkAddress(uint serial, byte* text);
+        [DllImport("__Internal")] static extern int PurrWebConsensusRoom(uint serial, byte* route, uint port, int create);
+        [DllImport("__Internal")] static extern uint PurrWebConsensusRoster(ulong* players);
         [DllImport("__Internal")] static extern int PurrWebNetworkFailed(uint serial, uint reason, byte* message);
         [DllImport("__Internal")] static extern int PurrWebNetworkPlace(uint serial, uint peer, byte* where);
         [DllImport("__Internal")] static extern uint PurrWebNetworkIn(uint serial, byte* records, uint size);
@@ -511,8 +503,7 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebAuthenticates(byte on);
         [DllImport("__Internal")] static extern void PurrWebProve(byte* proof, uint size);
         [DllImport("__Internal")] static extern void PurrWebProveFailed(byte* message);
-        [DllImport("__Internal")] static extern uint PurrWebCheckNext(uint* size);
-        [DllImport("__Internal")] static extern byte* PurrWebCheckProof();
+        [DllImport("__Internal")] static extern uint PurrWebCheckNext(byte** proof, uint* size);
         [DllImport("__Internal")] static extern int PurrWebCheckAnswer(uint id, byte* account, uint size, byte* message);
 
         // Purr's program on the page: it loads beside Unity's (PurrWebBuild put it in the page), and starts when
@@ -546,12 +537,12 @@ namespace PurrNet.Cheetah.Unity
 
         internal IntPtr Create(PurrEmbedDesc* desc) => purr_embed_create(desc);
         public void Destroy(IntPtr embed) => purr_embed_destroy(embed);
-        public void ReloadFrom(IntPtr embed, byte* dir) => purr_embed_reload_from(embed, dir);
         public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
             purr_embed_frame(embed, seconds, input, width, height);
         public void Status(IntPtr embed, PurrEmbedStatus* status) => purr_embed_status_of(embed, status);
         public byte Request(IntPtr embed, uint kind, byte* text, uint port) => purr_embed_request(embed, kind, text, port);
-        public byte* ProfileOf(IntPtr embed, uint* size) => purr_embed_profile_of(embed, size);
+        public byte* ProfileWindow(IntPtr embed, float seconds, uint* size) => purr_embed_profile_window(embed, seconds, size);
+        internal void ProfileOf(IntPtr embed, PurrEmbedProfileTotals* totals) => purr_embed_profile_of(embed, totals);
         public byte* View(IntPtr embed, uint* size) => purr_embed_view(embed, size);
         // What of the match the packet carries from here on: a bit for each of the schema's first `types` types
         public void ViewWant(IntPtr embed, ulong* bits, uint types, uint prefabs) =>
@@ -559,6 +550,8 @@ namespace PurrNet.Cheetah.Unity
         // The game's [Embed] views run after the scripts' own of the frame (for `entities` when non-null, else all),
         // rebuilding the packet only when `rebuild` is non-zero: 0 where none ran
         public byte LateViews(IntPtr embed, PurrEntityId* entities, uint count, byte rebuild) => purr_embed_late_views(embed, entities, count, rebuild);
+        // The last frame's events, by their places, that the next one's packet has again (PurrHeard.Again)
+        public void HearAgain(IntPtr embed, uint* events, uint count) => purr_embed_hear_again(embed, events, count);
         // The last frame's packet of the confirmed world, for a [Verified] value of a plain view: null where there's none
         public byte* ViewVerified(IntPtr embed, uint* size) => purr_embed_view_verified(embed, size);
         public byte* Schema(IntPtr embed, uint* size) => purr_embed_schema(embed, size);
@@ -570,13 +563,19 @@ namespace PurrNet.Cheetah.Unity
         public byte* Recording(IntPtr embed, uint* size) => purr_embed_recording(embed, size);
         public byte Replay(IntPtr embed, byte* data, uint size) => purr_embed_replay(embed, data, size);
         // purr_embed_checkpoint_save and purr_embed_checkpoint_go: the match saved as a file, and the game started
-        // again from one. What each says is written to `said`, a C string.
-        public byte CheckpointSave(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => purr_embed_checkpoint_save(embed, folder, name, said, saidSize);
-        public byte CheckpointGo(IntPtr embed, byte* folder, byte* name, byte* said, uint saidSize) => purr_embed_checkpoint_go(embed, folder, name, said, saidSize);
-        public byte* CheckpointSaveBytes(IntPtr embed, uint* size, byte* said, uint saidSize) => purr_embed_checkpoint_save_bytes(embed, size, said, saidSize);
-        public byte CheckpointLoadBytes(IntPtr embed, byte* bytes, uint size, byte* said, uint saidSize) => purr_embed_checkpoint_load_bytes(embed, bytes, size, said, saidSize);
-        // purr_embed_log: what the game and its host said since the last call, with an embed or with none
-        public byte* Log(IntPtr embed, uint* size) => purr_embed_log(embed, size);
+        // again from one, with what came of it in `made`; then the same in memory
+        internal byte CheckpointSave(IntPtr embed, byte* folder, byte* name, PurrEmbedCheckpoint* made) => purr_embed_checkpoint_save(embed, folder, name, made);
+        internal byte CheckpointGo(IntPtr embed, byte* folder, byte* name, PurrEmbedCheckpoint* made) => purr_embed_checkpoint_go(embed, folder, name, made);
+        internal byte* CheckpointSaveBytes(IntPtr embed, uint* size, PurrEmbedCheckpoint* made) => purr_embed_checkpoint_save_bytes(embed, size, made);
+        internal byte CheckpointLoadBytes(IntPtr embed, byte* bytes, uint size, PurrEmbedCheckpoint* made) => purr_embed_checkpoint_load_bytes(embed, bytes, size, made);
+        // purr_embed_log_next: the next line the game and its host said, with an embed or with none. 0 for no more
+        internal byte LogNext(IntPtr embed, PurrEmbedSaid* said) => purr_embed_log_next(embed, said);
+        // purr_embed_refused: why the last command, value or request did nothing, "" where it was taken
+        internal byte* Refused(IntPtr embed) => purr_embed_refused(embed);
+        // purr_embed_words: what the match or time travel does now, for a window
+        internal byte* Words(IntPtr embed, uint kind) => purr_embed_words(embed, kind);
+        // purr_embed_disconnect_next: the next match that ended here, with why. Null for no more
+        internal byte* DisconnectNext(IntPtr embed, uint* reason) => purr_embed_disconnect_next(embed, reason);
         // purr_embed_local_object: one of Unity's own objects into a local field that holds one
         public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
             purr_embed_local_object(embed, type, offset, birth, lineage, item);
@@ -604,6 +603,8 @@ namespace PurrNet.Cheetah.Unity
             purr_embed_match_field(embed, type, offset, birth, lineage, value, size);
         public void Network(IntPtr embed, PurrEmbedNetwork* state) => purr_embed_network_of(embed, state);
         public void NetworkAddress(IntPtr embed, uint serial, byte* text) => purr_embed_network_address(embed, serial, text);
+        internal byte ConsensusRoom(IntPtr embed, uint serial, byte* route, uint port, byte create) => purr_embed_consensus_room(embed, serial, route, port, create);
+        internal uint ConsensusRoster(IntPtr embed, ulong* players) => purr_embed_consensus_roster(embed, players);
         public byte NetworkFailed(IntPtr embed, uint serial, uint reason, byte* message) => purr_embed_network_failed(embed, serial, reason, message);
         public byte NetworkPlace(IntPtr embed, uint serial, uint peer, byte* where) => purr_embed_network_place(embed, serial, peer, where);
         public uint NetworkIn(IntPtr embed, uint serial, byte* records, uint size) => purr_embed_network_in(embed, serial, records, size);

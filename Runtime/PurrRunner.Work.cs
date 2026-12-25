@@ -97,6 +97,15 @@ namespace PurrNet.Cheetah.Unity
             return state;
         }
 
+        // Why the work last asked for was refused (WorkResult's 3), what comes after its name and a colon
+        internal string Refused()
+        {
+            var why = embed != IntPtr.Zero ? library.Refused(embed) : null;
+            return why != null ? refusedText.Of(why, 512) : "the game isn't running.";
+        }
+
+        PurrRunner.StatusText refusedText;
+
         internal void WorkEnd(ulong work)
         {
             if (embed != IntPtr.Zero) library.WorkEnd(embed, work);

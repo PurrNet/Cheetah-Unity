@@ -63,7 +63,8 @@ namespace PurrNet.Cheetah.Unity
             {
                 var kept = filledStatics[i];
                 var statics = kept.Of;
-                // Asked for, and not in the packet in hand: the next one has it. Null outside a match.
+                // Asked for, and not in the packet in hand: the next one has it. Null outside a match,
+                // but for the singleton with its result, which is read until the next
                 if (!runner.InPacket(statics.Schema)) continue;
                 var value = runner.packet.Singleton((uint)statics.Schema, out var stride);
                 if (value == null || stride != (uint)statics.Size) continue;

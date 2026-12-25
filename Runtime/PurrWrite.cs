@@ -118,6 +118,9 @@ namespace PurrNet.Cheetah.Unity
             }
         }
 
+        // Whether the value holds no text and no container that isn't empty
+        internal bool Alone => entryCount == 0;
+
         // The bytes for purr_embed_local_value, valid until the next write
         internal byte* Bytes(out uint size)
         {

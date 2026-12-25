@@ -237,6 +237,9 @@ namespace PurrNet.Cheetah.CodeGen
                         case AsPlayer:
                             il.Emit(OpCodes.Call, Api("Player", 2));
                             break;
+                        case AsLetter:
+                            il.Emit(OpCodes.Call, Api("Character", 2));
+                            break;
                         default:
                             Current(il, null, leaf);
                             il.Emit(OpCodes.Call, Api("Text", 3));

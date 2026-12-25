@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 
 namespace PurrNet.Cheetah.Editor
@@ -42,7 +43,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 process.OutputDataReceived += Hear;
                 process.ErrorDataReceived += Hear;
-                process.Start();
+                PurrProcesses.Begin(process);
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
             }

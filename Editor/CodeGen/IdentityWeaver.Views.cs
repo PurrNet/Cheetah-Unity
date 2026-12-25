@@ -757,6 +757,7 @@ namespace PurrNet.Cheetah.CodeGen
             switch (of.MetadataType)
             {
             case MetadataType.Boolean: il.Emit(OpCodes.Call, Reader("Bool")); return;
+            case MetadataType.Char: il.Emit(OpCodes.Call, Reader("Char")); return;
             case MetadataType.Byte: il.Emit(OpCodes.Call, Reader("Byte")); return;
             case MetadataType.SByte: il.Emit(OpCodes.Call, Reader("SByte")); return;
             case MetadataType.Int16: il.Emit(OpCodes.Call, Reader("Short")); return;

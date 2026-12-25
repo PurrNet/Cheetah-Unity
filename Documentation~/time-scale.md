@@ -22,9 +22,12 @@ a quick fix that rewrites it to `Match.*`.
 
 ## Pausing, slow motion and reading the clock
 
-A pause or slow-motion button sends a command so every machine changes the scale on the same tick. Once any simulated
-code in the game writes the scale, the match tracks scaled time, scaled delta, fixed-step time and unscaled clocks; a
-game that never writes the scale pays nothing for it.
+A pause or slow-motion button sends a command so every machine changes the scale on the same tick. Every member of the
+clock reads the same whether or not the game ever changes the scale, and a game that never does pays nothing for it.
+
+**Physics steps are whole.** At half speed the physics step runs every other tick, a full step long. Code that belongs to
+the step, such as a touch handler, reads that full length as the delta. Everything else runs every tick with the scaled
+one, and a helper called from both reads its caller's.
 
 ```csharp
 using PurrNet;
@@ -73,49 +76,14 @@ Every engine has the same ten members on `Match`, in its own casing.
 | `Match.fixedDeltaTime` | `float` / `f32` | Length of a tick (and fixed step) in seconds, whatever `Match.timeScale` is |
 | `Match.time` | `float` / `f32` | Match time in seconds, scaled by `Match.timeScale` (`fixedTime` on the fixed side) |
 | `Match.fixedTime` | `float` / `f32` | Match time at the last fixed step in seconds |
-| `Match.unscaledDeltaTime` | `float` / `f32` | Unscaled tick length in seconds (only in a match that sets `Match.timeScale`) |
-| `Match.unscaledTime` | `float` / `f32` | Unscaled match time in seconds (only in a match that sets `Match.timeScale`) |
+| `Match.unscaledDeltaTime` | `float` / `f32` | Unscaled tick length in seconds |
+| `Match.unscaledTime` | `float` / `f32` | Unscaled match time in seconds |
 | `Match.timeScale` | `float` / `f32` | The match's time scale (get/set; `0` pauses, `1` is full speed, `0..1` slows; `1` when never set) |
 | `Match.tick` | `int` / `i32` | Current tick number, counting from `0` |
 | `Match.dt` | `float` / `f32` | Raw length of a tick in seconds (unscaled) |
 | `Match.t` | `float` / `f32` | Raw seconds since the match started (unscaled) |
 
-## Finishing a match
-
-When the game reaches its win condition, store the outcome in simulated fields and call
-`Match.Finish()`. This marks the current tick as the last one.
-
-```csharp
-using PurrNet;
-
-public class Race : SimulatedIdentity
-{
-    public PlayerID lastPlayer, winner;
-    public int remaining, score;
-
-    [Simulate]
-    void OnTick()
-    {
-        if (remaining != 1) return;
-        winner = lastPlayer;
-        Match.Finish();
-        score++;
-    }
-}
-```
-
-The score still increases and later systems still run. Calling `Finish()` again in that tick
-has no further effect. Your game decides ties and can still change the winner during the tick.
-
-In a hosted game, the server ends the session with disconnect reason `Ended`. This includes the
-hosting player. A guest may never receive the last tick, and a disconnect handler can't rely on
-the match still being readable. For a scoreboard or a rematch, set a round-over flag, stop accepting
-gameplay input and keep the match running while players review the result. Call `Finish()` only
-when you're ready to close the session.
-
-A correction can undo a predicted finish. Keep the finish rule in the simulation, show the
-result from [view code](views.md) and validate a competitive result before granting rewards.
-Games split across shards cannot use `Match.Finish()`.
+To end the match for everyone, see [Finishing a match and its result](match-result.md).
 
 ## A pause menu
 
@@ -150,8 +118,7 @@ reads their keys as let go, and the match goes on around them.
 ## Rules and limits
 
 - **Zero cost when unused**: a game whose simulated code never sets the time scale allocates no clock state and runs no
-  fixed-step check. Reading the unscaled clocks in such a game is refused with an error telling you to use the regular
-  `deltaTime`/`time` (`delta_time`/`time`, `DeltaTime`/`Time`), since there is nothing they would differ from.
+  fixed-step check. The scaled, unscaled and fixed clocks read the same there.
 - **Range `0` to `1`**: negative values, `NaN`, and values above `1` written as constants are refused at build time;
   runtime values below `0`, `NaN`, or above `100` keep the previous scale, and values above `1` are clamped to `1` for
   now (faster than `1` would run more than one fixed physics step per tick).
@@ -164,10 +131,7 @@ reads their keys as let go, and the match goes on around them.
   seconds), add up the unscaled delta (`unscaledDeltaTime`, `unscaled_delta_time`, `UnscaledDeltaTime`) or compare the
   unscaled time.
 
-- **`WaitForSecondsRealtime`** is accepted only in a game that sets `Match.timeScale`; otherwise write
-  `WaitForSeconds` (see [Coroutines](coroutines.md)).
-- **Two assemblies**: put code that sets `Match.timeScale` and simulated code that reads the scaled clock in the same
-  assembly.
+- **`WaitForSecondsRealtime`** waits the ticks' own time, through a pause (see [Coroutines](coroutines.md)).
 - **Unity's own scale**: animations, particles, audio and plain `Update` scripts follow Unity's `Time.timeScale`, not
   the match's. Copy `Match.timeScale` in a `[View, Native]` into a `[Local]` field if you want plain Unity code to
   mirror it.

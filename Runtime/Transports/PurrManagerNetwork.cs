@@ -46,29 +46,7 @@ namespace PurrNet.Cheetah.Unity
 #if PURR_PURRNET_RECEIVE
         , IPurrNetworkReceive
 #endif
-#if UNITY_EDITOR
-        , IPlayLink
-#endif
     {
-#if UNITY_EDITOR
-        void IPlayLink.Peers(List<uint> peers)
-        {
-            // The server can hear its own join before its local client has an ID.
-            foreach (var player in manager.players)
-                if (!player.isBot && !(manager.isClient && player == manager.localPlayer))
-                    peers.Add((uint)player.id.value);
-        }
-
-        string IPlayLink.Who(uint peer) => "player " + peer;
-
-        void IPlayLink.Send(uint peer, byte[] packet)
-        {
-            var data = new PurrMatchDatagram { bytes = packet, size = packet.Length };
-            if (doing == PurrNetworkAsk.Host && players.Contains(peer))
-                manager.Send(new PlayerID(peer, false), data, Channel.ReliableOrdered);
-            else if (doing == PurrNetworkAsk.Join) manager.SendToServer(data, Channel.ReliableOrdered);
-        }
-#endif
         // What others join the match by, where the game asks (Session.room): PurrNet's connection, which has no
         // address of the match's own
         public const string Place = "purrnet";
@@ -219,35 +197,11 @@ namespace PurrNet.Cheetah.Unity
             get
             {
                 if (manager == null) return 0;
-                var t = manager.transport;
-                if (t == null) return 0;
-                int says;
-                // As PurrMatchTransport knows them: LiteNetLib starts every connection at 1,024 bytes with one of
-                // its own in front, and the relay keeps 16 more
-                if (t is UDPTransport) says = 1023;
-                else if (t is PurrTransport) says = 1007;
-                else
-                {
-                    try
-                    {
-                        says = t.transport.GetMTU(default, Pick(t.transport), true);
-                    }
-                    catch (Exception)
-                    {
-                        says = 0;
-                    }
-                }
+                int says = PurrMatchTransport.Carried(manager.transport, manager.isServer);
                 if (says <= 0) return 0;
                 says -= Around;
                 return says >= Longest ? 0 : says;
             }
-        }
-
-        static Channel Pick(ITransport t)
-        {
-            if (t.SupportsChannel(Channel.Unreliable)) return Channel.Unreliable;
-            if (t.SupportsChannel(Channel.ReliableUnordered)) return Channel.ReliableUnordered;
-            return Channel.ReliableOrdered;
         }
 
         // How the game starts, which a runner asks while it waits: hosting its own match as PurrNet's server
@@ -423,7 +377,7 @@ namespace PurrNet.Cheetah.Unity
         {
             if (manager.TryGetModule<BroadcastModule>(asServer, out var broadcasts)) broadcasts.RegisterImmediateType<PurrMatchDatagram>();
             var t = manager.rawTransport;
-            if (t != null) channel = Pick(t);
+            if (t != null) channel = PurrMatchTransport.Pick(t);
             HearTransport(asServer ? null : t);
             threw = false;
             Scenes(manager.TryGetModule<ScenesModule>(asServer, out var module) ? module : null);
@@ -1005,9 +959,6 @@ namespace PurrNet.Cheetah.Unity
         // A record of the frame's batch: [u32 peer][u32 size][the datagram, padded to 4 bytes]
         void Take(uint peer, ref PurrMatchDatagram data)
         {
-#if UNITY_EDITOR
-            if (PlayLink.Take(this, peer, doing == PurrNetworkAsk.Host, data.bytes, data.at, data.size)) return;
-#endif
             if (data.bytes == null || data.size <= 0 || data.size > Longest)
             {
                 Dropped++;

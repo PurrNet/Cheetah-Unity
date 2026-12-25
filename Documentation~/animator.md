@@ -126,6 +126,12 @@ public class Hero : SimulatedIdentity
 object's animator works the same way, everything above included: a field, a list, `other.GetComponent<PurrAnimator>()`.
 Test it for `null` first: where there is none, the line does nothing and logs an error once.
 
+### Reading it from this machine's code
+
+A HUD, a sound or a `[View]` method reads the `PurrAnimator` by the same functions: they answer as the last frame showed
+the match's animator, where it is in a blend included. It changes nothing of the match there, so a change (`SetFloat`, `Play`, `speed = 2f`)
+is left undone and an error says so. Send a [command](commands.md) to ask the match for it.
+
 ## Clip events
 
 A clip event runs a match event at a moment of an animation, on every machine, when the match's animation crosses it.

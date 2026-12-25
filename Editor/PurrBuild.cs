@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
@@ -24,10 +23,10 @@ namespace PurrNet.Cheetah.Editor
 
     // Builds the game with `purr unity`: the project's simulated classes as Unity's compile lowered them
     // (Library/Purr/csharp, PurrCSharp), its prefabs and scenes, and its .purr files, into Library/Purr, which Play
-    // loads. A build is one run of purr that ends (--once): started after the scripts compile and after a prefab, a
+    // loads. A build is one run of purr: started after the scripts compile and after a prefab, a
     // scene or a .purr file changes, while the editor goes on, and waited for before Play, which is refused while the
-    // game has errors. What purr says needs fixing goes to the Console at the file and line it's about: for Purr
-    // lowered from C#, the C# line that wrote it. notes/unity.md, The editor's build.
+    // game has errors. What purr says needs fixing (PurrSaid) goes to the Console at the file and line it's about: for
+    // Purr lowered from C#, the C# line that wrote it. notes/unity.md, The editor's build.
     //
     // While the game plays it is built the same way, and the match that plays takes the build in as it goes: the
     // embed loads the newer library between two frames and keeps the match where it can (notes/unity.md, A game
@@ -40,7 +39,7 @@ namespace PurrNet.Cheetah.Editor
         // Kept through a script reload, in SessionState: what the last build was of, how it went, and what's owed
         const string BuiltKey = "PurrNet.Cheetah.Built";       // The stamp of what the last build was of
         const string ChangedKey = "PurrNet.Cheetah.Changed";   // A file of the game changed since a build started
-        const string ErrorsKey = "PurrNet.Cheetah.Errors";     // The last build's errors, each as purr said it
+        const string ErrorsKey = "PurrNet.Cheetah.Errors";     // The last build's errors, each as purr said it (PurrSaid.Keep)
         const string RefreshKey = "PurrNet.Cheetah.Refresh";   // purr wrote C# of the game Unity hasn't imported
         const string PlayKey = "PurrNet.Cheetah.Play";         // Play waits for that C# to compile
         const string StateKey = "PurrNet.Cheetah.BuildState";  // How the last build went, in a line
@@ -55,7 +54,6 @@ namespace PurrNet.Cheetah.Editor
         const string RunningStartedKey = "PurrNet.Cheetah.RunningStarted";
         const string SerialKey = "PurrNet.Cheetah.BuildSerial"; // How many builds have succeeded
         const string AssetsDirtyKey = "PurrNet.Cheetah.AssetsDirty";
-        const char Separator = '\u001e';
         const string TaskName = "PurrNet Cheetah";
 
         // A build that takes longer is ended and said to have failed: purr's first build of a project compiles the
@@ -240,7 +238,7 @@ namespace PurrNet.Cheetah.Editor
         {
             due = true;
             dueAt = 0;
-            if (!Building && EditorApplication.isPlaying && !leavingPlay && !PurrRemotePlay.HoldBuild && PurrSettings.instance.buildWhilePlaying
+            if (!Building && EditorApplication.isPlaying && !leavingPlay && PurrSettings.instance.buildWhilePlaying
                 && !EditorApplication.isUpdating && !PlayWaitsForUnity && !PurrToolchain.Coming() && !PurrLive.Compiling)
             {
                 due = false;
@@ -328,7 +326,7 @@ namespace PurrNet.Cheetah.Editor
         static void FollowMain()
         {
             if (!EditorApplication.isPlaying) return;
-            if (!PurrRemotePlay.KeepsMap) FollowMap();
+            if (!PurrMatchEdits.KeepsMap) FollowMap();
             FollowRunner();
             var runner = PurrRunner.current;
             if (ReferenceEquals(runner, null) || runner.buildsTaken == mainTaken) return;
@@ -360,16 +358,48 @@ namespace PurrNet.Cheetah.Editor
         static int libraryChanged;
         static readonly string assetsRoot = Application.dataPath.TrimEnd('/') + "/";
         static volatile string savedSource;
-        const string Dependencies = "Library/Purr/shared-deps.json";
+        // What the last build read (PurrRead), for an editor started since; and of that the packages' folders and what's
+        // outside Assets, as Unity tells of the rest itself
+        const string ReadsFile = "Library/Purr/reads.json";
+        static volatile PurrRead[] packageReads = Array.Empty<PurrRead>();
 
-        [Serializable]
-        sealed class PackageFolders
+        static void KeepReads(PurrRead[] reads)
         {
-            public string[] folders = Array.Empty<string>();
+            if (reads == null) return;
+            var text = JsonUtility.ToJson(new PurrSaid { reads = reads });
+            var path = Path.Combine(PurrSettings.ProjectFolder, ReadsFile);
+            try
+            {
+                if (!File.Exists(path) || File.ReadAllText(path) != text) File.WriteAllText(path, text);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"Purr: can't write {ReadsFile} ({e.Message}), so a change in a package outside Assets isn't seen after the editor restarts. Check that the project's Library folder can be written to.");
+            }
+            Follow(reads);
+        }
+
+        static void Follow(PurrRead[] reads)
+        {
+            var project = PurrSettings.ProjectFolder.Replace('\\', '/').TrimEnd('/') + "/";
+            var assets = assetsRoot.TrimEnd('/');
+            bool In(PurrRead read, string folder) => read.file.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+            packageReads = Array.FindAll(reads, read => !string.IsNullOrEmpty(read.file)
+                && !string.Equals(read.file.TrimEnd('/'), assets, StringComparison.OrdinalIgnoreCase)
+                && !In(read, project + "Library/") && (read.Folder || !In(read, assetsRoot) && !In(read, project + "ProjectSettings/")));
         }
 
         static void WatchLibraries()
         {
+            try
+            {
+                var kept = Path.Combine(PurrSettings.ProjectFolder, ReadsFile);
+                if (File.Exists(kept)) Follow(JsonUtility.FromJson<PurrSaid>(File.ReadAllText(kept)).reads ?? Array.Empty<PurrRead>());
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                // Cut short by an editor that ended as it wrote it: the next build says them again
+            }
             RefreshWatches();
             AssemblyReloadEvents.beforeAssemblyReload += StopWatching;
             EditorApplication.quitting += StopWatching;
@@ -381,24 +411,12 @@ namespace PurrNet.Cheetah.Editor
         {
             var assets = assetsRoot;
             var roots = new HashSet<string> { assets };
-            try
+            foreach (var read in packageReads)
             {
-                var deps = Path.Combine(PurrSettings.ProjectFolder, Dependencies);
-                if (File.Exists(deps))
-                {
-                    var json = "{\"folders\":" + File.ReadAllText(deps) + "}";
-                    foreach (var dir in JsonUtility.FromJson<PackageFolders>(json).folders ?? Array.Empty<string>())
-                    {
-                        if (string.IsNullOrEmpty(dir)) continue;
-                        var root = dir.Replace('\\', '/').TrimEnd('/') + "/";
-                        if (!root.StartsWith(assets, StringComparison.Ordinal)) roots.Add(root);
-                    }
-                }
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
-            {
-                // A build can be replacing the list during domain reload. Keep the existing watches until it finishes.
-                if (libraries.Count != 0) return;
+                var root = (read.Folder ? read.file : read.file.Substring(0, read.file.LastIndexOf('/') + 1)).TrimEnd('/') + "/";
+                var watched = false;
+                foreach (var other in roots) watched |= root.StartsWith(other, StringComparison.OrdinalIgnoreCase);
+                if (!watched) roots.Add(root);
             }
 
             missingLibraries.Clear();
@@ -462,6 +480,15 @@ namespace PurrNet.Cheetah.Editor
             (path.EndsWith(".purr", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(Path.GetFileName(path), "purr.packages", StringComparison.OrdinalIgnoreCase)) && !BuildCache(path);
 
+        // Whether purr reads the file: `name` is its path in the folder that's watched. Also a package's C and assets,
+        // wherever the package is
+        static bool Reads(string name, string path)
+        {
+            if (name == null || BuildCache(name)) return false;
+            path = path.Replace('\\', '/');
+            return LibrarySource(name) || Array.Exists(packageReads, read => read.Has(path));
+        }
+
         static void LibraryChanged(object sender, FileSystemEventArgs change)
         {
             // A new .purr file saved from the IDE may not be in Unity's asset index yet.
@@ -469,7 +496,7 @@ namespace PurrNet.Cheetah.Editor
             if (change.ChangeType != WatcherChangeTypes.Deleted && source
                 && change.FullPath.Replace('\\', '/').StartsWith(assetsRoot, StringComparison.OrdinalIgnoreCase))
                 savedSource = change.FullPath;
-            if (source || (change is RenamedEventArgs moved && LibrarySource(moved.OldName)))
+            if (Reads(change.Name, change.FullPath) || (change is RenamedEventArgs moved && Reads(moved.OldName, moved.OldFullPath)))
                 System.Threading.Interlocked.CompareExchange(ref libraryChanged, 1, 0);
         }
 
@@ -508,7 +535,7 @@ namespace PurrNet.Cheetah.Editor
             }
             if (EditorApplication.isPlaying)
             {
-                if (!PurrRemotePlay.KeepsMap) FollowMap(); // With others in the match, it keeps the layout and scenes it has
+                if (!PurrMatchEdits.KeepsMap) FollowMap(); // With others in the match, it keeps the layout and scenes it has
                 if (!leavingPlay)
                 {
                     HoldScripts();
@@ -535,7 +562,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 // The game plays: what changed is built as it would be outside Play, and the match takes the build
                 // in. Nothing else is done here until Play ends: the C# purr wrote is Unity's to compile then.
-                if (leavingPlay || PurrRemotePlay.HoldBuild || !PurrSettings.instance.buildWhilePlaying) return;
+                if (leavingPlay || !PurrSettings.instance.buildWhilePlaying) return;
                 // A script that changed is lowered first (PurrLive), where Unity leaves its compile for Play's end
                 if (PurrLive.Update()) return;
                 if (!due || EditorApplication.timeSinceStartup - dueAt < 0.05) return;
@@ -648,7 +675,7 @@ namespace PurrNet.Cheetah.Editor
         static void Refuse()
         {
             PurrScenarios.Stop(false);
-            Say(SessionState.GetString(ErrorsKey, "").Split(Separator), true);
+            Say(PurrSaid.Kept(SessionState.GetString(ErrorsKey, "")), true);
             foreach (SceneView view in SceneView.sceneViews) view.ShowNotification(new GUIContent("Fix the game's errors before Play. See the Console."));
             // Nobody can fix them in a batch run (tests), which would wait for Play forever: it fails
             if (Application.isBatchMode && !AsEditor) EditorApplication.Exit(1);
@@ -741,7 +768,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 SessionState.EraseString(ErrorsKey);
                 SessionState.EraseString(StateKey);
-                Say(Array.Empty<string>(), false);
+                Say(new List<PurrSaid>(), false);
             }
             return false;
         }
@@ -753,14 +780,14 @@ namespace PurrNet.Cheetah.Editor
             for (int pass = 0; (repaired || (pass < 3 && PurrMeshes.Owed)) && Start(); pass++) Finish(deferIfOwed: pass < 2);
         }
 
-        static bool RefusedForLack(string message) => KindOf(message) == Kind.Error && PurrRequirements.Answers(message);
+        static bool RefusedForLack(PurrSaid said) => said.Error && PurrRequirements.Answers(said.text);
 
-        // Whether a build that said `lines` refused prefabs or scenes for components their simulated classes require,
+        // Whether a build that said `messages` refused prefabs or scenes for components their simulated classes require,
         // and they have them now (PurrRequirements.Add): the game is built again, and this build's errors aren't said.
         // A batch run holds the project to the files it has, and the files are left alone while the game plays.
-        static bool Repair(List<string> lines)
+        static bool Repair(List<PurrSaid> messages)
         {
-            if ((Application.isBatchMode && !AsEditor) || EditorApplication.isPlaying || !lines.Exists(RefusedForLack)) return false;
+            if ((Application.isBatchMode && !AsEditor) || EditorApplication.isPlaying || !messages.Exists(RefusedForLack)) return false;
             if (EditorApplication.isUpdating)
             {
                 Changed(true); // Asked again once Unity is at rest: no file is saved while it imports
@@ -778,7 +805,7 @@ namespace PurrNet.Cheetah.Editor
         static void OweRepair()
         {
             if ((Application.isBatchMode && !AsEditor) || EditorApplication.isPlayingOrWillChangePlaymode) return;
-            if (Array.Exists(SessionState.GetString(ErrorsKey, "").Split(Separator), RefusedForLack)) SessionState.SetBool(ChangedKey, true);
+            if (PurrSaid.Kept(SessionState.GetString(ErrorsKey, "")).Exists(RefusedForLack)) SessionState.SetBool(ChangedKey, true);
         }
 
         // The project's settings purr reads (compiler/cli/unity_physics.inc, unity_physics2d.inc, unity_input.inc and
@@ -897,26 +924,9 @@ namespace PurrNet.Cheetah.Editor
             {
                 var log = new FileInfo(runningLog);
                 if (!log.Exists || log.Length == reportedBytes) return;
-                using (var stream = new FileStream(runningLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                {
-                    // Only inspect a short tail. Never forward diagnostics into the task description.
-                    var end = stream.Length;
-                    var size = (int)Math.Min(end, 2048);
-                    stream.Position = end - size;
-                    var bytes = new byte[size];
-                    var lines = Encoding.UTF8.GetString(bytes, 0, stream.Read(bytes, 0, size)).Split('\n');
-                    for (int i = lines.Length - 2; i >= 0; i--)
-                    {
-                        var line = lines[i].TrimEnd('\r');
-                        if (!(line.StartsWith("purr: compiled [", StringComparison.Ordinal)
-                              || line.StartsWith("purr: compiling ", StringComparison.Ordinal)
-                              || line == "purr: resolving packages" || line == "purr: linking" || line == "purr: preparing build")) continue;
-                        Progress.Report(task, 0f, line.Substring(6));
-                        reportedBytes = end;
-                        return;
-                    }
-                    reportedBytes = end;
-                }
+                var at = PurrOutput.Latest(runningLog);
+                if (at != null) Progress.Report(task, at.Fraction, at.Step);
+                reportedBytes = log.Length;
             }
             catch (IOException) { } // Finish still reads the complete log.
             catch (UnauthorizedAccessException) { }
@@ -1000,7 +1010,7 @@ namespace PurrNet.Cheetah.Editor
             var purr = PurrSettings.Find(out var where);
             if (purr == null)
             {
-                Ended(stamp, new List<string> { "purr: error: " + where }, 1);
+                NotStarted(stamp, where);
                 return false;
             }
             // The meshes of the game's MeshColliders the last build named, exported where they aren't or are older than
@@ -1022,26 +1032,24 @@ namespace PurrNet.Cheetah.Editor
                 // A batch run (a build server's, a test's) holds the project to the files of the Inspector's listeners
                 // it has, where the editor writes them again (--batch, notes/unity.md, The Inspector's listeners).
                 // The editor always plays a development build, which has what is [Dev] (--dev, notes/csharp/dev.md).
-                Arguments = "unity Assets -o Library/Purr --assets Assets --once --dev --bindings-deps " + Dependencies + (HoldsFiles ? " --batch" : ""),
+                Arguments = "unity Assets -o Library/Purr --assets Assets --messages json --dev" + (HoldsFiles ? " --batch" : ""),
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
-            start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1"; // The project's purr is the one it names
             start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
             start.EnvironmentVariables["PURR_BUILD_LOG"] = logPath;
             // Even a fast build must see its new export requests compared with the list before it started.
             wantedBefore = WantedStamp();
+            PurrMatchEdits.Building();
             try
             {
-                var started = new Process { StartInfo = start };
-                started.Start();
-                process = started;
+                process = PurrProcesses.Begin(start);
                 adopted = false;
             }
             catch (Exception e)
             {
-                Ended(stamp, new List<string> { $"purr: error: can't start {purr} ({where}): {e.Message}" }, 1);
+                NotStarted(stamp, $"can't start {purr} ({where}): {e.Message}");
                 return false;
             }
             runningLog = logPath;
@@ -1075,7 +1083,7 @@ namespace PurrNet.Cheetah.Editor
         {
             if (!Building) return false;
             var logPath = runningLog;
-            var lines = new List<string>();
+            var heard = new PurrOutput();
             int? exitCode = null;
             if (process != null)
             {
@@ -1093,20 +1101,20 @@ namespace PurrNet.Cheetah.Editor
                     {
                         process.Kill();
                         exitCode = 1;
-                        lines.Add($"purr: error: the build was stopped after {LimitSeconds} seconds. Run `purr unity Assets -o Library/Purr --assets Assets --once` in the project folder to see where it hangs");
+                        heard.Error($"the build was stopped after {LimitSeconds} seconds. Run `purr unity Assets -o Library/Purr --assets Assets` in the project folder to see where it hangs");
                     }
                 }
                 catch (Exception e)
                 {
                     exitCode = 1;
-                    lines.Add("purr: error: the build ended unexpectedly: " + e.Message);
+                    heard.Error("the build ended unexpectedly: " + e.Message);
                 }
                 process.Dispose();
                 process = null;
             }
             // (one that went on through a script reload ended before anybody looked: when it wrote that it had)
             var done = File.Exists(logPath + ".done") ? File.GetLastWriteTimeUtc(logPath + ".done") : DateTime.UtcNow;
-            var code = ReadBuildResult(logPath, exitCode, lines);
+            var code = ReadBuildResult(logPath, exitCode, heard);
             PurrTimes.Built(startedTicks, done.Ticks, code);
             runningLog = null;
             ClearRunningState();
@@ -1116,6 +1124,7 @@ namespace PurrNet.Cheetah.Editor
                 Progress.Remove(task);
             }
             task = -1;
+            KeepReads(heard.Reads);
             RefreshWatches();
             var generated = GeneratedStamp() != generatedBefore;
             if (generated) SessionState.SetBool(RefreshKey, true);
@@ -1128,18 +1137,19 @@ namespace PurrNet.Cheetah.Editor
                 if (PurrMeshes.Owed) Changed(true);
             }
             if (!unsaid && code == 0) PurrNative.Built();
-            repaired = !unsaid && code != 0 && Repair(lines);
-            if (!unsaid && !repaired && !(deferIfOwed && PurrMeshes.Owed)) Ended(building, lines, code);
+            repaired = !unsaid && code != 0 && Repair(heard.messages);
+            if (!unsaid && !repaired && !(deferIfOwed && PurrMeshes.Owed)) Ended(building, heard, code);
             if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
             {
-                if (code == 0 && !PurrOptimizedPlay.Follow()) PurrRemotePlay.Built();
-                // With others in the match, one that wrote the types' C# again isn't taken in: PurrRemotePlay says so
-                EndedInPlay(generated && !PurrRemotePlay.Active);
+                if (code != 0) PurrMatchEdits.Failed();
+                else if (!PurrOptimizedPlay.Follow()) PurrMatchEdits.Built();
+                // With others in the match, one that wrote the types' C# again isn't taken in, which its tool says
+                EndedInPlay(generated && !PurrMatchEdits.Active);
             }
             return true;
         }
 
-        internal static int ReadBuildResult(string logPath, int? exitCode, List<string> lines)
+        internal static int ReadBuildResult(string logPath, int? exitCode, PurrOutput heard)
         {
             var donePath = logPath + ".done";
             bool completed = false;
@@ -1157,12 +1167,12 @@ namespace PurrNet.Cheetah.Editor
             }
             // purr writes .done atomically on a normal exit, including a rejected game.
             // Keep the original process status and log if it died before that point.
-            if (!completed && exitCode != 0 && lines.Count == 0)
+            if (!completed && exitCode != 0 && !heard.Failed)
             {
                 var status = !exitCode.HasValue ? "without an exit code"
                     : exitCode.Value < 0 ? $"with exit code 0x{exitCode.Value:X8}" : $"with exit code {exitCode.Value}";
                 var log = File.Exists(logPath) ? $" See the build log at {logPath}." : " See Unity's Editor.log.";
-                lines.Add($"purr: error: the build process ended unexpectedly {status}.{log}");
+                heard.Error($"the build process ended unexpectedly {status}.{log}");
                 return exitCode ?? 1;
             }
             if (File.Exists(logPath))
@@ -1173,7 +1183,7 @@ namespace PurrNet.Cheetah.Editor
                     using (var reader = new StreamReader(stream))
                     {
                         string line;
-                        while ((line = reader.ReadLine()) != null) lines.Add(line);
+                        while ((line = reader.ReadLine()) != null) heard.Line(line);
                     }
                 }
                 catch (IOException) { }
@@ -1258,43 +1268,30 @@ namespace PurrNet.Cheetah.Editor
             ClearRunningState();
         }
 
-        // A build of `stamp` ended with `code`, having said `lines`
-        static void Ended(string stamp, List<string> lines, int code)
+        // A build of `stamp` that purr made nothing of, for `why`
+        static void NotStarted(string stamp, string why)
+        {
+            var heard = new PurrOutput();
+            heard.Error(why);
+            Ended(stamp, heard, 1);
+        }
+
+        // A build of `stamp` ended with `code`, having said what was `heard`
+        static void Ended(string stamp, PurrOutput heard, int code)
         {
             Builds++;
             if (code == 0) SessionState.SetInt(SerialKey, Serial + 1);
             SessionState.SetString(BuiltKey, stamp);
-            // A message's own lines are indented: its source line, its caret and its notes
-            var said = new List<string>();
-            foreach (var line in lines)
-            {
-                if (said.Count > 0 && line.Length > 0 && line[0] == ' ') said[said.Count - 1] += "\n" + line;
-                else said.Add(line);
-            }
-            var errors = new List<string>();
-            var worth = new List<string>();
+            heard.Ended("the build", code);
 #if PURR_UNITY_ANIMATION
-            PurrAnimators.RemoveCascadeWarnings(said);
+            PurrAnimators.RemoveCascadeWarnings(heard.messages);
 #endif
-            foreach (var message in said)
-            {
-                var kind = KindOf(message);
-                if (kind == Kind.Progress) continue;
-                worth.Add(message);
-                if (kind == Kind.Error) errors.Add(message);
-            }
-            if (code != 0 && errors.Count == 0)
-            {
-                // It failed without an error of its own (a crash, a compiler that isn't there): everything it said
-                var all = $"purr: error: the build exited with {code}" + (lines.Count > 0 ? ":\n" + string.Join("\n", lines) : " and no output");
-                errors.Add(all);
-                worth.Add(all);
-            }
-            SessionState.SetString(ErrorsKey, string.Join(Separator.ToString(), errors));
+            var errors = heard.messages.FindAll(said => said.Error);
+            SessionState.SetString(ErrorsKey, PurrSaid.Keep(errors));
             SessionState.SetString(StateKey, errors.Count > 0
                 ? $"failed at {DateTime.Now:HH:mm:ss} with {errors.Count} error{(errors.Count == 1 ? "" : "s")}. See the Console"
                 : $"built at {DateTime.Now:HH:mm:ss}");
-            Say(worth, false);
+            Say(heard.messages, false);
             // What the game's schedule holds of its C#'s thread hints, said at their lines: a build that built has
             // the schedule to hold them to (PurrHints)
             PurrHints.Built(errors.Count == 0);
@@ -1303,22 +1300,11 @@ namespace PurrNet.Cheetah.Editor
             if (errors.Count == 0) PurrLocalUses.Built();
         }
 
-        enum Kind { Progress, Warning, Error }
-
-        // A compiler's error or warning says so; the rest of what purr says is progress, how the build went and its
-        // notes (`...PurrListeners.g.cs: note: `Health.onDeath` is now wired to ...`), none of which needs fixing
-        static Kind KindOf(string message)
-        {
-            var first = message.Split('\n')[0];
-            if (first.Contains(": error") || first.StartsWith("purr: can't", StringComparison.Ordinal) || first.Contains("FAILED")) return Kind.Error;
-            return first.Contains(": warning") ? Kind.Warning : Kind.Progress;
-        }
-
         // The Console is the user's: only what needs fixing goes there (owner: "No logs should come unless they are
         // useful"). The last build's entries go as this one's come, so each is there once. `again`: the same ones,
         // said again as Play is refused. `lost`: those of them a clear of the Console took, put back where Unity's
         // compile cleared it (SayAgain): the Console's entries alone, nothing new among what the build said (Messages).
-        static void Say(IList<string> said, bool again, bool lost = false)
+        static void Say(List<PurrSaid> said, bool again, bool lost = false)
         {
             // An error's entry stays through a clear of the Console, as a C# error's does, and a warning's goes: the
             // warnings have an identifier of their own, by which they alone are taken away and put back
@@ -1329,30 +1315,15 @@ namespace PurrNet.Cheetah.Editor
             {
                 messages.Clear();
                 // What a clear takes: the warnings, and the errors too where they went in as ordinary logs
-                var taken = new List<string>();
-                foreach (var entry in said)
-                {
-                    if (entry.Length > 0 && (!LocatedConsole || KindOf(entry) != Kind.Error)) taken.Add(entry);
-                }
-                SessionState.SetString(SaidKey, string.Join(Separator.ToString(), taken));
+                SessionState.SetString(SaidKey, PurrSaid.Keep(said.FindAll(entry => !LocatedConsole || !entry.Error)));
             }
             foreach (var entry in said)
             {
-                if (entry.Length == 0) continue;
-                var message = entry;
-                var kind = KindOf(message);
-                var error = kind == Kind.Error;
-                var context = Locate(ref message, out var file, out var line, out var column);
-                if (error && PurrRequirements.Answers(message))
-                {
-                    if (EditorApplication.isPlaying) message += "\n(" + PurrRequirements.InPlay + ")";
-                    else if (Application.isBatchMode && !AsEditor) message += "\n(" + PurrRequirements.InBatch + ")";
-                }
-                if (!lost) messages.Add(new PurrMessage { text = message, error = error, file = file, line = line, column = column });
-                if (!message.StartsWith("purr: ", StringComparison.Ordinal)) message = "purr: " + message;
-                // One naming no file goes in as a compiler message too, with none, so the next build takes it away
-                if (LogLocated(message, file ?? "", line, column, error, error ? ConsoleIdentifier : WarningsIdentifier)) continue;
-                Debug.LogFormat(error ? LogType.Error : LogType.Warning, LogOption.NoStacktrace, context, "{0}", message);
+                var more = !entry.Error || !PurrRequirements.Answers(entry.text) ? ""
+                    : EditorApplication.isPlaying ? "\n(" + PurrRequirements.InPlay + ")"
+                    : Application.isBatchMode && !AsEditor ? "\n(" + PurrRequirements.InBatch + ")" : "";
+                if (!lost) messages.Add(new PurrMessage { text = entry.shown + more, error = entry.Error, file = entry.ProjectFile, line = entry.line, column = entry.column });
+                entry.Log(entry.Error ? ConsoleIdentifier : WarningsIdentifier, more);
             }
             if (again) Debug.LogFormat(LogType.Error, LogOption.NoStacktrace, null, "{0}", "purr: the game has errors. Fix the errors above before Play.");
         }
@@ -1449,69 +1420,12 @@ namespace PurrNet.Cheetah.Editor
             SessionState.SetBool(ClearedKey, true);
         }
 
-        // ...each once, at its file and line as the lowering's map has them now. A build that ended meanwhile said its
+        // ...each once, at its file and line. A build that ended meanwhile said its
         // own, which is what the Console has (Say).
         internal static void SayAgain()
         {
             if (!SessionState.GetBool(ClearedKey, false)) return;
-            Say(SessionState.GetString(SaidKey, "").Split(Separator), false, true);
-        }
-
-        // A line may come without its column (the bake's of an Input Manager's name: the facts give no column). A place
-        // in the game's C# comes as a C# compiler's does, `Assets/Spawner.cs(6,18): error: ...`: purr says what it
-        // finds in Purr lowered from C# at the C# line, by the lowering's map
-        static readonly Regex located = new Regex(@"^(?<path>.+?)(\((?<line>\d+)(,(?<column>\d+))?\)|:(?<line>\d+)(:(?<column>\d+))?)?(?<diagnostic>: (error|warning|note))");
-
-        // What no file's path in a project has, whatever the runtime says of paths: what a name purr makes up for a text
-        // of its own has (`<purr-embed-events>`), and what Windows refuses in a name
-        internal static readonly char[] NoPathHas = { '<', '>', '"', '|', '?', '*', '\0' };
-
-        // Where a message of purr's is: the project's path of the file it names (`file`, null for none) with its line
-        // and column, and the asset for the Console to select. purr says a line of Purr lowered from the game's C# at
-        // the C# line that wrote it; one of Library/Purr/csharp/<assembly>.purr it doesn't place so (a purr of before,
-        // a line the map has none for) is put at its C# line here, which the message then names. A prefab's or a
-        // scene's is said at the asset, whose object the message names.
-        internal static UnityEngine.Object Locate(ref string message, out string file, out int line, out int column)
-        {
-            file = null;
-            line = column = 0;
-            var match = located.Match(message.Split('\n')[0]);
-            if (!match.Success) return null;
-            int.TryParse(match.Groups["line"].Value, out line);
-            int.TryParse(match.Groups["column"].Value, out column);
-            var path = match.Groups["path"].Value.Replace('\\', '/');
-            // A text purr made and no file has (`<purr-embed-events>`, the embed's taps): said where it is, in no file.
-            // By the characters no path of a project has, listed here: the runtime's own list (Path.GetInvalidPathChars)
-            // is shorter on some editors' runtimes, and left `<` in on 7000.0.0a22's
-            if (path.IndexOfAny(NoPathHas) >= 0)
-                return null;
-            var project = PurrSettings.ProjectFolder.Replace('\\', '/').TrimEnd('/') + "/";
-            var full = Path.IsPathRooted(path) ? path : project + path;
-            if (path.Contains("Library/Purr/csharp/") && path.EndsWith(".purr", StringComparison.Ordinal)
-                && FromCSharp(full, line, out var source, out var sourceLine, out var sourceColumn))
-            {
-                source = source.Replace('\\', '/');
-                if (source.StartsWith(project, StringComparison.OrdinalIgnoreCase)) source = source.Substring(project.Length);
-                // Batch summaries keep only the first line. Use the same location as the Console link.
-                message = $"{source}({sourceLine},{sourceColumn})" + message.Substring(match.Groups["diagnostic"].Index);
-                file = source;
-                line = sourceLine;
-                column = sourceColumn;
-                return AssetDatabase.LoadMainAssetAtPath(source);
-            }
-            if (full.StartsWith(project, StringComparison.OrdinalIgnoreCase)) file = full.Substring(project.Length);
-            return file != null && File.Exists(full) ? AssetDatabase.LoadMainAssetAtPath(file) : null;
-        }
-
-        // The C# a line of lowered Purr came from, by the map the lowering writes beside it (<assembly>.purr.map,
-        // PurrLineMap): its own entry, or the nearest before it; none for a line of what the lowering writes after the
-        // game's code (its functions written once, its declarations), which is said where it is in the Purr
-        static bool FromCSharp(string purr, int purrLine, out string path, out int line, out int column)
-        {
-            path = null;
-            line = column = 0;
-            var map = PurrLineMap.Read(purr + ".map");
-            return map != null && map.Find(purrLine, out path, out line, out column);
+            Say(PurrSaid.Kept(SessionState.GetString(SaidKey, "")), false, true);
         }
 
         [InitializeOnLoadMethod]
@@ -1525,12 +1439,12 @@ namespace PurrNet.Cheetah.Editor
         // Where a game's Debug.Log line was said, as the Console links it (PurrRunner.FindSource): at the C# line that
         // wrote the lowered Purr's (Library/Purr/csharp/<assembly>.purr), or at the Purr's own file and line, by the
         // project's path. False for a file outside the project, or a line of what the lowering writes itself.
-        static bool SourceOf(string purr, int purrLine, out string file, out int line)
+        internal static bool SourceOf(string purr, int purrLine, out string file, out int line)
         {
             file = null;
             line = 0;
             var path = purr.Replace('\\', '/');
-            if (path.IndexOfAny(NoPathHas) >= 0) return false;
+            if (path.StartsWith("<", StringComparison.Ordinal)) return false; // A text purr made, `<purr-embed-events>`
             var project = PurrSettings.ProjectFolder.Replace('\\', '/').TrimEnd('/') + "/";
             var full = Path.IsPathRooted(path) ? path : project + path;
             if (path.Contains("Library/Purr/csharp/") && path.EndsWith(".purr", StringComparison.Ordinal))

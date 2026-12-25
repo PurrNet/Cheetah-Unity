@@ -160,19 +160,11 @@ namespace PurrNet.Cheetah.Unity
                     if (at != koFor) ko = Lower(sourceWas, so, (uint)at);
                     koFor = at + 1;
                     var sourceHad = ko < so && sourceWas[ko] == (uint)at ? sourceWasValues + ko++ * strideWas : null;
-                    var o = was + (long)at * Bytes;
-                    // The entity the object was made for (ViewOf's Same): what it was spawned as, where both rows
-                    // say, and its Source
+                    // The entity the object was made for (ViewOf's Same): the one with its Source
                     var same = (source == null) == (sourceHad == null);
                     if (same && source != null)
                     {
                         same = *(int*)(source + sourceAsset) == *(int*)(sourceHad + sourceAsset) && *(int*)(source + sourceNode) == *(int*)(sourceHad + sourceNode);
-                    }
-                    var born = ((uint*)e)[7];
-                    if (same && born != ((uint*)o)[7] && born != 0)
-                    {
-                        var view = byRowWas[at];
-                        same = ReferenceEquals(view, null) || view.Born == 0 || view.Born == born;
                     }
                     if (same) rowNow[at] = i;
                     else
@@ -238,12 +230,15 @@ namespace PurrNet.Cheetah.Unity
                 }
                 var e = now + (long)i * Bytes;
                 var o = was + (long)r * Bytes;
-                if (i != r) view.Row = i;
+                if (i != r)
+                {
+                    view.Row = i;
+                    if (view.Rule >= 0) shiftedData = true;
+                }
                 if (!Same32(e, o))
                 {
-                    var entity = packet.Entity(i);
-                    view.entity = entity;
-                    if (entity.born != 0) view.Born = entity.born;
+                    view.entity = packet.Entity(i);
+                    if (view.Rule >= 0 && ((uint*)e)[5] != ((uint*)o)[5]) ruleCandidates.Add(i); // Another prefab's entity
                 }
                 uint over = ((uint*)e)[6], overWas = ((uint*)o)[6];
                 if (over == uint.MaxValue && overWas == uint.MaxValue) continue;
@@ -269,7 +264,7 @@ namespace PurrNet.Cheetah.Unity
                 if (ViewOf(i) == null) WaitForSource(i);
                 else if (i < below || rowWas[i] >= 0) carriedWhole = true;
             }
-            if (views.Count != 0 && RetryRules(count, shiftedData ? below : count)) carriedWhole = true;
+            if ((views.Count != 0 || rulesDirty) && RetryRules(count, shiftedData ? below : count, true)) carriedWhole = true;
             return true;
         }
 

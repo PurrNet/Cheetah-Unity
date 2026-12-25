@@ -119,7 +119,7 @@ namespace PurrNet.Cheetah.Editor
             return at == null ? null : PurrValue.Read(types, types.Of(f), at + f.offset, packet);
         }
 
-        // A type's name as a developer wrote it: its last part ("UnityEngine.Game.Enemy" is Enemy)
+        // A type's name as a developer wrote it: its last part ("Game.Enemy" is Enemy)
         public string Name(int type)
         {
             var name = schema.types[type].name;

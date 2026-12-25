@@ -78,7 +78,8 @@ namespace PurrNet.Cheetah.Unity
             catch (Exception e)
             {
                 Debug.LogException(e, this);
-                return Deny(PurrAuthentication.Broke);
+                // As a match on purr's own networks says it (purr_embed_check_answer): this one's connection is PurrNet's
+                return Deny("The host couldn't check this player. Try again.");
             }
         }
 

@@ -1,3 +1,4 @@
+// Shared by the Unity package and the Godot addon (compiler/csharp/Analyzer/build.mjs).
 // Generic attributes (C# 11: `-langversion:11` in csc.rsp, `preview` in Unity 6000.0 to 6000.4): event handlers (`[On<Events.Spawned>]`,
 // `[On<Damage>]`), tick ordering (`[Before<Player>]`, `[After<Player>]`), and entity filters (`[With<Ball>]`,
 // `[Without<Dead>]`).
@@ -19,11 +20,19 @@ namespace PurrNet.Cheetah
 
     /// <summary>Runs this method before the <c>[Simulate]</c> methods of <typeparamref name="T"/>.</summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+#if GODOT
+    public sealed class BeforeAttribute<T> : Attribute where T : class, ISimulatedNode { }
+#else
     public sealed class BeforeAttribute<T> : Attribute where T : SimulatedIdentity { }
+#endif
 
     /// <summary>Runs this method after the <c>[Simulate]</c> methods of <typeparamref name="T"/>.</summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+#if GODOT
+    public sealed class AfterAttribute<T> : Attribute where T : class, ISimulatedNode { }
+#else
     public sealed class AfterAttribute<T> : Attribute where T : SimulatedIdentity { }
+#endif
 
     /// <summary>Only entities that have <typeparamref name="T"/>, like <c>[With&lt;Owner&gt;]</c> for those a player owns.</summary>
     [AttributeUsage(AttributeTargets.Method | AttributeTargets.Struct | AttributeTargets.Parameter, AllowMultiple = true)]

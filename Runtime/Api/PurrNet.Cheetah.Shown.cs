@@ -114,6 +114,7 @@ namespace PurrNet.Cheetah
         // against (compiler/csharp/UnityStubs), whose constructors keep nothing.
 
         public bool Bool(int value) => Marshal.ReadByte(bytes, at[value]) != 0;
+        public char Char(int value) => IdentityWeave.Character(bytes, at[value] | 4 << 24);
         public byte Byte(int value) => Marshal.ReadByte(bytes, at[value]);
         public sbyte SByte(int value) => unchecked((sbyte)Marshal.ReadByte(bytes, at[value]));
         public short Short(int value) => Marshal.ReadInt16(bytes, at[value]);

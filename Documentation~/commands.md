@@ -92,9 +92,12 @@ with no game running, the call sends nothing and the Console says why, once for 
 leaves it out, and C# puts a parameter with a default after the others. Whatever a caller passes there isn't sent: the
 match puts in the player who sent the command.
 
+A command sent while this machine is in no match, or while too many are still waiting to be sent, isn't kept for later. It's
+an error that says which command and why, like `Health.Refill wasn't sent: this machine is in no match.`
+
 ## What a command can carry
 
-Numbers, bools, enums, text, vectors, an entity, a simulated script or a physics component on another object
+Numbers, bools, enums, a `char`, text, vectors, an entity, a simulated script or a physics component on another object
 (`PurrRigidbody`, `PurrRigidbody2D`, `PurrWheelCollider`), and your game's `ScriptableObject` assets. From plain C# you can
 also send a struct, a list or an array. For example, send several orders as a `List<Order>` with a public item ID
 and quantity per order. Keep the elements plain. They can't contain text or another list. Maps and sets can't be sent.
@@ -102,9 +105,11 @@ and quantity per order. Keep the elements plain. They can't contain text or anot
 Use [input](input.md) for a held control such as throttle. The match samples it every tick.
 For a discrete action such as switching tracks, send one command when the player presses the button.
 
-Each player can queue up to 32 unsent commands per channel. A headless test can run hundreds of frames
-between ticks. Sending a command every frame can fill that queue before the match advances. Have the
-test send the request once and wait for its result in the match, with a timeout.
+You can send many commands at once, like one for each object a player places from a blueprint. They all arrive, in
+the order you sent them: the match runs up to 16 of a player's commands in a channel each tick, and the rest wait
+their turn. A command is refused, with a message, once 4,096 are waiting in its channel, which only code that sends
+without stopping gets to. A headless test can run hundreds of frames between ticks, so have it send a request once
+and wait for its result in the match, with a timeout.
 
 **Two commands can run in the same tick.** If the first calls `AddComponent(new Note { ... })`,
 the addition takes effect at the end of that tick. A second command can run in order and still

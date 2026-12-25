@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
@@ -128,7 +129,7 @@ namespace PurrNet.Cheetah.Editor
             try
             {
                 lock (tags) git = asked;
-                asked.Start();
+                PurrProcesses.Begin(asked);
                 asked.StandardInput.Close();
                 asked.BeginOutputReadLine();
                 asked.BeginErrorReadLine();

@@ -1,13 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using PurrNet.Transports;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // Both roles are clients of the same PurrLay clock. The manager owns start
-    // and stop, the native session owns the simulation and verified roster.
+    // Both roles are clients of the same PurrLay clock. The manager owns start and stop and says which room; purr's
+    // own room client (platform/src/consensus.c) reaches it, and the native session owns the simulation and who is in.
     internal sealed unsafe class PurrConsensusNetwork : IConsensusNetwork
     {
         delegate bool Bind(NetworkManager manager, out Func<(int serial, bool create, string room, int port)> request,
@@ -96,62 +94,14 @@ namespace PurrNet.Cheetah.Unity
         readonly Action<int, uint, ulong, ulong> applied;
         readonly Action<int, DisconnectReason> close;
         readonly Func<(Uri balancer, string project, string[] regions)> route;
-        readonly byte[] packet = new byte[1208];
-        PurrConsensusSocket socket;
         bool reported;
         int attempt;
-        uint serial;
-        // Even when several changes arrive together, deliver each after the
-        // runner has refreshed its views. At most one update per closed tick.
-        (ulong active, ulong returning)[] rosters = new (ulong, ulong)[8];
-        int rosterCount;
-        bool detached, farewell;
+        uint serial, entered; // The match's asking, and the one that has its room
+        bool detached;
         string start;
 
-        // The game and runner can be rebuilt between attempts. Keep credentials
-        // in memory with the manager, never in scene data, logs or world state.
-        sealed class Seat
-        {
-            public int port;
-            public string room;
-            public byte[] build; // The room was opened with this simulation, and the relay knows it by it...
-            public byte[] runs;  // ...and its match runs this one, once its players changed the code
-            public PurrConsensusSocket.Reservation reservation;
-        }
-
-        static readonly ConditionalWeakTable<NetworkManager, List<Seat>> seats = new();
-        Seat seat;
-
-        bool Open(PurrRunner runner, byte[] simulation, uint capacity)
-        {
-            var room = request();
-            // PurrNet captured the endpoint and active project before raising Connecting.
-            var (balancer, project, regions) = route == null ? default : route();
-            // PurrNet gives an empty project in the editor alone: rooms of no project, which a build can't have
-            if (balancer != null && (project == null || project.Length == 0 && !UnityEngine.Application.isEditor || capacity < 2)) return false;
-            var saved = seats.GetOrCreateValue(manager);
-            for (int i = saved.Count - 1; i >= 0; i--)
-            {
-                var candidate = saved[i];
-                if (candidate.reservation.Expired)
-                    saved.RemoveAt(i);
-                else if (candidate.port == room.port && candidate.room == room.room &&
-                         candidate.reservation.balancer == balancer && candidate.reservation.project == project &&
-                         candidate.runs.AsSpan().SequenceEqual(simulation))
-                    seat = candidate;
-            }
-            if (seat == null)
-            {
-                seat = new Seat { port = room.port, room = room.room, build = simulation, runs = simulation,
-                    reservation = new PurrConsensusSocket.Reservation { balancer = balancer, project = project } };
-                saved.Add(seat);
-            }
-            socket = new PurrConsensusSocket(room.port, room.room, room.create, seat.runs, seat.reservation,
-                capacity, runner.ConsensusSnapshotBytes,
-                regions, runner.ConsensusReady, capacity != 0 && runner.ConsensusMargin, runner.ConsensusRate,
-                runner.ConsensusWorlds, runner.ConsensusOmit, runner.ConsensusTrip, seat.build);
-            return true;
-        }
+        public string Project { get; private set; }
+        public bool Local { get; private set; }
 
         PurrConsensusNetwork(NetworkManager manager, Func<(int, bool, string, int)> request,
             Action<int, uint, ulong, ulong> applied, Action<int, DisconnectReason> close, Func<(Uri, string, string[])> route)
@@ -203,137 +153,16 @@ namespace PurrNet.Cheetah.Unity
                 return;
             }
             serial = state.serial;
-            if (state.connected == 0)
-            {
-                runner.NetworkFailed(serial, PurrDisconnect.Failed,
-                    "This simulation build cannot join a consensus room. Update purr and rebuild the game.");
-                return;
-            }
-            if (PurrAuthentication.Named != null || manager.authenticator != null)
-            {
-                runner.NetworkFailed(serial, PurrDisconnect.Denied,
-                    "A server authenticator requires Player Hosted. The consensus relay cannot validate it.");
-                return;
-            }
-            if (socket == null) return;
-
-            // NetworkIn copies each record. Do not retain a borrowed socket buffer.
-            int received = 0;
-            while (received < 128 && socket.TryRead(packet, 8, out int size))
-            {
-                // A browser can open the data channel and receive its welcome
-                // during the same poll. Report before applying that welcome.
-                if (!reported && socket.Protocol != 0)
-                {
-                    reportProtocol?.Invoke((PurrTransport)manager.transport, socket.Protocol);
-                    reported = true;
-                }
-                fixed (byte* bytes = packet)
-                {
-                    *(uint*)bytes = 0;
-                    *(uint*)(bytes + 4) = (uint)size;
-                }
-                if (runner.NetworkIn(serial, packet, 8 + ((size + 3) & ~3)) != 1)
-                {
-                    runner.NetworkFailed(serial, PurrDisconnect.Failed, "The consensus input queue is full. Rejoin the room.");
-                    return;
-                }
-                received++;
-            }
-            if (received == 0 && socket.Error is string error)
-                runner.NetworkFailed(serial, PurrDisconnect.Failed, error);
+            Authenticated(runner);
         }
 
-        static uint Word(byte* at) => at[0] | (uint)at[1] << 8 | (uint)at[2] << 16 | (uint)at[3] << 24;
-        static ulong Words(byte* at) => Word(at) | (ulong)Word(at + 4) << 32;
-
-        bool Flush(PurrRunner runner, uint capacity)
+        // One set while the match runs refuses it too
+        bool Authenticated(PurrRunner runner)
         {
-            var bytes = runner.NetworkOut(out uint size);
-            uint at = 0;
-            bool opening = socket == null; // What comes with the simulation's ID
-            while (at < size)
-            {
-                if (size - at < 8) return false;
-                var length = *(uint*)(bytes + at + 4);
-                at += 8;
-                if (length == 0 || length > 1200 || length > size - at) return false;
-                var data = bytes + at;
-                if (socket == null)
-                {
-                    if (length != 33 || data[0] != 1 || !Current) return false;
-                    var simulation = new byte[32];
-                    fixed (byte* dest = simulation) Buffer.MemoryCopy(data + 1, dest, 32, 32);
-                    if (!Open(runner, simulation, capacity)) return false;
-                }
-                else if (data[0] == 2 && (length == 17 || length == 9 || length == 2 || length == 3))
-                {
-                    // This local notification never goes over the socket: 64 bits each. A game built before that says
-                    // 32, and one before that 8.
-                    if (rosterCount == rosters.Length) Array.Resize(ref rosters, rosters.Length * 2);
-                    rosters[rosterCount++] = length == 17 ? (Words(data + 1), Words(data + 9))
-                        : length == 9 ? (Word(data + 1), Word(data + 5)) : (data[1], length == 3 ? data[2] : 0ul);
-                }
-                else if (data[0] == 3 && length == 33)
-                {
-                    // Another build of the simulation went into the match: coming back, it is this one that asks
-                    var runs = new byte[32];
-                    fixed (byte* dest = runs) Buffer.MemoryCopy(data + 1, dest, 32, 32);
-                    seat.runs = runs;
-                    // The relay takes in those who have it from now on. One from before 2026-12-24 passes over it
-                    packet[0] = 0x1c;
-                    Buffer.BlockCopy(runs, 0, packet, 1, 32);
-                    if (!socket.Send(packet, 0, 33)) return false;
-                }
-#if UNITY_EDITOR
-                else if (data[0] == 0x1b)
-                {
-                    // What this editor says to another's: the seat it goes to, and at least a byte
-                    if (length < 3) return false;
-                    fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
-                    socket.SendEdits(packet, (int)length);
-                }
-#endif
-                else if (data[0] == 0x1a)
-                {
-                    // The world its player had before a lost connection, said
-                    // once after the hello. A relay that wasn't told this
-                    // player can come back with one never hears of it.
-                    if (length != 45) return false;
-                    if (socket.OffersWorlds)
-                    {
-                        fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
-                        if (!socket.SendFirst(packet, (int)length)) return false;
-                    }
-                }
-                else
-                {
-                    // The native session answers a ready request in one packet
-                    // and says farewell (0x19) in one byte when its player
-                    // leaves on purpose. Only this adapter may construct a batch (0x17).
-                    if (data[0] == 0x19 ? length != 1 :
-                        data[0] == 0x18 ? !socket.OffersReady : data[0] < 0x10 || data[0] > 0x16) return false;
-                    if (socket.Batches && size - at >= ((length + 3u) & ~3u) + 16u &&
-                        (data[0] == 0x10 || data[0] == 0x13))
-                    {
-                        uint start = at - 8;
-                        int window = (int)Math.Min(size - start, (uint)PurrConsensusSocket.BatchWindow);
-                        int used = PurrConsensusSocket.PackBatch(new ReadOnlySpan<byte>(bytes + start, window), packet, out int n);
-                        if (used != 0)
-                        {
-                            if (!socket.Send(packet, 0, n)) return false;
-                            at = start + (uint)used;
-                            continue;
-                        }
-                    }
-                    fixed (byte* dest = packet) Buffer.MemoryCopy(data, dest, packet.Length, length);
-                    // The room's opening goes right behind the hello, for its first tick to have it
-                    if (!(data[0] == 0x11 && opening ? socket.SendFirst(packet, (int)length) : socket.Send(packet, 0, (int)length))) return false;
-                    if (packet[0] == 0x19) farewell = true;
-                }
-                at += (length + 3u) & ~3u;
-            }
-            return at == size;
+            if (PurrAuthentication.Named == null && manager.authenticator == null) return false;
+            runner.NetworkFailed(serial, PurrDisconnect.Denied,
+                "A server authenticator requires Player Hosted. The consensus relay cannot validate it.");
+            return true;
         }
 
         public void AfterFrame(PurrRunner runner)
@@ -341,18 +170,29 @@ namespace PurrNet.Cheetah.Unity
             if (attempt == 0) return;
             runner.NetworkState(out var state);
             detached = state.Ask != PurrNetworkAsk.Join;
-            if (socket == null && !detached && state.port > seatsMost)
+            if (detached || entered == state.serial || !Current) return;
+            serial = entered = state.serial;
+            if (Authenticated(runner)) return;
+            if (state.port > seatsMost)
             {
                 runner.NetworkFailed(serial, PurrDisconnect.Failed, $"This game takes up to {state.port} players and the installed PurrNet " +
                     $"plays Consensus with up to {seatsMost}. Update PurrNet, or set maxPlayers to {seatsMost} or fewer in [assembly: Settings].");
                 return;
             }
-            if (!Flush(runner, state.port) && Current)
-                runner.NetworkFailed(serial, PurrDisconnect.Failed, socket?.Error ??
-                    "Unable to send consensus data. Check the PurrLay service and rebuild the simulation.");
+            var room = request();
+            // PurrNet captured the endpoint and active project before raising Connecting.
+            var (balancer, project, regions) = route == null ? default : route();
+            Project = project ?? "";
+            Local = balancer != null && balancer.Scheme == "http";
+            // A line each: a name with a line of its own in it is no name of a room, which the match is told
+            var lines = (room.room ?? "").Replace('\n', ' ') + "\n" + balancer?.GetLeftPart(UriPartial.Authority) + "\n" + Project;
+            if (regions != null)
+                foreach (var region in regions) lines += "\n" + region;
+            if (!runner.ConsensusRoom(serial, lines, room.port, room.create))
+                runner.NetworkFailed(serial, PurrDisconnect.Failed, "The room couldn't be asked for. Leave it and start it again.");
         }
 
-        public void Applied(in PurrEmbedStatus status)
+        public void Applied(PurrRunner runner, in PurrEmbedStatus status)
         {
             if (attempt == 0) return;
             if (status.state == (uint)PurrSessionState.Offline)
@@ -366,42 +206,31 @@ namespace PurrNet.Cheetah.Unity
                 });
             }
             else if (detached || !Current) Finish(DisconnectReason.ClientRequest);
-            else if (rosterCount != 0 && status.state == (uint)PurrSessionState.Connected)
+            else if (status.state == (uint)PurrSessionState.Connected)
             {
-                var count = rosterCount;
-                rosterCount = 0;
-                for (int i = 0; i < count && Current; ++i)
-                    applied(attempt, status.player, rosters[i].active, rosters[i].returning);
+                // Even when several changes arrive together, each comes after the runner has refreshed its views
+                uint way;
+                while (Current && (way = runner.ConsensusRoster(out var active, out var returning)) != 0)
+                {
+                    if (!reported) reportProtocol?.Invoke((PurrTransport)manager.transport, (int)way);
+                    reported = true;
+                    applied(attempt, status.player, active, returning);
+                }
             }
         }
 
         void Finish(DisconnectReason reason)
         {
             int id = attempt;
-            if (reason == DisconnectReason.ServerRequest && manager != null && seat != null)
-                seats.GetOrCreateValue(manager).Remove(seat);
-            // The close is queued behind the farewell. Creating this room
-            // again straight away waits for the relay to free its name.
-            if (farewell && socket != null && seat != null) PurrConsensusSocket.Departed(seat.reservation, seat.room);
-            socket?.Dispose();
-            socket = null;
-            farewell = false;
             reported = false;
-            seat = null;
-            rosterCount = 0;
-            serial = 0;
+            serial = entered = 0;
             detached = false;
             attempt = 0;
             start = null;
             if (manager != null && id != 0) close(id, reason);
         }
 
-        // The runner asked the match to leave just before this. Its farewell
-        // is in NetworkOut and has to reach the socket before the close.
-        public void Stop(PurrRunner runner)
-        {
-            if (socket != null) Flush(runner, 0);
-            Finish(DisconnectReason.ClientRequest);
-        }
+        // The runner asked the match to leave just before this, and its goodbye is on the way to the relay.
+        public void Stop(PurrRunner runner) => Finish(DisconnectReason.ClientRequest);
     }
 }

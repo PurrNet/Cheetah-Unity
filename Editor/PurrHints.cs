@@ -5,7 +5,6 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
-using PurrNet.Cheetah.Hints;
 using PurrNet.Cheetah.Unity;
 
 namespace PurrNet.Cheetah.Editor
@@ -17,8 +16,7 @@ namespace PurrNet.Cheetah.Editor
         public string id;          // PCS0900
         public string file;        // The C# file by its path in the project
         public int line, column;   // From 1
-        public string[] methods;   // The methods the schedule keeps on one thread for it, as the schedule's text names them
-        public int[] scheduleLines; // ...and the line of that text that names each (its `stage` line), from 0
+        public string[] methods;   // The methods the schedule keeps on one thread for it, by their C# names
         public string message;
 
         public override string ToString()
@@ -32,10 +30,10 @@ namespace PurrNet.Cheetah.Editor
     // The lowering says of a line "this keeps the method on one thread", and for some lines only the whole game
     // decides whether that is so (`transform.position` written by an entity that can be under a parent): the
     // analyzer reports none of those in Unity's compile, and writes them all beside the Purr
-    // (Library/Purr/csharp/<assembly>.purr.hints). After each build this holds each of them to the schedule the
-    // build wrote (Library/Purr/schedule.txt), by the rule every holder of a schedule goes by (PurrThreadHints.cs),
-    // and what holds is shown: in the Console at the C# file, line and column, and as a mark on the method in the
-    // Schedule window (PurrSchedule). What the schedule frees is said nowhere.
+    // (Library/Purr/csharp/<assembly>.purr.hints). purrc holds each to the schedule of the game it builds
+    // (compiler/src/schedule_text.c) and writes those that hold into Library/Purr/schedule.json, with a mark at the end of
+    // the method's line, which the Schedule window shows. This says them in the Console after each build, at the C# file,
+    // line and column. What the schedule frees is said nowhere.
     //
     // In the Console a hint is a warning of Unity's compiler kind, the one entry that carries a file, a line and a
     // column, opens them on a double click and can be taken away again; it is no error, stops nothing, and is not
@@ -59,7 +57,7 @@ namespace PurrNet.Cheetah.Editor
         {
             get
             {
-                if (held == null) held = Against(BuildsSchedule(), Written(), contradicted = new List<string>());
+                if (held == null) Took(PurrScheduleFile.Read());
                 return held;
             }
         }
@@ -74,89 +72,45 @@ namespace PurrNet.Cheetah.Editor
             }
         }
 
-        // The schedule's text as the last build left it, or null where it left none (it failed, or was a purr's
-        // from before it wrote one)
-        static string BuildsSchedule()
+        // The hints of a build's schedule (none with no schedule). What the C# alone decides the compile reported, and the
+        // IDE shows: only what was asked of the schedule is the editor's to say.
+        static void Took(PurrScheduleFile schedule)
         {
-            try
+            held = (schedule?.hints ?? Array.Empty<PurrScheduleFile.Hint>()).Where(hint => hint.asked).Select(hint => new PurrHint
             {
-                var written = Path.Combine(PurrLibrary.BuildFolder, "schedule.txt");
-                return File.Exists(written) ? File.ReadAllText(written) : null;
-            }
-            catch (Exception)
-            {
-                return null; // Being written: the build that writes it says its hints as it ends
-            }
+                id = hint.id, file = hint.file, line = hint.line, column = hint.column, message = hint.message, methods = hint.methods,
+            }).ToList();
+            contradicted = (schedule?.mistakes ?? Array.Empty<PurrScheduleFile.Hint>()).Select(hint =>
+                $"{hint.file}({hint.line},{hint.column}): {hint.id} says `{string.Join("`, `", hint.methods)}` is kept on one thread, but the schedule says `{string.Concat(hint.methods.Take(1))} {hint.schedule}`").ToList();
         }
 
-        // Every hint the last compile wrote, of every assembly, each C# file by its path in the project
-        internal static List<ThreadHint> Written()
+        // Where the last compile wrote each hint, of every assembly, as an entry's key begins (Key)
+        static HashSet<string> Written()
         {
-            var hints = new List<ThreadHint>();
+            var places = new HashSet<string>();
             var folder = Path.Combine(PurrSettings.ProjectFolder, PurrCSharp.Folder);
-            if (!Directory.Exists(folder)) return hints;
-            var files = Directory.GetFiles(folder, "*.purr.hints");
-            Array.Sort(files, StringComparer.Ordinal);
-            var project = PurrSettings.ProjectFolder.Replace('\\', '/').TrimEnd('/') + "/";
-            foreach (var file in files)
+            foreach (var file in Directory.Exists(folder) ? Directory.GetFiles(folder, "*.purr.hints") : Array.Empty<string>())
             {
-                string text;
                 try
                 {
-                    text = File.ReadAllText(file);
+                    foreach (var line in File.ReadAllLines(file))
+                    {
+                        var parts = line.Split('\t'); // asks or says, the hint, its file, line and column, ...
+                        if (parts.Length > 4) places.Add($"{parts[1]}|{PurrSchedule.InProject(parts[2])}|{parts[3]}|{parts[4]}|");
+                    }
                 }
                 catch (Exception)
                 {
-                    continue; // Being written by a compile, whose build reads it again
-                }
-                foreach (var hint in ThreadHint.Read(text))
-                {
-                    var read = hint;
-                    read.file = read.file.Replace('\\', '/');
-                    if (read.file.StartsWith(project, StringComparison.OrdinalIgnoreCase)) read.file = read.file.Substring(project.Length);
-                    hints.Add(read);
+                    // Being written by a compile, whose build reads it again
                 }
             }
-            return hints;
-        }
-
-        // The hints a schedule's text holds, and (into `mistakes`) what the lowering said that it contradicts.
-        // With no schedule nothing is held: what the C# alone decides was said by the compile already.
-        internal static List<PurrHint> Against(string schedule, List<ThreadHint> hints, List<string> mistakes)
-        {
-            var holds = new List<PurrHint>();
-            var threads = ScheduleThreads.Read(schedule);
-            if (threads == null) return holds;
-            foreach (var hint in hints)
-            {
-                List<string> known = new List<string>(), kept = new List<string>();
-                var hold = HeldHints.Of(hint.methods, hint.asks ? hint.reason : null, threads, known, kept);
-                if (hold == Hold.Contradicted && threads.TryGet(known[0], out var first))
-                {
-                    mistakes.Add($"{hint.file}({hint.line},{hint.column}): {hint.id} says `{string.Join("`, `", known)}` is kept on one thread, but the schedule says `{known[0]} {first.Text}`");
-                }
-                // What the C# alone decides the compile reported, and the IDE shows: only what was asked of the
-                // schedule is the editor's to say
-                if (hold != Hold.Held || !hint.asks) continue;
-                holds.Add(new PurrHint
-                {
-                    id = hint.id, file = hint.file, line = hint.line, column = hint.column, message = hint.message,
-                    methods = kept.ToArray(),
-                    scheduleLines = kept.Select(method => threads.TryGet(method, out var system) ? system.line : -1).ToArray(),
-                });
-            }
-            return holds;
+            return places;
         }
 
         // What an entry of the Console is of: the hint and its place, so one that moved is another
         static string Key(PurrHint hint)
         {
             return $"{hint.id}|{hint.file}|{hint.line}|{hint.column}|{string.Join(",", hint.methods)}|{hint.message}";
-        }
-
-        static string Key(ThreadHint hint)
-        {
-            return $"{hint.id}|{hint.file}|{hint.line}|{hint.column}|";
         }
 
         // An entry's own identifier, by which it alone is taken away: of the key's text, the same in every session,
@@ -221,26 +175,19 @@ namespace PurrNet.Cheetah.Editor
         // compile's files still have its hint at its place, so none is left at a line that moved.
         internal static void Built(bool built)
         {
-            var written = Written();
-            var schedule = built ? BuildsSchedule() : null;
+            var schedule = built ? PurrScheduleFile.Read() : null;
             var entries = new List<string>(); // Each `key \n text`
             if (schedule != null)
             {
-                held = Against(schedule, written, contradicted = new List<string>());
-                // (an entry's text is made once, when it is first said: making it reads the names the window shows)
-                var said = Kept(SaidKey);
-                foreach (var hint in held)
-                {
-                    var key = Key(hint) + "\n";
-                    entries.Add(Array.Find(said, entry => entry.StartsWith(key, StringComparison.Ordinal)) ?? key + Text(hint));
-                }
+                Took(schedule);
+                foreach (var hint in held) entries.Add(Key(hint) + "\n" + Text(hint));
                 // The IDEs' analysis is handed the same schedule, and holds the same hints to it (PurrIde)
                 PurrIde.Built(schedule);
             }
             else
             {
                 // (the methods and the message are the key's too, and they are the entry's own as it was said)
-                var still = new HashSet<string>(written.Select(hint => Key(hint)));
+                var still = Written();
                 foreach (var entry in Kept(SaidKey))
                 {
                     var key = entry.Substring(0, entry.IndexOf('\n'));
@@ -283,8 +230,7 @@ namespace PurrNet.Cheetah.Editor
         // The Console's text of a hint: where it is, what it costs and what to write, and where the schedule says why
         static string Text(PurrHint hint)
         {
-            var named = hint.methods.Length == 0 ? "" : string.Concat(PurrSchedule.Made(new[] { hint.methods[0] })[0].Select(span => span.text));
-            return hint + (named.Length == 0 ? "" : $"\n(See `{named}` in Tools > PurrNet Cheetah > Schedule)");
+            return hint + (hint.methods.Length == 0 ? "" : $"\n(See `{hint.methods[0]}` in Tools > PurrNet Cheetah > Schedule)");
         }
 
         // The lowering's mistakes are said once each since the editor opened, as warnings that ask for a report:
@@ -301,32 +247,6 @@ namespace PurrNet.Cheetah.Editor
                     "purr: " + mistake + ".\nThis is a bug in PurrNet Cheetah, not in your code. Report it with this message.");
             }
             SessionState.SetString(MistakesKey, string.Join(Separator.ToString(), told));
-        }
-
-        // The Schedule window's marks: after the line that names a method the schedule keeps on one thread for a
-        // hint, a link to the C# line the hint is at, with the hint's own words as its tip. `text` is the
-        // schedule's text the lines were made of, a line each, and the hints are held to it here, so a mark is
-        // never of another text than the one shown.
-        internal static void Mark(PurrSpan[][] lines, IList<string> text)
-        {
-            if (lines.Length == 0 || lines.Length != text.Count) return;
-            var marks = new SortedDictionary<int, List<PurrSpan>>();
-            foreach (var hint in Against(string.Join("\n", text), Written(), new List<string>()))
-            {
-                foreach (var line in hint.scheduleLines)
-                {
-                    if (line < 0 || line >= lines.Length) continue;
-                    if (!marks.TryGetValue(line, out var spans)) marks[line] = spans = new List<PurrSpan>();
-                    spans.Add(new PurrSpan { text = spans.Count == 0 ? "   <- hint: " : ", " });
-                    spans.Add(new PurrSpan
-                    {
-                        text = $"{Path.GetFileName(hint.file)}:{hint.line}",
-                        place = new PurrPlace { file = hint.file, line = hint.line, column = hint.column },
-                        tip = $"{hint.id}: {hint.message}",
-                    });
-                }
-            }
-            foreach (var mark in marks) lines[mark.Key] = lines[mark.Key].Concat(mark.Value).ToArray();
         }
     }
 }

@@ -11,108 +11,9 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah
 {
+    // (Its members: PurrNet.Cheetah.Identity.Members.cs, which Godot's bases have too)
     public abstract partial class SimulatedIdentity : MonoBehaviour, IComponent
     {
-        // What a call here says outside lowered code, until Unity's side of an identity is built: plain C# (Update and
-        // Unity's other messages) reads an identity's fields, and asks the simulation for changes through a [Command]
-        internal static InvalidOperationException Simulated(string what) =>
-            new InvalidOperationException($"{what} only works in [Simulate], [On<T>], [View] and [Command] methods");
-
-        /// <summary>The entity this object shows, or none if it shows none.</summary>
-        public Entity entity => shown;
-
-        /// <summary>The player who owns this entity, or <c>default</c> if nobody does.</summary>
-        public PlayerID owner => IdentityHost.OwnerOf(this);
-
-        /// <summary>
-        /// Whether this machine's player owns this entity. Can't be used in simulated code, because it differs between
-        /// machines.
-        /// </summary>
-        public bool isOwner => IdentityHost.IsOwnerOf(this);
-
-        /// <summary>
-        /// Makes <paramref name="player"/> the owner of this entity at the end of the tick, or at once if you just
-        /// spawned it.
-        /// </summary>
-        public void GiveOwnership(PlayerID player) => throw Simulated("GiveOwnership");
-
-        /// <summary>Removes this entity's owner at the end of the tick.</summary>
-        public void RemoveOwnership() => throw Simulated("RemoveOwnership");
-
-        /// <summary>
-        /// Whether the entity has the component. Start a simulated method with <c>if (!HasComponent&lt;T&gt;())
-        /// return;</c> to run it only for entities that have it.
-        /// </summary>
-        public bool HasComponent<T>() => IdentityHost.Has<T>(this);
-
-        /// <summary>
-        /// Adds the component with default values at the end of the tick. If the entity already has it, its values are
-        /// reset.
-        /// </summary>
-        public T AddComponent<T>() => throw Simulated("AddComponent");
-
-        /// <summary>Adds the component with these values at the end of the tick.</summary>
-        public void AddComponent<T>(T component) where T : IComponent => throw Simulated("AddComponent");
-
-        /// <summary>Removes the component at the end of the tick. Does nothing if the entity doesn't have it.</summary>
-        public void RemoveComponent<T>() => throw Simulated("RemoveComponent");
-
-        /// <summary>
-        /// Destroys an entity at the end of the tick. <c>Destroy(this)</c> removes only this component, as in Unity.
-        /// </summary>
-        public static void Destroy(Entity entity) => throw Simulated("Destroy");
-
-        /// <summary>
-        /// Sends an event to this entity, handled at the end of the tick. To send it to the whole match, use
-        /// <c>Match.Send(value)</c>.
-        /// </summary>
-        public void Send<T>(T value) where T : struct, IEvent => throw Simulated("Send");
-
-        /// <summary>
-        /// Runs plain C# once on each machine from simulated code, like <c>View(() => hitSound.Play());</c>. It can use
-        /// Unity's objects but can't change the match. It runs as predicted and isn't undone if the prediction was
-        /// wrong.
-        /// </summary>
-        protected void View(Action view) => view?.Invoke();
-
-        /// <summary>
-        /// Same as <c>View(() => ...)</c>, but with <c>verified: true</c> it waits until the server confirms the tick.
-        /// </summary>
-        protected void View(bool verified, Action view) => view?.Invoke();
-
-        /// <summary>
-        /// Every entity with <typeparamref name="T"/>, for a <c>foreach</c>: <c>foreach (var enemy in
-        /// FindAll&lt;Enemy&gt;())</c>. Add <c>.Parallel()</c> to run the loop on several threads. In plain C# it finds
-        /// this frame's component structs, read-only.
-        /// </summary>
-        protected static Found<T> FindAll<T>() => Match.FindAll<T>();
-
-        /// <summary>
-        /// Spawns an entity with these components at the end of the tick: <c>Spawn(new Body { radius = 2 }, new
-        /// Ball())</c>.
-        /// </summary>
-        protected static Entity Spawn<T1>(T1 a) where T1 : IComponent => Match.Spawn(a);
-        protected static Entity Spawn<T1, T2>(T1 a, T2 b) where T1 : IComponent where T2 : IComponent => Match.Spawn(a, b);
-        protected static Entity Spawn<T1, T2, T3>(T1 a, T2 b, T3 c)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent => Match.Spawn(a, b, c);
-        protected static Entity Spawn<T1, T2, T3, T4>(T1 a, T2 b, T3 c, T4 d)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => Match.Spawn(a, b, c, d);
-        protected static Entity Spawn<T1, T2, T3, T4, T5>(T1 a, T2 b, T3 c, T4 d, T5 e)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent => Match.Spawn(a, b, c, d, e);
-        protected static Entity Spawn<T1, T2, T3, T4, T5, T6>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent => Match.Spawn(a, b, c, d, e, f);
-        protected static Entity Spawn<T1, T2, T3, T4, T5, T6, T7>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent => Match.Spawn(a, b, c, d, e, f, g);
-        protected static Entity Spawn<T1, T2, T3, T4, T5, T6, T7, T8>(T1 a, T2 b, T3 c, T4 d, T5 e, T6 f, T7 g, T8 h)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent where T5 : IComponent where T6 : IComponent where T7 : IComponent where T8 : IComponent => Match.Spawn(a, b, c, d, e, f, g, h);
-        protected static Entity Spawn<T1>(T1 a, Chunk inChunk) where T1 : IComponent => Match.Spawn(a, inChunk);
-        protected static Entity Spawn<T1, T2>(T1 a, T2 b, Chunk inChunk) where T1 : IComponent where T2 : IComponent => Match.Spawn(a, b, inChunk);
-        protected static Entity Spawn<T1, T2, T3>(T1 a, T2 b, T3 c, Chunk inChunk)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent => Match.Spawn(a, b, c, inChunk);
-        protected static Entity Spawn<T1, T2, T3, T4>(T1 a, T2 b, T3 c, T4 d, Chunk inChunk)
-            where T1 : IComponent where T2 : IComponent where T3 : IComponent where T4 : IComponent => Match.Spawn(a, b, c, d, inChunk);
-        protected static Entity Spawn(GameObject prefab, Vector3 position, Chunk inChunk) => default;
-        protected static Entity Spawn(GameObject prefab, Vector3 position, Quaternion rotation, Chunk inChunk) => default;
     }
 
     // What FindAll<T>() gives: the entities that have a T. In the simulation's code a query, each row a typed handle.
@@ -136,7 +37,7 @@ namespace PurrNet.Cheetah
         public Found<T> Indexed() => this;
 
         // `parallel (var enemy in ...)`: the loop must run on threads, an error where its body can't.
-        public IEnumerable<T> Parallel() => throw SimulatedIdentity.Simulated("FindAll(...).Parallel()");
+        public IEnumerable<T> Parallel() => throw PlainCSharp.Simulated("FindAll<T>().Parallel");
 
         // How many entities have a T this frame
         public int Count => count;
@@ -259,29 +160,5 @@ namespace PurrNet.Cheetah
             var reader = rows.Find<T>(out var count, out var frame);
             return new Found<T>(reader, count, frame);
         }
-    }
-
-    // A reference to another entity, by one of its identities (a field `public Health target;`, a local, a row of
-    // FindAll), and an `Entity` as what a GameObject is to Unity: the lowering reads these as it reads Unity's own
-    // GetComponent<T>() on a reference.
-    public static partial class Identities
-    {
-        /// <summary>
-        /// This reference as it was at the start of the tick. Reading it doesn't wait for other methods of the tick.
-        /// </summary>
-        public static T Previous<T>(this T identity) where T : SimulatedIdentity => throw SimulatedIdentity.Simulated("Previous");
-
-        /// <summary>
-        /// A reference to the entity's component: <c>hit.attacker.GetComponent&lt;Health&gt;().value -= 1</c>.
-        /// </summary>
-        public static T GetComponent<T>(this Entity entity) where T : IComponent => throw SimulatedIdentity.Simulated("GetComponent");
-
-        /// <summary>
-        /// Whether the entity has the component, with a reference to it in <paramref name="component"/>.
-        /// </summary>
-        public static bool TryGetComponent<T>(this Entity entity, out T component) where T : IComponent => throw SimulatedIdentity.Simulated("TryGetComponent");
-
-        /// <summary>Whether the entity has the component.</summary>
-        public static bool HasComponent<T>(this Entity entity) where T : IComponent => throw SimulatedIdentity.Simulated("HasComponent");
     }
 }

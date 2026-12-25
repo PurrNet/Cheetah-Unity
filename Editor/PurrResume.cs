@@ -100,23 +100,24 @@ namespace PurrNet.Cheetah.Editor
                 return;
             }
             var runner = PurrRunner.current;
-            string why = null, said = null;
+            string why = null;
             if (runner == null || !runner.isActiveAndEnabled) why = "no game was running when Play ended";
             else if (runner.status.server == 0) why = "another machine ran the match";
             else if (runner.status.open != 0) why = "other machines could join the match";
             if (why == null)
             {
                 Directory.CreateDirectory(Folder);
-                if (runner.SaveMatch(Folder, Name, out said))
+                var saved = runner.SaveMatch(Folder, Name, out var made);
+                if (saved)
                 {
                     File.WriteAllText(WithFile, Stamp() + "\n" + SessionState.GetString(ScenesKey, ""));
-                    SessionState.SetString(SavedKey, said);
+                    SessionState.SetString(SavedKey, made.said);
                     return;
                 }
-                why = said;
+                why = made.said;
             }
             Forget();
-            said = "purr: the next Play starts from the beginning, because the match wasn't saved: " + why +
+            var said = "purr: the next Play starts from the beginning, because the match wasn't saved: " + why +
                    " (Project Settings > PurrNet Cheetah > Resume the match in the next Play)";
             SessionState.SetString(SavedKey, said); // Kept (LastSavedSaid), and not said in the Console: nothing to fix
         }
@@ -139,19 +140,18 @@ namespace PurrNet.Cheetah.Editor
             var why = ChangedSince(scenes);
             if (why == null)
             {
-                if (runner.GoOnFrom(Folder, Name, out var loaded))
+                if (runner.GoOnFrom(Folder, Name, out var made))
                 {
-                    // "Loaded play, from tick 41, converted to this build; ..." is what a checkpoint says
-                    var from = loaded.StartsWith("Loaded " + Name + ", ", StringComparison.Ordinal) ? loaded.Substring(Name.Length + 9) : loaded;
-                    var said = "purr: resumed the last match " + from +
-                               ". To start from the beginning, press Discard saved match before Play, or turn off Resume the match in the next Play, " +
+                    var lost = made.lost;
+                    var said = $"purr: resumed the last match from tick {made.tick}" + (made.converted != 0 ? ", converted to this build" : "") +
+                               (lost.Length > 0 ? ": " + lost : "") + ". To start from the beginning, press Discard saved match before Play, or turn off Resume the match in the next Play, " +
                                "both in Project Settings > PurrNet Cheetah";
                     SessionState.SetBool(ResumedKey, true);
                     SessionState.SetString(SaidKey, said);
                     PurrBuild.Notify("Resumed the last match");
                     return;
                 }
-                why = loaded;
+                why = made.said;
             }
             Forget();
             var fresh = "purr: Play started from the beginning: " + why;

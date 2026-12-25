@@ -119,8 +119,8 @@ An inactive object or a disabled collider is left out. An object with `UnityOnly
 own, and everything under it, stays Unity's own.
 
 A prefab spawned at another scale than its own (`transform.localScale = ...` on the lines right after its
-`Instantiate`) has its box, sphere and capsule colliders sized by that scale, as Unity sizes them. A scale set once
-it's in the match doesn't resize them, and a `MeshCollider` keeps the prefab's size.
+`Instantiate`) has its box, sphere, capsule and mesh colliders sized by that scale, as Unity sizes them. A scale set
+once it's in the match doesn't resize them.
 
 **Not carried yet, and said as a warning of the object when the game is built** (the rest of the game still builds and
 plays): a `MeshCollider` that isn't **Convex** on or under a `PurrRigidbody`, a terrain's trees,
@@ -385,8 +385,8 @@ public class Magnet : SimulatedIdentity
 A joint holds two bodies to each other, or a body to the world: a weld, a hinge, a slider, a ball joint, a spring, a
 rope. Its anchors are where the scene has them as the game starts, and its angles count from there, and it says
 whether the two bodies it joins touch each other. A joint can **break** past
-a force or a torque: the step it breaks in holds, the next holds nothing, and the joined body hears it, on every
-machine, in the tick it breaks.
+a force or a torque: the step it breaks in holds, the next holds nothing, and it is heard, on every machine, in the
+tick it breaks.
 
 ```csharp
 public class Chain : SimulatedIdentity
@@ -434,9 +434,10 @@ larger any way), a swing past 90 degrees (held to 90, the widest cone the simula
 **A `PurrConfigurableJoint`'s drives** move it as Unity's do: on a hinge, its **Angular X Drive** (about X) or
 **Angular YZ Drive** (about Y or Z) springs it toward **Target Rotation**'s turn about that axis and its damper turns
 it at **Target Angular Velocity**; on a slider, its **X**, **Y** or **Z Drive** toward **Target Position** and at
-**Target Velocity**; on a ball joint, its **Angular YZ Drive** toward **Target Rotation**. In **Slerp** mode the
-**Slerp Drive** does a hinge's or a ball's. Each spring is as stiff as Unity's whatever the bodies weigh, **Use
-Acceleration** too, and the targets turn the same way as Unity's (the object goes the other way from a target, as in
+**Target Velocity**; on a ball joint, its **Angular X Drive** twists it and its **Angular YZ Drive** swings it toward
+**Target Rotation** and at **Target Angular Velocity**. In **Slerp** mode the **Slerp Drive** does a hinge's or a
+ball's. Each pulls with Unity's spring, damper and **Maximum Force** whatever the bodies weigh, **Use Acceleration**
+too, a damper alone damps, and the targets turn the same way as Unity's (the object goes the other way from a target, as in
 Unity, and as given with **Swap Bodies**). The same drives and targets are read and set from simulated code:
 
 ```csharp
@@ -455,9 +456,8 @@ public class Arm : SimulatedIdentity
 ```
 
 What isn't carried is said when the game is built, and the rest driven: a weld's, a rope's or a free joint's drives,
-a ball's **Angular X Drive** apart from its **Angular YZ Drive** (it's driven every way by the YZ one), a spring's
-**Maximum Force** (it springs as hard as it needs to), a damper with no spring and no target velocity (it doesn't
-damp), and **Configured In World Space** (the targets stay in the joint's axes). A drive whose **Maximum Force** is 0
+a ball's **Angular X Drive** and **Angular YZ Drive** with **Use Acceleration** on in one alone (the YZ one's is
+both's), and **Configured In World Space** (the targets stay in the joint's axes). A drive whose **Maximum Force** is 0
 does nothing, as in Unity. In code, a drive or target is set whole, in a statement of its own.
 
 **A joint breaks** when its force exceeds **Break Force** (newtons) or its torque exceeds **Break Torque**
@@ -570,10 +570,8 @@ public class Spinner : SimulatedIdentity
 }
 ```
 
-The simulation's springs are a frequency over what they move, so before each physics step a spring the code reaches
-is worked out again from the bodies' masses as the simulation has them then (a hinge's from how they turn about its
-axis, a `PurrSpringJoint`'s from their masses): it springs as stiffly as Unity's, whatever the bodies weigh, and a body
-whose `mass` your code changes is sprung by its new mass. A hinge's `useAcceleration` (**Use Acceleration** in the
+A spring pulls with Unity's stiffness and damper whatever the bodies weigh, so a body whose `mass` your code changes is
+sprung by its new mass. A hinge's `useAcceleration` (**Use Acceleration** in the
 Inspector) makes its spring one of acceleration, as in Unity: it springs the same whatever the bodies weigh (its motor
 is untouched, as Unity's is). A game whose code reads or sets a spring, or adds a `PurrSpringJoint`, has every hinge
 and `PurrSpringJoint` carry Unity's numbers of its spring.
@@ -1123,14 +1121,6 @@ world)` takes the owning player's view time; `PurrPhysics.Rewind(time, out var w
   Unity calls the collider's object first: sending the child's first would cost every game a look at each touch, one
   with no such script too. A script on a child collider's object hears only if it was in the scene or the prefab: one
   added by `AddComponent` there as the game runs hears nothing, nor one on a collider the game's code makes a trigger.
-- **A joint's spring is worked out over the bodies' masses.** Unity's is a stiffness (newtons a meter, newton meters a
-  radian; a hinge's of acceleration needs no masses), the simulation's a frequency over what the spring moves, so the
-  build turns one into the other by the two bodies' masses and how they turn about the hinge, as the scene has them; a
-  `PurrSpringJoint`'s by the masses alone, as if it pulled through their centers. It springs as stiffly as Unity's for
-  the bodies as they are made. Where the code reaches a spring (Springs, above) it's worked out again before each
-  step, from the masses then; a joint made in the same tick as its body springs from the body's second step, as the
-  simulation weighs a body in its first. A spring stiffer than the simulation's stiffest (a frequency of
-  10<sup>12</sup> hertz) is as stiff as that.
 - **A spring rests a little further out than Unity's**: a kilogram on a `PurrSpringJoint` of 50 newtons a meter rests
   0.224 meters below its anchor where Unity's rests 0.221 (its weight's stretch and the Tolerance), and comes back to
   it slowly after it overshoots.

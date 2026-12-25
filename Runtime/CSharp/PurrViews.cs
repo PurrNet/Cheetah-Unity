@@ -65,17 +65,6 @@ namespace PurrNet.Cheetah.Unity
             internal uint Size;
         }
 
-        // An entity-targeted event that arrived while its scene was still loading asynchronously: held until the
-        // scene's GameObjects bind, then delivered in order before later frames' events
-        struct Deferred
-        {
-            internal ulong Birth, Lineage;
-            internal uint Type;
-            internal bool Verified;
-            internal bool WantsHearing, WantsEntity;
-            internal byte[] Data; // null for empty events (Spawned, Shown, etc.)
-        }
-
         const byte FlagWorld = 1;
         const byte FlagEntityStay = 2;
         const byte FlagGlobal = 4;
@@ -106,7 +95,6 @@ namespace PurrNet.Cheetah.Unity
         static PurrEntity[] heardBy = Array.Empty<PurrEntity>();
         static byte[] dispatchFlags = Array.Empty<byte>();
         static int heardCount;
-        static readonly List<Deferred> pending = new List<Deferred>();
         static readonly List<IdentityClass> found = new List<IdentityClass>();
 
         // The tests: [On<T>, Local] calls made, [View] calls, and static [View] calls
@@ -140,7 +128,6 @@ namespace PurrNet.Cheetah.Unity
             Array.Clear(heardBy, 0, heardBy.Length);
             Array.Clear(dispatchFlags, 0, dispatchFlags.Length);
             heardCount = 0;
-            pending.Clear();
             Heard = Viewed = StaticViewed = 0;
         }
 
@@ -254,7 +241,6 @@ namespace PurrNet.Cheetah.Unity
             subscribedByType = Array.Empty<Subscribed>();
             subscribedVersion = -1;
             heardCount = 0;
-            pending.Clear();
             if (!PurrShown.Plays) return;
             IdentityEvents.OnException ??= LogException;
             var host = IdentityHost.Current;
@@ -338,7 +324,7 @@ namespace PurrNet.Cheetah.Unity
                 var hearings = record.Type < (uint)byType.Length ? byType[record.Type] : null;
                 var wantsHearing = hearings != null && Hears(hearings, record.Verified);
                 var sub = record.Type < (uint)subscribedByType.Length ? subscribedByType[record.Type] : default;
-                var wantsGlobal = sub.Channel != null && sub.Channel.HasGlobal(record.Verified);
+                var wantsGlobal = sub.Channel != null && !record.Again && sub.Channel.HasGlobal(record.Verified);
                 var wantsEntity = sub.Channel != null && sub.Channel.HasEntity(record.Verified);
                 if (!wantsHearing && !wantsGlobal && !wantsEntity) continue;
                 if (wantsGlobal) dispatchFlags[i] |= FlagGlobal;
@@ -351,11 +337,7 @@ namespace PurrNet.Cheetah.Unity
                 var view = runner.ViewFor(record);
                 if (ReferenceEquals(view, null))
                 {
-                    if (runner.WaitingForScene(record.TargetBirth, record.TargetLineage))
-                    {
-                        Defer(runner, record, hearings, wantsHearing, sub, wantsEntity);
-                        continue;
-                    }
+                    if (runner.HearLater(i, record.TargetBirth, record.TargetLineage)) continue; // Its scene is loading
                     if (record.Verified && wantsHearing) Lost(hearings);
                     continue;
                 }
@@ -400,11 +382,6 @@ namespace PurrNet.Cheetah.Unity
         internal static void Shown(PurrRunner runner)
         {
             if (runner != running) return;
-            if (pending.Count > 0)
-            {
-                FlushPending(runner);
-                if (runner != running) return;
-            }
             var count = heardCount < runner.HeardPacket.HeardCount ? heardCount : runner.HeardPacket.HeardCount;
             heardCount = 0;
             for (var i = 0; i < count; i++)
@@ -577,138 +554,6 @@ namespace PurrNet.Cheetah.Unity
                     }
                 }
                 if (read) hearing.Said.Forget();
-            }
-        }
-
-        static bool HasHeapFields(PurrSchema schema, int type, int depth = 0)
-        {
-            if (schema == null || depth > 16 || (uint)type >= (uint)schema.types.Length) return false;
-            var fields = schema.types[type].fields;
-            for (var i = 0; i < fields.Length; i++)
-            {
-                var k = fields[i].kind;
-                if (k == "text" || k == "list") return true;
-                if (k == "struct" && fields[i].@ref >= 0 && HasHeapFields(schema, fields[i].@ref, depth + 1)) return true;
-            }
-            return false;
-        }
-
-        static void Defer(PurrRunner runner, in PurrHeard record, Hearing[] hearings, bool wantsHearing, in Subscribed sub, bool wantsEntity)
-        {
-            var size = wantsHearing ? hearings[0].Size : sub.Size;
-            byte[] data = null;
-            if (size > 0)
-            {
-                if (HasHeapFields(runner.schema, (int)record.Type)) return;
-                var bytes = runner.HeardPacket.HeardValue(record, size);
-                if (bytes == null) return;
-                data = new byte[size];
-                fixed (byte* dst = data) Buffer.MemoryCopy(bytes, dst, size, size);
-            }
-            pending.Add(new Deferred
-            {
-                Birth = record.TargetBirth,
-                Lineage = record.TargetLineage,
-                Type = record.Type,
-                Verified = record.Verified,
-                WantsHearing = wantsHearing,
-                WantsEntity = wantsEntity,
-                Data = data,
-            });
-        }
-
-        static void FlushPending(PurrRunner runner)
-        {
-            var total = pending.Count;
-            var keep = 0;
-            for (var i = 0; i < total; i++)
-            {
-                if (runner != running) return;
-                var d = pending[i];
-                var view = runner.ViewFor(d.Birth, d.Lineage);
-                if (ReferenceEquals(view, null))
-                {
-                    if (runner.WaitingForScene(d.Birth, d.Lineage))
-                    {
-                        pending[keep++] = d;
-                    }
-                    else if (d.Verified && d.WantsHearing)
-                    {
-                        var missed = d.Type < (uint)byType.Length ? byType[d.Type] : null;
-                        if (missed != null) Lost(missed);
-                    }
-                    continue;
-                }
-                if (d.WantsHearing)
-                {
-                    var hearings = d.Type < (uint)byType.Length ? byType[d.Type] : null;
-                    if (hearings != null) HearDeferred(runner, hearings, d, view);
-                    if (runner != running) return;
-                }
-                if (d.WantsEntity)
-                {
-                    if (IdentityEvents.Version != subscribedVersion) SyncSubscriptions(runner);
-                    if (d.Type < (uint)subscribedByType.Length)
-                    {
-                        var sub = subscribedByType[d.Type];
-                        if (sub.Channel != null && sub.Channel.HasEntity(d.Verified))
-                            HearSubscribedDeferred(sub, d, view);
-                    }
-                    if (runner != running) return;
-                }
-            }
-            if (runner != running) return;
-            var extra = pending.Count - total;
-            for (var i = 0; i < extra; i++) pending[keep + i] = pending[total + i];
-            pending.RemoveRange(keep + extra, pending.Count - (keep + extra));
-        }
-
-        static void HearDeferred(PurrRunner runner, Hearing[] hearings, in Deferred d, PurrEntity view)
-        {
-            var beside = view.Identities as SimulatedIdentity[];
-            if (beside == null || view == null) return;
-            var host = IdentityHost.Current;
-            if (host == null) return;
-            byte empty = 0;
-            fixed (byte* p = d.Data)
-            {
-                var bytes = d.Data != null ? p : &empty;
-                for (var h = 0; h < hearings.Length; h++)
-                {
-                    var hearing = hearings[h];
-                    if (hearing.Said.Verified != d.Verified) continue;
-                    var one = hearing.On(beside);
-                    if (ReferenceEquals(one, null)) continue;
-                    if (hearing.Size > 0 && (d.Data == null || (uint)d.Data.Length < hearing.Size)) continue;
-                    hearing.Said.Read((IntPtr)bytes, hearing.Size);
-                    Call(hearing, one);
-                    hearing.Said.Forget();
-                    if (runner != running) return;
-                }
-            }
-        }
-
-        static void HearSubscribedDeferred(in Subscribed sub, in Deferred d, PurrEntity view)
-        {
-            if (sub.Channel == null || !sub.Channel.HasEntity(d.Verified)) return;
-            var beside = view.Identities as SimulatedIdentity[];
-            if (beside == null || view == null) return;
-            var host = IdentityHost.Current;
-            if (host == null) return;
-            if (sub.Size > 0 && (d.Data == null || (uint)d.Data.Length < sub.Size)) return;
-            byte empty = 0;
-            fixed (byte* p = d.Data)
-            {
-                var bytes = d.Data != null ? p : &empty;
-                sub.Channel.Read((IntPtr)bytes, sub.Size);
-                try
-                {
-                    sub.Channel.DispatchEntity(beside, d.Verified);
-                }
-                finally
-                {
-                    sub.Channel.Forget();
-                }
             }
         }
 

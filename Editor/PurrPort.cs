@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using PurrNet.Cheetah.Unity;
 using UnityEditor;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
@@ -180,7 +181,7 @@ namespace PurrNet.Cheetah.Editor
             process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (error) error.Append(e.Data).Append('\n'); };
             try
             {
-                process.Start();
+                PurrProcesses.Begin(process);
             }
             catch (Exception e)
             {

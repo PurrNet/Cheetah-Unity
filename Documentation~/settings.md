@@ -37,7 +37,7 @@ A field you leave out keeps its default.
 |---|---|---|
 | `tickRate` | Godot only: ticks per second. `Match.DeltaTime` is one tick. Unity sets it in the Inspector (below) | `60` |
 | `maxPlayers` | Max players, from 1 to 65536 | `16` |
-| `prediction` | How clients keep up. `Prediction.Rollback` has little or no input delay: a client guesses others' inputs and runs ticks again when a guess was wrong. `Prediction.Delay` never guesses, and delays input until it reaches the host in time | `Prediction.Rollback` |
+| `prediction` | How clients keep up. `Prediction.Rollback` has little or no input delay: a client guesses others' inputs and runs ticks again when a guess was wrong. `Prediction.Delay` never guesses, and delays input until it reaches the host in time. `Prediction.Owned` predicts what this player owns (and its children), and shows everything else from the host's confirmed ticks | `Prediction.Rollback` |
 | `predictionRange` | With `Prediction.Rollback`, how far from this player's objects a client predicts, in world units; objects farther away show their last confirmed state. Needs a place (a `Transform`, a node's position) | everything is predicted |
 | `maxRewind` | Max rewind, in seconds | `0` |
 | `hostMigration` | Host migration | `false` |
@@ -64,9 +64,6 @@ match, which overrides the NetworkManager's. Unity's **Fixed Timestep** is only 
 built with the rate of the build's scenes, and `--tick-rate <n>` starts it at another.
 
 ## More settings
-
-`Prediction.Owned` predicts what this player owns (and its children); everything else is shown from the host's
-confirmed ticks.
 
 The attribute has seven more fields, for games built by `purr` with no engine: `title`, `appId`, `version`,
 `startScene`, `stats`, `debugViews` and `ticksAlongsideViews`. In Unity they change nothing. A Unity build's title,

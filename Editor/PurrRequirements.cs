@@ -43,11 +43,7 @@ namespace PurrNet.Cheetah.Editor
         internal const string InPlay = "The editor adds it when Play ends";
 
         // Whether a message of the build's is the bake's of a component a simulated class needs and hasn't beside it
-        internal static bool Answers(string message)
-        {
-            var first = message.Split('\n')[0];
-            return first.Contains(", which needs ") && first.Contains(" on the same object");
-        }
+        internal static bool Answers(string message) => message.Contains(", which needs ") && message.Contains(" on the same object");
 
         /// <summary>Finds the required components that are missing in the project's prefabs and scenes.</summary>
         public static List<PurrMissing> Find()

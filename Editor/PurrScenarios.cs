@@ -52,7 +52,7 @@ namespace PurrNet.Cheetah.Editor
 
         static Type Find(params string[] names)
         {
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in PurrLoadedAssemblies.All)
                 foreach (var name in names)
                     if (assembly.GetType(name) is Type found) return found;
             return null;

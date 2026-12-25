@@ -96,6 +96,9 @@ namespace PurrNet.Cheetah.Editor
         /// <summary>Whether the project settings or an environment variable choose a purr command.</summary>
         public static bool NamesOne => !string.IsNullOrEmpty(EnvCommand(out _)) || !string.IsNullOrEmpty(instance.command);
 
+        [InitializeOnLoadMethod]
+        static void Hook() => PurrConsensusRegistration.FindPurr = () => (Find(out var where), where);
+
         // The purr command to run, or null with `where` saying what to do about it. `where` says which of the four
         // named it otherwise.
         public static string Find(out string where)
@@ -104,8 +107,8 @@ namespace PurrNet.Cheetah.Editor
             if (!string.IsNullOrEmpty(named))
             {
                 where = $"the environment variable {envVar}";
-                if (File.Exists(named)) return Fits(Path.GetFullPath(named), ref where, $"unset {envVar}");
-                where = $"The environment variable {envVar} points to {named}, which isn't a file. Set it to the purr command's path, or unset it to use Project Settings > PurrNet Cheetah.";
+                if (File.Exists(named)) return Fits(Path.GetFullPath(named), $"The environment variable {envVar}", ref where);
+                where = PurrFetchWords.Absent($"The environment variable {envVar}", named);
                 return null;
             }
             named = instance.command;
@@ -114,8 +117,8 @@ namespace PurrNet.Cheetah.Editor
                 where = "Project Settings > PurrNet Cheetah";
                 // A path from the project's folder is the project's own purr (a tools folder beside Assets)
                 var path = Path.IsPathRooted(named) ? named : Path.Combine(ProjectFolder, named);
-                if (File.Exists(path)) return Fits(Path.GetFullPath(path), ref where, "clear the setting");
-                where = $"The purr command in Project Settings > PurrNet Cheetah, {named}, isn't a file. Set the right path, or clear it to use the package's own.";
+                if (File.Exists(path)) return Fits(Path.GetFullPath(path), where, ref where);
+                where = PurrFetchWords.Absent(where, named);
                 return null;
             }
             where = PurrInAssets.Problem;
@@ -149,73 +152,72 @@ namespace PurrNet.Cheetah.Editor
         }
 
         // A released package is built with the purr of its own version, which it fetches: a purr the project names in
-        // its place is held to that version, since the package's C# and the purr's are two halves of one release. A
-        // development build of the same numbers (0.3.0-dev) is one of them. A checkout's package names no purr, and
-        // is built with the checkout's. `purr` where it fits, or null with `where` saying both versions and what to do.
-        static string Fits(string purr, ref string where, string toUseItsOwn)
+        // its place is held to that version, since the package's C# and the purr's are two halves of one release. The
+        // purr says itself whether it's one (`purr --for`), as every engine asks it. A checkout's package names no purr,
+        // and is built with the checkout's. `purr` where it fits, or null with `where` saying both versions and what to do.
+        static string Fits(string purr, string named, ref string where)
         {
             var wanted = PurrToolchain.Version;
-            if (wanted == null) return purr;
-            var has = VersionOf(purr);
-            if (has == null || has == wanted) return purr; // One that doesn't say is the build's to fail on
-            var dash = wanted.IndexOf('-');
-            if (has == (dash < 0 ? wanted : wanted.Substring(0, dash)) + "-dev") return purr;
-            where = $"{char.ToUpperInvariant(where[0])}{where.Substring(1)} points to {purr} (purr {has}), but this package needs purr {wanted}. Set a purr {wanted}, or {toUseItsOwn} to use the package's own.";
+            var other = wanted == null ? "" : Other(purr, named, wanted);
+            if (other.Length == 0) return purr;
+            where = other;
             return null;
         }
 
-        static readonly Dictionary<string, string> versions = new Dictionary<string, string>();
+        static readonly Dictionary<string, string> others = new Dictionary<string, string>();
 
-        // What a purr command says its version is (`purr --version`: "purr 0.3.0"), or null where it doesn't say.
-        // Asked once of a file as it is, by its size and time.
-        internal static string VersionOf(string purr)
+        // Why a purr isn't `wanted`'s, or "". Asked once of a file as it is, by its size and time.
+        static string Other(string purr, string named, string wanted)
         {
             string stamp;
             try
             {
                 var info = new FileInfo(purr);
-                stamp = $"{purr}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+                stamp = $"{wanted}|{named}|{purr}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
             }
             catch (IOException)
             {
-                return null;
+                return "";
             }
-            if (versions.TryGetValue(stamp, out var known)) return known;
-            const string key = "PurrNet.Cheetah.PurrVersion.";
-            // Through a script reload. "none" is a purr that was asked and didn't say; nothing kept reads as ""
+            if (others.TryGetValue(stamp, out var known)) return known;
+            const string key = "PurrNet.Cheetah.PurrFor.";
+            // Through a script reload. "fits" is one that was asked and is; nothing kept reads as ""
             var kept = SessionState.GetString(key + stamp, "");
-            if (kept.Length > 0) return versions[stamp] = kept == "none" ? null : kept;
-            string said = null;
+            if (kept.Length > 0) return others[stamp] = kept == "fits" ? "" : kept;
+            var said = "";
             try
             {
                 var start = new ProcessStartInfo
                 {
                     FileName = purr,
-                    Arguments = "--version",
+                    Arguments = $"--for {wanted}",
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                 };
-                start.EnvironmentVariables["PURR_NO_UPDATE_CHECK"] = "1";
                 start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
-                using (var process = Process.Start(start))
+                using (var process = PurrProcesses.Begin(start))
                 {
                     process.ErrorDataReceived += (_, e) => { };
                     process.BeginErrorReadLine();
                     var first = process.StandardOutput.ReadLine() ?? "";
                     if (!process.WaitForExit(10000)) process.Kill();
-                    // "purr 0.3.0", or "purr 0.3.0 (a channel)"
-                    var words = first.Split(' ');
-                    if (words.Length >= 2 && words[0] == "purr" && words[1].Length > 0 && char.IsDigit(words[1][0])) said = words[1];
+                    else if (process.ExitCode != 0)
+                    {
+                        // "purr 0.3.0"; one from before --for says nothing there
+                        var words = first.Split(' ');
+                        var has = words.Length >= 2 && words[0] == "purr" ? $" (purr {words[1]})" : "";
+                        said = PurrFetchWords.Other(named, purr, has, wanted);
+                    }
                 }
             }
             catch (Exception)
             {
                 // No program, or one that can't start: the build says so when it runs it
             }
-            SessionState.SetString(key + stamp, said ?? "none");
-            return versions[stamp] = said;
+            SessionState.SetString(key + stamp, said.Length == 0 ? "fits" : said);
+            return others[stamp] = said;
         }
     }
 
