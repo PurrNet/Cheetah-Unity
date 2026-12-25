@@ -16,7 +16,8 @@ namespace PurrNet.Cheetah.Editor
     {
         const string AdvancedKey = "PurrNet.Cheetah.RunnerAdvanced";
         bool consensus;
-        int managerRate;
+        int managerRate, gameTimeout;
+        bool transportSays;
         string starts;
 #if PURR_PURRNET
         string rateSays;
@@ -24,7 +25,12 @@ namespace PurrNet.Cheetah.Editor
         PurrStatusGUI.Box status;
         double drawnAt;
 
-        void OnEnable() => EditorApplication.update += Watch;
+        void OnEnable()
+        {
+            gameTimeout = GameTimeout(); // Compiled code's, so the same until a reload makes this editor anew
+            EditorApplication.update += Watch;
+        }
+
         void OnDisable() => EditorApplication.update -= Watch;
 
         // The status changes by itself while the game plays: drawn again a few times a second
@@ -123,7 +129,7 @@ namespace PurrNet.Cheetah.Editor
         }
 
         // The match's rate: the NetworkManager's, shown greyed, until the runner overrides it. What it is and where it
-        // comes from is always in view (notes/unity/tick-rate.md)
+        // comes from is always in view
         void TickRate()
         {
             var rate = serializedObject.FindProperty(PurrRunner.TickRateField);
@@ -150,6 +156,43 @@ namespace PurrNet.Cheetah.Editor
 #else
             EditorGUILayout.PropertyField(rate, label);
 #endif
+        }
+
+        // How long a silent player stays: the game's setting, shown greyed, until the runner overrides it. PurrNet's
+        // transports have a timeout of their own, which a match on them goes by
+        void Timeout()
+        {
+            var seconds = serializedObject.FindProperty(PurrRunner.TimeoutField);
+            var over = serializedObject.FindProperty(PurrRunner.OverrideTimeoutField);
+            var label = new GUIContent("Timeout", seconds.tooltip);
+            if (over.boolValue || over.hasMultipleDifferentValues) EditorGUILayout.PropertyField(seconds, label);
+            else
+            {
+                using (new EditorGUI.DisabledScope(true)) EditorGUILayout.IntField(label, gameTimeout);
+            }
+            EditorGUI.BeginChangeCheck();
+            EditorGUILayout.PropertyField(over, new GUIContent("Override Timeout", over.tooltip));
+            if (EditorGUI.EndChangeCheck() && over.boolValue) seconds.intValue = gameTimeout;
+            if (transportSays) EditorGUILayout.LabelField("On PurrNet, the transport's own timeout decides when a silent player is dropped. This one is used in Consensus rooms and with Session.Connect.", EditorStyles.wordWrappedMiniLabel);
+        }
+
+        // The game's `timeout` setting, as the project's code has it compiled. The attribute is the API's, an assembly
+        // this one doesn't reference, and only an assembly that does reference it can have the setting
+        static int GameTimeout()
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.IsDynamic || !assembly.GetReferencedAssemblies().Any(one => one.Name == "PurrNet.Cheetah.Api")) continue;
+                foreach (var said in assembly.GetCustomAttributesData())
+                {
+                    if (said.AttributeType.FullName != "PurrNet.Cheetah.SettingsAttribute") continue;
+                    foreach (var named in said.NamedArguments)
+                    {
+                        if (named.MemberName == "timeout" && named.TypedValue.Value is int seconds) return seconds;
+                    }
+                }
+            }
+            return PurrRunner.DefaultTimeout;
         }
 
         public override void OnInspectorGUI()
@@ -182,6 +225,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 consensus = !onNetwork && !mode.hasMultipleDifferentValues && PurrRunner.HostingOf((PurrHostingMode)mode.intValue) == PurrHostingMode.Consensus;
                 managerRate = targets.Select(t => PurrRunner.ManagerTickRate(((PurrRunner)t).gameObject.scene)).FirstOrDefault(rate => rate > 0);
+                transportSays = targets.Any(t => PurrHostingGUI.TransportSaysLost((PurrRunner)t));
                 starts = onNetwork || Application.isPlaying || targets.Length > 1 ? null : Starts((PurrRunner)target);
             }
 
@@ -197,6 +241,7 @@ namespace PurrNet.Cheetah.Editor
 
             Header("Simulation Settings");
             TickRate();
+            Timeout();
 
             // Consensus rooms: the project's region, as a list, and its linked project with what it still needs.
             // Both are the project's own (Project Settings), shown here where a game is set up.
@@ -223,7 +268,7 @@ namespace PurrNet.Cheetah.Editor
             {
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, address.name, port.name, mode.name, region.name, key.name, relay.name, PurrRunner.TickRateField, PurrRunner.OverrideTickRateField, nameof(PurrRunner.arguments));
+                    DrawPropertiesExcluding(serializedObject, "m_Script", server.name, client.name, address.name, port.name, mode.name, region.name, key.name, relay.name, PurrRunner.TickRateField, PurrRunner.OverrideTickRateField, PurrRunner.TimeoutField, PurrRunner.OverrideTimeoutField, nameof(PurrRunner.arguments));
                 }
             }
             serializedObject.ApplyModifiedProperties();
@@ -334,6 +379,10 @@ namespace PurrNet.Cheetah.Editor
             if (runner.GetComponents<MonoBehaviour>().Any(c => c is IPurrNetwork && c.enabled)) return true;
             return PurrConsensusBuild.HasNetwork(runner.gameObject.scene);
         }
+
+        // Whether the network that carries the runner's matches says itself whom it lost: PurrNet's does
+        internal static bool TransportSaysLost(PurrRunner runner) =>
+            runner.GetComponents<MonoBehaviour>().Any(c => c is IPurrNetworkSaysLost && c.enabled) || PurrConsensusBuild.HasNetwork(runner.gameObject.scene);
 
         // The linked project, and what a Consensus room still needs, each with what to do about it. `own` is the runner's
         // key, "" for none. Without `consensus` nothing needs one: rooms are on the shared test relay until it's linked

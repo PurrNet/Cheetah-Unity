@@ -1,7 +1,7 @@
 // The match's wheels on screen and to plain C#: each frame, the Wheel Mesh of every PurrWheelCollider whose object shows
 // an entity of this runner's is put where the match's wheel is (GetWorldPose: on its suspension, steered and turning, on
 // its body as the frame shows it); and plain C#'s reads of a PurrWheelCollider (rpm, isGrounded, GetGroundHit...) are
-// answered from the same row, the Box3D package's Wheel. notes/unity/purr-wheel-collider.md, "What is shown".
+// answered from the same row, the Box3D package's Wheel.
 
 #if PURR_UNITY_PHYSICS && PURR_UNITY_VEHICLES
 using UnityEngine;

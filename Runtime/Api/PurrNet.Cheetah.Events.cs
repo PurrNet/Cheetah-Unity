@@ -1,4 +1,4 @@
-// Plain-C# local and server-verified event subscriptions (notes/csharp/views.md):
+// Plain-C# local and server-verified event subscriptions:
 //
 //   - World / global / any-event subscriptions through PurrEvents.Subscribe<T> / Unsubscribe<T>, so plain
 //     MonoBehaviours (HUD, AudioManager, analytics) hear predicted or server-verified match events directly without

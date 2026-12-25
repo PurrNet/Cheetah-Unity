@@ -296,7 +296,7 @@ namespace PurrNet.Cheetah.Unity
         public event Action quitAsked;
 
         // Why the last match ended, as the host or the session said it: a kick's or a ban's message, or what differs
-        // between the host's build and this one's when a Join was refused (notes/refused-joins.md). In a
+        // between the host's build and this one's when a Join was refused. In a
         // match, why it has no room for others to join
         public string message
         {
@@ -467,7 +467,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // A frame whose entities are the last frame's, each with the UnityEngine.Source it had, finds no GameObject
-        // again: each is shown by the one that showed it (notes/unity/frame-unchanged.md, The frame's entities).
+        // again: each is shown by the one that showed it.
         // `settled`: the last Show went through a packet whole, and nothing since made what it found untrue (a shown
         // GameObject destroyed, another map, another schema).
         Kept entitiesKept, sourcesKept;
@@ -1115,6 +1115,7 @@ namespace PurrNet.Cheetah.Unity
             {
                 words.Add("--network");
                 words.Add(Carries(networkNow).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (networkNow is IPurrNetworkSaysLost) words.Add("--says-lost");
                 if (networkNow is IConsensusNetwork relay)
                 {
                     words.Add("--consensus");
@@ -1153,6 +1154,7 @@ namespace PurrNet.Cheetah.Unity
                 words.Add(Application.persistentDataPath);
             }
             TickRateWords(words);
+            TimeoutWords(words);
             // The embed keeps what it's given (its arguments, its save folder's path): they last as long as it does
             FreeCreated();
             var strings = created;
@@ -3148,8 +3150,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // Whether `view` shows the packet's entity `row` as what it was made for: its UnityEngine.Source is the same, or
-        // the view rule that shows it. The ticks run again can spawn another prefab under a handle (notes/spec.md, An
-        // entity after a rollback)
+        // the view rule that shows it. The ticks run again can spawn another prefab under a handle
         bool Same(PurrEntity view, int row)
         {
             SourceOf(row, out var asset, out var node);
@@ -3624,7 +3625,7 @@ namespace PurrNet.Cheetah.Unity
                 turn = new Quaternion(q[0], q[1], q[2], q[3]);
                 size = new Vector3(s[0], s[1], s[2]);
             }
-            // The simulation's place is the only one a simulated object has (owner, 2026-12-08: "we dont really need to
+            // The simulation's place is the only one a simulated object has ("we dont really need to
             // change the unity position at all, we only need it for the view side"; a view that moves one is refused,
             // PCS0553). So what the runner wrote is what is there, and Unity is asked nothing: an object the simulation
             // didn't move since the last frame costs these comparisons, and one it moved is written without what is
@@ -3724,19 +3725,18 @@ namespace PurrNet.Cheetah.Unity
         // them too (local Scene.Load): a local root has an instance of its own the same way, its GameObjects showing its
         // local entities, and the match's roots are claimed first.
         //
-        // The match's scenes are Purr's to load (owner, 2026-10-22). One loaded by hand while this runs, in the editor or
+        // The match's scenes are Purr's to load. One loaded by hand while this runs, in the editor or
         // by the game's C#, is local: nothing of it goes to the match, and no entity shows through it. One of the match's
         // that something else unloads is loaded again, as the match still has it.
         //
-        // A scene whose root went because its match ended is kept for the next match this machine starts (owner,
-        // 2026-12-10): where that match has the scene, its root shows through the same instance, so the scene's plain
+        // A scene whose root went because its match ended is kept for the next match this machine starts:
+        // where that match has the scene, its root shows through the same instance, so the scene's plain
         // objects stay as they are, and its own simulated GameObjects show the new match's entities. A match joined
-        // has its own instance, as before (the owner's to decide: notes/csharp-surface.md, u). notes/unity/scenes.md,
-        // "A match started again keeps its scenes".
+        // has its own instance.
         //
         // Where the network loads scenes (IPurrNetworkScenes: PurrNet's scene module), the match's are loaded and
         // unloaded by it, and the runner shows each through the instance it is told of (SceneCame): a client's
-        // comes from its server's doing, before or after the match's root does. notes/unity/purrnet-scenes.md.
+        // comes from its server's doing, before or after the match's root does.
         readonly Dictionary<SceneRoot, int> sceneRoots = new Dictionary<SceneRoot, int>(); // This frame's roots, and their assets
         readonly Dictionary<SceneRoot, UnityEngine.SceneManagement.Scene> sceneOf = new Dictionary<SceneRoot, UnityEngine.SceneManagement.Scene>();
         readonly List<(SceneRoot root, string path)> sceneLoads = new List<(SceneRoot, string)>(); // Begun, for roots, in order
@@ -3995,7 +3995,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // A scene of the match's loaded by hand while this machine is in a match (SceneManager.LoadScene in plain C#):
-        // a copy of this machine's, which no root claims and the runner leaves alone (notes/unity/scenes.md). Said once
+        // a copy of this machine's, which no root claims and the runner leaves alone. Said once
         // a scene, with what to write to load it in the match.
         readonly HashSet<string> handLoadsSaid = new HashSet<string>();
         readonly List<UnityEngine.SceneManagement.Scene> handLoaded = new List<UnityEngine.SceneManagement.Scene>(); // Since the last frame
@@ -4647,7 +4647,7 @@ namespace PurrNet.Cheetah.Unity
         bool written; // A write since the packet in hand: the next read writes it again
         readonly Dictionary<Type, object> now = new Dictionary<Type, object>(); // Of PurrKept<T>: the match's values a write is told apart from
 
-        // What refused Sets said this Play session, each once (the owner's, 2026-12-01): by type and field for a match
+        // What refused Sets said this Play session, each once: by type and field for a match
         // field given another value, by type and reason for the rest. A script repeating one every frame says it once;
         // every refused call still returns false. Started over as a game starts (OnEnable) and as Play does.
         static readonly HashSet<(Type, string)> refused = new HashSet<(Type, string)>();
@@ -4813,7 +4813,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // Whether one of `value`'s match fields isn't what the match has (`had`, read this frame), which refuses the
-        // whole write (the owner's, 2026-12-01): said once a field
+        // whole write: said once a field
         static bool MatchChanged<T>(in T value, in T had, UnityEngine.Object context)
         {
             var changed = PurrValue<T>.Changed(value, had);
@@ -4973,7 +4973,7 @@ namespace PurrNet.Cheetah.Unity
         readonly List<PurrSingletonComponent> sameSingleton = new List<PurrSingletonComponent>();
 
         // Those come since the last frame (the game's start, a scene loading, one enabled) are written, one a singleton:
-        // the one in the active scene, else the first come, a warning naming the rest (the owner's, 2026-12-01). One
+        // the one in the active scene, else the first come, a warning naming the rest. One
         // edited in the Inspector is written again. Before the frame, so its views see them; the first frame's, from the
         // singleton's declared defaults where no packet has it yet.
         void ApplySingletonComponents()
@@ -5281,7 +5281,6 @@ namespace PurrNet.Cheetah.Unity
         // of that frame), so the frame after the call is the first that runs with it either way. Nothing is
         // returned: what came of it is this runner's state, room, status.reason and message, and the game's
         // local Connected and Disconnected handlers hear it as they hear a view's.
-        // notes/unity-transports.md, "Host and Join from a button".
         struct Asked
         {
             public PurrRequest kind;
@@ -5405,6 +5404,7 @@ namespace PurrNet.Cheetah.Unity
                     if (!(last is UnityEngine.Object gone) || gone != null) last.Stop(this);
                 }
                 library.NetworkSupply(embed, (byte)(value != null ? 1 : 0), Carries(value));
+                library.NetworkSaysLost(embed, (byte)(value is IPurrNetworkSaysLost ? 1 : 0));
                 GiveTickRate();
             }
         }

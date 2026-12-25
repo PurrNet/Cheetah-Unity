@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // The player's input set by a script (notes/csharp/set-input.md): the game's own IInput struct, which the engine
+    // The player's input set by a script: the game's own IInput struct, which the engine
     // keeps in the local state and each tick's Sample starts from (purr_embed_local_value by the schema's "input").
     public sealed unsafe partial class PurrRunner
     {

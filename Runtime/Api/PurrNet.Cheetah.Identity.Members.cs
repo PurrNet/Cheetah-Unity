@@ -6,7 +6,7 @@
 //
 // The lowering reads these declarations and runs none of their bodies. Plain C# that calls one gets what the frame shows
 // where the member reads (HasComponent), and is told where the line belongs where it would change the match
-// (PlainCSharp.Simulated; notes/csharp/plain-members.md).
+// (PlainCSharp.Simulated).
 
 using System;
 #if GODOT

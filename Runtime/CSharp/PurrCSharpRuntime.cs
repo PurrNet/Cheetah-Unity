@@ -1,6 +1,5 @@
 // Between the game's C# (PurrNet.Cheetah.Api, which game code compiles against) and the runtime, which doesn't reference it (its
 // own code is in namespace PurrNet.Cheetah, where the API's Time, Debug and the rest would be the names it means by Unity's).
-// notes/csharp-front-end.md, In Unity.
 
 namespace PurrNet.Cheetah.Unity
 {

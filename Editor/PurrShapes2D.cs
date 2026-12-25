@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 namespace PurrNet.Cheetah.Editor
 {
     // The shapes Unity's 2D physics makes of a scene's TilemapCollider2Ds and CompositeCollider2Ds, exported for the
-    // simulation (notes/unity/physics2d-tilemaps.md). A tilemap's shapes aren't in the scene's file: Unity makes them as
+    // simulation. A tilemap's shapes aren't in the scene's file: Unity makes them as
     // the scene loads, from each tile's Collider Type, its sprite's physics shape and the Grid; a composite merges what it
     // names by Clipper, and what its file keeps of that is as it was last generated. So the editor asks Unity's own
     // (Collider2D.GetShapes) and writes them as Library/Purr/meshes/<scene's guid>_<collider's fileID>.shapes2d, which

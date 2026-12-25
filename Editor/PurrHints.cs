@@ -41,7 +41,7 @@ namespace PurrNet.Cheetah.Editor
     // the build that first finds it held, left alone by every build that finds it still held at the same place
     // (so a build says nothing new of it, and one the developer cleared stays cleared), and taken away by the build
     // that finds it fixed, freed or moved. A Console set to clear itself as Unity compiles loses them all at each
-    // compile, held or not: those are said again after it (CompileBegan). notes/unity/thread-hints.md.
+    // compile, held or not: those are said again after it (CompileBegan).
     public static class PurrHints
     {
         const string SaidKey = "PurrNet.Cheetah.Hints";            // The hints the Console has entries of, each by its key

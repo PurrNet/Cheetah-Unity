@@ -15,7 +15,6 @@
 // reference names the class on the GameObject that shows the entity, null where none shows it; one to a class its
 // entity gained in this very frame (added to an object already awake) is right from the next frame. With no game
 // running a static keeps what it last was, as any C# static does until the domain reloads.
-// notes/unity.md, A simulated class's statics in plain C#.
 
 using System;
 using System.Collections.Generic;

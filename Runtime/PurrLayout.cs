@@ -8,11 +8,11 @@ using UnityEngine.Scripting;
 namespace PurrNet.Cheetah.Unity
 {
     // How a struct of the game's own C# is read from a value as the game's C lays it out. A type the game declares in
-    // C# (notes/csharp-front-end.md, In Unity) has no class or Value of purr's: PurrEntity.Get<Body>() and
+    // C# has no class or Value of purr's: PurrEntity.Get<Body>() and
     // PurrRunner.TryGetSingleton<T>() read the project's own struct, which C# laid out as it likes. Its fields are
     // found in the schema's type by name and copied where C# has them; a struct C# lays out as the schema does is
     // copied whole. What holds references (text, lists, sets, maps, Unity's objects, a struct holding any) is read,
-    // written and compared by a PurrHeld each, into the references the value read before has (notes/unity.md).
+    // written and compared by a PurrHeld each, into the references the value read before has.
     internal static class PurrLayout
     {
         // The copies that read `type` from the schema's type `index`: triples of the field's place in C#, its place in
@@ -433,7 +433,7 @@ namespace PurrNet.Cheetah.Unity
     }
 
     // A player: the match's place of it (Purr's PlayerID, 4 bytes) read as the player PurrNet has there, and
-    // PurrNet's written as its place (PurrRunner.Players.cs, notes/csharp/players.md)
+    // PurrNet's written as its place (PurrRunner.Players.cs)
     internal sealed unsafe class PurrPlayerCodec : PurrCodec<PlayerID>
     {
         [Preserve]

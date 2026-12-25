@@ -1,11 +1,10 @@
 // A simulated class's statics in Unity. A static the simulation's code uses is the match's: one value in a singleton
-// the lowering declares for the class (`CoinStatics`; notes/csharp-front-end.md, Statics, registries and Instance).
+// the lowering declares for the class (`CoinStatics`).
 // Plain C# goes on reading the C# static itself (`Coin.Collected` in a HUD's Update), so the package stores the
 // match's value into it: the post-processor writes one fill into the class and says it here as the assembly loads
 // (Editor/CodeGen/IdentityWeaver.Statics.cs), and the runtime calls it in a frame where the singleton's value is
 // another than the one last stored (Runtime/CSharp/PurrIdentities.Statics.cs). Nothing is asked of the match, and
 // nothing runs, for a class none of whose statics plain code reads.
-// notes/unity.md, A simulated class's statics in plain C#.
 
 using System;
 using System.Collections.Generic;

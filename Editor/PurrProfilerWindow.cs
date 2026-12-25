@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // Where the match's time goes, in a window (Tools > PurrNet Cheetah > Profiler; notes/unity/profiler-window.md):
+    // Where the match's time goes, in a window (Tools > PurrNet Cheetah > Profiler):
     // each system of a tick and each view of a frame, by its name in C# and a link to its line, slowest first, over
     // the last second, the last five or since it was cleared; a tick's time over the last seconds as bars; and the
     // runner's own part of Unity's frame. The match times them only while Record is on (PurrRunner.Profiling), which

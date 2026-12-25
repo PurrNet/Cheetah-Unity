@@ -1,5 +1,5 @@
-// The match's ticks a second: one rate for a project, given to the game as it starts and never changed during a match
-// (notes/unity/tick-rate.md). Where a PurrNet NetworkManager is, it is the manager's unless the runner overrides it;
+// The match's ticks a second: one rate for a project, given to the game as it starts and never changed during a match.
+// Where a PurrNet NetworkManager is, it is the manager's unless the runner overrides it;
 // elsewhere the runner's own.
 
 using System.Collections.Generic;
@@ -119,6 +119,18 @@ namespace PurrNet.Cheetah.Unity
                     foreach (var runner in root.GetComponentsInChildren<PurrRunner>(true)) (runner.overridesTickRate ? overriding : runners).Add(Clamped(runner.ownTickRate));
                 }
             }
+            EachSceneOfBuild(Take);
+            // A runner that doesn't override has the NetworkManager's rate. A NetworkManager every runner overrides gives none
+            var rates = overriding;
+            if (managers.Count == 0) rates.AddRange(runners);
+            else if (runners.Count > 0 || overriding.Count == 0) rates.AddRange(managers);
+            others = rates.Exists(rate => rate != rates[0]);
+            return rates.Count > 0 ? rates[0] : DefaultTickRate;
+        }
+
+        // The scenes of Build Settings in their order, or those open now where it lists none
+        static void EachSceneOfBuild(System.Action<Scene> take)
+        {
             var listed = false;
             foreach (var one in EditorBuildSettings.scenes)
             {
@@ -127,24 +139,18 @@ namespace PurrNet.Cheetah.Unity
                 var open = SceneManager.GetSceneByPath(one.path);
                 if (open.IsValid() && open.isLoaded)
                 {
-                    Take(open);
+                    take(open);
                     continue;
                 }
                 var preview = EditorSceneManager.OpenPreviewScene(one.path);
-                try { Take(preview); }
+                try { take(preview); }
                 finally { EditorSceneManager.ClosePreviewScene(preview); }
             }
             for (var i = 0; !listed && i < SceneManager.sceneCount; i++)
             {
                 var open = SceneManager.GetSceneAt(i);
-                if (open.isLoaded) Take(open);
+                if (open.isLoaded) take(open);
             }
-            // A runner that doesn't override has the NetworkManager's rate. A NetworkManager every runner overrides gives none
-            var rates = overriding;
-            if (managers.Count == 0) rates.AddRange(runners);
-            else if (runners.Count > 0 || overriding.Count == 0) rates.AddRange(managers);
-            others = rates.Exists(rate => rate != rates[0]);
-            return rates.Count > 0 ? rates[0] : DefaultTickRate;
         }
 #endif
     }

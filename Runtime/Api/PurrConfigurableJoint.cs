@@ -1,6 +1,5 @@
 // Unity's ConfigurableJoint for an object whose body is a PurrRigidbody: its fields, saved as Unity saves them, and
 // its members (PurrJoint.cs). purr unity joins one by its six motions, and simulated code reaches its drives.
-// notes/unity/purr-joints.md.
 
 #if PURR_UNITY_PHYSICS
 using UnityEngine;

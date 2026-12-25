@@ -7,7 +7,6 @@ namespace PurrNet.Cheetah.Editor
 {
     // The state the last frame showed, indexed once a frame: the inspected packet's entities with the components each
     // has and what each local part holds. What an Inspector changes is changed from it (PurrInspectedEdits).
-    // notes/unity/inspect.md.
     internal sealed unsafe class PurrInspection
     {
         internal struct Part

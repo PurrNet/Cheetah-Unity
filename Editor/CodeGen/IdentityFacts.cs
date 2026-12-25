@@ -1,5 +1,5 @@
 // What the lowering wrote of an assembly's simulated classes as Unity compiled it
-// (Library/Purr/csharp/<assembly>.identities.json, notes/csharp-front-end.md): the post-processor takes from it what
+// (Library/Purr/csharp/<assembly>.identities.json): the post-processor takes from it what
 // the compiled assembly doesn't say, which is each class's component and fields under their Purr names, the
 // components a class needs on its entity, and each command's name. Read with a reader of its own: the post-processor
 // runs in Unity's own process for it, on whichever .NET that editor has, with nothing but Mono.Cecil beside it.
@@ -45,7 +45,7 @@ namespace PurrNet.Cheetah.CodeGen
             public int Payload;   // How many values a call sends
         }
 
-        // One of a class's shown lines (notes/csharp-front-end.md, Shown lines): what the lowering took out of the
+        // One of a class's shown lines: what the lowering took out of the
         // simulation, and the member of the class's generated part that runs it as plain C#
         public sealed class ShownLine
         {

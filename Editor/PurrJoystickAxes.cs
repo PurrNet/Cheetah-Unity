@@ -8,14 +8,14 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // The runner's joystick entries in the project's Input Manager, added on the developer's behalf (owner,
-    // 2026-12-10). With Unity's Input Manager alone, Unity gives a game a joystick's axis only under a name
+    // The runner's joystick entries in the project's Input Manager, added on the developer's behalf.
+    // With Unity's Input Manager alone, Unity gives a game a joystick's axis only under a name
     // ProjectSettings/InputManager.asset has, so the runner reads a pad's sticks, triggers and d-pad by entries of its
     // own (PurrInputReader.JoystickAxisNames). Where the project reads input so (not where the runner reads the pad
     // through the Input System, ReadsPadItself), this adds the ones the file lacks, as PurrCSharp writes csc.rsp: once a
     // session as the editor loads, as Play starts, and before a player build, which carries the file. It adds only what
     // is missing, through Unity's own serialization of the file, leaves the project's own entries as they are, and says
-    // nothing; a file it can't write is a warning that says how to mend it. notes/unity/input-manager.md.
+    // nothing; a file it can't write is a warning that says how to mend it.
     [InitializeOnLoad]
     static class PurrJoystickAxes
     {
@@ -24,7 +24,7 @@ namespace PurrNet.Cheetah.Editor
         const string WarnedKey = "PurrNet.Cheetah.JoystickAxesUnwritable";
 
         // The sticks' dead zone, the Input System's own default for a stick (InputSettings.defaultDeadzoneMin), so
-        // the pad reads alike with either; the triggers and the d-pad rest at 0 and have none. Provisional: a stick
+        // the pad reads alike with either; the triggers and the d-pad rest at 0 and have none. A stick
         // resting a little off 0 would otherwise send a new number every tick.
         const float StickDeadZone = 0.125f;
 

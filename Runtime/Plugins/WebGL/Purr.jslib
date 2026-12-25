@@ -96,6 +96,9 @@ var PurrWebLibrary = {
         // another is said to it again
         var rate = args.lastIndexOf('--tick-rate');
         if (rate >= 0) purr.host.ask('tick_rate', Number(args[rate + 1]) >>> 0);
+        var timeout = args.lastIndexOf('--timeout'); // None: the game's own again
+        purr.host.ask('timeout', timeout >= 0 ? Number(args[timeout + 1]) >>> 0 : 0);
+        purr.host.ask('network_says_lost', args.indexOf('--says-lost') >= 0 ? 1 : 0);
         if (args.indexOf('--consensus') >= 0) {
             // A new StartClient must explicitly ask it to join again, and a StartHost says its
             // room is one it opens.
@@ -327,6 +330,14 @@ var PurrWebLibrary = {
     PurrWebTickRate__deps: ['$PurrWeb'],
     PurrWebTickRate: function (rate) {
         PurrWeb.host().keep('tick_rate', rate);
+    },
+    PurrWebTimeout__deps: ['$PurrWeb'],
+    PurrWebTimeout: function (seconds) {
+        PurrWeb.host().keep('timeout', seconds);
+    },
+    PurrWebNetworkSaysLost__deps: ['$PurrWeb'],
+    PurrWebNetworkSaysLost: function (says) {
+        PurrWeb.host().keep('network_says_lost', says);
     },
     PurrWebNetworkPeer__deps: ['$PurrWeb'],
     PurrWebNetworkPeer: function (serial, peer, connected) {

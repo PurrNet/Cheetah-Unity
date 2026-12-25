@@ -7,7 +7,7 @@ using PurrNet.Cheetah.Kept;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // The game's C# (notes/csharp-front-end.md, In Unity): the analyzer beside PurrNet.Cheetah.Api's asmdef
+    // The game's C#: the analyzer beside PurrNet.Cheetah.Api's asmdef
     // (Runtime/Api/Analyzer) writes each assembly's Purr to Library/Purr/csharp/<assembly>.purr as Unity compiles it,
     // with what the bake reads of its simulated classes (<assembly>.identities.json) and where its lines came from
     // (<assembly>.purr.map), or <assembly>.none for one with no Purr code, and purr unity builds the .purr files with
@@ -40,7 +40,7 @@ namespace PurrNet.Cheetah.Editor
         static PurrCSharp()
         {
             if (PurrSettings.OnlyReads) return;
-            // CompilationPipeline.GetAssemblies() is ~110-250 ms on every domain reload (notes/unity/editor-cost.md):
+            // CompilationPipeline.GetAssemblies() is ~110-250 ms on every domain reload:
             // cache the game assembly names and asmdef folders in SessionState until an .asmdef, .asmref or csc.rsp
             // changes (PurrChanges.InvalidateAssemblies).
             // The csc.rsp generic attributes need is written inside the compile, by the one that knows the compiler

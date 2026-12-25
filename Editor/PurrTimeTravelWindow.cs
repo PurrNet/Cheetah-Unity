@@ -7,9 +7,9 @@ namespace PurrNet.Cheetah.Editor
 {
     // Time travel in a window (Tools > PurrNet Cheetah > Time Travel): pause the match, step it a tick at a time, drag
     // through the ticks kept, go on from one, and save or open a recording. What it calls is the runner's (PurrRunner.Pause
-    // and the rest, notes/unity/time-travel.md). With players of other machines in the match nothing stops for them: the
+    // and the rest). With players of other machines in the match nothing stops for them: the
     // match goes on behind what this editor shows. Unity's own Pause is apart: it stops the editor's frames, where this
-    // one keeps them, so views go on showing the tick paused at. notes/unity/inspect.md.
+    // one keeps them, so views go on showing the tick paused at.
     public sealed class PurrTimeTravelWindow : EditorWindow
     {
         const string MenuPath = "Tools/PurrNet Cheetah/Time Travel";

@@ -11,7 +11,7 @@ namespace PurrNet.Cheetah.Editor
     // What the game's `.purr` files do with the [Local] fields of its C# classes, held to what the scripts were
     // compiled by. Unity's own C# reads and writes such a field by what the simulation's code does with it: a
     // write is sent where that code reads the field, and a read is given the simulation's value where that code
-    // writes it (the package's post-processor, notes/unity.md). The lowering says what the class's own C# does;
+    // writes it (the package's post-processor). The lowering says what the class's own C# does;
     // what the rest of the game does (a `.purr` view, another assembly's lowered C#) only purr's build knows, and
     // it writes that beside the build as Library/Purr/local-uses.json, which the post-processor reads.
     //

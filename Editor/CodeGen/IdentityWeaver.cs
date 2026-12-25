@@ -20,7 +20,7 @@
 //
 // The woven code calls PurrNet.Cheetah.IdentityWeave (Runtime/Api/PurrNet.Cheetah.Identity.Host.cs), and says
 // each class to it as the assembly loads. This file and IdentityFacts.cs use Mono.Cecil alone, so they are tested
-// outside Unity (unity/tests/weaver); PurrPostProcessor.cs is Unity's way in. notes/unity.md, The post-processor.
+// outside Unity (unity/tests/weaver); PurrPostProcessor.cs is Unity's way in.
 
 using System;
 using System.Collections.Generic;
@@ -34,7 +34,7 @@ namespace PurrNet.Cheetah.CodeGen
     public sealed class WeaveMessage
     {
         public bool Error;
-        public string Code = IdentityWeaver.Codes.Failed; // PCS0600 to PCS0699, the post-processor's (notes/unity/post-processor.md)
+        public string Code = IdentityWeaver.Codes.Failed; // PCS0600 to PCS0699, the post-processor's
         public string Text;
         public string File;
         public int Line, Column;
@@ -190,7 +190,7 @@ namespace PurrNet.Cheetah.CodeGen
             foreach (var type in module.GetTypes().ToList())
             {
                 // A class under another simulated class is one too, and an abstract one is a component as any
-                // (a Weapon's fields are on every Aura's entity): notes/csharp-front-end.md, classes under classes
+                // (a Weapon's fields are on every Aura's entity)
                 if (type.IsClass && !type.HasGenericParameters && Simulated(type) && !(release && Developed(type))) Found(type);
             }
             FoundStatics(); // The classes' statics the simulation keeps (IdentityWeaver.Statics.cs)
@@ -1067,7 +1067,7 @@ namespace PurrNet.Cheetah.CodeGen
         }
 
         // A [Local] field the simulation's own code writes and never reads, written in plain C#: what is written is
-        // sent nowhere, and the simulation's value is stored over it (notes/unity/plain-local-writes.md). Said once a
+        // sent nowhere, and the simulation's value is stored over it. Said once a
         // field, at the first write a person wrote: an auto-property's setter is the compiler's, and its callers aren't
         // looked for
         void Lost(MethodDefinition method, Instruction at, FieldReference field, State state)

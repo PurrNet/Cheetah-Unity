@@ -4,7 +4,7 @@ using System.Reflection;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // Resolves the PurrNet project public key for rooms on PurrLay (purr/embed.h's project_key, notes/purrlay.md)
+    // Resolves the PurrNet project public key for rooms on PurrLay (purr/embed.h's project_key)
     // when standalone PurrRunner runs without an IPurrNetwork.
     //
     // Precedence:

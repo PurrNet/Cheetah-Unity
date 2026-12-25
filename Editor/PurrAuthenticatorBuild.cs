@@ -17,7 +17,7 @@ namespace PurrNet.Cheetah.Editor
 {
     // The game's check of who joins (`[assembly: Settings(authenticator = typeof(SteamAuth))]`) where no editor runs it:
     // beside a dedicated server, as a program of its own (compiler/csharp/Authenticator, shipped in
-    // Editor/Authenticator~), and in a player whose unused code Unity strips. notes/authentication.md
+    // Editor/Authenticator~), and in a player whose unused code Unity strips.
     internal static class PurrAuthenticatorBuild
     {
         const int LimitSeconds = 330; // Past purr's own 5 minutes for a check to start

@@ -11,7 +11,6 @@
 //
 // purr finds it by its script's GUID (this file's .meta: PURR_WHEEL_COLLIDER_GUID in compiler/cli/unity_assets.h), and
 // reads its fields by the names Unity's WheelCollider saves its own under, which is why they are spelled so.
-// notes/unity/purr-wheel-collider.md.
 
 #if PURR_UNITY_PHYSICS && PURR_UNITY_VEHICLES
 using System;

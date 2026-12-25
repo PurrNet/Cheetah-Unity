@@ -10,7 +10,7 @@ namespace PurrNet.Cheetah.Unity
     // the game's prefabs and scenes. In Play they're the entity's own values this frame, as Purr's views see them,
     // written before scripts' Update: a script reads them as fields, its local fields too. Writing one changes nothing
     // in the match, which is the server's: send a command. What a script wrote stands until the match changes that
-    // entity's component, as a place it sets does (notes/unity/placing.md).
+    // entity's component, as a place it sets does.
     //
     // The runner reads a component from the match once one of it is enabled on a GameObject, or a script asked
     // (PurrRunner.Read, a PurrEntity's Has, TryGet and Get): what nothing in Unity reads stays out of the game's

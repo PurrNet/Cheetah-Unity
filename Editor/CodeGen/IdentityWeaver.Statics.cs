@@ -20,7 +20,7 @@
 // value) is said where it is read, once, and stays what it was declared as.
 //
 // Not filled: a static plain C# keeps for itself (`Instance = this;` in an `Awake` Unity runs), which the facts mark
-// and IdentityFacts leaves out. notes/unity.md, A simulated class's statics in plain C#.
+// and IdentityFacts leaves out.
 
 using System;
 using System.Collections.Generic;

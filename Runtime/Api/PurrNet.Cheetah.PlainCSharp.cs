@@ -9,7 +9,6 @@
 //   - Every other member says in words that it is the simulation's, and where it may be called
 //     (PurrNet.Cheetah.PlainCSharp.Simulated.cs, which Godot's addon has too).
 //
-// notes/unity-transports.md, "Host and Join from a button".
 
 using System;
 

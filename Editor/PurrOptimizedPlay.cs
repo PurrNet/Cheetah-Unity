@@ -13,7 +13,6 @@ namespace PurrNet.Cheetah.Editor
     // quick edits, and clang inlines nothing from one part into another. The same program (DEBUG and [Dev] stay),
     // built beside Library/Purr in a folder of its own, so neither build replaces the other. The ordinary build is made first and still says what is wrong with the game;
     // this one is made after it, while the editor goes on, and Play starts once it is there.
-    // notes/unity/optimized-play.md
     [InitializeOnLoad]
     static class PurrOptimizedPlay
     {
@@ -107,7 +106,6 @@ namespace PurrNet.Cheetah.Editor
                 if (EditorApplication.isPlaying)
                 {
                     if (ok) Taken();
-                    else PurrMatchEdits.Failed();
                     return;
                 }
                 if (!ok)
@@ -215,7 +213,6 @@ namespace PurrNet.Cheetah.Editor
             };
             start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
             start.EnvironmentVariables["PURR_BUILD_LOG"] = log;
-            PurrMatchEdits.Building();
             try
             {
                 process = PurrProcesses.Begin(start);

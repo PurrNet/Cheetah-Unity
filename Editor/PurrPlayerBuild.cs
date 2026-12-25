@@ -29,7 +29,7 @@ namespace PurrNet.Cheetah.Editor
     //   Unity then builds in, and the map of which GameObject shows which entity.
     //
     // A project with the package and no game (no simulated class, no .purr file) builds as if the package weren't
-    // there. notes/unity.md, A player.
+    // there.
 #pragma warning disable CS0618 // Unity 6000.0 has no other
     public sealed class PurrPlayerBuild : BuildPlayerProcessor, IProcessSceneWithReport, IPostprocessBuildWithReport
 #pragma warning restore CS0618
@@ -149,7 +149,7 @@ namespace PurrNet.Cheetah.Editor
             LastSeconds = watch.Elapsed.TotalSeconds;
         }
 
-        // What can't be built here, said before anything is (notes/supported-systems.md): a player without the game's
+        // What can't be built here, said before anything is: a player without the game's
         // library for its system and CPU starts, and has no match
         static void Refuse(BuildTarget target, Kind kind)
         {
@@ -215,7 +215,7 @@ namespace PurrNet.Cheetah.Editor
         // it doesn't build.
         static void Run(string purr, string where, string folder, BuildTarget target, bool development)
         {
-            // Unity's Development Build has what is [Dev], and any other player nothing of it (notes/csharp/dev.md): the
+            // Unity's Development Build has what is [Dev], and any other player nothing of it: the
             // C# Unity compiles for it goes by the same tick (DEVELOPMENT_BUILD, PurrPostProcessor)
             var dev = development ? " --dev" : "";
             var project = PurrSettings.ProjectFolder;
@@ -225,7 +225,7 @@ namespace PurrNet.Cheetah.Editor
             // What a desktop player ships of it, gathered in a folder Unity copies whole (Ships)
             var ships = KindOf(target) == Kind.Desktop ? $" --staged \"{Relative(project, Ships(folder))}\"" : "";
             // A batch build holds the project to the files of the Inspector's listeners it has (--batch): one out of
-            // date is an error, where the editor's build writes it again (notes/unity.md, The Inspector's listeners)
+            // date is an error, where the editor's build writes it again
             var batch = Application.isBatchMode ? " --batch" : "";
             var heard = new PurrOutput();
             var built = PurrRun.Wait(purr, where, $"unity Assets -o \"{into}\" --assets Assets --release{dev}{flag}{ships}{batch}",

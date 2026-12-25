@@ -8,7 +8,6 @@
 //
 // purr finds it by its script's GUID (this file's .meta: PURR_RIGIDBODY_GUID in compiler/cli/unity_assets.h), and reads
 // its fields by the names Unity's Rigidbody saves its own under, which is why they are spelled so.
-// notes/unity/purr-rigidbody.md.
 
 #if PURR_UNITY_PHYSICS
 using System;

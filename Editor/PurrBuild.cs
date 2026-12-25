@@ -26,11 +26,11 @@ namespace PurrNet.Cheetah.Editor
     // loads. A build is one run of purr: started after the scripts compile and after a prefab, a
     // scene or a .purr file changes, while the editor goes on, and waited for before Play, which is refused while the
     // game has errors. What purr says needs fixing (PurrSaid) goes to the Console at the file and line it's about: for
-    // Purr lowered from C#, the C# line that wrote it. notes/unity.md, The editor's build.
+    // Purr lowered from C#, the C# line that wrote it.
     //
     // While the game plays it is built the same way, and the match that plays takes the build in as it goes: the
-    // embed loads the newer library between two frames and keeps the match where it can (notes/unity.md, A game
-    // changed while it plays). A build that fails leaves the match playing the last one, with its errors in the
+    // embed loads the newer library between two frames and keeps the match where it can.
+    // A build that fails leaves the match playing the last one, with its errors in the
     // Console; the C# purr writes of the game's types waits for Play's end, where Unity compiles it. A script that
     // changes while the game plays is lowered by PurrLive first, which says whether its change can go in.
     [InitializeOnLoad]
@@ -91,7 +91,7 @@ namespace PurrNet.Cheetah.Editor
                 if (item.name == TaskName) Progress.Remove(item.id); // One a script reload left
             }
             // Let a build that is going on survive the domain reload instead of blocking Unity's reload:
-            // the new domain adopts it via SessionState (notes/speed/editor-cost.md).
+            // the new domain adopts it via SessionState.
             AssemblyReloadEvents.beforeAssemblyReload += Detach;
             EditorApplication.quitting += Kill;
             WatchLibraries();
@@ -878,7 +878,7 @@ namespace PurrNet.Cheetah.Editor
         // The C# purr writes of the game, by its files' sizes and times: another after a build is Unity's to import.
         // So is a file of the Inspector's listeners it wrote beside a folder's simulated scripts (PurrListeners.g.cs),
         // which it lists in Library/Purr/listeners.txt: Unity compiles it into their assembly, and the next build
-        // calls the listeners in the match (notes/unity.md, The Inspector's listeners).
+        // calls the listeners in the match.
         static string GeneratedStamp()
         {
             var text = new StringBuilder();
@@ -1030,8 +1030,8 @@ namespace PurrNet.Cheetah.Editor
                 FileName = purr,
                 // From the project's folder, so what purr says names the project's files as Unity does (Assets/...).
                 // A batch run (a build server's, a test's) holds the project to the files of the Inspector's listeners
-                // it has, where the editor writes them again (--batch, notes/unity.md, The Inspector's listeners).
-                // The editor always plays a development build, which has what is [Dev] (--dev, notes/csharp/dev.md).
+                // it has, where the editor writes them again (--batch).
+                // The editor always plays a development build, which has what is [Dev] (--dev).
                 Arguments = "unity Assets -o Library/Purr --assets Assets --messages json --dev" + (HoldsFiles ? " --batch" : ""),
                 WorkingDirectory = PurrSettings.ProjectFolder,
                 UseShellExecute = false,
@@ -1041,7 +1041,6 @@ namespace PurrNet.Cheetah.Editor
             start.EnvironmentVariables["PURR_BUILD_LOG"] = logPath;
             // Even a fast build must see its new export requests compared with the list before it started.
             wantedBefore = WantedStamp();
-            PurrMatchEdits.Building();
             try
             {
                 process = PurrProcesses.Begin(start);
@@ -1141,8 +1140,7 @@ namespace PurrNet.Cheetah.Editor
             if (!unsaid && !repaired && !(deferIfOwed && PurrMeshes.Owed)) Ended(building, heard, code);
             if (!unsaid && EditorApplication.isPlaying && !leavingPlay)
             {
-                if (code != 0) PurrMatchEdits.Failed();
-                else if (!PurrOptimizedPlay.Follow()) PurrMatchEdits.Built();
+                if (code == 0 && !PurrOptimizedPlay.Follow()) PurrMatchEdits.Built();
                 // With others in the match, one that wrote the types' C# again isn't taken in, which its tool says
                 EndedInPlay(generated && !PurrMatchEdits.Active);
             }
@@ -1525,8 +1523,8 @@ namespace PurrNet.Cheetah.Editor
                 var extension = Path.GetExtension(path).ToLowerInvariant();
                 if (Array.IndexOf(gameFiles, extension) >= 0) return true;
                 if (Array.IndexOf(packageFiles, extension) >= 0 && InPackage(path)) return true;
-                // A ScriptableObject asset of the game's is a row of its data type (notes/unity.md, A game's
-                // ScriptableObjects in Unity). One saved is of a class Unity can name; one deleted or moved may have
+                // A ScriptableObject asset of the game's is a row of its data type.
+                // One saved is of a class Unity can name; one deleted or moved may have
                 // been one, and the build's own stamp says whether it was.
                 if (extension == ".asset" && (!imported || Row(path))) return true;
                 // One the last build took a mesh, a terrain or an Animator of names it in its list for the editor to

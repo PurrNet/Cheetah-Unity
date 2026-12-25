@@ -1,4 +1,4 @@
-// Scenes whose match roots went in a tick this machine predicted (notes/unity/scene-loads.md, The runner and a load):
+// Scenes whose match roots went in a tick this machine predicted:
 // a client's guess that a scene unloads (a restart, a load alone) holds the scene's copy until the server has that tick.
 // A guess the server undoes takes the copy back, rather than unloading it and loading a third while the second loads;
 // one the server confirms unloads it. The runner's, apart so a test can drive it with scenes of its own.

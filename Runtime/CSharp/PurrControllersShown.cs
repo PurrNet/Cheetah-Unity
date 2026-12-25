@@ -1,6 +1,6 @@
 // The match's character controllers to plain C#: a HUD's, a sound's or a [View]'s reads of a PurrCharacterController
 // (isGrounded, velocity, collisionFlags, its settings and its size) are answered from the frame's row of the Box3D
-// package's CharacterController, and of its Capsule. notes/csharp/character-controller.md, "Plain C#".
+// package's CharacterController, and of its Capsule.
 
 #if PURR_UNITY_PHYSICS
 using UnityEngine;

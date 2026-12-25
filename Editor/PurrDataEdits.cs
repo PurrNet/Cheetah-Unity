@@ -2,7 +2,6 @@
 // an editor script through Unity's undo): the match plays on with the values the game was built with, which the
 // Console says once an asset for each Play, with what to do to have the change in. The game is built with the change
 // once the asset is saved (PurrChanges), and the match takes that build in as it plays, as a saved prefab's.
-// notes/unity.md, A game's ScriptableObjects in Unity.
 
 using System.Collections.Generic;
 using UnityEditor;

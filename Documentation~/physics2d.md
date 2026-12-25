@@ -1072,8 +1072,8 @@ time, and `PurrPhysics2D.Rewind(time, out var world)` one your input carries. Th
   collider's object first: sending the child's first would cost every game a look at each touch, one with no such
   script too. A script on a child collider's object hears only if it was in the scene or the prefab: one added by
   `AddComponent` there as the game runs hears nothing.
-- **`relativeVelocity` is the two bodies' as the tick began**, before the step that found the touch: within what a
-  tick's gravity adds (0.2 meters a second at 50 ticks a second) of how fast they met.
+- **`relativeVelocity` is how fast the two met where they touch**, their spin and what `MovePosition` moved them at
+  counted, within what a tick's gravity adds (0.2 meters a second at 50 ticks a second) of Unity's.
 - **A contact's `point` is midway between the two surfaces** where they overlap, within millimeters of Unity's.
 - **`OverlapCircle` and the other single overlaps give the first found**, in the simulation's order, the same on every
   machine; Unity's gives one in its own order. Where several overlap, use the `All` form and choose.

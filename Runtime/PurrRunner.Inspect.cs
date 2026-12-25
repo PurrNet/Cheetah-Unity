@@ -2,7 +2,7 @@ using System;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // What the editor's inspector reads and changes (notes/unity/inspect.md): the whole state the last frame showed, as a
+    // What the editor's inspector reads and changes: the whole state the last frame showed, as a
     // packet of its own beside the frame's view packet, and a field of it changed, the match's through the machine that
     // runs it, this machine's own at once.
     public sealed unsafe partial class PurrRunner

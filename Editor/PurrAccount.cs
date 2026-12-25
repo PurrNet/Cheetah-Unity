@@ -1,7 +1,6 @@
 // Signing in to purrnet.dev and linking the PurrNet project a game's Consensus rooms belong to, with nothing of
 // PurrNet's installed: the account registers the game's builds (Runtime/PurrConsensusRegistration.cs), and the link is
 // PurrProjectSettings.projectKey. Shown by the runner's Inspector and Project Settings (PurrHostingGUI).
-// notes/unity/purrnet-account.md.
 
 using System;
 using System.Collections.Generic;

@@ -134,7 +134,6 @@ namespace PurrNet.Cheetah.Unity
     }
 
     // What a value is, however deep it is held: said by purr, so nothing reads it out of a type's name
-    // (notes/language/shapes.md)
     [Serializable]
     public sealed class PurrSchemaShape
     {

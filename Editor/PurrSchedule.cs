@@ -144,7 +144,7 @@ namespace PurrNet.Cheetah.Editor
     // read from the file the last build left, and nothing is started. Where there is none (the game didn't build) purr is
     // asked while the editor goes on (Start, then Poll), which is how a window shows it, or waited for (Now): it checks the
     // game, says what is wrong and writes nothing. Under it the window lists what the schedule has nothing of, the lines of
-    // the game's classes that only show (ShownLines). notes/unity/schedule-window.md.
+    // the game's classes that only show (ShownLines).
     public static class PurrSchedule
     {
         // From the project's folder, as the build runs purr: what it says names the project's files as Unity does
@@ -368,7 +368,7 @@ namespace PurrNet.Cheetah.Editor
             public ShownLine[] shown;
         }
 
-        // A run of lines of a simulated class that only shows (notes/csharp/views.md): the method it is written in, its
+        // A run of lines of a simulated class that only shows: the method it is written in, its
         // first line and how many they are, whether it is shown once or kept true, and what it is handed, reads from the
         // object, or follows
         [Serializable]

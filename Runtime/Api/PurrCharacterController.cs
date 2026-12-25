@@ -4,7 +4,7 @@
 // toggle for lag-compensated PurrPhysics.Rewind queries. Simulated code moves it (Lowerer.Unity.Controller.cs). Plain
 // C# reads the match's through it as the frame has it (Runtime/CSharp/PurrControllersShown.cs); what it writes while the
 // match has the object changes nothing of the match and is said once a member, and outside a match sets what the
-// Inspector shows. notes/csharp/character-controller.md, "Plain C#".
+// Inspector shows.
 //
 // purr finds it by its script's GUID (this file's .meta: PURR_CHARACTER_CONTROLLER_GUID in compiler/cli/unity_assets.h),
 // and reads its fields by the names Unity's CharacterController saves its own under.

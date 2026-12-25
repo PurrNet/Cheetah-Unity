@@ -5,7 +5,7 @@ namespace PurrNet.Cheetah.Unity
 {
     // The game's check of who joins (its MatchAuthenticator, which `[assembly: Settings(authenticator = ...)]` names),
     // as this assembly calls it: it doesn't reference the API the class derives from (Runtime/CSharp/PurrAuthenticators.cs
-    // sets these). notes/authentication.md
+    // sets these).
     internal static class PurrAuthentication
     {
         // The class's name, or null for a game that names none: anyone who has the game may join

@@ -75,8 +75,8 @@ namespace PurrNet.Cheetah.Editor
         public override string ToString() => summary + "\n" + (entityLine != null ? entityLine + "\n" : "") + string.Join("\n", rows.Select(r => r.Line));
     }
 
-    // What the simulation takes of an object, for the editor's hint (PurrObjectHintsGUI draws it; notes/unity.md, "What
-    // the simulation takes of an object"; unity/dev.purrnet.cheetah/Documentation~/index.md, the same). Every word of it is the bake's, from two answers
+    // What the simulation takes of an object, for the editor's hint (PurrObjectHintsGUI draws it;
+    // unity/dev.purrnet.cheetah/Documentation~/index.md, the same). Every word of it is the bake's, from two answers
     // purr gives:
     //
     // - of a kind of component, by its name: `purr unity --kinds`, asked once for every kind of Unity's components this

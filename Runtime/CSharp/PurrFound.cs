@@ -1,4 +1,4 @@
-// FindAll<T>() of a component struct in plain C# (notes/unity/find-all-plain.md): this frame's rows of T, read in place
+// FindAll<T>() of a component struct in plain C#: this frame's rows of T, read in place
 // from the frame's packet, read-only, with nothing made for the GC. The API's Found<T> holds how many and the frame;
 // each read comes here, which checks the frame (a Found kept past it would read a packet that is gone) and follows
 // the packet where it was written again in the same frame.

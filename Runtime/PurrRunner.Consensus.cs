@@ -1,5 +1,5 @@
 // Consensus rooms with no PurrNet network: the runner's Hosting Mode, handed to the embed, whose room client carries
-// them on desktop and the web (platform/src/consensus.c, notes/standalone-consensus.md). In the editor, the build a
+// them on desktop and the web (platform/src/consensus.c). In the editor, the build a
 // project doesn't know is registered here as its first room opens, with the account this editor is signed in to: for
 // these and for a NetworkManager's rooms (Transports/PurrConsensusNetwork.cs).
 

@@ -7,8 +7,8 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // Where the match's time goes, for the editor's Profiler window (Tools > PurrNet Cheetah > Profiler;
-    // notes/unity/profiler-window.md): the embed times each system of a tick and each view of a frame while it is
+    // Where the match's time goes, for the editor's Profiler window (Tools > PurrNet Cheetah > Profiler):
+    // the embed times each system of a tick and each view of a frame while it is
     // asked to (purr_embed_profile), and gives what the window shows of the last seconds, worked out and in words
     // (purr_embed_profile_window, which lays the bytes out). Unity's own Profiler reads the totals (Count).
 

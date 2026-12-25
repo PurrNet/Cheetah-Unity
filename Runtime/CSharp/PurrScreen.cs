@@ -1,5 +1,5 @@
-// Unity's side of what the simulation's code asks of the player's camera and screen (notes/csharp-front-end.md,
-// "Built: a place on the screen, sent for the developer"; notes/unity.md, The camera and the screen). The lowering
+// Unity's side of what the simulation's code asks of the player's camera and screen.
+// The lowering
 // makes each such expression (`Camera.main.ScreenPointToRay(Input.mousePosition)`) a field of the game's local
 // singleton `UnityScreen` and of the player's input, whose `Sample` copies it; the package's generator writes a sampler
 // for the assembly that works each out with Unity's camera (ScreenSampling). This runs the samplers every frame before
@@ -24,7 +24,7 @@ namespace PurrNet.Cheetah.Unity
 
         static void Sample(PurrRunner runner)
         {
-            // The player's camera, which every input carries whatever the game reads (notes/player-camera.md). With none
+            // The player's camera, which every input carries whatever the game reads. With none
             // tagged MainCamera, the last one's is kept
             var cam = Camera.main;
             if (cam != null)

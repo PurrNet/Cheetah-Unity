@@ -8,7 +8,7 @@ namespace PurrNet.Cheetah.Editor
     // A value of the game's, read from the inspected packet (PurrRunner.Inspect) as the schema lays it out, and
     // written back as purr_embed_match_field and purr_embed_local_field take one: its bytes,
     // then its text and containers (a u32 count, an {offset, length} each, their bytes), each held as its entry's place
-    // + 1, 0 for empty, 0xFFFFFFFF for one left as it is. notes/unity/inspect.md.
+    // + 1, 0 for empty, 0xFFFFFFFF for one left as it is.
     internal sealed class PurrValueType
     {
         internal enum Kind { Int, UInt, Long, Float, Double, Bool, Byte, Char, Enum, Struct, Text, Entity, List, Map, Set, Grid, Array, Plain }
@@ -23,7 +23,7 @@ namespace PurrNet.Cheetah.Editor
         public PurrValueType element, key, value; // A list's, an array's, a map's or a set's
     }
 
-    // What the values of one schema are, by its shapes, made as they're first asked for (notes/language/shapes.md)
+    // What the values of one schema are, by its shapes, made as they're first asked for
     internal sealed class PurrValueTypes
     {
         public readonly PurrSchema schema;

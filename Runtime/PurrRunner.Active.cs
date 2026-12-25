@@ -1,6 +1,6 @@
 namespace PurrNet.Cheetah.Unity
 {
-    // Unity's objects that are off (notes/unity.md, "Objects that are off"). Where the game's simulated C# turns an
+    // Unity's objects that are off. Where the game's simulated C# turns an
     // object off, the schema has UnityEngine.InactiveSelf, the component an entity has while its object's own flag is
     // off (`activeSelf` false), and a shown GameObject's own flag is what its entity's is, on every machine: turned off
     // and on as the simulation turns it, once placed, written only where it differs. Unity's hierarchy does the rest,
@@ -149,7 +149,7 @@ namespace PurrNet.Cheetah.Unity
         // ---------------------------------------------------------------------------------------------------------------
         // A collider in the body of a PurrRigidbody above the object the simulation turns off (on it, or under it): the
         // packages take a part's shapes out of the world only with its body, so the simulation keeps the collider in the
-        // body while it is off, touching and weighing, where Unity takes it out (notes/csharp-front-end.md, physics gap 1).
+        // body while it is off, touching and weighing, where Unity takes it out.
         // Said once for each object turned so, as it first goes off, with what to write; the build says the same of one
         // saved off (compiler/cli/unity_active.inc, active_part). Looked at only in a frame that turns an object off, and
         // each kind only where the project has its module (a project with neither has no parts to bake).

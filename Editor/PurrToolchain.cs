@@ -23,7 +23,6 @@ namespace PurrNet.Cheetah.Editor
     // the next load goes on from there. One program of the machine's fetches it at a time, of any engine's (Hold).
     // Play and "Build now" wait for it (Wait), so that a press of Play either
     // plays or says why not. What it counts by and says is the one table every engine's has (PurrFetchWords).
-    // notes/unity/purr-fetch.md.
     [InitializeOnLoad]
     public static class PurrToolchain
     {
@@ -434,7 +433,7 @@ namespace PurrNet.Cheetah.Editor
         }
 
         // The lock, which every engine's fetch of this purr takes and the system frees with its program, once no other
-        // program has it (notes/frontends/purr-fetch.md, Between programs). On Windows the file is open, shared with
+        // program has it. On Windows the file is open, shared with
         // nobody, and gone as it's closed; elsewhere it's under flock(2), and stays
         static FileStream Hold()
         {

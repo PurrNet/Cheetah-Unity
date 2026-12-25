@@ -8,7 +8,7 @@ namespace PurrNet.Cheetah.Unity
 {
     // Who joins, where the game names an authenticator: the match asks this machine for a proof as it joins, and for a
     // check of each proof as it hosts (purr/embed.h, "Who the players are"), and the game's class answers both on the
-    // main thread, over as many frames as it takes. With none named nothing here runs. notes/authentication.md
+    // main thread, over as many frames as it takes. With none named nothing here runs.
     public sealed unsafe partial class PurrRunner
     {
         struct Checking

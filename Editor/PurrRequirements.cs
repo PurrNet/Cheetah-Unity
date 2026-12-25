@@ -31,7 +31,7 @@ namespace PurrNet.Cheetah.Editor
     // object). So what is missing is found in the files' text, and added by having Unity load and save each file
     // that lacks something: every prefab and scene under Assets, a class added to an object of a nested prefab
     // (a variant's too) in the file that added it. A scene that is open with changes of its owner's is left for
-    // its owner to save. PurrBuild calls it and builds again. notes/unity/add-what-is-missing.md.
+    // its owner to save. PurrBuild calls it and builds again.
     public static class PurrRequirements
     {
         // The base of every simulated class, by name: the editor's assembly is built without the game's API

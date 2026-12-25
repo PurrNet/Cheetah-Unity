@@ -40,7 +40,7 @@ namespace PurrNet.Cheetah.Unity
         EveryFrame,
     }
 
-    // The simulation's physics as Unity sees it (notes/unity/physics-runner.md). The match's bodies are the package's
+    // The simulation's physics as Unity sees it. The match's bodies are the package's
     // own components (PurrRigidbody, PurrRigidbody2D, which purr unity bakes into the Box3D and Box2D packages'), so
     // no object of the match has a body of Unity's, and Unity's physics is the project's: the runner never sets how
     // it steps, never steps it and touches no Rigidbody. What the two share is Unity's colliders, which are the

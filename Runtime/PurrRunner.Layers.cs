@@ -1,6 +1,6 @@
 namespace PurrNet.Cheetah.Unity
 {
-    // An object's layer as the match has it (notes/csharp/layers.md). Where the game's simulated C# reads or sets
+    // An object's layer as the match has it. Where the game's simulated C# reads or sets
     // `gameObject.layer`, the schema has UnityEngine.Layer, which an entity has where its object isn't on Default or
     // its code set the layer; a shown GameObject is put on its entity's layer as it is first shown and where the match
     // has another for it, so a camera's culling mask, Unity's own queries and plain C# see the layer the match's code

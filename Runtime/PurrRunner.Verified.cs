@@ -1,7 +1,6 @@
 // What a plain [View] takes [Verified]: the frame's packet of the world the server confirmed
 // (purr_embed_view_verified), laid out as the frame's own and carrying the same types, written and read the first time
 // a frame (or a pass of it) asks, and never in a game whose plain views take nothing [Verified]
-// (notes/csharp/views.md, Verified values).
 
 using System;
 using System.Collections.Generic;

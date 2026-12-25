@@ -1,4 +1,4 @@
-// What is [Dev] (notes/csharp/dev.md), in a release player's compile: its code is taken out before anything else reads
+// What is [Dev], in a release player's compile: its code is taken out before anything else reads
 // the assembly. A [Dev] method, and each of a [Dev] class's, is left there empty, since what names one by its name (an
 // Inspector's button, a class saved on an object) would be missing it; what the compiler made of its code apart from
 // it (a coroutine's steps, a lambda, a local function) is emptied too. It loses its marks, so no command, view or

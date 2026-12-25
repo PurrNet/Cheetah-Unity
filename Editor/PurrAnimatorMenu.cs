@@ -8,7 +8,7 @@ namespace PurrNet.Cheetah.Editor
     // "Make Simulated (PurrAnimator)": a right-click on an Animator's header in the Inspector. The match's animator is
     // the package's PurrAnimator, and Unity's own Animator is this machine's: this puts a PurrAnimator on the object
     // with the Animator's Controller, Avatar and Apply Root Motion, and removes the Animator, as PurrBodies does a
-    // Rigidbody. notes/unity/purr-animator.md.
+    // Rigidbody.
     static class PurrAnimatorMenu
     {
         const string Menu = "CONTEXT/Animator/Make Simulated (PurrAnimator)";

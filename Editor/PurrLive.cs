@@ -13,7 +13,7 @@ using PurrNet.Cheetah.Kept;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // Simulated C# changed while a match plays (notes/unity.md, Simulated C# changed while it plays). Unity, set as
+    // Simulated C# changed while a match plays. Unity, set as
     // most have it, compiles a changed script when Play ends; until then the simulation would run the code it was
     // built from. This runs Unity's own compiler for the script's assembly as Unity's compile last ran it
     // (PurrSideCompile, with the same options but for where its files go), so the package's analyzer lowers the

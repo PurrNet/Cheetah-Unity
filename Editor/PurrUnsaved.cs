@@ -16,7 +16,7 @@ namespace PurrNet.Cheetah.Editor
     // compiler/cli/unity_assets.c). Written before each build the editor makes outside Play, so Play builds the scenes
     // as they are shown. A copy never outlives its reason: before a build the folder holds exactly those scenes'
     // copies, a scene saved or closed loses its copy at once, and a player's build, which is of the saved scenes, finds
-    // none. notes/unity/bake.md, An unsaved scene.
+    // none.
     [InitializeOnLoad]
     static class PurrUnsaved
     {

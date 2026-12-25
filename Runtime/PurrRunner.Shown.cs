@@ -2,7 +2,6 @@
 // API those classes are written against and this assembly doesn't): two moments of a frame, and the GameObject of an
 // entity the frame's packet no longer has. In a file of its own: the runner's own file has one word (`partial`) and
 // two calls of it, both in Show.
-// notes/unity.md, Shown lines in Unity.
 
 using System;
 

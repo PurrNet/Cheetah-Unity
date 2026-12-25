@@ -11,7 +11,7 @@ namespace PurrNet.Cheetah.Editor
     // Unity loads no script while one fails, so what runs here is the package's editor as it was before. It has purr
     // write the folder again, once for each purr: a purr changed since writes it as that purr does. Where that leaves it
     // failing, it says what to do, and has purr write it again as soon as another purr is there. While the folder
-    // compiles it does nothing but look at the name of each assembly Unity compiled. notes/unity/generated-upgrade.md.
+    // compiles it does nothing but look at the name of each assembly Unity compiled.
     [InitializeOnLoad]
     static class PurrGenerated
     {

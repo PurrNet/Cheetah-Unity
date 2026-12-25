@@ -9,7 +9,7 @@ namespace PurrNet.Cheetah.Editor
     // the scenario lets go of the main editor, whose next Play it can't stop, and its other instances wait for that
     // Play's end for good. From 6000.5 on the scenario fails after five seconds, and a Play it didn't begin itself is
     // refused. So the game is built as a scenario starts, and Play is never refused under one without the scenario
-    // stopped too (notes/unity/play-scenarios.md).
+    // stopped too.
     //
     // Unity has no public type for any of it. Where one of these isn't there (no scenarios in this editor, or a later
     // Unity's under other names), nothing is known of scenarios and Play is as without them.

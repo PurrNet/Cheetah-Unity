@@ -11,7 +11,7 @@ namespace PurrNet.Cheetah.Editor
 {
     // Builds a standalone headless native dedicated server for this Unity project with `purr build --server
     // --embedded-clients`: no Unity runtime is needed on the server, and `--embedded-clients` gives the server the
-    // exact same simulation identity as Unity's embedded client builds (notes/unity/dedicated-server.md).
+    // exact same simulation identity as Unity's embedded client builds.
     public static class PurrServerBuild
     {
         public const string MenuPath = "Tools/PurrNet Cheetah/Build Dedicated Server...";
@@ -63,9 +63,10 @@ namespace PurrNet.Cheetah.Editor
 
         /// <summary>
         /// The <c>purr build</c> arguments for a dedicated server. <c>tickRate</c> is what its matches run at, 0 for
-        /// the simulation's default of 60.
+        /// the simulation's default of 60, and <c>timeout</c> the seconds before it drops a silent player, 0 for the
+        /// game's setting.
         /// </summary>
-        public static string BuildArguments(string outputPath, bool release = true, bool linux = false, int tickRate = 0)
+        public static string BuildArguments(string outputPath, bool release = true, bool linux = false, int tickRate = 0, int timeout = 0)
         {
             if (string.IsNullOrWhiteSpace(outputPath))
                 throw new ArgumentException("Output path must not be empty.", nameof(outputPath));
@@ -76,6 +77,7 @@ namespace PurrNet.Cheetah.Editor
                 + (release ? " --release" : " --dev") // Editor Play's game has what is [Dev], and so has its server's
                 + (linux ? " --linux" : "")
                 + (tickRate > 0 ? " --tick-rate " + tickRate.ToString(CultureInfo.InvariantCulture) : "")
+                + (timeout > 0 ? " --timeout " + timeout.ToString(CultureInfo.InvariantCulture) : "")
                 + $" -o \"{trimmed}\"";
         }
 
@@ -193,7 +195,12 @@ namespace PurrNet.Cheetah.Editor
             {
                 Debug.LogWarning($"Purr: the matches of the build's scenes have different Tick Rates (their NetworkManager's, or their PurrRunner's where it overrides that). The dedicated server runs at {rate}. Set the same rate on all of them, or start the server with --tick-rate <n>.");
             }
-            var arguments = BuildArguments(fullOutput, release, linux, rate);
+            var timeout = PurrNet.Cheetah.Unity.PurrRunner.TimeoutOfBuild(out var otherTimeouts);
+            if (otherTimeouts)
+            {
+                Debug.LogWarning($"Purr: the PurrRunners of the build's scenes don't all have the same Timeout. The dedicated server uses {timeout} seconds. Set the same one on all of them, or start the server with --timeout <n>.");
+            }
+            var arguments = BuildArguments(fullOutput, release, linux, rate, timeout);
             var heard = new PurrOutput();
             if (!PurrRun.Wait(purr, where, arguments, "the dedicated server build", LimitSeconds, heard)) return Refused(heard, out error);
             Say(heard);

@@ -1,4 +1,4 @@
-// A crowd that moves is written by Unity's worker threads (notes/unity/placing-job.md). An object the simulation
+// A crowd that moves is written by Unity's worker threads. An object the simulation
 // moved is written its place by one call into Unity on the main thread, a tenth of a microsecond each, which for
 // thousands that move every frame is most of what showing them costs. Unity writes Transforms from its job threads
 // through a TransformAccessArray: the objects whose only work is that write are kept in one, and a frame in which
@@ -41,8 +41,8 @@ namespace PurrNet.Cheetah.Unity
         internal int JobBuilds, JobSlow;
 
         // A job is worth scheduling from this many moved objects and a quarter of those it holds (it looks at each
-        // one it holds, and a thousand objects are written no faster by a job than by the main thread; measured:
-        // notes/speed/unity-frame.md); the array is made once this many frames were placed without going
+        // one it holds, and a thousand objects are written no faster by a job than by the main thread; measured);
+        // the array is made once this many frames were placed without going
         // through every object, twice as many each time one was let go younger than `JobLives` frames, up to
         // `JobLong`; and an object that first moved after it was made is put in it, this many a frame at most
         const int JobFew = 1000, JobSettled = 4, JobLives = 16, JobLong = 512, JobAdds = 512;

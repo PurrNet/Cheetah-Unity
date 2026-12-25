@@ -92,8 +92,8 @@ namespace PurrNet.Cheetah.Unity
         // This editor's own folder and the project's, the same but in a virtual player of Multiplayer Play Mode's.
         // Unity opens one in <project>/Library/VP/<id> with the project's Assets by a link and its Library by
         // -library-redirect, read only: it compiles no script and imports nothing, so it has no C# to lower and can't
-        // build the game. It plays the main editor's build, which is what makes it the same game
-        // (notes/unity/virtual-players.md). What it writes goes in its own folder.
+        // build the game. It plays the main editor's build, which is what makes it the same game.
+        // What it writes goes in its own folder.
         static string own, project;
 
         internal static string OwnFolder

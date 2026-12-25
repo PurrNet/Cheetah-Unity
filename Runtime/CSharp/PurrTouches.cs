@@ -6,7 +6,7 @@
 // touch had (`relativeVelocity`, `contacts`) and the joint a break destroyed are the lowering's to refuse there
 // (compiler/csharp/Lowering/Lowerer.Touches.cs, PlainTouchReads): here they are left empty. In this assembly, which
 // sees the API's structs and the runner both, compiled where the project has Unity's physics module, and 2D's where it
-// has the 2D one (its asmdef's versionDefines). notes/csharp/touches.md.
+// has the 2D one (its asmdef's versionDefines).
 
 #if PURR_UNITY_PHYSICS || PURR_UNITY_PHYSICS2D
 using System.Collections.Generic;
@@ -148,9 +148,9 @@ namespace PurrNet.Cheetah.Unity
         static readonly HashSet<System.Type> firsts = new HashSet<System.Type>();
 
         // The collider showing the part's entity at `at` (`C`, Collider or Collider2D), where only one can; null where
-        // none does on this machine, and where more than one could, rather than a guess (notes/csharp/touches.md). The
+        // none does on this machine, and where more than one could, rather than a guess. The
         // bake makes the first collider of each kind on an object its entity's, and each after it a part of its own
-        // under the object's entity, which no GameObject shows (BoxCollider_2; notes/unity/physics.md):
+        // under the object's entity, which no GameObject shows (BoxCollider_2):
         //   - a part a GameObject shows is that object's collider, where it has colliders of one kind; one with a box
         //     and a sphere has two on one entity, which a touch doesn't tell apart;
         //   - a part no GameObject shows is its object's collider after the first of its kind, where the object has one

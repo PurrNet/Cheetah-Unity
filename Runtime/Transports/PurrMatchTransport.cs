@@ -14,7 +14,7 @@ namespace PurrNet.Cheetah.Unity
     /// </summary>
     [AddComponentMenu("PurrNet Cheetah/Match Transport")]
     [DisallowMultipleComponent]
-    public unsafe class PurrMatchTransport : MonoBehaviour, IPurrNetwork
+    public unsafe class PurrMatchTransport : MonoBehaviour, IPurrNetworkSaysLost
     {
         [Tooltip("The PurrNet transport that carries the game's matches. Leave empty to use the one on this GameObject.")]
         public GenericTransport transport;
@@ -522,7 +522,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // The relay is asked for the room of a match this machine takes over, as the player it is in the match.
-        // Never run against a relay: no test reaches one without the owner's word (notes/unity-transports.md).
+        // Never run against a relay: no test reaches one without the owner's word.
         void Claim(PurrTransport relay, PurrRunner from)
         {
             claimAt = 0;

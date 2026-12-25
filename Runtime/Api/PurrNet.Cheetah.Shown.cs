@@ -1,5 +1,5 @@
 // Shown lines: what Unity's side runs of a simulated class's lines that only reach Unity's objects, raise a C# event
-// or call plain C# (notes/csharp-front-end.md, Shown lines). The lowering takes such a line out of the simulation;
+// or call plain C#. The lowering takes such a line out of the simulation;
 // the package's source generator writes it back as plain C#, in a part of the class that implements these
 // interfaces. Unity's runner calls them, and nothing else does:
 //

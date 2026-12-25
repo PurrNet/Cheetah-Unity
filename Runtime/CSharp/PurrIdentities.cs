@@ -13,7 +13,6 @@
 // something it shows changed; in any other it costs one comparison of its rows' bytes with the last frame's
 // (Unchanged, below). A list of plain values is taken whole, and left as it is where it holds the frame's elements
 // already (Host.Store). A frame nothing wrote a [Local] field in tests one count.
-// notes/unity.md, What plain C# reads, Simulated identities in Unity, and The post-processor.
 
 using System;
 using System.Collections.Generic;

@@ -187,7 +187,7 @@ namespace PurrNet.Cheetah.Unity
         // this machine open that room: the join is held as a start is (start_held), and its
         // match starts with this machine's opening. --hosting consensus has the matches it
         // opens with no port and joins by a code in PurrLay's Consensus rooms, opened in
-        // --region <name> or the nearest (notes/standalone-consensus.md). Invalid options are
+        // --region <name> or the nearest. Invalid options are
         // reported and skipped.
         public int argc;
         public IntPtr argv; // Read until purr_embed_destroy: a joiner whose host is gone looks there for --connect
@@ -198,7 +198,7 @@ namespace PurrNet.Cheetah.Unity
         // network the other program supplies (purr_embed_network_supply) goes on across it too, its `serial` and its
         // batches as they were; one on a network the game's own C registered starts over, that code being the build's.
         public IntPtr libraryDir;
-        // The PurrNet project a room on PurrLay belongs to, which its traffic is charged to (notes/purrlay.md): the
+        // The PurrNet project a room on PurrLay belongs to, which its traffic is charged to: the
         // project's public key, as PurrNet's project link holds it; NULL for $PURR_PROJECT_KEY, or none: PurrLay's
         // anonymous development relay
         public IntPtr projectKey;
@@ -305,7 +305,7 @@ namespace PurrNet.Cheetah.Unity
         // Matches this machine has left, been sent out of or failed to join, counted (purr_session_status.disconnects,
         // wrapping): it goes up as the game's Disconnected is said, so this program hears each one once, with `reason` and
         // `message` beside it, and with its own of each from purr_embed_disconnect_next. A match left for another this
-        // machine starts or joins isn't counted (the owner, 2026-12-18)
+        // machine starts or joins isn't counted
         public uint disconnects;
         // Predicted ticks it ran again in this match, after one went otherwise than it guessed (purr_client_status): what
         // predicting costs this machine beyond running each tick once

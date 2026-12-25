@@ -2,7 +2,6 @@
 // (PurrRunner.SetMatchField and SetLocalField). What was changed alone is written, over the value the
 // match has now: one axis of a position leaves the others as they are. A field the match hasn't (plain C#'s own) is the
 // object's, as ever. Where this machine can't change the match, PurrInspected has the component greyed instead.
-// notes/unity/inspect.md.
 
 using System;
 using System.Collections;

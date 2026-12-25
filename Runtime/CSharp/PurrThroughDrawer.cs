@@ -3,8 +3,7 @@
 // SimulatedIdentity, marked [IdentityThrough(typeof(IHittable))]: IdentityWeaver.Save), which the bake reads the
 // entity from. Here it is shown under the interface field's own name, and takes only an object one of whose simulated
 // classes implements the interface: a GameObject dragged onto it is that class on it, and anything else is refused,
-// as Unity refuses an object of another class on a field typed by a class. notes/unity.md, Classes under classes in
-// Unity.
+// as Unity refuses an object of another class on a field typed by a class.
 //
 // In this assembly, under UNITY_EDITOR, because it is the one that references both the API (the attribute) and
 // Unity's: the editor's own assembly is in a namespace the API's names would hide Unity's in.

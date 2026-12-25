@@ -12,7 +12,7 @@ using UnityEngine.SceneManagement;
 namespace PurrNet.Cheetah.Editor
 {
     // The meshes of MeshColliders kept in a scene's or a prefab's own file, not a model's (ProBuilder's, or one a script
-    // made and the scene saved), exported for the simulation as PurrMeshes exports a model's (notes/unity/mesh-export.md):
+    // made and the scene saved), exported for the simulation as PurrMeshes exports a model's:
     // Library/Purr/meshes/<the file's guid>_<the mesh's fileID>.mesh, which the bake names as it does a model's mesh
     // (physics_kept_in in compiler/cli/unity_physics.inc). What an export is of is the file and everything it depends on,
     // as the asset database hashes them; one is exported again where that changed, where the file is newer than the

@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // What the match's code changed of an object's colliders, as Unity's have it while the physics mirror is on
-    // (notes/unity/physics-runner.md): which are off (`collider.enabled = false`), which are triggers (`isTrigger`), and
+    // What the match's code changed of an object's colliders, as Unity's have it while the physics mirror is on:
+    // which are off (`collider.enabled = false`), which are triggers (`isTrigger`), and
     // where a 2D one's `offset` put it, so a plain script's raycast finds what the simulation's does. One of these is an
     // object's 3D colliders, or its 2D ones, in the order purr unity counts them.
     internal sealed class PurrMirrored

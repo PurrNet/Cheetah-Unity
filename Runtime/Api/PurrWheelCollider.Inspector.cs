@@ -1,7 +1,7 @@
 // PurrWheelCollider in the Inspector, as Unity shows its own WheelCollider: the fields by Unity's labels, the package's
 // Wheel Mesh above them, and in Play what the match has of the wheel; and in the Scene view the wheel and its
 // suspension's travel, where its object or one above it is selected. It is here, beside the component, because the
-// package's editor assembly doesn't read this one (notes/unity/purr-wheel-collider.md).
+// package's editor assembly doesn't read this one.
 
 #if UNITY_EDITOR && PURR_UNITY_PHYSICS && PURR_UNITY_VEHICLES
 using UnityEditor;

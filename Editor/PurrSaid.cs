@@ -10,7 +10,7 @@ using Debug = UnityEngine.Debug;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // One line of what purr says with `--messages json` (notes/messages.md): how far a build is, or something that
+    // One line of what purr says with `--messages json`: how far a build is, or something that
     // needs fixing with the project's file and line it's about. JsonUtility's fields, named as purr names them.
     [Serializable]
     internal sealed class PurrSaid

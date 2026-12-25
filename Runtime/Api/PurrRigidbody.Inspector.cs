@@ -1,7 +1,7 @@
 // PurrRigidbody in the Inspector, as Unity shows its own Rigidbody: the fields by Unity's labels, the center of mass
 // under Automatic Center Of Mass where that is off, and Constraints as a box for each axis (the field is one number of
 // bits, which Unity's own popup can only set one of). It is here, beside the component, because the package's editor
-// assembly doesn't read this one (notes/unity/purr-rigidbody.md).
+// assembly doesn't read this one.
 
 #if UNITY_EDITOR && PURR_UNITY_PHYSICS
 using UnityEditor;

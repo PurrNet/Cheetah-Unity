@@ -1,6 +1,6 @@
 // Unity's side of shown lines: the lines of a simulated class that only reach Unity's objects, raise a C# event or
 // call plain C#, which the lowering takes out of the simulation and the package's generator writes back as plain C#
-// in a part of the class (notes/csharp-front-end.md, Shown lines). The part implements up to three interfaces, and this is
+// in a part of the class. The part implements up to three interfaces, and this is
 // what calls them:
 //
 //  - a line shown once is an event of the match the lowering made (`PurrShown_<assembly>...`: the entity, the line's
@@ -20,7 +20,7 @@
 // tests one more; a class with lines kept true costs one count read in a frame whose pass found nothing of the
 // class changed (PurrIdentities.Unchanged: nothing was stored, so nothing is compared), and in a frame that went
 // through it one call, which compares each instance's fields with their copies (IShownKept.PurrChanged), and a
-// call for each instance one changed in. Nothing is made. notes/unity.md, Shown lines in Unity.
+// call for each instance one changed in. Nothing is made.
 
 using System;
 using System.Collections.Generic;

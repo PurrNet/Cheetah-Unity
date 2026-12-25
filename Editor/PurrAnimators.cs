@@ -13,8 +13,8 @@ using UnityEngine.Playables;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // The AnimatorControllers of the game's PurrAnimators, exported for the match's animator (packages/animator,
-    // notes/unity/purr-animator.md, "The export"). A build lists each controller on an avatar a PurrAnimator of its
+    // The AnimatorControllers of the game's PurrAnimators, exported for the match's animator (packages/animator).
+    // A build lists each controller on an avatar a PurrAnimator of its
     // scenes and prefabs has (Library/Purr/meshes/wanted.txt, `<controller guid> <fileID> animator <avatar guid>
     // <fileID>`), and this writes, in Library/Purr/animators/, the pair's controller as purr's baker reads every
     // engine's (<pair>.json, compiler/src/bake_animators.h) with what it was exported from and the clips it plays
@@ -29,7 +29,7 @@ namespace PurrNet.Cheetah.Editor
         const string AvatarFix = "In the model's Rig tab select Generic or Humanoid, choose Create From This Model and Apply. " +
             "Assign the Avatar under that model to PurrAnimator, keeping the model separate from the gameplay prefab.";
 
-        // Each clip sampled this often a second at least, or at its own rate where that is higher (Provisional): a
+        // Each clip sampled this often a second at least, or at its own rate where that is higher: a
         // fighting game's 60 ticks a second each read a sample of their own
         internal const float LeastRate = 60;
 

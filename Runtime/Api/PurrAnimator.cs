@@ -9,7 +9,6 @@
 //
 // purr finds it by its script's GUID (this file's .meta: PURR_ANIMATOR_GUID in compiler/cli/unity_assets.h), and reads
 // its fields by the names Unity's Animator saves its own under, which is why they are spelled so.
-// notes/unity/purr-animator.md.
 
 #if PURR_UNITY_ANIMATION
 using System;

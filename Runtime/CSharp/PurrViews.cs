@@ -1,6 +1,6 @@
 // Unity's side of a simulated class's [View] and [On<T>, Local] methods, and plain-C# event subscriptions
 // (PurrEvents.Subscribe<T> and SimulatedIdentity.Subscribe<T>): plain C# on this machine, which the lowering
-// writes no Purr for (notes/csharp/views.md). The post-processor writes a call of each [View]/[On<T>, Local] into
+// writes no Purr for. The post-processor writes a call of each [View]/[On<T>, Local] into
 // the class and says it to IdentityWeave as the assembly loads (PurrNet.Cheetah.Identity.Views.cs); this is
 // what calls them and dispatches subscribed events.
 //
@@ -81,7 +81,7 @@ namespace PurrNet.Cheetah.Unity
         static Viewing[] viewings = Array.Empty<Viewing>();
         static IdentityStaticViewing[] staticViews = Array.Empty<IdentityStaticViewing>(); // Called once a frame, after the objects'
         // Every plain view, by pass and then as each comes after others, and how many passes the frame has: the plain
-        // passes and the native ones between them (notes/csharp/views.md, Passes)
+        // passes and the native ones between them
         static Step[] steps = Array.Empty<Step>();
         static int passes;
         static int nativePasses;

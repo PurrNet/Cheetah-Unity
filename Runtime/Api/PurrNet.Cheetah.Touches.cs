@@ -4,7 +4,7 @@
 // simulation hears for it and whose members it reads in the package's words (compiler/csharp/Lowering/Lowerer.Touches.cs);
 // the package's own C# of those events isn't written (compiler/src/csharp_data.c). What was touched is a GameObject and
 // its collider a Collider, as code names any other object: in simulated code each is an entity. Compiled where the
-// project has Unity's physics module, and 2D's where it has the 2D one. notes/csharp/touches.md.
+// project has Unity's physics module, and 2D's where it has the 2D one.
 
 #if PURR_UNITY_PHYSICS || PURR_UNITY_PHYSICS2D
 using UnityEngine;

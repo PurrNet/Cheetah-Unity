@@ -1,6 +1,6 @@
 // The simulation's 2D joints on a GameObject: what Unity's Joint2D and its kinds are to Unity's 2D physics, for the
 // match's. Unity's own Joint2D requires Unity's Rigidbody2D on its object, which an object whose body is a
-// PurrRigidbody2D hasn't, so each kind has a twin, named Purr before Unity's name (the owner's, 2026-12-08):
+// PurrRigidbody2D hasn't, so each kind has a twin, named Purr before Unity's name:
 // PurrHingeJoint2D, PurrFixedJoint2D, PurrDistanceJoint2D, PurrSpringJoint2D, PurrSliderJoint2D, PurrWheelJoint2D,
 // PurrFrictionJoint2D, each in a file of its own beside this one. A twin has Unity's fields, saved under the names
 // Unity saves its own (m_ConnectedRigidBody, m_Motor.m_MotorSpeed...), so purr unity bakes one as it bakes Unity's
@@ -10,7 +10,7 @@
 // compiler/csharp/Lowering/Lowerer.Unity.Physics2D.Joints.cs). In plain C# a member reads what the Inspector has, and
 // what the match alone knows (a hinge's angle, a joint's reaction) is the frame's, where the object shows an entity of
 // the running game (IdentityHost.Joint2D), and zero where not; a write while the match has the object is left undone
-// and said once (PurrKept). notes/unity/purr-joints.md.
+// and said once (PurrKept).
 
 #if PURR_UNITY_PHYSICS2D
 using System;

@@ -8,7 +8,7 @@ using PurrNet.Cheetah.Unity;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // A model's objects as purr reads a prefab's (notes/unity/purr-animator.md, "A model's instance"): a scene or prefab
+    // A model's objects as purr reads a prefab's: a scene or prefab
     // that instances an FBX (or another model file Unity imports) and adds something to it, a PurrAnimator, a simulated
     // class or a collider, names the model's GameObjects and Transforms by the IDs Unity's import gave them, which purr
     // can't read in the model's own file. A build lists each such model (Library/Purr/meshes/wanted.txt, a line `<guid> 0

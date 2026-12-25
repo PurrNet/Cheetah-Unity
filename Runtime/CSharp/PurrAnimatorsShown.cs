@@ -3,7 +3,7 @@
 // package's view Shown: Animated's local `pose`, each bone's LocalPose); and plain C#'s reads of the PurrAnimator
 // (GetFloat, GetCurrentAnimatorStateInfo...) are answered from the same row. No blending is done here: the pose is
 // the package's, so what is shown is what the match's code reads, a rollback included. Unity's own Animator on such
-// an object is turned off. notes/unity/purr-animator.md, "What is shown".
+// an object is turned off.
 
 #if PURR_UNITY_ANIMATION
 using System;

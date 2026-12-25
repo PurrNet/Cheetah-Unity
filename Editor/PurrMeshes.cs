@@ -11,8 +11,8 @@ using PurrNet.Cheetah.Unity;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // The meshes of the game's MeshColliders and the terrains of its TerrainColliders, exported for the simulation
-    // (notes/unity/mesh-export.md, notes/unity/terrain-export.md). A build of the game lists each mesh a MeshCollider of
+    // The meshes of the game's MeshColliders and the terrains of its TerrainColliders, exported for the simulation.
+    // A build of the game lists each mesh a MeshCollider of
     // its scenes and prefabs names, and each TerrainData a TerrainCollider does (Library/Purr/meshes/wanted.txt, a line
     // `<guid> <fileID>` a mesh, `<guid> <fileID> terrain` a terrain), and reads each as this exports it:
     // Library/Purr/meshes/<guid>_<fileID>.mesh, its points and triangles as the model's import made them, or .terrain,
@@ -210,7 +210,7 @@ namespace PurrNet.Cheetah.Editor
 
         static int BitsOf(float value) => new Bits { value = value }.bits;
 
-        // The mesh's points, each once by its bits, and its triangles, as `file` (notes/unity/mesh-export.md): written
+        // The mesh's points, each once by its bits, and its triangles, as `file`: written
         // beside and moved over it, then what it was exported from beside it
         static void Write(Mesh mesh, string file, string from)
         {
@@ -338,7 +338,7 @@ namespace PurrNet.Cheetah.Editor
 
 #if PURR_UNITY_TERRAIN
 
-        // The terrain's heights and holes as `file` (notes/unity/terrain-export.md): "PURRTERR", the version, its columns
+        // The terrain's heights and holes as `file`: "PURRTERR", the version, its columns
         // and rows of heights, its cells' holes (0 where it has none), its grid's spacing and height (heightmapScale), its
         // heights by column then row (x + z * columns, each 0 to 1 of the height), and a byte a cell, 1 where it's a hole.
         // Beside it, what it was exported from, then how many of its trees have a collider, which the simulation doesn't

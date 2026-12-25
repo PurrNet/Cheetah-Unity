@@ -12,7 +12,7 @@ using Debug = UnityEngine.Debug;
 
 namespace PurrNet.Cheetah.Editor
 {
-    // Edits shared with everyone in a match (notes/unity/shared-play.md). `purr edits` does the work, beside the editor
+    // Edits shared with everyone in a match. `purr edits` does the work, beside the editor
     // while its game plays: this carries the match's lines to it and its answers back (purr/embed.h), and shows what it
     // asks and tells.
     [InitializeOnLoad]
@@ -157,16 +157,12 @@ namespace PurrNet.Cheetah.Editor
 
         // ---- The project's builds, while its game plays ----
 
-        internal static void Building() => tool?.Tell("\tbuilding");
-
         internal static void Built()
         {
             project = Simulation(PurrLibrary.PlayFolder);
             tool?.Tell(LastBuild);
             if (!held) PurrRunner.CheckBuild(); // The match takes it by itself
         }
-
-        internal static void Failed() => tool?.Tell("\tfailed");
 
         static string LastBuild => string.Join("\t", "", "built", PurrSettings.ProjectFolder, PurrLibrary.PlayFolder, "--assets", "Assets")
             + PurrOptimizedPlay.Flags.Replace(' ', '\t');
@@ -207,8 +203,7 @@ namespace PurrNet.Cheetah.Editor
             accepts = PurrSettings.instance.takeHostEdits;
             tool.Tell("\talways\t" + (accepts ? 1 : 0));
             project = Simulation(PurrLibrary.PlayFolder);
-            // What the last build was made of is there as it was, or the next one says when it is
-            if (!PurrBuild.Building && !PurrOptimizedPlay.Building && !PurrBuild.HasErrors) tool.Tell(LastBuild);
+            tool.Tell(LastBuild); // The last that was whole, whatever is saved or being built now
             return true;
         }
 

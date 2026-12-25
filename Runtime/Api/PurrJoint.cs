@@ -1,6 +1,6 @@
 // The simulation's joints on a GameObject: what Unity's Joint and its kinds are to Unity's physics, for the match's.
 // Unity's own Joint requires Unity's Rigidbody on its object, which an object whose body is a PurrRigidbody hasn't, so
-// each kind has a twin here, named Purr before Unity's name (the owner's, 2026-12-08): PurrHingeJoint, PurrFixedJoint,
+// each kind has a twin here, named Purr before Unity's name: PurrHingeJoint, PurrFixedJoint,
 // PurrSpringJoint, PurrCharacterJoint, PurrConfigurableJoint, each in a file of its own beside this one. A twin has
 // Unity's fields, saved under the names Unity saves its own (m_Anchor, m_UseMotor, m_Limits.min...), so purr unity
 // bakes one as it bakes Unity's (compiler/cli/unity_joints.inc, found by its script's GUID: unity_assets.h), and Unity's
@@ -9,7 +9,7 @@
 //
 // In plain C# a member reads what the Inspector has, and what the match alone knows (a hinge's angle, the force a joint
 // holds) is the frame's, where the object shows an entity of the running game (IdentityHost.Joint3D), and zero where
-// not; a write while the match has the object is left undone and said once (PurrKept). notes/unity/purr-joints.md.
+// not; a write while the match has the object is left undone and said once (PurrKept).
 
 #if PURR_UNITY_PHYSICS
 using System;

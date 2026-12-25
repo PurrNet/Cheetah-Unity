@@ -1,4 +1,4 @@
-// A frame in which an entity came or went (notes/unity/frame-carried.md). Its entities are not the last frame's, row
+// A frame in which an entity came or went. Its entities are not the last frame's, row
 // for row, so the quiet frame's shortcut is not its own; and they are nearly the last frame's, so going through every
 // object for it (a lookup by its handle, its place read and compared, whether it is on) is a cost by how many are
 // shown for a change of one. Here the frame's rows are held against the last frame's, and each object is carried from

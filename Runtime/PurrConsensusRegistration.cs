@@ -301,7 +301,7 @@ namespace PurrNet.Cheetah.Unity
         internal static async Task<string> RegisterMatch(PurrConsensusRegistration editor, string build, uint players, CancellationToken token)
             => editor == null ? Setup : (await editor.Register($"{build} --players {players}", token).ConfigureAwait(false)).why;
 
-        // A line of what purr says (--messages json, notes/messages.md), as far as it's read here
+        // A line of what purr says (--messages json), as far as it's read here
         [Serializable]
         sealed class Said
         {

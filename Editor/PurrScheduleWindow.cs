@@ -9,7 +9,7 @@ namespace PurrNet.Cheetah.Editor
     // where each name the game declares is a link to the line that writes it. It is asked for as the window opens
     // and again after each build of the game, while the editor goes on. Only the lines in view are drawn, so a game
     // of a thousand systems scrolls as one of five. Under the schedule, the shown lines of the game's simulated
-    // classes (PurrSchedule.ShownLines), which no tick runs. notes/unity.md, The schedule in a window.
+    // classes (PurrSchedule.ShownLines), which no tick runs.
     public sealed class PurrScheduleWindow : EditorWindow
     {
         const string MenuPath = "Tools/PurrNet Cheetah/Schedule";

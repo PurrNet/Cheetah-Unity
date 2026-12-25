@@ -1,7 +1,7 @@
 // What the runner offers a game's [Worker] methods (Runtime/CSharp/PurrIdentities.Workers.cs, which knows the API
 // those are written against and this assembly doesn't): long work on the game's worker threads, started by plain C#
 // (purr/embed.h, purr_embed_work). A worker's inputs are written as a value of the local state is (PurrLocalWriter),
-// and its result is read as a frame's packet is. notes/csharp/workers.md, notes/language/embed-workers.md.
+// and its result is read as a frame's packet is.
 
 using System;
 

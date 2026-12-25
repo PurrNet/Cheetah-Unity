@@ -1,4 +1,4 @@
-// The Input System's actions in simulated code (notes/csharp/input-actions.md): `jump.WasPressedThisFrame()` in a
+// The Input System's actions in simulated code: `jump.WasPressedThisFrame()` in a
 // [Simulate] method is a field of the player's input, which Unity works out on the player's machine, with that
 // machine's bindings, interactions and processors. The package's generator writes, for each assembly whose simulated
 // code reads actions, where each one is found (a field of the class, InputSystem.actions, a manager of the game's) and

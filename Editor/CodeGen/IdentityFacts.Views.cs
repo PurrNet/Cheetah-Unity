@@ -1,6 +1,6 @@
 // What the lowering wrote of a simulated class's [View] and [On<T>, Local] methods (`"views"` in
 // <assembly>.identities.json): plain C# on its object, which the runtime calls, and what each takes. Read of this
-// assembly's classes alone. notes/csharp/views.md; IdentityWeaver.Views.cs is what is done with it.
+// assembly's classes alone.
 
 using System.Collections.Generic;
 
@@ -20,7 +20,7 @@ namespace PurrNet.Cheetah.CodeGen
             // PurrCharacterController or PurrAnimator), "entity"; a component or a singleton "verified " where it is the server's confirmed value ([Verified]);
             // each "in " where it is taken `in`
             public readonly List<string> Takes = new List<string>();
-            public int Pass; // A [View]'s plain pass: 0 the first, after the frame's own native views (notes/csharp/views.md, Passes)
+            public int Pass; // A [View]'s plain pass: 0 the first, after the frame's own native views
             public readonly List<string> After = new List<string>(); // ...the plain views it comes after, "Class.Method" by metadata
             public int Line;
         }

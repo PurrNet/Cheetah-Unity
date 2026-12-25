@@ -2,7 +2,6 @@
 // the match has its object: nothing of the match, which is the same on every machine and changed by simulated code
 // alone. The write is left undone and said once a component's member, each game, with what to write. Outside a match
 // (the editor, a prefab's asset, before the game starts) a write sets what the Inspector shows, as any field's.
-// notes/unity/purr-rigidbody.md.
 
 using System.Collections.Generic;
 using UnityEngine;

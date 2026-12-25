@@ -1,7 +1,7 @@
 // A PurrRigidbody's, a PurrRigidbody2D's and a PurrWheelCollider's own fields in an Inspector in Play: what the match has
 // of the body or the wheel, as the bake wrote each from them (compiler/cli/unity_physics.inc and unity_physics2d.inc,
 // which the table here is the other way round), and one changed there written into the match. A field the bake only reads
-// as it makes the body is put back where it was, and said. notes/unity/inspect.md.
+// as it makes the body is put back where it was, and said.
 
 using System;
 using System.Collections.Generic;

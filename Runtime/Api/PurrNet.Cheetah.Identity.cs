@@ -2,7 +2,7 @@
 // as a Unity developer writes a MonoBehaviour. It is only a spelling: each method the simulation calls ([Simulate],
 // [On<T>], [View], [Command]) lowers to the Purr system, handler, view or command a static method would have been, and
 // nothing here runs as C# in lowered code. What Unity's own Component gives (GetComponent<T>(), TryGetComponent,
-// transform, gameObject, Destroy) is read by the lowering the same way: notes/csharp-front-end.md, Simulated identities.
+// transform, gameObject, Destroy) is read by the lowering the same way:
 
 using System;
 using System.Collections;
@@ -19,7 +19,7 @@ namespace PurrNet.Cheetah
     // What FindAll<T>() gives: the entities that have a T. In the simulation's code a query, each row a typed handle.
     // In plain C#, for T a component struct, this frame's rows as the frame shows them (a float blended as a view sees
     // it), read-only: Count, this[i], Entity(i) and a foreach, none of which makes anything for the GC. It is good
-    // until the next frame: one kept longer throws when read (notes/unity/find-all-plain.md).
+    // until the next frame: one kept longer throws when read.
     public readonly struct Found<T> : IEnumerable<T>
     {
         readonly FoundReader<T> reader;

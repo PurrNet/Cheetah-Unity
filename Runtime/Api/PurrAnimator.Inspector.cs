@@ -1,6 +1,5 @@
 // PurrAnimator in the Inspector, as Unity shows its own Animator: Controller, Avatar and Apply Root Motion, by Unity's
 // labels. It is here, beside the component, because the package's editor assembly doesn't read this one
-// (notes/unity/purr-animator.md).
 
 #if UNITY_EDITOR && PURR_UNITY_ANIMATION
 using UnityEditor;

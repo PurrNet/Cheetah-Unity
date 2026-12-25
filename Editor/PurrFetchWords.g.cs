@@ -1,4 +1,4 @@
-// Written by tools/fetch_words.mjs from notes/frontends/purr-fetch.json: change the table, and run it.
+// Written by tools/fetch_words.mjs from frontends/purr-fetch.json: change the table, and run it.
 namespace PurrNet.Cheetah.Editor
 {
     // What the fetch of the package's own purr counts by, and what it says: the one table every engine's has

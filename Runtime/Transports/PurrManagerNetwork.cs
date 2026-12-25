@@ -42,7 +42,7 @@ namespace PurrNet.Cheetah.Unity
     /// objects. </para> <para> You don't add this yourself: the runner creates it in a project with a
     /// <c>NetworkManager</c>. </para>
     /// </summary>
-    public unsafe partial class PurrManagerNetwork : IPurrNetwork, IPurrNetworkStart, IPurrNetworkScenes, IPurrNetworkPlayers, IPurrNetworkAuthentication
+    public unsafe partial class PurrManagerNetwork : IPurrNetworkSaysLost, IPurrNetworkStart, IPurrNetworkScenes, IPurrNetworkPlayers, IPurrNetworkAuthentication
 #if PURR_PURRNET_RECEIVE
         , IPurrNetworkReceive
 #endif
@@ -273,8 +273,8 @@ namespace PurrNet.Cheetah.Unity
                 else from.NetworkPeer(end.serial, end.peer, false);
             }
             ended.Clear();
-            Flush(from);
             from.NetworkState(out var state);
+            Flush(from, state.serial != acted);
             if (state.serial != acted) Follow(ref state);
             if (migrates && !named && up && doing == PurrNetworkAsk.Host) Name(from);
             Ask(from, ref state);
@@ -282,7 +282,7 @@ namespace PurrNet.Cheetah.Unity
 
         public void Stop(PurrRunner from)
         {
-            Flush(from);
+            Flush(from, true);
             ForgetIdentities();
             if (listening) SceneManager.sceneUnloaded -= SceneWent;
             if (manager != null && listening)
@@ -445,14 +445,15 @@ namespace PurrNet.Cheetah.Unity
             from.NetworkPeer(acted, 0, true);
         }
 
-        // What the match wrote goes out now
-        void Flush(PurrRunner from)
+        // What the match wrote goes out now. The last of it holds its goodbyes, which must arrive: PurrNet's connection
+        // goes on after the match, and nobody is dropped for silence on it
+        void Flush(PurrRunner from, bool last)
         {
             var records = from.NetworkOut(out var size);
             if (manager == null || records == null || size == 0 || !up) return;
             try
             {
-                Send(records, (int)size);
+                Send(records, (int)size, last ? Channel.ReliableOrdered : channel);
             }
             catch (Exception e)
             {
@@ -463,7 +464,7 @@ namespace PurrNet.Cheetah.Unity
             }
         }
 
-        void Send(byte* records, int size)
+        void Send(byte* records, int size, Channel on)
         {
             if (size > outgoing.Length) outgoing = new byte[Math.Max(size, outgoing.Length * 2)];
             fixed (byte* to = outgoing) Buffer.MemoryCopy(records, to, outgoing.Length, size);
@@ -477,8 +478,8 @@ namespace PurrNet.Cheetah.Unity
                 if (length > Longest) Dropped++;
                 else if (!hosting || players.Contains(peer)) // (Nothing goes to a player that left in this frame)
                 {
-                    if (hosting) manager.Send(new PlayerID(peer, false), data, channel);
-                    else manager.SendToServer(data, channel);
+                    if (hosting) manager.Send(new PlayerID(peer, false), data, on);
+                    else manager.SendToServer(data, on);
                     Sent++;
                     SentBytes += length;
                 }

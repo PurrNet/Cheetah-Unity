@@ -1,5 +1,4 @@
 // Chunk streaming viewer on a player's entity: lowers to Chunks.Viewer.
-// notes/chunks.md, notes/csharp-surface.md (ah).
 
 using UnityEngine;
 

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // The simulation's 2D physics as Unity sees it (notes/unity/physics-runner.md), as PurrRunner.Physics.cs has the
+    // The simulation's 2D physics as Unity sees it, as PurrRunner.Physics.cs has the
     // 3D: the match's 2D body is the package's PurrRigidbody2D (purr unity bakes it into the Box2D package's), no
     // object of the match has a Rigidbody2D, and Unity's 2D physics is the project's, which the runner neither sets
     // nor steps. The mirror (physicsMirror, the 3D's setting) says what Unity's 2D physics sees of the match's 2D

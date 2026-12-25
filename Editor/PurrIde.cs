@@ -23,7 +23,7 @@ namespace PurrNet.Cheetah.Editor
     // purr removes that one where a build fails, and a project naming a file that isn't there is one more thing an IDE may
     // complain of. A failed build leaves this file as the last good build wrote it: the analyzer holds a hint by its
     // method's name against the code as it is now, so an old schedule can keep a hint that was true or drop one, and never
-    // puts one on another line. notes/unity/thread-hints.md.
+    // puts one on another line.
     sealed class PurrIde : AssetPostprocessor
     {
         // The file's name, which the analyzer finds it by (PurrAnalyzer.ScheduleFile)

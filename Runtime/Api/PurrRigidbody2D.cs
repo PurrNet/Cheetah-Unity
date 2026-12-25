@@ -8,7 +8,7 @@
 // game (IdentityHost.Body2D), and what the Inspector has and where the object is shown where not; a write while the
 // match has the object is left undone and said once (PurrKept).
 // purr finds it by its script's GUID (this file's .meta: unity_assets.h), and reads its fields by the names Unity's
-// Rigidbody2D saves its own under, which is why they are spelled so. notes/unity/purr-rigidbody.md.
+// Rigidbody2D saves its own under, which is why they are spelled so.
 
 #if PURR_UNITY_PHYSICS2D
 using System;

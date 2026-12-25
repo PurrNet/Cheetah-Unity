@@ -13,8 +13,7 @@ namespace PurrNet.Cheetah.Editor
     //   <Analyzer Include=".../Runtime/Api/Analyzer/PurrNet.Cheetah.CSharp.Analyzer.dll" />
     //   <Analyzer Include=".../Runtime/Api/Analyzer/IDE~/PurrNet.Cheetah.CSharp.CodeFixes.dll" />
     // An IDE loads the fixes of every analyzer DLL a project names, and a compiler finds no analyzer in it and says
-    // nothing (a build of the project in Rider or Visual Studio compiles as before). notes/unity.md, The quick fixes in
-    // the IDE.
+    // nothing (a build of the project in Rider or Visual Studio compiles as before).
     sealed class PurrIdeFixes : AssetPostprocessor
     {
         internal const string Analyzer = "PurrNet.Cheetah.CSharp.Analyzer.dll";

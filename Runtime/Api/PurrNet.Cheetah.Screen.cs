@@ -1,5 +1,5 @@
-// What the simulation's code asks of the player's camera and screen (notes/csharp-front-end.md, "Built: a place on the
-// screen, sent for the developer"): `Camera.main.ScreenPointToRay(Input.mousePosition)` in a [Simulate] method is a
+// What the simulation's code asks of the player's camera and screen:
+// `Camera.main.ScreenPointToRay(Input.mousePosition)` in a [Simulate] method is a
 // field of the player's input, which Unity works out on the player's machine every frame. The package's generator
 // writes, for each assembly whose simulated code asks such things, a sampler that works each out with Unity's camera
 // and hooks it up here as the game loads; the runner calls it every frame, before the game's frame, with where the

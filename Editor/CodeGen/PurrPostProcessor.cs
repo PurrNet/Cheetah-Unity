@@ -3,7 +3,6 @@
 // alike. This one hands a game's assembly to IdentityWeaver with what the lowering wrote of its simulated classes as
 // the same compile ran (Library/Purr/csharp/<assembly>.identities.json), and gives Unity what was said as warnings
 // and errors at their files and lines. All of what is woven, and why, is in IdentityWeaver.cs.
-// notes/unity.md, The post-processor.
 
 using System;
 using System.Collections.Generic;

@@ -8,7 +8,7 @@
 // the game's own rows, a Transform, a prefab) is read here by the field's type. A field the running game has no value
 // of that C# can hold stays as it is.
 //
-// The frame's own pass isn't changed by any of this, and a player has none of it. notes/unity/inspect.md.
+// The frame's own pass isn't changed by any of this, and a player has none of it.
 
 #if UNITY_EDITOR
 using System;

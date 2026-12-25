@@ -1,7 +1,7 @@
 // What the runner offers Unity's side of what the simulation's code asks of the player's camera and screen
 // (Runtime/CSharp/PurrScreen.cs, which knows the API the generated samplers are written against and this assembly
 // doesn't): a moment of the frame, where the pointer is this frame, and a local singleton written whole. In a file of
-// its own: the runner's own file has one call of it, in Frame. notes/unity.md, The camera and the screen.
+// its own: the runner's own file has one call of it, in Frame.
 
 using System;
 using UnityEngine;
@@ -39,7 +39,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // The fingers on the screen this frame, the first to touch first, from the touch events the game's frame is handed
-        // (`Input.GetTouch(n).position` asked of the camera, notes/csharp-front-end.md, "Built: touch"): each kept by the
+        // (`Input.GetTouch(n).position` asked of the camera): each kept by the
         // system's number for it while it touches, a finger that lifted kept for the frame it lifted in, as the
         // simulation's touch screen counts it in that tick. The primary touch is the one that touched while none was;
         // its place stays where it lifted. In Unity's screen places, as Pointing's.

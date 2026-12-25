@@ -1108,9 +1108,10 @@ world)` takes the owning player's view time; `PurrPhysics.Rewind(time, out var w
   first step, which comes after the first tick's queries; Unity's are in PhysX from the scene's load, so its first
   `FixedUpdate` meets them.
 - **A collision message comes after the step that found the touch**, as Unity's does: its contacts are where that step
-  left the two, its `impulse` the push that step gave, and `relativeVelocity` the two bodies' velocities as the tick
-  began (the other's less this one's: up, for an object landing on the floor, as PhysX gives it). A contact's point
-  is midway between the two surfaces.
+  left the two, its `impulse` the push that step gave, and `relativeVelocity` how fast the
+  two came together (the other's velocity less this one's: up, for an object landing on the floor, as PhysX gives it).
+  A body that `MovePosition` or a `CharacterController` moves counts with the speed it was moved at. A contact's point is
+  midway between the two surfaces.
 - **A trigger's Enter and Exit come a step sooner than PhysX's.** The simulation says each as the step that brought
   the body in or out ends; PhysX finds what is in a trigger from where a step began, and says each a step later. The
   body is in the trigger for as many steps either way (for example, a crate falling through a trigger is heard in

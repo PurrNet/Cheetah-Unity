@@ -1,4 +1,4 @@
-// A simulated class's [View] and [On<T>, Local] methods in Unity (notes/csharp/views.md): plain C# on its object, which
+// A simulated class's [View] and [On<T>, Local] methods in Unity: plain C# on its object, which
 // the lowering writes no Purr for. The post-processor writes a static call of each into the class, which hands the
 // method what it takes (the event, the entity's components and the match's singletons as this frame has them,
 // another class on its object, the entity), and says each here as the assembly loads

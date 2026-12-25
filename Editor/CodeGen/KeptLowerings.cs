@@ -9,7 +9,7 @@
 //
 // Three programs need it: the compiler (compiler/csharp/Lowering, Analyzer and PortTool compile it from here), the
 // post-processor and Unity's editor, whose assembly refers to this one. So it is C# 9 with nothing of Unity's, of Roslyn's
-// or of Cecil's in it. notes/unity/kept-lowerings.md
+// or of Cecil's in it.
 
 using System;
 using System.IO;

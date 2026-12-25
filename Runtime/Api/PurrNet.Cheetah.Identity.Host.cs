@@ -4,7 +4,6 @@
 // each identity on it which entity that is (PurrNet.Cheetah.Runtime.CSharp's PurrIdentities, which sees this
 // assembly's internals); nothing here references the runtime, and the lowering reads none of it: an identity's own
 // fields alone are its component's.
-// notes/unity.md, Simulated identities in Unity, The post-processor, and What plain C# reads.
 
 using System;
 using System.Collections.Generic;

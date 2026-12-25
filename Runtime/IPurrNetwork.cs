@@ -36,6 +36,13 @@ namespace PurrNet.Cheetah.Unity
         void Stop(PurrRunner runner);
     }
 
+    // A network that watches its connections and says each one it loses, as PurrNet's transports do: a match on it drops
+    // nobody for silence, and the network's own timeout decides (purr_embed_network_says_lost). It sends a match's last
+    // batch reliably, as its connection may go on after the match, and a goodbye lost there is a player who never leaves.
+    internal interface IPurrNetworkSaysLost : IPurrNetwork
+    {
+    }
+
     // A network that also says when the game starts, and how: PurrNet's connection, on which a machine has no match
     // before it is a server or a client its server let in. A runner whose network is one waits, with no game
     // running (PurrRunner.waiting), and asks each frame.

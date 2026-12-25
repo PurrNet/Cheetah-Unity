@@ -40,7 +40,7 @@ namespace PurrNet.Cheetah.Unity
         // input with it alone: Unity gives a joystick's axis only under a name its file has. The editor adds them to the
         // file itself (Editor/PurrJoystickAxes.cs: as it loads, as Play starts, before a player build, which carries
         // the file). Each is Unity's axis by its number, as Unity numbers
-        // an Xbox pad's on Windows (Provisional: from memory of Unity's table, not seen with a pad), read as the part of
+        // an Xbox pad's on Windows (from memory of Unity's table, not seen with a pad), read as the part of
         // the embed's pad below: the sticks' Y down, as the embed has them.
         internal static readonly string[] JoystickAxisNames =
         {
@@ -201,8 +201,8 @@ namespace PurrNet.Cheetah.Unity
             else lostFocus = true;
         }
 
-        // What was held as the game lost the focus is let go until it is pressed again, whatever device it is of
-        // (notes/input-devices.md): the keys' words, then the mouse's buttons and the pad's
+        // What was held as the game lost the focus is let go until it is pressed again, whatever device it is of:
+        // the keys' words, then the mouse's buttons and the pad's
         static readonly uint[] letGo = new uint[6];
         static bool lostFocus, lettingGo;
 

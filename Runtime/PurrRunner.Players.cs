@@ -3,9 +3,9 @@ using UnityEngine;
 
 namespace PurrNet.Cheetah.Unity
 {
-    // A player of the match as PurrNet has it (notes/csharp/players.md). Game C# has one type for a player, PurrNet's
+    // A player of the match as PurrNet has it. Game C# has one type for a player, PurrNet's
     // PlayerID: the match keeps a player as its place (1 and up), and plain C# reads the PurrNet player of that
-    // place, by the numbers the match's world keeps (PlayerNumber, notes/player-numbers.md). Every read of a
+    // place, by the numbers the match's world keeps (PlayerNumber). Every read of a
     // simulated PlayerID in plain C# (a field, an event's, a View's) and every one plain C# hands the match (a
     // command's, Session.Kick) goes through these two.
     public sealed unsafe partial class PurrRunner
@@ -61,7 +61,7 @@ namespace PurrNet.Cheetah.Unity
         }
 
         // The players in the match the frame shows (their places, in order), on whichever machine: the match keeps them
-        // (PurrEmbedPlayers.present, notes/player-numbers.md). False outside a match, and in the first frame they are
+        // (PurrEmbedPlayers.present). False outside a match, and in the first frame they are
         // asked in.
         internal bool PlayersPresent(List<uint> places)
         {

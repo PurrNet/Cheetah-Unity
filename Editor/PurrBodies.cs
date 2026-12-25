@@ -18,7 +18,7 @@ namespace PurrNet.Cheetah.Editor
     // is left Unity's. A rig is made whole: the body a joint holds its own to, the joints of the scene that hold to a
     // body made, a wheel's body and a body's wheels are made with them, so a Connected Body is never lost and a car never
     // left on half its wheels. A field of a script that names a Rigidbody or a WheelCollider replaced is not followed:
-    // its type is Unity's, and the code that reads it is to name the package's. notes/unity/make-bodies-simulated.md.
+    // its type is Unity's, and the code that reads it is to name the package's.
     public static class PurrBodies
     {
         const string ObjectMenu = "GameObject/PurrNet Cheetah/Make Bodies Simulated";
@@ -172,7 +172,7 @@ namespace PurrNet.Cheetah.Editor
         /// <summary>
         /// Whether a component is a Static Rigidbody2D beside a CompositeCollider2D: Unity requires it of the composite
         /// and it moves nothing, so the object is the simulation's static scenery as it is, with no body of the
-        /// package's (physics_unitys_own, compiler/cli/unity_physics.inc; notes/unity/physics2d-tilemaps.md).
+        /// package's (physics_unitys_own, compiler/cli/unity_physics.inc).
         /// </summary>
         internal static bool HoldsAComposite(Component c)
         {

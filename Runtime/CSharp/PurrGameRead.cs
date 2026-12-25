@@ -1,5 +1,5 @@
-// What dev.purrnet.cheetah.generated's readers of data structs call for what only game C#'s types hold (notes/csharp-front-end.md, In
-// Unity): a grid, read from the view packet into PurrNet.Cheetah.Api's Grid2/Grid3. Here because the runtime doesn't reference
+// What dev.purrnet.cheetah.generated's readers of data structs call for what only game C#'s types hold:
+// a grid, read from the view packet into PurrNet.Cheetah.Api's Grid2/Grid3. Here because the runtime doesn't reference
 // PurrNet.Cheetah.Api, and PurrNet.Cheetah.Api doesn't reference the runtime.
 
 using System;

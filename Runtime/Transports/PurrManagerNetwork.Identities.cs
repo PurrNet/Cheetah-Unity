@@ -34,7 +34,7 @@ namespace PurrNet.Cheetah.Unity
     // PurrNet's NetworkIdentity components on a simulated object: a voice chat's, a NetworkBehaviour with RPCs of
     // the game's own. PurrNet spawns none of them itself (skipSceneAutoSpawning); they are spawned by hand as the
     // object starts showing its entity and despawned as it stops, as PurrDiction's PredictedIdentitySpawner does
-    // for a predicted object's. notes/unity/purrnet-identities.md.
+    // for a predicted object's.
     public unsafe partial class PurrManagerNetwork : IPurrNetworkViews
     {
         // An entity's GameObject and the identities it holds, in the order both machines find them in

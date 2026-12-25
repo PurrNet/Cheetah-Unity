@@ -1,5 +1,5 @@
 // Unity's HingeJoint for an object whose body is a PurrRigidbody: its fields, saved as Unity saves them, and its
-// members (PurrJoint.cs). notes/unity/purr-joints.md.
+// members (PurrJoint.cs).
 
 #if PURR_UNITY_PHYSICS
 using System.ComponentModel;

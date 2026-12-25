@@ -1,7 +1,6 @@
 // What the lowering wrote of a simulated class's statics (`"statics"` in <assembly>.identities.json): the singleton
 // that keeps them for the match, and each kept static as a field is said. Read of this assembly's classes and of the
-// others', whose statics this assembly's plain code may read. notes/csharp-front-end.md, Statics, registries and
-// Instance, "The facts file"; IdentityWeaver.Statics.cs is what is done with it.
+// others', whose statics this assembly's plain code may read.
 
 using System.Collections.Generic;
 

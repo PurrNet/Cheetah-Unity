@@ -1,5 +1,5 @@
 // Unity's HingeJoint2D for an object whose body is a PurrRigidbody2D: its fields, saved as Unity saves them, and its
-// members (PurrJoint2D.cs). notes/unity/purr-joints.md.
+// members (PurrJoint2D.cs).
 
 #if PURR_UNITY_PHYSICS2D
 using UnityEngine;

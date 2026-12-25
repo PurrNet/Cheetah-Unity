@@ -9,7 +9,6 @@ namespace PurrNet.Cheetah.Editor
     // plain C# reads them or not (PurrIdentities.Inspect). An object no Inspector shows costs nothing. A value changed
     // there is written into the match (PurrInspectedEdits); where this machine can't change the match, the component is
     // greyed, as any Unity won't have edited is.
-    // notes/unity/inspect.md.
     [InitializeOnLoad]
     static class PurrInspected
     {

@@ -12,11 +12,11 @@ using Debug = UnityEngine.Debug;
 namespace PurrNet.Cheetah.Editor
 {
     // "Make Simulated..." (Assets > PurrNet Cheetah on scripts and folders, and a component's
-    // own menu): the porter (notes/csharp-front-end.md, The porter) on the scripts
+    // own menu): the porter on the scripts
     // chosen, shown in a window (PurrPortWindow) with each file's diff, what was done and why, what changes who runs
     // code, and what is left for the developer; nothing is written before Apply, after which Unity compiles the
     // scripts as for any edit. The scripts keep their files and .meta files, so every prefab's and scene's component
-    // keeps its script and the values the Inspector gave it (notes/unity.md, Making scripts simulated).
+    // keeps its script and the values the Inspector gave it.
     //
     // The porter is the package's own program (Editor/Porter~/purr-port.dll, compiler/csharp/PortTool), run on the .NET
     // Unity's own tools run on (NetCoreRuntime, or DotNetSdk where that is all an editor has), which compiles each script as Unity's last compile did

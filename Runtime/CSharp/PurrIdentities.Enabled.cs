@@ -1,4 +1,4 @@
-// Unity's script on and off as the simulation has it (notes/csharp/active-scripts.md). A script the simulation turned
+// Unity's script on and off as the simulation has it. A script the simulation turned
 // off has its class's tag in the match, `Mover_Disabled`, which only a class whose `enabled` the simulated code reads or
 // writes has. Its MonoBehaviour's `enabled` is then what the match has, so Unity runs its OnEnable, its Update and its
 // [View] methods as it does any script's. Nothing is looked at in a frame with the last one's entities and the same

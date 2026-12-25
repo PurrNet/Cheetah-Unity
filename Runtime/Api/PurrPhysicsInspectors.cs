@@ -1,6 +1,6 @@
 // The package's joints in the Inspector, as Unity shows its own: every field a kind has, but those the kind says
 // nothing with (a fixed joint's anchors and axis, a spring joint's axis), which Unity's own leave out. It is here,
-// beside the components, because the package's editor assembly doesn't read this one (notes/unity/purr-joints.md).
+// beside the components, because the package's editor assembly doesn't read this one.
 
 #if UNITY_EDITOR && PURR_UNITY_PHYSICS
 using UnityEditor;

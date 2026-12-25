@@ -11,7 +11,6 @@
 // which are plain C# the runtime calls and no message's name (IdentityWeaver.Views.cs): the weaver hands those over to
 // be left. Outside Unity there is no post-processor and nothing that calls a method by its
 // name. This file uses Mono.Cecil alone, as IdentityWeaver.cs does, and is tested with it (unity/tests/weaver).
-// notes/unity.md, The post-processor; notes/csharp-front-end.md, Unity's messages.
 
 using System;
 using System.Collections.Generic;
