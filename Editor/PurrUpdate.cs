@@ -45,9 +45,30 @@ namespace PurrNet.Cheetah.Editor
         /// <summary>Whether the update was asked for and isn't loaded yet. No build of the game begins meanwhile.</summary>
         internal static bool Updating { get; private set; }
 
+        // The version the loaded scripts are of. A test's: another
+        internal static string Loaded;
+        static string name;
+
+        /// <summary>
+        /// The project's version of this package where the editor still runs another's scripts, or null. Unity loads the
+        /// new ones once every script compiles, and until then the purr these know is the old version's, which can't
+        /// build the new one's files.
+        /// </summary>
+        internal static string Unloaded
+        {
+            get
+            {
+                var there = name == null ? null : PackageInfo.FindForAssetPath("Packages/" + name + "/package.json");
+                return there == null || there.version == Loaded ? null : there.version;
+            }
+        }
+
         [InitializeOnLoadMethod]
         static void Watch()
         {
+            var package = PackageInfo.FindForAssembly(typeof(PurrUpdate).Assembly);
+            name = package?.name;
+            Loaded = package?.version;
             if (!UnityEngine.Application.isBatchMode && !PurrSettings.OnlyReads) Begin();
         }
 

@@ -214,8 +214,11 @@ namespace PurrNet.Cheetah.Editor
         public static string Describe()
         {
             if (PurrLibrary.IsVirtualPlayer) return "the main editor's";
-            return Building ? "building the game" : SessionState.GetString(StateKey, "not built yet");
+            if (Building) return "building the game";
+            return PurrUpdate.Unloaded is string version ? Waits(version) : SessionState.GetString(StateKey, "not built yet");
         }
+
+        static string Waits(string version) => $"PurrNet Cheetah {version} loads once every script compiles. Fix the script errors in the Console";
 
         /// <summary>Queues a new build because the game's files changed.</summary>
         public static void Changed()
@@ -871,6 +874,8 @@ namespace PurrNet.Cheetah.Editor
             // The first build creates its own host. It cannot be an input to Stamp or
             // finishing that build would invalidate it. Still rebuild a lost output,
             // and keep a failed build's diagnostics until its inputs change.
+            // The package was updated and its scripts aren't loaded: their load owes the build, with the new version's purr
+            if (PurrUpdate.Unloaded != null) return false;
             return SessionState.GetBool(ChangedKey, false) || SessionState.GetString(BuiltKey, "") != Stamp()
                 || (!HasErrors && !File.Exists(Path.Combine(PurrLibrary.BuildFolder, PurrLibrary.LibraryName)));
         }
@@ -1007,6 +1012,11 @@ namespace PurrNet.Cheetah.Editor
             PurrCSharp.Settle();
             var stamp = Stamp();
             SessionState.EraseBool(ChangedKey); // A change from here on is the next build's
+            if (PurrUpdate.Unloaded is string version)
+            {
+                NotStarted(stamp, Waits(version) + ".");
+                return false;
+            }
             var purr = PurrSettings.Find(out var where);
             if (purr == null)
             {

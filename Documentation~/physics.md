@@ -111,7 +111,7 @@ clicks).
 | **Is Trigger** | A sensor: bodies pass through it, queries meet it, and it sends `OnTriggerEnter` and `OnTriggerExit` (below) |
 | A collider on a child of a `PurrRigidbody`'s object, at any depth | A part of that body, placed and turned as the child and the objects between put it, and where simulated code moves or turns one of those (`stick.transform.localPosition = reach`, a door turned on its hinge), the part goes with it from the next step, as in Unity. The child needs no `PurrRigidbody` of its own: one that has one is a body by itself, which its parent doesn't carry |
 | `PurrWheelCollider` on a `PurrRigidbody`'s object or a child of it | A wheel of that body ([Cars and wheels](cars.md)) |
-| A collider with no `PurrRigidbody` on or above it | Scenery: a static body, the match's and Unity's both. Where your code moves or turns its object or one above it (`transform.position += ...`, a door's hinge object turned), the body goes where the Transform is at each step, turned as it is, as Unity moves the collider |
+| A collider with no `PurrRigidbody` on or above it | Scenery: a static body, the match's and Unity's both. Where your code moves or turns its object or one above it (`transform.position += ...`, a door's hinge object turned), the body goes where the Transform is at each step, turned as it is, as Unity moves the collider. That is so of another object's script too (`wall.position = open`, a wall with nothing but its collider) |
 | **Fixed Timestep** (Project Settings > Time) | Nothing: it is only for Unity's own physics. The match steps at [its tick rate](settings.md#the-tick-rate) |
 | **Gravity** and **Bounce Threshold** (Project Settings > Physics) | The same, set as the match starts |
 | The object's **Layer**, and the **Layer Collision Matrix** (Project Settings > Physics) | Each of its colliders on that layer, meeting the layers its row of the matrix meets, as in Unity |
@@ -119,10 +119,17 @@ clicks).
 An inactive object or a disabled collider is left out. An object with `UnityOnlyPhysics` or a `Rigidbody` of Unity's
 own, and everything under it, stays Unity's own.
 
-A prefab spawned at another scale than its own (`transform.localScale = ...` on the lines right after its
-`Instantiate`) has its box, sphere, capsule and mesh colliders sized by that scale, as Unity sizes them. A scale set
-once it's in the match doesn't resize them. A `PurrWheelCollider` stays where it was built on its car, whatever moves
-its object.
+Colliders are as large as their objects are, as Unity's: `transform.localScale = ...` in simulated code, on an object
+or one above it, sizes them from the next step, as the match goes or on the lines right after an `Instantiate`. That goes
+for scenery, a `PurrCharacterController`, whose `height`, `radius` and `center` still read as the Inspector has them,
+and a `PurrWheelCollider`. A scale of -1 on an axis mirrors them; at 0 they're too small to meet anything, and are back
+once it's larger. A `PurrRigidbody` keeps its mass and its speed, and turns as its new size makes it. One that
+rests wakes, and one that grows into the floor is pushed out of it, where Unity leaves a sleeping one sunk in. A
+collider on an animated bone goes with its animation and with the animator's object both. Two things to know:
+
+- A `MeshCollider` turned under an object whose scale isn't the same on every axis is built again at each new scale:
+  size one now and then, not every tick. The others are cheap to size.
+- A `PurrWheelCollider` stays where it was built on its car, whatever moves its object.
 
 **Not carried yet, and said as a warning of the object when the game is built** (the rest of the game still builds and
 plays): a `MeshCollider` that isn't **Convex** on or under a `PurrRigidbody`, a terrain's trees,
@@ -163,12 +170,13 @@ simulation's objects](#what-unity-sees-of-the-simulations-objects), below).
 `mass` (read and set; kept from 1e-7 to 1e9, as Unity keeps it, and a NaN leaves it as it was),
 `automaticCenterOfMass`, `centerOfMass` (set: the body then turns about it; read: where the colliders center its
 weight, or where you set it), `worldCenterOfMass` and `ResetCenterOfMass`; `MovePosition`, `MoveRotation` and `Move`
-(A body sent to a place, below); `AddExplosionForce`, `AddForceAtPosition`,
+(A body sent to a place, below); `SweepTest` and `SweepTestAll`
+([What a body would meet](#what-a-body-would-meet), below); `AddExplosionForce`, `AddForceAtPosition`,
 `GetPointVelocity`, `GetRelativePointVelocity` and `ClosestPointOnBounds` (A blast, below); `constraints` and
 `freezeRotation`, read and set, with `|=`, `&=` and `^=` too (`rb.constraints = RigidbodyConstraints.FreezePositionY |
 RigidbodyConstraints.FreezeRotation;`: the body is held along those world axes from that tick's step).
 
-**Refused, PCS0533, each with what to write:** the inertia (shape the colliders in the Inspector), `SweepTest`,
+**Refused, PCS0533, each with what to write:** the inertia (shape the colliders in the Inspector),
 `interpolation` (the runner shows every object between ticks itself), the speed limits and solver settings, and `new
 PurrRigidbody()` (give the object one in the Inspector). A `ForceMode` must be said where the push is
 (`ForceMode.Impulse`), not kept in a variable.
@@ -376,7 +384,8 @@ public class Magnet : SimulatedIdentity
 - `FindObjectsByType<PurrRigidbody>(FindObjectsSortMode.None)` (and the older `FindObjectsOfType`) finds every body
   that isn't scenery, kinematic ones too, as Unity's does; `.Length` of it counts them without making a list, and
   `FindObjectOfType<PurrRigidbody>()` finds one. The search goes through every body each time: search once, as the
-  object is spawned, as above, rather than every tick.
+  object is spawned, as above, rather than every tick. On Unity 6000.5 and newer, leave out
+  `FindObjectsSortMode.None`: the form with it is deprecated there and gives a warning.
 - A body that is destroyed is `null` in the list, as in Unity.
 - A trigger can keep what is in it: `inside.Add(other.GetComponentInParent<PurrRigidbody>())` in `OnTriggerEnter`,
   `inside.Remove(other.GetComponentInParent<PurrRigidbody>())` in `OnTriggerExit`, and a `foreach` over `inside` in
@@ -689,6 +698,39 @@ public class Separation : SimulatedIdentity
 | `foreach (var c in buffer)` | `for (int i = 0; i < count; i++)`: Unity's `foreach` goes over the whole array, past what this call found to what earlier calls left |
 | `buffer[0] = null`, the array handed to a method | A local of its own (`var hit = buffer[0];`); hand on the element |
 | A public array, or one made with a length that isn't a number | `private static readonly Collider[] buffer = new Collider[16];` |
+
+### What a body would meet
+
+Ask what an object's own body would meet if it went some way: every collider it has is moved along, turned as it is
+now, and nothing in the match moves. What the body already overlaps or touches as it starts is passed by, so a body
+resting on a floor can ask along it.
+
+`SweepTest` and `SweepTestAll` of a `PurrRigidbody` are Unity's. `SweepTest` gives the first thing met,
+`SweepTestAll` everything, one hit for each collider met, nearest first:
+
+```csharp
+public class Dasher : SimulatedIdentity
+{
+    public float room;
+    public int inTheWay;
+    PurrRigidbody rb;
+
+    [Simulate]
+    void FixedUpdate()
+    {
+        rb = GetComponent<PurrRigidbody>();
+        room = rb.SweepTest(transform.forward, out RaycastHit hit, 5f) ? hit.distance : 5f;
+        inTheWay = rb.SweepTestAll(transform.forward, 5f, QueryTriggerInteraction.Ignore).Length;
+    }
+}
+```
+
+- The body meets the layers it collides with in the Layer Collision Matrix, and triggers unless you say
+  `QueryTriggerInteraction.Ignore`.
+- It starts from `rb.position` as it is now, one you set earlier in the tick too. A direction's length doesn't count,
+  and with no distance it goes on without end.
+- The body's own `MeshCollider` that isn't **Convex** isn't swept, as in Unity.
+- Ask in a `[Simulate]` method. In plain C# (`Update`) a `PurrRigidbody`'s sweep meets nothing.
 
 ## Layers
 
@@ -1065,7 +1107,8 @@ world)` takes the owning player's view time; `PurrPhysics.Rewind(time, out var w
 - **Static Friction isn't read**: Box3D has one friction, the Dynamic Friction, for a body at rest and one sliding.
 - **A query with no distance reaches 10,000 meters**, where Unity's `Mathf.Infinity` is endless.
 - **A cast stops within 5 millimeters of the touch**: a sphere or a capsule that far into what it meets, a box that far
-  short (Box3D's tolerance), where PhysX stops at the touch.
+  short (Box3D's tolerance), where PhysX stops at the touch. A `SweepTest` is such a cast too. Along a way that grazes
+  a surface the distance is off by more: 3 cm at 11 degrees.
 - **A body rests about 5 millimeters higher on a mesh or a terrain than Unity's** (Box3D's contact margin): a ball a
   meter across rests with its center 0.5048 m above a mesh's floor or a terrain's flat, where Unity's rests at 0.5000,
   and a **Convex** crate half a meter high rests with its center 0.2547 m above the floor and 9 mm aside, where Unity's
@@ -1238,5 +1281,5 @@ for the match's touches, and the editor says so once for each class as the objec
 
 One collider's own **Include Layers** and **Exclude Layers**, `AddComponent<PurrConfigurableJoint>()`, a joint the
 Inspector names in a field, a terrain's trees, a `MeshCollider`'s `sharedMesh` in simulated code, the inertia tensor,
-`SweepTest`, a Physics Material's Static Friction and combine modes, the messages for
+a Physics Material's Static Friction and combine modes, the messages for
 a script added by code to a child collider's object, a collider's `bounds`, `OnControllerColliderHit`, and Unity's physics following a collider the simulation turns off.
