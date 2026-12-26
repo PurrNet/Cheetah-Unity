@@ -60,7 +60,7 @@ public class Turret : SimulatedIdentity
 {
     public float speed = 90f;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void OnTick()                                    // reads the owner's keys, mouse and camera
     {
         transform.Rotate(0f, Input.GetAxisRaw("Horizontal") * speed * Match.deltaTime, 0f);
@@ -96,8 +96,7 @@ To take the object out of the match, see
 
 A `[View]` method reads **this machine's** input, this frame's: it only shows.
 
-Give the method `[With<Owner>]` so it runs for owned objects. The compiler gives a hint (PCS0935) where a
-method reads input and nothing says whose.
+To skip objects nobody owns, mark the method `[Simulate, With<Owner>]`.
 
 A menu button that changes the match sends a command instead: [Commands](commands.md).
 
@@ -133,7 +132,7 @@ public class Boat : SimulatedIdentity
 {
     public float speed = 5f;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void Steer(in Steering input)
     {
         Vector2 way = Vector2.ClampMagnitude(input.move, 1f); // no faster diagonally
@@ -199,7 +198,7 @@ public class Hero : SimulatedIdentity
 
     void OnFire(InputAction.CallbackContext context) => shots++;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void OnTick()
     {
         dir = Vector2.ClampMagnitude(move.ReadValue<Vector2>(), 1f); // no faster diagonally
@@ -222,8 +221,7 @@ input manager of your own that holds it (`InputManager.Instance.Controls.Player.
 - **A simulated subscription ends with its object**, and its handlers don't run while the object or script is off. To stop
   sooner, use `-=` in simulated code with the same method. A lambda can't be taken off, as in any C#.
 - **Bindings stay Unity's**: composites, Hold and Tap, rebinding while playing and turning a map off all work.
-- **Each object reads its own owner's input.** Mark a method `[With<Owner>]` so the class only listens on objects a
-  player owns.
+- **Each object hears its own owner's input.**
 
 **Refused, with what to write instead:** `Enable()` in simulated code (write it in `Awake`), `context.time` and
 `context.control`, another object's action, and PlayerInput's messages (`void OnMove(InputValue value)`).
@@ -251,7 +249,7 @@ public class Door : SimulatedIdentity
     public Door visitor;
     public int opened, passing;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void OnTick()
     {
         if (Input.GetKeyDown(useKey)) opened++;
@@ -313,7 +311,7 @@ public class Turret : SimulatedIdentity
     public Vector3 target;
     public Quaternion facing;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void OnTick()
     {
         Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
@@ -347,7 +345,7 @@ public class Walker : SimulatedIdentity
     public float speed = 5f;
     public Vector3 aim;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void OnTick()                                       // the owner's camera, sent as their input
     {
         Quaternion facing = Quaternion.Euler(0f, Camera.main.transform.eulerAngles.y, 0f);
@@ -411,7 +409,7 @@ public class Swiper : SimulatedIdentity
     public int taps;
     public Vector3 aim;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void OnTick()
     {
         if (Input.touchCount > 0)
@@ -473,7 +471,7 @@ public class Kicker : SimulatedIdentity
     public int kicks;
     public Vector2 aimedAt;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void Kick(in Aim aim)                                   // the owner's Aim, that tick
     {
         aimedAt = aim.at;
@@ -508,7 +506,7 @@ public class Launcher : SimulatedIdentity
 {
     public int chargeTicks, launches;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void Charge(in ChargeInput input)
     {
         if (input.hold) chargeTicks++;
@@ -569,7 +567,7 @@ public class Walker : SimulatedIdentity
     public float speed = 5f;
     public int jumps;
 
-    [Simulate, With<Owner>]
+    [Simulate]
     void OnTick(in PlayerInput input)                   // the owner's, on every machine
     {
         Quaternion facing = Quaternion.Euler(0f, input.yaw, 0f);
@@ -579,6 +577,49 @@ public class Walker : SimulatedIdentity
     }
 }
 ```
+
+### Several inputs
+
+A game can have as many inputs as it has things to say: how a player moves in one, where they aim in another. Each is set
+on its own, by whichever of your scripts knows it, and setting one leaves the others as they were.
+
+Simulated code takes those it wants, in any order:
+
+```csharp
+public struct MoveInput : IInput
+{
+    public Vector2 direction;
+    [DontExtrapolate] public bool jump;
+}
+
+public struct AimInput : IInput
+{
+    [Absolute] public float yaw;
+    [DontExtrapolate] public bool fire;
+}
+
+public class Hover : SimulatedIdentity
+{
+    public int shots;
+
+    [Simulate]
+    void Move(in MoveInput move)                        // only how they move
+    {
+        transform.localPosition += new Vector3(move.direction.x, 0f, move.direction.y) * 5f * Match.deltaTime;
+    }
+
+    [Simulate]
+    void Shoot(in AimInput aim, in MoveInput move)      // both
+    {
+        transform.localRotation = Quaternion.Euler(0f, aim.yaw, 0f);
+        if (aim.fire && !move.jump) shots++;
+    }
+}
+```
+
+Each tick sends the inputs simulated code takes, all in one message of about 1 KB at most. One that nothing takes isn't sent.
+
+### What to know
 
 - **The last value you set is what every tick sends**, until you set another. So set totals (the yaw), not what the
   mouse moved this frame: a tick can cover several frames, or a frame several ticks.
@@ -590,7 +631,7 @@ public class Walker : SimulatedIdentity
   keep it in your local controls until your own player object is ready, then submit it once.
   Clear the pending tap if you leave. To test startup, log the value on the object's first tick
   as well as the frame when you pressed the button.
-- A game has one input type, of numbers, bools, vectors and enums. Simulated code can still read the devices beside it.
+- An input holds numbers, bools, vectors and enums. Simulated code can still read the devices beside it.
 - **A guest predicts other players' input** from their last samples so their objects move on without waiting.
   A guess keeps each field for 0.15 seconds and then lets it go back to its default, as if they let go. A field that
   says where or which (where they face, a weapon chosen) is marked absolute, and a guess keeps it however long it goes
@@ -600,7 +641,7 @@ public class Walker : SimulatedIdentity
   the menu before the match starts does not carry over. A tap during connection can reach a
   tick before the first frame showing your player.
 
-- `SetInput` with any other struct sets nothing, and the Console says which struct the game's input is.
+- `SetInput` with any other struct sets nothing, and the Console says which structs the game's inputs are.
 
 To have the input read the devices itself as well, give it a sample method (above). It runs once a tick on the player's
 machine, after what you set: the fields have your values, and it can change them.
