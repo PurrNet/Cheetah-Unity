@@ -86,7 +86,7 @@ players before accepting a step. Each `[Command]` uses the caller's `[Sender]` t
 button can't choose another player's score. Store the winner in the [match's result](match-result.md) and call
 `Match.Finish()` to end a game. `View(verified: true, ...)` presents the result once the local simulation
 has applied the relay's closed tick. Before you grant a rank or a reward, [have your server check the
-match](ranked-matches.md).
+match](check-match.md).
 
 - Late arrivals appear when the relay has their first input, even when it is neutral. Give objects
   an owner to read that player's keys. Unowned objects read neutral input.
@@ -106,7 +106,7 @@ A game with no NetworkManager can use Consensus through `Session`, and doesn't n
 
 It's the default, so there is nothing to turn on, and in the editor there is nothing to set up either.
 
-**Before you build**, link a PurrNet project in **Project Settings → PurrNet Cheetah**: **Sign In & Link Free Project**
+**Before you build**, [link a PurrNet project](link-project.md) in **Project Settings → PurrNet Cheetah**: **Sign In & Link Free Project**
 makes one. Without it, a built game can't open or join rooms, except a web build published to a
 [temporary link](share-link.md), which is for trying it with friends.
 
@@ -138,8 +138,8 @@ These rooms connect the same way: over UDP, or WebRTC in a browser, and over sec
   Consensus, update Lion as described above. If an earlier beta shows a separate
   **PurrLay URL**, check that it points to `https://purrtransport.purrservers.com/`.
 
-- **Missing project** — rooms without one work only in the editor and in a [temporary link](share-link.md). Link it,
-  then build again. With PurrTransport, check the active Editor and Player Builds links. A public
+- **Missing project** — rooms without one work only in the editor and in a [temporary link](share-link.md).
+  [Link one](link-project.md), then build again. With PurrTransport, check the active Editor and Player Builds links. A public
   `transport.projectKey` override takes precedence. Keep private credentials out of the game.
 - **Unregistered build** — sign in as a project member, on the PurrRunner's Inspector or, with Lion
   installed, under **Tools → PurrNet → PurrBackend**.
