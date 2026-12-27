@@ -59,9 +59,8 @@ public partial class Knight : SimulatedIdentity
   entity that went.
 - A class with a `View(...)` is `partial`: each lambda becomes a method of a part of the class made for you. Your IDE
   offers to add the word.
-- Inside `View(...)`, put visual updates directly in the lambda. Calling an unmarked instance helper on the
-  simulated identity there gives PCS0543. For example, write `View(verified: true, () => flashes++)` for a
-  `[Local] int flashes` field. Keep `[Local]` on the field. A plain helper cannot take that attribute.
+- Inside `View(...)`, call any helper that only shows: `View(() => Flash());` needs no mark on `Flash`. One that changes
+  the match is refused there (PCS0543): call it before the `View`. See [Methods with no mark](scripts.md#methods-with-no-mark).
 
 ## Show or hide an object
 
@@ -170,7 +169,8 @@ Rotations take the shorter arc. A field's name alone has no effect.
 
 When a prediction is wrong, the match corrects immediately. The next frame keeps the hook where you saw it
 and eases out the difference. How long that takes follows the connection: half the error is gone in about 0.7 of the time
-your machine runs ahead of the server, so some 30 ms at a ping of 10, and never more than 75 ms. New motion still shows up as usual.
+your machine runs ahead of the server, so some 25 ms at a ping of 10, and never more than 75 ms. The rest goes at a steady speed, so the hook is where the match has
+it after about 2.4 times that, 180 ms at most, unless another one adds to it. New motion still shows up as usual.
 Read the marked fields directly each frame. Adding another smoothing step would make the hook lag.
 Unmarked floating-point fields still blend between ticks but can jump on a correction.
 

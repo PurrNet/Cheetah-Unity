@@ -102,7 +102,8 @@ Command history lasts for this play session.
 
 ## Which builds have the console
 
-Play in the editor or tick **Development Build**. A normal player leaves out the console and the simulated dev commands.
+Play in the editor or make a [development build](#which-builds-have-dev-code). A normal player leaves out the console and
+the simulated dev commands.
 
 On Unity 7, the console also needs the built-in **UIElements Controls** module
 (`com.unity.modules.uielementscontrols`). Without it, Cheetah still compiles, but there is no console
@@ -138,27 +139,35 @@ script on the same object.
 | Where | Has `[Dev]` code |
 |---|---|
 | Play in the editor | Yes |
-| A player with **Development Build** ticked | Yes |
+| A development build of the player | Yes |
 | A player without it | No |
 | A dedicated server built for **Editor Play and Development Builds** | Yes |
 | A dedicated server built for **Built players (release)** | No |
 
 **Once your game has simulated `[Dev]` code, the editor can't join a normal build**, because they no longer run the same
-game. The player that can't join is told so. To test against the editor, tick **Development Build**. A game with no
+game. The player that can't join is told so. To test against the editor, make a development build. A game with no
 simulated `[Dev]` code isn't affected.
+
+**To make a development build:**
+
+- **Unity 6**: tick **Development Build** in **File > Build Profiles**.
+- **Unity 7**: set **Managed Code Variant** to **Debug** in **Project Settings > Player**. The
+  **Development Build** box no longer changes your C# there, so Cheetah doesn't go by it. Set it back to **Release**
+  before you ship.
 
 ## Using it from other code
 
 Code that every build has can't use `[Dev]` code. You get an error in the editor (`PCS0599`), not a broken build later:
 
 ```
-`GiveAmmo` is [Dev], so `OnGUI` can't use it: a release build doesn't have it. Mark `OnGUI` [Dev] too, or put the line in `#if UNITY_EDITOR || DEVELOPMENT_BUILD`.
+`GiveAmmo` is [Dev], so `OnGUI` can't use it: a release build doesn't have it. Mark `OnGUI` [Dev] too, or put the line in `#if DEBUG`.
 ```
 
-Mark the code that uses it `[Dev]` too. In plain C# you can also use Unity's own check:
+Mark the code that uses it `[Dev]` too. In plain C# you can also use `#if DEBUG`, which the editor and development
+builds have:
 
 ```csharp
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if DEBUG
         gun.GiveAmmo(30);
 #endif
 ```

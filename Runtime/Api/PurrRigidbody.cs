@@ -91,11 +91,17 @@ namespace PurrNet.Cheetah
             }
         }
 
+#if UNITY_6000_0_OR_NEWER // (the one name there is in 2022.3)
         [Obsolete("Use PurrRigidbody.linearVelocity, as Unity's Rigidbody has it")]
+#endif
         public Vector3 velocity { get => linearVelocity; set => linearVelocity = value; }
+#if UNITY_6000_0_OR_NEWER
         [Obsolete("Use PurrRigidbody.linearDamping, as Unity's Rigidbody has it")]
+#endif
         public float drag { get => linearDamping; set => linearDamping = value; }
+#if UNITY_6000_0_OR_NEWER
         [Obsolete("Use PurrRigidbody.angularDamping, as Unity's Rigidbody has it")]
+#endif
         public float angularDrag { get => angularDamping; set => angularDamping = value; }
 
         public bool IsSleeping() => Shown(out var b) && b.Asleep;

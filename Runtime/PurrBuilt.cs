@@ -1,6 +1,6 @@
-// Match the Development Build switch that PurrPlayerBuild uses to include the panel asset.
+// Match the switch PurrPlayerBuild includes the panel asset by (IsDevelopment).
 #pragma warning disable UAC0009
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || (UNITY_7000_0_OR_NEWER && DEBUG)
 #define PURR_HAS_DEV_CONSOLE
 #endif
 #pragma warning restore UAC0009

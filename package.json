@@ -1,8 +1,8 @@
 {
   "name": "dev.purrnet.cheetah",
   "displayName": "PurrNet Cheetah",
-  "version": "0.51.0",
-  "unity": "6000.0",
+  "version": "0.52.0",
+  "unity": "2022.3",
   "author": {
     "name": "PurrNet Team",
     "url": "https://purrnet.dev/"

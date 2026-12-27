@@ -1,7 +1,11 @@
-// Follow the same Development Build switch as PurrPostProcessor, including when managed checks are enabled separately.
+// A development build has what is [Dev], as PurrPostProcessor and PurrPlayerBuild.IsDevelopment say it: one made with
+// Unity's Development Build ticked. Unity 7's box changes no C#: there it's one of the Debug Managed Code Variant.
 // The console's panel also needs Unity 7's UIElementsControls module (PurrRunner.Console.cs).
 #pragma warning disable UAC0009
-#if (UNITY_EDITOR || DEVELOPMENT_BUILD) && (!UNITY_7000_0_OR_NEWER || PURR_UI_CONTROLS)
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || (UNITY_7000_0_OR_NEWER && DEBUG)
+#define PURR_DEVELOPMENT
+#endif
+#if PURR_DEVELOPMENT && (!UNITY_7000_0_OR_NEWER || PURR_UI_CONTROLS)
 #define PURR_HAS_CONSOLE_PANEL
 #endif
 #pragma warning restore UAC0009
@@ -909,8 +913,11 @@ namespace PurrNet.Cheetah.Unity
         // so testing is one developer's own. A development build has the code of the computer that built it (PurrBuilt)
         // and finds its editor from anywhere; a release build has its own machine's, so a game released with its flags
         // on doesn't put its players in one room.
-        internal static string TestRoom => Debug.isDebugBuild && !Application.isEditor && !string.IsNullOrEmpty(PurrBuilt.TestRoom)
-            ? PurrBuilt.TestRoom : TestRoomOf(Device);
+        internal static string TestRoom =>
+#if PURR_DEVELOPMENT && !UNITY_EDITOR
+            !string.IsNullOrEmpty(PurrBuilt.TestRoom) ? PurrBuilt.TestRoom :
+#endif
+            TestRoomOf(Device);
 
         static string TestRoomOf(string device)
         {
@@ -1018,6 +1025,7 @@ namespace PurrNet.Cheetah.Unity
             scenesMatch = -1;
             scenesTold.Clear();
             scenesClosing.Clear();
+            scenesOut.Clear();
             handLoaded.Clear();
             UnityEngine.SceneManagement.SceneManager.sceneLoaded += SceneLoaded;
             UnityEngine.SceneManagement.SceneManager.sceneUnloaded += SceneUnloaded;
@@ -3767,8 +3775,13 @@ namespace PurrNet.Cheetah.Unity
         // With a network that loads scenes (IPurrNetworkScenes): the scenes it loaded and unloaded on the machine that
         // runs the match, till the match is told (UnityEngine.OpenScene, CloseScene), and the roots whose scenes it
         // unloaded, which aren't loaded again while the match still has them
-        readonly List<(int asset, bool open)> scenesTold = new List<(int, bool)>();
+        readonly List<(int asset, bool open, UnityEngine.SceneManagement.Scene scene)> scenesTold = new List<(int, bool, UnityEngine.SceneManagement.Scene)>();
         readonly HashSet<SceneRoot> scenesClosing = new HashSet<SceneRoot>();
+        // Scenes it unloaded there that no root had yet: the match may have been told of one, or start with it, and its
+        // root comes some ticks later, to be closed and not loaded. Till the tick `until`, 0 before the match has any:
+        // a root that comes later is the match's own load
+        readonly List<(int asset, uint until)> scenesOut = new List<(int, uint)>();
+        const uint SceneOutTicks = 60;
 
         // A scene's root entity, the match's or one of this machine's local entities: the two worlds' handles are
         // namespaces of their own
@@ -3802,6 +3815,7 @@ namespace PurrNet.Cheetah.Unity
             // frames came between (PurrEmbedStatus.match counts the matches: Leave and Start in one frame end one)
             var match = read && state == PurrSessionState.Connected ? statusNow.match : -1;
             var ended = match != scenesMatch;
+            if (ended && scenesMatch >= 0) scenesOut.Clear();
             scenesMatch = match;
             if (!same)
             {
@@ -3877,6 +3891,12 @@ namespace PurrNet.Cheetah.Unity
                         scenesToSettle.Add(open);
                         continue;
                     }
+                    if (!pair.Key.local && TakeOut(pair.Value))
+                    {
+                        scenesClosing.Add(pair.Key);
+                        scenesTold.Add((pair.Value, false, default));
+                        continue;
+                    }
                     // The match's are the network's to load where it loads scenes: here, or on the server, whose
                     // doing reaches this machine (SceneCame). A local root's are this machine's own.
                     if (!pair.Key.local && loads != null && loads.Load(this, path, out var began))
@@ -3890,6 +3910,29 @@ namespace PurrNet.Cheetah.Unity
             if (ended && match >= 0 && statusNow.server == 0 && loads == null)
                 LeavingOnJoin(map, scenesStarted, sceneOf.Values, scenesLeft, scenesGoing);
             if (scenesTold.Count > 0) TellScenes();
+            if (scenesOut.Count > 0 && match >= 0) AgeOut();
+        }
+
+        // Whether the network unloaded the scene `asset` before the root that now comes: said once
+        bool TakeOut(int asset)
+        {
+            for (var i = 0; i < scenesOut.Count; i++)
+            {
+                if (scenesOut[i].asset != asset) continue;
+                scenesOut.RemoveAt(i);
+                return true;
+            }
+            return false;
+        }
+
+        void AgeOut()
+        {
+            for (var i = scenesOut.Count - 1; i >= 0; i--)
+            {
+                var (asset, until) = scenesOut[i];
+                if (until == 0) scenesOut[i] = (asset, statusNow.predictedTick + SceneOutTicks);
+                else if (statusNow.predictedTick > until) scenesOut.RemoveAt(i);
+            }
         }
 
         // A join before the first solo frame never claimed the startup scene. After the incoming roots have
@@ -4150,7 +4193,11 @@ namespace PurrNet.Cheetah.Unity
             if (embed == IntPtr.Zero || state != PurrSessionState.Connected) return;
             if (statusNow.server != 0)
             {
-                foreach (var told in scenesTold) SendScene(told.open ? "UnityEngine.OpenScene" : "UnityEngine.CloseScene", told.asset, false);
+                foreach (var told in scenesTold)
+                {
+                    if (told.open && !told.scene.isLoaded) continue; // It went before the match heard that it came
+                    SendScene(told.open ? "UnityEngine.OpenScene" : "UnityEngine.CloseScene", told.asset, false);
+                }
             }
             scenesTold.Clear();
         }
@@ -4170,7 +4217,7 @@ namespace PurrNet.Cheetah.Unity
             foreach (var had in sceneOf.Values) claimed |= had == scene;
             if (!claimed) scenesStarted.Add(scene);
             var asset = map != null ? AssetOfScene(scene.path) : -1;
-            if (asset >= 0 && !scenesTold.Contains((asset, true))) scenesTold.Add((asset, true));
+            if (asset >= 0 && !scenesTold.Contains((asset, true, scene))) scenesTold.Add((asset, true, scene));
         }
 
         bool Loading(SceneRoot root)
@@ -4331,17 +4378,26 @@ namespace PurrNet.Cheetah.Unity
             scenesLeft.RemoveAll(left => left.scene == scene); // Another unloaded it: a scene loaded alone, say
             scenesHeld.Forget(scene);
             if (sceneUnloads.Remove(scene)) return;
+            var had = false;
             foreach (var pair in sceneOf)
             {
                 if (pair.Value != scene) continue;
+                had = true;
                 // The network's doing, on the machine that runs the match: the match has the scene no more
                 if (!pair.Key.local && networkNow is IPurrNetworkScenes loads && loads.Unloaded(this, scene))
                 {
                     scenesClosing.Add(pair.Key);
-                    scenesTold.Add((sceneRoots.TryGetValue(pair.Key, out var asset) ? asset : AssetOfScene(scene.path), false));
+                    scenesTold.Add((sceneRoots.TryGetValue(pair.Key, out var asset) ? asset : AssetOfScene(scene.path), false, scene));
                 }
                 sceneOf.Remove(pair.Key);
                 break;
+            }
+            // ...and of one no root has yet, while a match is on or the game's first is on its way. (Between matches it
+            // says nothing of the next, which may start in that scene by name)
+            if (!had && (state == PurrSessionState.Connected || !matchHad) && networkNow is IPurrNetworkScenes its && its.Unloaded(this, scene))
+            {
+                var asset = AssetOfScene(scene.path);
+                if (asset >= 0) scenesOut.Add((asset, 0));
             }
         }
 
@@ -4473,7 +4529,12 @@ namespace PurrNet.Cheetah.Unity
         internal static string StartScenePath()
         {
 #if UNITY_EDITOR
-            foreach (var scene in UnityEditor.EditorBuildSettings.globalScenes)
+#if UNITY_6000_0_OR_NEWER
+            var scenes = UnityEditor.EditorBuildSettings.globalScenes;
+#else
+            var scenes = UnityEditor.EditorBuildSettings.scenes;
+#endif
+            foreach (var scene in scenes)
             {
                 if (scene.enabled) return scene.path;
             }

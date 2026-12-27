@@ -387,7 +387,36 @@ nothing. An offset that is not a number is 0, and one past a million either way 
 | `ice.friction = 0;`, a material's friction or bounciness set (PCS0533) | In Unity it changes every collider that has the material. Give the collider one made where it's set: `own.sharedMaterial = new PhysicsMaterial2D { friction = 0, bounciness = ice.bounciness };` |
 | `ice = rubber;`, a material field set (PCS0533) | Keep the materials in fields the Inspector sets, and give the collider the one it needs |
 | A `frictionCombine` other than Mean or a `bounceCombine` other than Maximum (PCS0533) | Leave them out: every two colliders mix as Mean and Maximum |
-| `own.offset += v;`, or an offset set inside an expression (PCS0533) | `own.offset = own.offset + v;` on a line of its own |
+| An offset or a size set inside an expression (PCS0533) | Set it on a line of its own: `own.offset += v;` |
+
+### A collider's size
+
+A `BoxCollider2D`'s `size` and `edgeRadius`, a `CircleCollider2D`'s `radius` and a `CapsuleCollider2D`'s `size` and
+`direction` are read and set the same way, `+=` and `*=` too, on any object's. This one crouches, its feet where they were:
+
+```csharp
+public class Croucher2D : SimulatedIdentity
+{
+    public Vector2 standing = new Vector2(1, 2), crouching = new Vector2(1, 1);
+    BoxCollider2D box;
+    void Awake() { box = GetComponent<BoxCollider2D>(); } // kept: your object's own collider
+
+    [Command, WithOwnership]
+    public void Crouch(bool down)
+    {
+        Vector2 size = down ? crouching : standing;
+        box.offset += new Vector2(0, (size.y - box.size.y) / 2);
+        box.size = size;
+    }
+}
+```
+
+What it touches follows from the next step, at the object's scale. The body keeps its mass, unless it has **Use Auto
+Mass**. Unity's own collider follows it with the runner's **Physics Mirror** on. A box thinner than about
+1 cm meets nothing. Resize your object's own collider where you can: code that resizes one a field or a query names
+keeps every collider of the game ready for it, at a small cost each tick.
+
+A `PolygonCollider2D`'s or an `EdgeCollider2D`'s points are the Inspector's (PCS0510): give the object two colliders and turn one off.
 
 ### Pushes at a point
 
@@ -632,7 +661,7 @@ where its simulated code asks.
 | `minDepth` or `maxDepth` | Leave them out: the simulation's 2D bodies have no depth, and every query meets colliders at every depth |
 | A `CapsuleDirection2D` kept in a variable or a field | Say it in the call: `CapsuleDirection2D.Vertical` |
 | `Physics2D.queriesHitTriggers`, `queriesStartInColliders` | Nothing: they are on, as Unity's are by default. Put what a query should pass by on a layer its mask leaves out |
-| `collider.density` | Set it in the Inspector: purr bakes it into the shape (`isTrigger`, `friction` and `bounciness` are the simulation's: "Turning a collider off, or making it a trigger"; `offset` and `sharedMaterial`: "A collider's material and offset") |
+| `collider.density` | Set it in the Inspector: purr bakes it into the shape (`isTrigger`, `friction` and `bounciness` are the simulation's: "Turning a collider off, or making it a trigger"; `offset` and `sharedMaterial`: "A collider's material and offset"; its size: "A collider's size") |
 | `collider.Overlap` from a place and an angle | `collider.Overlap(filter, results)`, of where it is ("Contact filters", below) |
 | `collider.Cast` from a place and an angle | `Cast(direction, hits, distance, ignoreSiblingColliders)` from where it is, or with a filter ("Contact filters", below) |
 | `Distance` with places and angles (of a collider somewhere else) | `Distance(collider)`, of where they are |
@@ -1106,8 +1135,8 @@ them, as in 3D ([What Unity sees of the simulation's objects](physics.md#what-un
 
 An object with `UnityOnlyPhysics` or a `Rigidbody2D` of Unity's own, on it or above it, has none of its colliders
 touched. Under Off, colliders turned off stay off when the game ends, and scenery your simulated code turns off
-stays on for Unity. With the mirror on, a collider your simulated code turns off, makes a trigger or moves by its
-`offset` is so for Unity too, so a plain query finds what the simulation's does; a simulated body's colliders are static colliders to Unity, so a `Rigidbody2D` of Unity's own
+stays on for Unity. With the mirror on, a collider your simulated code turns off, makes a trigger, resizes or moves by
+its `offset` is so for Unity too, so a plain query finds what the simulation's does; a simulated body's colliders are static colliders to Unity, so a `Rigidbody2D` of Unity's own
 resting on one isn't woken or carried along as it moves; and a plain `Physics2D.Raycast` meets the collider of a body
 that isn't `simulated`, where the simulation's queries don't.
 

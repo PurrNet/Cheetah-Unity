@@ -30,6 +30,7 @@ namespace PurrNet.Cheetah.Unity
         internal bool CheckShiftedRows;
         internal int CheckedShifts;
         internal bool KeepInJob = true;
+        internal bool KeepSlowJobs; // On a test's busy machine too, where a job may be no faster than the main thread
         internal bool CheckKeptRows;
         internal int CheckedKeptFrames;
         // How many frames a job wrote objects in, and how many objects the job's array holds now (the tests)
@@ -198,7 +199,7 @@ namespace PurrNet.Cheetah.Unity
             Placings += mine;
             // Held against 0.12 microseconds an object, which the main thread's write is: a job that is no faster
             // (every object under one root is one thread's; a machine with few threads) is let go for long
-            if (took * 25_000_000L > mine * 3L * System.Diagnostics.Stopwatch.Frequency) return ++jobUnworthy >= 3;
+            if (took * 25_000_000L > mine * 3L * System.Diagnostics.Stopwatch.Frequency) return ++jobUnworthy >= 3 && !KeepSlowJobs;
             jobUnworthy = 0;
             return false;
         }

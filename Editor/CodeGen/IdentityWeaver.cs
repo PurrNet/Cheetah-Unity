@@ -52,7 +52,7 @@ namespace PurrNet.Cheetah.CodeGen
         const int AsBytes = 0, AsWhole = 1, AsText = 2, AsNone = 3, AsReference = 4, AsRow = 5, AsPlayer = 6, AsFields = 7, AsLetter = 9, AsList = 16, InLocal = 32;
         const int AsCollection = 8;
         const string ListName = "System.Collections.Generic.List`1";
-        const string ShownKinds = "numbers, bools, enums, characters, text, Unity and Unity.Mathematics vectors, Entity, references to simulated classes and to a PurrRigidbody, PurrRigidbody2D, PurrWheelCollider, PurrAnimator, PurrCharacterController or CharacterController, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
+        const string ShownKinds = "numbers, bools, enums, characters, text, Unity and Unity.Mathematics vectors, Entity, references to simulated classes and to a PurrRigidbody, PurrRigidbody2D, PurrWheelCollider, PurrCar, PurrAnimator, PurrCharacterController or CharacterController, ScriptableObject assets, structs and lists of them, and dictionaries and sets of plain values";
 
         // A field of a simulated class that is the simulation's: the match's state, or this machine's ([Local])
         sealed class State
@@ -616,7 +616,7 @@ namespace PurrNet.Cheetah.CodeGen
         static bool IsBody(TypeReference type) =>
             type != null && !type.IsArray && !type.IsByReference
             && (type.Namespace == Space
-                ? type.Name == "PurrRigidbody" || type.Name == "PurrRigidbody2D" || type.Name == "PurrWheelCollider" || type.Name == "PurrAnimator" || type.Name == "PurrCharacterController"
+                ? type.Name == "PurrRigidbody" || type.Name == "PurrRigidbody2D" || type.Name == "PurrWheelCollider" || type.Name == "PurrCar" || type.Name == "PurrAnimator" || type.Name == "PurrCharacterController"
                 : type.Namespace == "UnityEngine" && type.Name == "CharacterController");
 
         // IdentityWeave's that finds the object of type `of` a reference names, and its that writes which entity one is
@@ -869,13 +869,12 @@ namespace PurrNet.Cheetah.CodeGen
             }
 
             foreach (var m in lowered.ToList()) Walk(m, simCalled);
-            // BehaviorTree<T> and StateMachine<T, TState> static field initializers live in .cctor and reference leaf
+            // BehaviorTree<T> static field initializers live in .cctor and reference leaf
             // lambdas in compiler-generated <>c closures.
             foreach (var m in allMethods)
             {
                 if (m.Name == ".cctor" && m.DeclaringType != null && Simulated(m.DeclaringType)
-                    && m.DeclaringType.Fields.Any(f => f.IsStatic && (f.FieldType.Name.StartsWith("BehaviorTree`", StringComparison.Ordinal)
-                        || f.FieldType.Name.StartsWith("StateMachine`", StringComparison.Ordinal))))
+                    && m.DeclaringType.Fields.Any(f => f.IsStatic && f.FieldType.Name.StartsWith("BehaviorTree`", StringComparison.Ordinal)))
                     Walk(m, simCalled, allowNested: true);
             }
             foreach (var m in allMethods)
@@ -2138,7 +2137,8 @@ namespace PurrNet.Cheetah.CodeGen
                 // is the one to require, and never Unity's Rigidbody, which is Unity's physics' own. Box2D's Body is
                 // its PurrRigidbody2D, the same way (Lowerer.Unity.Physics2D.cs), and Box3D's CharacterController
                 // Unity's (Lowerer.Unity.Controller.cs), whose capsule and filter the bake writes with it. Box3D's Wheel
-                // is its PurrWheelCollider (Lowerer.Unity.Physics.Wheels.cs)
+                // is its PurrWheelCollider (Lowerer.Unity.Physics.Wheels.cs), and its Car the PurrCar
+                // (Lowerer.Unity.Physics.Cars.cs)
                 string name;
                 if (needed == "Box3D.Body")
                 {
@@ -2149,6 +2149,8 @@ namespace PurrNet.Cheetah.CodeGen
                     name = PurrBody2DType;
                 else if (needed == "Box3D.Wheel")
                     name = PurrWheelType;
+                else if (needed == "Box3D.Car")
+                    name = PurrCarType;
                 else if (needed == "Box3D.CharacterController")
                     name = UsesPurrController(type) ? "PurrNet.Cheetah.PurrCharacterController" : "UnityEngine.CharacterController";
                 else if (!facts.ClassOfComponent.TryGetValue(needed, out name))
@@ -2237,7 +2239,7 @@ namespace PurrNet.Cheetah.CodeGen
         }
 
         const string PurrBodyType = "PurrNet.Cheetah.PurrRigidbody", PurrBody2DType = "PurrNet.Cheetah.PurrRigidbody2D";
-        const string PurrControllerType = "PurrNet.Cheetah.PurrCharacterController", PurrWheelType = "PurrNet.Cheetah.PurrWheelCollider";
+        const string PurrControllerType = "PurrNet.Cheetah.PurrCharacterController", PurrWheelType = "PurrNet.Cheetah.PurrWheelCollider", PurrCarType = "PurrNet.Cheetah.PurrCar";
 
         static bool UsesPurrController(TypeDefinition type)
         {

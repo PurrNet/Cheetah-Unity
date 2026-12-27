@@ -27,7 +27,8 @@ It needs no account. The address is also an [MCP server](https://purrnet.dev/doc
 
 ## Install
 
-You need Unity 6000.0 or newer, and [git](https://git-scm.com/downloads), which Unity installs packages with.
+Cheetah supports Unity 2022.3 and newer. Unity 7 is in beta, so support for it is too. You also need
+[git](https://git-scm.com/downloads), which Unity installs packages with.
 
 In Window > Package Manager, press **+** > **Install package from git URL...** and paste:
 

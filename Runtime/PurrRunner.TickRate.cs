@@ -128,6 +128,17 @@ namespace PurrNet.Cheetah.Unity
             return rates.Count > 0 ? rates[0] : DefaultTickRate;
         }
 
+        static Scene OpenPreview(string path)
+        {
+#if UNITY_6000_0_OR_NEWER
+            return EditorSceneManager.OpenPreviewScene(path);
+#else
+            // Unity 2022.3 has it, and not for others to call
+            return (Scene)typeof(EditorSceneManager).GetMethod("OpenPreviewScene", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic,
+                null, new[] { typeof(string) }, null).Invoke(null, new object[] { path });
+#endif
+        }
+
         // The scenes of Build Settings in their order, or those open now where it lists none
         static void EachSceneOfBuild(System.Action<Scene> take)
         {
@@ -142,7 +153,7 @@ namespace PurrNet.Cheetah.Unity
                     take(open);
                     continue;
                 }
-                var preview = EditorSceneManager.OpenPreviewScene(one.path);
+                var preview = OpenPreview(one.path);
                 try { take(preview); }
                 finally { EditorSceneManager.ClosePreviewScene(preview); }
             }

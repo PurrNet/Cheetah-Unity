@@ -86,19 +86,36 @@ namespace PurrNet.Cheetah.Editor
 
         static readonly Regex Step = new Regex("\"dur\":\\s*(\\d+)[^{}]*\"name\":\\s*\"(Csc|ILPostProcess)\"[^{}]*\\{\\s*\"detail\":\\s*\"([^\"]*)\"");
 
+        // Unity 7 compiles with MSBuild, whose profile names no assembly at a step: it's of the project whose own time, on
+        // the same thread, the step is in
+        const string Timed = "\"tid\":\\s*(\\d+),\\s*\"ts\":\\s*(\\d+),\\s*\"dur\":\\s*(\\d+),\\s*\"ph\":\\s*\"X\",\\s*\"name\":\\s*";
+        static readonly Regex Task7 = new Regex(Timed + "\"(Csc|ILPostProcess)(?:ingTask)?\",\\s*\"args\":\\s*\\{\\s*\\}");
+        static readonly Regex Project7 = new Regex(Timed + "\"Project \\\\\"(?:[^\"]*[\\\\/])?([^\"\\\\/]+?)(?:\\.gen)?\\.csproj\\\\\" \\(\\d+\\)\"");
+
+        static long Number(Group group) => long.Parse(group.Value, CultureInfo.InvariantCulture);
+
         // What Unity's own profile of a compile says of the C# compiler and the post-processors, an assembly each,
         // the longest first. Its own assemblies and PurrNet's by name; the project's and other packages' as one.
         internal static string Steps(string profile)
         {
             var times = new Dictionary<string, (double ms, int count)>();
             foreach (Match m in Step.Matches(profile))
+                Took(m.Groups[2].Value, Regex.Match(m.Groups[3].Value, @"([^\\/]+)\.dll").Groups[1].Value, Number(m.Groups[1]));
+            var projects = Project7.Matches(profile).Cast<Match>()
+                .Select(m => (thread: m.Groups[1].Value, from: Number(m.Groups[2]), to: Number(m.Groups[2]) + Number(m.Groups[3]), name: m.Groups[4].Value)).ToList();
+            foreach (Match m in Task7.Matches(profile))
             {
-                var file = Regex.Match(m.Groups[3].Value, @"([^\\/]+)\.dll").Groups[1].Value;
-                if (file == "") continue;
+                long from = Number(m.Groups[2]), took = Number(m.Groups[3]);
+                Took(m.Groups[4].Value, projects.Find(p => p.thread == m.Groups[1].Value && p.from <= from && from + took <= p.to).name ?? "", took);
+            }
+
+            void Took(string step, string file, long microseconds)
+            {
+                if (file == "") return;
                 var known = Regex.IsMatch(file, @"^(Assembly-CSharp|Unity\.|UnityEngine|UnityEditor|PurrNet\.)");
-                var key = (m.Groups[2].Value == "Csc" ? "C# " : "post-process ") + (known ? file : "others");
+                var key = (step == "Csc" ? "C# " : "post-process ") + (known ? file : "others");
                 times.TryGetValue(key, out var had);
-                times[key] = (had.ms + double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) / 1000, had.count + 1);
+                times[key] = (had.ms + microseconds / 1000.0, had.count + 1);
             }
             var said = times.OrderByDescending(t => t.Value.ms).ToList();
             var text = string.Join(", ", said.Take(8).Select(t => $"{t.Key}{(t.Value.count > 1 ? $" x{t.Value.count}" : "")} {t.Value.ms:0} ms"));

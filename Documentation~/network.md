@@ -79,7 +79,8 @@ They meet in your own **test room**, with nothing to set:
 
 - your editor, its clones and builds you run on the same computer;
 - a **development build** you made, on any device: it finds the editor of the computer that built it.
-  Phone and web builds need **Development Build** on for this, even on the same computer.
+  Phone and web builds have to be [development builds](dev.md#which-builds-have-dev-code) for this, even on the same
+  computer.
 
 A teammate's editor has a test room of its own, so you can both press Play without ending up in one match. To play with
 them, copy the **Join Code** from the runner while you play (like `K7QF2M`) and send it. They press **Leave** (or

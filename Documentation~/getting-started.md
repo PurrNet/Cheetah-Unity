@@ -5,7 +5,8 @@
 A cube for each player, moved with the arrow keys, played by two people. It takes two scripts and about ten minutes.
 Every page is listed in [index.md](index.md).
 
-You need Unity 6000.0 or newer, and [git](https://git-scm.com/downloads), which Unity installs packages with.
+Cheetah supports Unity 2022.3 and newer. Unity 7 is in beta, so support for it is too. You also need
+[git](https://git-scm.com/downloads), which Unity installs packages with.
 
 ## 1. Install
 
@@ -48,6 +49,8 @@ so Unity can compile generic attributes like `[On<T>]`: `-langversion:11` in Uni
 from an older Unity is moved to `11` when a newer one opens it. If your scripts already use them, the log can repeat
 `CS8652: The feature 'generic attributes' is currently in Preview` and show `Tundra build failed`.
 Unity picks up the new files and recompiles in the same run. Wait for `Tundra build success`.
+Unity 2022.3 does this only in a project that has compiled with Cheetah before. If it stops on CS8652 the first time it
+opens a project whose scripts already use them, close it and open the project again.
 If CS8652 persists, check the affected assembly's `csc.rsp`. Cheetah preserves an explicit language version.
 
 To avoid those messages in a fresh checkout, commit the generated `csc.rsp` files with your scripts.
@@ -196,7 +199,7 @@ The **Host and Join** sample is this menu, ready made. It uses Unity UI: in a mi
    up.
 3. For a second player, link a project: in **Project Settings > PurrNet Cheetah**, press **Sign In & Link Free
    Project**. A desktop build can't open or join rooms without one.
-4. In **File > Build Profiles**, add your scene to the scene list and make a **Development Build**.
+4. In **File > Build Profiles**, add your scene to the scene list and make a [development build](dev.md#which-builds-have-dev-code).
 5. Press Play, press **Host**, start the player, type the code and press **Join**. A second cube joins.
 
 The same works between two computers anywhere, and nobody opens a port or passes on an IP address. Both need the same
@@ -211,7 +214,7 @@ Ports and IP addresses are for a local network and for your own servers: `Sessio
 
 ### Through Lion's NetworkManager
 
-1. In **File > Build Profiles**, add the scene to the scene list and make a **Development Build**.
+1. In **File > Build Profiles**, add the scene to the scene list and make a [development build](dev.md#which-builds-have-dev-code).
 2. Start the host in the editor as in step 4, then launch the built player on the same computer.
 3. With the UDP setup above and the standard start flags, the player connects automatically. If your game
    controls startup, join from your lobby or call `networkManager.StartClient()` in the built player.

@@ -6,13 +6,14 @@ using UnityEngine.UIElements;
 namespace PurrNet.Cheetah.Editor
 {
     // The toolbar's Update (PurrUpdate): a black arrow up in a circle, on Cheetah's orange. The circle opens and turns
-    // while the update is on its way
+    // while the newest release is asked for and while the update is on its way
     sealed class PurrUpdateButton : VisualElement
     {
         static readonly Color orange = new Color32(255, 154, 13, 255), over = new Color32(255, 183, 77, 255), black = new Color32(20, 20, 20, 255);
 
         readonly VisualElement icon;
         readonly IVisualElementScheduledItem turning;
+        bool turns;
 
         internal PurrUpdateButton()
         {
@@ -30,7 +31,11 @@ namespace PurrNet.Cheetah.Editor
             icon.style.left = icon.style.top = icon.style.bottom = icon.style.right = 0;
             icon.generateVisualContent = Draw;
             Add(icon);
-            this.AddManipulator(new Clickable(PurrUpdate.Press));
+            this.AddManipulator(new Clickable(() =>
+            {
+                PurrUpdate.Press();
+                Look();
+            }));
             RegisterCallback<PointerEnterEvent>(_ => style.backgroundColor = over);
             RegisterCallback<PointerLeaveEvent>(_ => style.backgroundColor = orange);
             turning = schedule.Execute(icon.MarkDirtyRepaint).Every(33);
@@ -39,9 +44,14 @@ namespace PurrNet.Cheetah.Editor
 
         internal void Look()
         {
-            tooltip = PurrUpdate.Updating ? $"Updating PurrNet Cheetah to {PurrUpdate.Newer}…" : $"PurrNet Cheetah {PurrUpdate.Newer} is out. You have {PurrUpdate.Current}. Click to update.";
-            if (PurrUpdate.Updating) turning.Resume();
+            tooltip = PurrUpdate.Updating ? $"Updating PurrNet Cheetah to {PurrUpdate.Newer}…"
+                : PurrUpdate.Looking ? "Looking for the newest version…"
+                : $"PurrNet Cheetah {PurrUpdate.Newer} is out. You have {PurrUpdate.Current}. Click to update.";
+            if (turns == (PurrUpdate.Updating || PurrUpdate.Looking)) return;
+            turns = !turns;
+            if (turns) turning.Resume();
             else turning.Pause();
+            icon.MarkDirtyRepaint();
         }
 
         void Draw(MeshGenerationContext context)
@@ -52,9 +62,9 @@ namespace PurrNet.Cheetah.Editor
             painter.lineCap = LineCap.Round;
             painter.lineJoin = LineJoin.Round;
             painter.lineWidth = 1.6f;
-            var from = PurrUpdate.Updating ? (float)(UnityEditor.EditorApplication.timeSinceStartup * 300 % 360) : 0;
+            var from = turns ? (float)(UnityEditor.EditorApplication.timeSinceStartup * 300 % 360) : 0;
             painter.BeginPath();
-            painter.Arc(middle, 6.5f, from, from + (PurrUpdate.Updating ? 270 : 360));
+            painter.Arc(middle, 6.5f, from, from + (turns ? 270 : 360));
             painter.Stroke();
 
             painter.lineWidth = 1.7f;

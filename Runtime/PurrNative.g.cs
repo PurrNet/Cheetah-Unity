@@ -362,8 +362,8 @@ namespace PurrNet.Cheetah.Unity
         public byte background; // Players of other machines are in the match: it goes on behind what's shown
         // Not a match this machine runs alone to record, 0. 1, 2: followed rather than recorded: the ticks this machine
         // had confirmed are kept and shown (`first` the first of them), and it can't be taken back or recorded from here.
-        // 1: another machine's, in a game that hides state from its players. 2: a sharded match, here or elsewhere: each
-        // tick is its player's home shard's world with the other shards it followed beside it, and one this machine runs
+        // 1: another machine's, in a game that hides state from its players, or a Consensus room's. 2: a sharded match,
+        // here or elsewhere: each tick is its player's home shard's world with the other shards it followed beside it, and one this machine runs
         // alone really pauses and steps. 3: another machine's in a game that hides nothing, recorded here from what this
         // machine is sent, as its own would be (every tick since it joined, a recording to save), but not taken back
         public byte followed;

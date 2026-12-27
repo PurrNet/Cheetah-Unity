@@ -57,13 +57,14 @@ For standalone UDP without Unity UI, the same two files can be smaller. Save the
 
 If you create the project and scripts together for a batch run, you can avoid first-compile errors for
 `[On<T>]`. Before launching Unity, put `-langversion:11` (Unity 6000.5 and newer) or `-langversion:preview` (Unity
-6000.0 to 6000.4) on its own line in `Assets/csc.rsp` and
+6000.4 and older) on its own line in `Assets/csc.rsp` and
 beside each game or test `.asmdef` (`Assets/Game/csc.rsp` and `Assets/Tests/csc.rsp` here).
 Keep any other compiler options. If the file already sets `-langversion:`, review that setting before changing it.
 
 Otherwise Cheetah adds the option during compilation unless you've chosen a language version.
 Unity can print the same CS8652 errors several times before recompiling successfully in the same run.
 Check the final result before treating an early `Tundra build failed` as a failed test run.
+Unity 2022.3 doesn't recompile in a project's first run: write the files first, or run it a second time.
 
 `PurrNet.Cheetah.Api` is what simulated scripts use; `PurrNet.Cheetah.Runtime` has the `PurrRunner`, which a
 test starts the match with, and which a plain script of the game reads too (`PurrRunner.current.room`, a menu's room

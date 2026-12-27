@@ -551,13 +551,23 @@ namespace PurrNet.Cheetah.Editor
                 // In Play the running match can take each build, and the next build may be held.
                 if (BuildDone() || ElapsedSeconds() > LimitSeconds)
                     FinishBackground();
-                else ReportBuild();
+                else
+                {
+                    if (!EditorApplication.isUpdating) LetWrite();
+                    ReportBuild();
+                }
                 return;
             }
             if (PurrUpdate.Updating) return; // The package's folder is about to go
             // While the game plays, Unity says it compiles (isCompiling) from a script's change until the scripts are
             // loaded, which is Play's end where they wait for it: asked there is whether its compile goes on now
             if (EditorApplication.isUpdating || (EditorApplication.isPlaying ? PlayWaitsForUnity : EditorApplication.isCompiling)) return;
+            // The package is another version whose C# is the same: Unity compiles nothing for it, and would load nothing
+            if (PurrUpdate.Unloaded != null && !EditorUtility.scriptCompilationFailed && !EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                EditorUtility.RequestScriptReload();
+                return;
+            }
             // The package's own purr isn't here yet: it is fetched, begun here where the scripts have only just
             // loaded, and what is owed is built when it is here, which it says (Changed). Nothing is an error meanwhile.
             if (PurrToolchain.Coming()) return;
@@ -915,6 +925,19 @@ namespace PurrNet.Cheetah.Editor
 
         static double ElapsedSeconds() => (DateTime.UtcNow.Ticks - startedTicks) / (double)TimeSpan.TicksPerSecond;
 
+        // The file a build asks with before it writes the game's C# (Packages/dev.purrnet.cheetah.generated), and goes
+        // on once it is gone. A script that appears while Unity refreshes its assets and loads the scripts within that,
+        // as builds begin with its compile's end, is imported but left out of its assembly's until the editor starts
+        // again. No refresh goes on where the editor's update runs, though a compile whose load is held may (isCompiling).
+        static string AsksToWrite(string log) => log + ".asks";
+
+        static void LetWrite()
+        {
+            try { File.Delete(AsksToWrite(runningLog)); }
+            catch (IOException) { } // purr is just writing it: the next look removes it
+            catch (UnauthorizedAccessException) { }
+        }
+
         static bool BuildDone() => runningLog != null && (File.Exists(runningLog + ".done") || process == null || process.HasExited);
 
         // A task without reports looks stuck in Background Tasks. Report real output
@@ -1049,6 +1072,7 @@ namespace PurrNet.Cheetah.Editor
             };
             start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
             start.EnvironmentVariables["PURR_BUILD_LOG"] = logPath;
+            start.EnvironmentVariables["PURR_ASKS_TO_WRITE"] = AsksToWrite(logPath);
             // Even a fast build must see its new export requests compared with the list before it started.
             wantedBefore = WantedStamp();
             try
@@ -1098,8 +1122,12 @@ namespace PurrNet.Cheetah.Editor
             {
                 try
                 {
-                    var left = LimitSeconds - ElapsedSeconds();
-                    if (process.WaitForExit((int)(Math.Max(1, left) * 1000)))
+                    // (Unity does nothing else while this waits: purr may write)
+                    var until = ElapsedSeconds() + Math.Max(1, LimitSeconds - ElapsedSeconds());
+                    bool ended;
+                    do LetWrite();
+                    while (!(ended = process.WaitForExit(20)) && ElapsedSeconds() < until);
+                    if (ended)
                     {
                         process.WaitForExit();
                         // One found again after a reload (Adopt) wasn't started by this object, and .NET (Unity 7000)
@@ -1125,6 +1153,7 @@ namespace PurrNet.Cheetah.Editor
             var done = File.Exists(logPath + ".done") ? File.GetLastWriteTimeUtc(logPath + ".done") : DateTime.UtcNow;
             var code = ReadBuildResult(logPath, exitCode, heard);
             PurrTimes.Built(startedTicks, done.Ticks, code);
+            LetWrite(); // One that was stopped as it asked
             runningLog = null;
             ClearRunningState();
             if (task >= 0 && Progress.Exists(task))

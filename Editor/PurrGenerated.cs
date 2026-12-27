@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Compilation;
@@ -107,12 +108,37 @@ namespace PurrNet.Cheetah.Editor
                 return;
             }
             if (askedAt < 0 || PurrBuild.Builds == askedAt) return; // Its build hasn't ended yet
+            if (Unlisted() is string script)
+            {
+                Say($"purr: {Folder} doesn't compile because Unity leaves out some of its scripts, such as {script}. " +
+                    $"Restart the editor: Unity finds them as it opens the project. No script loads until then. ({SessionState.GetString(FailsKey, "")})");
+                return;
+            }
             var madeBy = Path.Combine(PurrSettings.ProjectFolder, "Library", "Purr", "made-by");
             var by = File.Exists(madeBy) ? File.ReadAllText(madeBy).Trim() : "an unknown version";
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(PurrGenerated).Assembly);
             Say($"purr: {Folder} still doesn't compile with dev.purrnet.cheetah {package?.version ?? ""} ({SessionState.GetString(FailsKey, "")}) " +
                 $"after purr ({command}, built by {by}) generated it again, so purr and the package don't match. " +
                 $"Set a purr built for this package version in {where}. No script loads until it compiles.");
+        }
+
+        // A script of the folder's that Unity doesn't compile into its assembly, or null: one that was written as Unity
+        // loaded the others, or copied there by another tool. Writing the folder again changes nothing for it.
+        internal static string Unlisted()
+        {
+#pragma warning disable CS0618 // Unity 6000.0 has no other
+            var assembly = Array.Find(CompilationPipeline.GetAssemblies(AssembliesType.Editor), a => a.name == AssemblyName);
+#pragma warning restore CS0618
+            var root = Path.Combine(PurrSettings.ProjectFolder, Folder);
+            if (assembly == null || !Directory.Exists(root)) return null;
+            var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in assembly.sourceFiles) listed.Add(file.Replace('\\', '/'));
+            foreach (var file in Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories))
+            {
+                var path = Folder + file.Substring(root.Length).Replace('\\', '/');
+                if (!listed.Contains(path)) return path;
+            }
+            return null;
         }
 
         // Whether purr wrote the file: each C# file of its own there starts with its words

@@ -1,5 +1,5 @@
-// A PurrRigidbody's, a PurrRigidbody2D's and a PurrWheelCollider's own fields in an Inspector in Play: what the match has
-// of the body or the wheel, as the bake wrote each from them (compiler/cli/unity_physics.inc and unity_physics2d.inc,
+// A PurrRigidbody's, a PurrRigidbody2D's, a PurrWheelCollider's and a PurrCar's own fields in an Inspector in Play: what
+// the match has of the body, the wheel or the car, as the bake wrote each from them (compiler/cli/unity_physics.inc and unity_physics2d.inc,
 // which the table here is the other way round), and one changed there written into the match. A field the bake only reads
 // as it makes the body is put back where it was, and said.
 
@@ -56,7 +56,8 @@ namespace PurrNet.Cheetah.Editor
             path = path, type = Wheel, field = "center", axis = axis, placed = true, shown = (v, had) => Get(v, axis), written = (v, now) => now,
         };
 
-        const string Wheel = "Box3D.Wheel";
+        const string Wheel = "Box3D.Wheel", Car = "Box3D.Car";
+        static readonly string[] Driven = { "Rear", "Front", "All" }; // As PurrNet.Cheetah.CarDrive has them
         const string Body = "Box3D.Body", Locks = "Box3D.BodySettings", Body2D = "Box2D.Body";
 
         static readonly Dictionary<string, Setting[]> Settings = new Dictionary<string, Setting[]>
@@ -123,6 +124,19 @@ namespace PurrNet.Cheetah.Editor
                 Same("m_SidewaysFriction.m_Stiffness", Wheel, "sidewaysFriction", 4),
                 // The layers it doesn't stand on, where the match has those it does (its bits past the layers' are kept on)
                 new Setting { path = "m_ExcludeLayers.m_Bits", type = Wheel, field = "mask", shown = (v, had) => (uint)~(long)Get(v, 0), written = (v, now) => ~(long)(uint)(long)now },
+            },
+            ["PurrNet.Cheetah.PurrCar"] = new[]
+            {
+                new Setting { path = "m_Drive", type = Car, field = "drive", shown = (v, had) => Array.IndexOf(Driven, Name(v)), written = (v, now) => Member(v, Driven[(int)now]) },
+                Same("m_TopSpeed", Car, "topSpeed"),
+                Same("m_ReverseSpeed", Car, "reverseSpeed"),
+                Same("m_Acceleration", Car, "acceleration"),
+                Same("m_BrakeForce", Car, "brakeForce"),
+                Same("m_SteerAngle", Car, "steerAngle"),
+                Same("m_SteerAngleAtTopSpeed", Car, "steerAngleAtTopSpeed"),
+                Same("m_SteerSpeed", Car, "steerSpeed"),
+                Same("m_AntiRoll", Car, "antiRoll"),
+                Same("m_Downforce", Car, "downforce"),
             },
         };
 
@@ -193,6 +207,13 @@ namespace PurrNet.Cheetah.Editor
         {
             var e = v.type.@enum;
             return e.values[Array.IndexOf(e.members, name)];
+        }
+
+        static string Name(PurrValue v)
+        {
+            var e = v.type.@enum;
+            var at = Array.FindIndex(e.values, one => one == Get(v, 0));
+            return at < 0 ? null : e.members[at];
         }
 
         // What a setting is saved as, as a number

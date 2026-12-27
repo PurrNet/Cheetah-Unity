@@ -50,11 +50,12 @@ namespace PurrNet.Cheetah
 
         /// <summary>
         /// Makes <paramref name="player"/> the owner of this entity at the end of the tick, or at once if you just
-        /// spawned it.
+        /// spawned it. Its children get the same owner, unless the game's settings have
+        /// <c>propagateOwnership = false</c>.
         /// </summary>
         public void GiveOwnership(PlayerID player) => throw PlainCSharp.Simulated("SimulatedIdentity.GiveOwnership");
 
-        /// <summary>Removes this entity's owner at the end of the tick.</summary>
+        /// <summary>Removes this entity's owner at the end of the tick, and that of its children with the same owner.</summary>
         public void RemoveOwnership() => throw PlainCSharp.Simulated("SimulatedIdentity.RemoveOwnership");
 
         /// <summary>

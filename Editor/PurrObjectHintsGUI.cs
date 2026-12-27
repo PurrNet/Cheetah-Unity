@@ -174,7 +174,7 @@ namespace PurrNet.Cheetah.Editor
         {
             if (!PurrSettings.instance.hintInInspector || !(editor.target is GameObject go)) return;
             shownIn = editor;
-            if (!triedHeader) InstallHeaderItem(go);
+            if (HeaderItemsOf != null || !triedHeader) InstallHeaderItem(go);
             Inspected(go);
         }
 
@@ -188,6 +188,7 @@ namespace PurrNet.Cheetah.Editor
         // without the mark. With that call gone from a later Unity, the mark comes with the second drawing.
         internal static bool InstallHeaderItem(GameObject go)
         {
+            if (HeaderItemsOf != null) return MarkTypes(go);
             if (HeaderItems == null) return false;
             if (HeaderItems.GetValue(null) == null)
             {
@@ -211,16 +212,42 @@ namespace PurrNet.Cheetah.Editor
             return true;
         }
 
+        // Unity 7 has a list for each type of component instead, made as one of the type is first asked for
+        static readonly MethodInfo HeaderItemsOf = typeof(EditorGUIUtility).GetMethod("GetEditorHeaderItems", BindingFlags.Static | BindingFlags.NonPublic,
+            null, new[] { typeof(System.Type) }, null);
+        static readonly HashSet<System.Type> markedTypes = new HashSet<System.Type>();
+        static readonly List<Component> headed = new List<Component>();
+
+        static bool MarkTypes(GameObject go)
+        {
+            var all = true;
+            go.GetComponents(headed);
+            foreach (var component in headed)
+            {
+                if (component == null || !markedTypes.Add(component.GetType())) continue; // (null: its script is missing)
+                var items = HeaderItemsOf.Invoke(null, new object[] { component.GetType() }) as IList;
+                var types = items?.GetType().GetGenericArguments();
+                var draw = types?.Length == 1 && typeof(System.MulticastDelegate).IsAssignableFrom(types[0]) ? System.Delegate.CreateDelegate(types[0], MarkOfType, false) : null;
+                if (draw == null) all = false;
+                else if (!items.Contains(draw)) items.Insert(0, draw);
+            }
+            headed.Clear();
+            return all;
+        }
+
+        static bool ComponentHeaderOfType(Rect rect, System.Type type, Object[] targets) => ComponentHeader(rect, targets);
+
+        static readonly MethodInfo MarkOfType = typeof(PurrObjectHintsGUI).GetMethod(nameof(ComponentHeaderOfType), BindingFlags.Static | BindingFlags.NonPublic);
         static readonly MethodInfo Mark = typeof(PurrObjectHintsGUI).GetMethod(nameof(ComponentHeader), BindingFlags.Static | BindingFlags.NonPublic);
 
-        // How many times the mark is among Unity's title bar items, and how many others are (the tests)
+        // How many times the mark is among Unity's title bar items (a Transform's), and how many others are (the tests)
         internal static int Installed(out int others)
         {
             var marks = others = 0;
-            if (!(HeaderItems?.GetValue(null) is IList items)) return 0;
+            if (!((HeaderItemsOf != null ? HeaderItemsOf.Invoke(null, new object[] { typeof(Transform) }) : HeaderItems?.GetValue(null)) is IList items)) return 0;
             foreach (System.Delegate item in items)
             {
-                if (item.Method == Mark) marks++;
+                if (item.Method == Mark || item.Method == MarkOfType) marks++;
                 else others++;
             }
             return marks;

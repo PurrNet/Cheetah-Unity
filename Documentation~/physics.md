@@ -869,6 +869,46 @@ is never made a trigger, as in Unity.
 **Refused, PCS0533:** a set inside another expression, or `&=`: set it whole,
 `GetComponent<Collider>().enabled = false;`.
 
+## A collider's size
+
+Your code resizes a collider as in Unity: a `BoxCollider`'s `size` and `center`, a `SphereCollider`'s `radius` and
+`center`, a `CapsuleCollider`'s `height`, `radius`, `center` and `direction`. Read or set them, `+=` and `*=` too, on your
+object's own collider or another's. What it touches follows from the next step.
+
+```csharp
+public class Croucher : SimulatedIdentity
+{
+    public bool crouched;
+    CapsuleCollider body;
+    void Awake() { body = GetComponent<CapsuleCollider>(); } // kept: every use of `body` is your object's own collider
+
+    [Command, WithOwnership]
+    public void Crouch(bool down)
+    {
+        if (down == crouched)
+            return;
+        crouched = down;
+        body.height = down ? 1f : 2f;
+        body.center += new Vector3(0, down ? -0.5f : 0.5f, 0); // the feet stay where they are
+    }
+}
+```
+
+The object's scale sizes it as in Unity. Unity's own collider follows it with the runner's **Physics Mirror** on
+([What Unity sees](#what-unity-sees-of-the-simulations-objects)). The body
+keeps its mass; its center of mass and how it turns follow its colliders' new size. A size that is not a number changes
+nothing. A body that grows into another is pushed out of it, so ask what's above before standing up (`Physics.CheckSphere`).
+
+Resize your object's own collider where you can, as here. Code that resizes one a field, a list or a query names could
+resize any, so every collider of the game is then kept ready for it, which costs a little at every tick.
+
+Two things differ from Unity. A `Rigidbody` asleep on a floor stays sunk in it when its collider grows, until something
+wakes it; the simulation's is pushed out in the next step. And on an object scaled unevenly, Unity sizes a capsule anew
+only as its `height` or `radius` is set, not its `direction`; the simulation does for each.
+
+**Refused:** another member of a collider, as a `MeshCollider`'s `sharedMesh` (PCS0510), and a set inside another expression
+(PCS0533): give it a statement of its own.
+
 ## Touches
 
 The match reports when two colliders start and stop touching. A trigger's touch is marked as a trigger's. A touch is heard in simulated
@@ -1155,7 +1195,8 @@ world)` takes the owning player's view time; `PurrPhysics.Rewind(time, out var w
 - **A collision message comes after the step that found the touch**, as Unity's does: its contacts are where that step
   left the two, its `impulse` the push that step gave, and `relativeVelocity` how fast the
   two came together (the other's velocity less this one's: up, for an object landing on the floor, as PhysX gives it).
-  A body that `MovePosition` or a `CharacterController` moves counts with the speed it was moved at. A contact's point is
+  A body that `MovePosition` moves counts with the speed it was moved at. A `CharacterController` counts as still,
+  however fast it walks, as in Unity 6000.3 and newer; Unity 6000.0 counts its walking speed. A contact's point is
   midway between the two surfaces.
 - **A trigger's Enter and Exit come a step sooner than PhysX's.** The simulation says each as the step that brought
   the body in or out ends; PhysX finds what is in a trigger from where a step began, and says each a step later. The
@@ -1235,7 +1276,7 @@ of Unity's own, on it or above it, has none of its colliders touched, whatever t
   a plain script's `body.ClosestPointOnBounds(p)` gives back `p`. Simulated code's are the match's and unchanged.
 - **Under Off, scenery the simulation turns off stays on for Unity**: a `Collider` your simulated code turns off
   (`GetComponent<Collider>().enabled = false;`) still stops a `Rigidbody` of Unity's own. With the mirror on, each of
-  Unity's colliders is off, or a trigger, as the match's is, so a plain `Physics.Raycast` finds what the simulation's does.
+  Unity's colliders is off, a trigger, or as big, as the match's is, so a plain `Physics.Raycast` finds what the simulation's does.
 - **With the mirror on, a simulated body's colliders are static colliders to Unity**, moved by their Transform each
   frame: a `Rigidbody` of Unity's own resting on one isn't woken or carried along as it moves, and a moved static
   collider costs Unity's physics more than a kinematic body's would.

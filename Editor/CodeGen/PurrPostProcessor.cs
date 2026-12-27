@@ -124,8 +124,10 @@ namespace PurrNet.Cheetah.CodeGen
                     var its = KeyOf(assembly.MainModule) is string key ? KeptLowerings.Of(compiled.Name, key) : null;
                     if (its != null && Directory.Exists(its)) Record(Path.Combine(its, compiled.Name + ".uses"), facts ?? others);
                 }
-                // A player's without Unity's Development Build has nothing of what is [Dev], as purr's build of its game
-                var release = !editors && Array.IndexOf(defines, "DEVELOPMENT_BUILD") < 0;
+                // A player's that is no development build has nothing of what is [Dev], as purr's build of its game
+                // (PurrPlayerBuild.IsDevelopment)
+                bool Defined(string symbol) => Array.IndexOf(defines, symbol) >= 0;
+                var release = !editors && !Defined("DEVELOPMENT_BUILD") && !(Defined("UNITY_7000_0_OR_NEWER") && Defined("DEBUG"));
                 if (!IdentityWeaver.Weave(assembly.MainModule, facts, said, others, release, player: !editors)) return null;
                 // (what is woven adds little to what was compiled)
                 var pe = new MemoryStream(compiled.InMemoryAssembly.PeData.Length * 5 / 4);

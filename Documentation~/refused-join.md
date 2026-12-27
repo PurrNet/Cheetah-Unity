@@ -78,7 +78,7 @@ is found by the check of the world every tick.
 - **A development build**: in a game with simulated `[Dev]` code ([Cheats and developer tools](dev.md)), which a
   normal player doesn't have, a Development Build and a player built without it differ. The joiner reads
   `Different simulation: the host runs a development build and this machine a release build, and the game has code only a development build has. Build both the same way (Unity's editor always plays a development build).`
-  Tick **Development Build** for the player, or build both without it.
+  Make a [development build](dev.md#which-builds-have-dev-code) of the player too, or build both without it.
 - **A dedicated server** is joined only by the kind of build its window picked (built players or the editor's Play);
   the other reads
   `Different simulation: the server's build of the game is not this machine's. Build both from the same sources with the same purr.`

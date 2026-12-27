@@ -88,6 +88,7 @@ namespace PurrNet.Cheetah.Unity
 #endif
 #if PURR_UNITY_PHYSICS && PURR_UNITY_VEHICLES
             || typeof(T) == typeof(PurrWheelCollider)
+            || typeof(T) == typeof(PurrCar)
 #endif
             ;
 

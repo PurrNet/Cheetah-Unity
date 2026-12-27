@@ -6,7 +6,7 @@ namespace PurrNet.Cheetah.Unity
 {
     // What the match's code changed of an object's colliders, as Unity's have it while the physics mirror is on:
     // which are off (`collider.enabled = false`), which are triggers (`isTrigger`), and
-    // where a 2D one's `offset` put it, so a plain script's raycast finds what the simulation's does. One of these is an
+    // where a 2D one's `offset` put it, and how large its own size is (`box.size`, `capsule.height`), so a plain script's raycast finds what the simulation's does. One of these is an
     // object's 3D colliders, or its 2D ones, in the order purr unity counts them.
     internal sealed class PurrMirrored
     {
@@ -15,7 +15,18 @@ namespace PurrNet.Cheetah.Unity
         internal bool[] Off, Trigger; // As Unity's are now, by what the runner last read or wrote
         internal Vector2[] Offset;
         internal (bool off, bool trigger, Vector2 offset)[] Home; // ...and as Unity's file had them
+        internal PurrSized[] Size, HomeSize; // A box's, a sphere's or a capsule's own size
         internal bool Changed;
+    }
+
+    // A collider's own size, whichever kind it is: a sphere's radius is `size.x`, a 3D capsule's radius and height `size.x`
+    // and `size.y`, and a 2D box's Edge Radius `size.z`
+    internal struct PurrSized : IEquatable<PurrSized>
+    {
+        internal Vector3 center, size;
+        internal int direction;
+
+        public bool Equals(PurrSized to) => center.Equals(to.center) && size.Equals(to.size) && direction == to.direction;
     }
 
     public sealed unsafe partial class PurrRunner
@@ -29,10 +40,32 @@ namespace PurrNet.Cheetah.Unity
             internal PurrSchema Schema;
             internal int Part = -1, PartCollider, Filter = -1, FilterAt, Moved = -1, MovedAt;
             internal int[] Shapes = Array.Empty<int>(), Sensors = Array.Empty<int>();
+            internal SizesOf[] Sizes = Array.Empty<SizesOf>();
             internal uint[] Stamps = Array.Empty<uint>();
             internal int Shown;
             internal bool Seen;
         }
+
+        // One kind's component of its own size (Lowerer.Unity.Physics.Sizes.cs), in a game whose code sets one, and where in
+        // PurrSized each of its members goes: a float's place there, from 0, or 6 for the direction
+        sealed class SizesOf
+        {
+            internal int Type;
+            internal (int at, int to, int floats)[] Members;
+        }
+
+        static readonly (string type, (string member, int to)[] members)[] Sizes3D =
+        {
+            ("UnityBoxColliderShape", new[] { ("center", 0), ("size", 3) }),
+            ("UnitySphereColliderShape", new[] { ("center", 0), ("radius", 3) }),
+            ("UnityCapsuleColliderShape", new[] { ("center", 0), ("radius", 3), ("height", 4), ("direction", 6) }),
+        };
+        static readonly (string type, (string member, int to)[] members)[] Sizes2D =
+        {
+            ("UnityBoxCollider2DShape", new[] { ("size", 3), ("edgeRadius", 5) }),
+            ("UnityCircleCollider2DShape", new[] { ("radius", 3) }),
+            ("UnityCapsuleCollider2DShape", new[] { ("size", 3), ("direction", 6) }),
+        };
 
         const string PartName = "UnityColliderPart";
         static readonly string[] Shapes3D = { "Box3D.Box", "Box3D.Sphere", "Box3D.Capsule", "Box3D.HullCollider", "Box3D.MeshCollider", "Box3D.HeightFieldCollider" };
@@ -47,6 +80,7 @@ namespace PurrNet.Cheetah.Unity
             of.Seen = false;
             of.Part = of.Filter = of.Moved = -1;
             of.Shapes = of.Sensors = Array.Empty<int>();
+            of.Sizes = Array.Empty<SizesOf>();
             var part = schema.TypeIndex(PartName);
             var collider = schema.Type(part)?.Field("collider");
             if (collider == null || collider.type != "int") return;
@@ -82,7 +116,22 @@ namespace PurrNet.Cheetah.Unity
                 of.MovedAt = (int)offset.offset;
                 Want("UnityCollider2DShape");
             }
-            of.Stamps = new uint[of.Shapes.Length + 3];
+            var sizes = new List<SizesOf>();
+            foreach (var (name, members) in of.Flat ? Sizes2D : Sizes3D)
+            {
+                var type = schema.TypeIndex(name);
+                if (type < 0) continue;
+                var laid = new List<(int, int, int)>();
+                foreach (var (member, to) in members)
+                {
+                    var field = schema.Type(type).Field(member);
+                    if (field != null) laid.Add(((int)field.offset, to, (int)field.size / 4));
+                }
+                sizes.Add(new SizesOf { Type = type, Members = laid.ToArray() });
+                Want(name);
+            }
+            of.Sizes = sizes.ToArray();
+            of.Stamps = new uint[of.Shapes.Length + 3 + of.Sizes.Length];
         }
 
         // Whether any row this frame's colliders are read from is another than the last time, or an object shows another entity
@@ -93,7 +142,8 @@ namespace PurrNet.Cheetah.Unity
             of.Seen = true;
             for (var i = 0; i < of.Stamps.Length; i++)
             {
-                var type = i < of.Shapes.Length ? of.Shapes[i] : i == of.Shapes.Length ? of.Part : i == of.Shapes.Length + 1 ? of.Filter : of.Moved;
+                var type = i < of.Shapes.Length ? of.Shapes[i] : i == of.Shapes.Length ? of.Part : i == of.Shapes.Length + 1 ? of.Filter
+                    : i == of.Shapes.Length + 2 ? of.Moved : of.Sizes[i - of.Shapes.Length - 3].Type;
                 if (type < 0) continue;
                 var stamp = packet.Stamp((uint)type);
                 stale |= stamp == 0 || stamp != of.Stamps[i];
@@ -111,6 +161,8 @@ namespace PurrNet.Cheetah.Unity
             foreach (var shape in of.Shapes)
                 if (!InPacket(shape)) return; // (Asked for this frame: the next one's packet has them)
             if (of.Moved >= 0 && !InPacket(of.Moved)) return;
+            foreach (var size in of.Sizes)
+                if (!InPacket(size.Type)) return;
             if (!MirrorStale(of)) return;
             var counted = false;
             for (var s = 0; s < of.Shapes.Length; s++)
@@ -119,23 +171,8 @@ namespace PurrNet.Cheetah.Unity
                 for (var k = 0; k < count; k++)
                 {
                     var entity = (int)entities[k];
-                    if ((uint)entity >= (uint)packet.EntityCount) continue;
-                    var part = Row(of.Part, entity);
-                    var on = part >= 0 ? (int)packet.Entity(entity).parent : entity;
-                    var view = (uint)on < (uint)byRow.Length && on < packet.EntityCount ? byRow[on] : null;
-                    if (view == null || !(of.Flat ? view.Collides2D : view.Collides)) continue;
-                    var has = of.Flat ? view.Mirrored2D : view.Mirrored;
-                    if (has == null || has.By != schema)
-                    {
-                        if (!counted) MirrorCount(of);
-                        counted = true;
-                        MirrorHome(has); // (found by what Unity's file has on, not what another build turned off)
-                        has = MirrorFound(of, view, on);
-                        if (of.Flat) view.Mirrored2D = has;
-                        else view.Mirrored = has;
-                    }
-                    var i = part >= 0 ? *(int*)(packet.Row((uint)of.Part, part, out _) + of.PartCollider) : 0;
-                    if ((uint)i >= (uint)has.Of.Length || has.Of[i] == null) continue;
+                    var has = MirrorAt(of, entity, ref counted, out var i);
+                    if (has == null) continue;
                     var filter = Row(of.Filter, entity);
                     var at = filter >= 0 ? packet.Row((uint)of.Filter, filter, out _) + of.FilterAt : null;
                     var off = at != null && (of.Flat ? *at != 0 : *(long*)at == 0);
@@ -150,6 +187,43 @@ namespace PurrNet.Cheetah.Unity
                     MirrorMove(has, i, offset);
                 }
             }
+            foreach (var kind in of.Sizes)
+            {
+                var count = packet.Rows((uint)kind.Type, out var stride, out var entities, out var values);
+                for (var k = 0; k < count; k++)
+                {
+                    var has = MirrorAt(of, (int)entities[k], ref counted, out var i);
+                    if (has == null) continue;
+                    var size = default(PurrSized);
+                    foreach (var (at, to, floats) in kind.Members)
+                        for (var f = 0; f < floats; f++)
+                            ((int*)&size)[to + f] = ((int*)(values + k * (long)stride + at))[f];
+                    if (!size.Equals(has.Size[i])) MirrorSize(has, i, size);
+                }
+            }
+        }
+
+        // Unity's collider that the match's `entity` is a shape of: the object's, and which of them. Null for none it knows
+        PurrMirrored MirrorAt(MirrorOf of, int entity, ref bool counted, out int i)
+        {
+            i = 0;
+            if ((uint)entity >= (uint)packet.EntityCount) return null;
+            var part = Row(of.Part, entity);
+            var on = part >= 0 ? (int)packet.Entity(entity).parent : entity;
+            var view = (uint)on < (uint)byRow.Length && on < packet.EntityCount ? byRow[on] : null;
+            if (view == null || !(of.Flat ? view.Collides2D : view.Collides)) return null;
+            var has = of.Flat ? view.Mirrored2D : view.Mirrored;
+            if (has == null || has.By != schema)
+            {
+                if (!counted) MirrorCount(of);
+                counted = true;
+                MirrorHome(has); // (found by what Unity's file has on, not what another build turned off)
+                has = MirrorFound(of, view, on);
+                if (of.Flat) view.Mirrored2D = has;
+                else view.Mirrored = has;
+            }
+            if (part >= 0) i = *(int*)(packet.Row((uint)of.Part, part, out _) + of.PartCollider);
+            return (uint)i >= (uint)has.Of.Length || has.Of[i] == null ? null : has;
         }
 
         // How many colliders the match has of each of the packet's entities, by the greatest number a part of it has: one
@@ -195,6 +269,8 @@ namespace PurrNet.Cheetah.Unity
             has.Trigger = new bool[n];
             has.Offset = new Vector2[n];
             has.Home = new (bool, bool, Vector2)[n];
+            has.Size = new PurrSized[n];
+            has.HomeSize = new PurrSized[n];
             for (int i = 0, to = 0; i < counts; i++)
             {
                 MirrorRead(view, mirroredFound[i], out var off, out var trigger, out var offset);
@@ -202,6 +278,7 @@ namespace PurrNet.Cheetah.Unity
                 has.Of[to] = mirroredFound[i];
                 has.Home[to] = (off, trigger, offset);
                 (has.Off[to], has.Trigger[to], has.Offset[to]) = (off, trigger, offset);
+                has.Size[to] = has.HomeSize[to] = MirrorSized(mirroredFound[i]);
                 to++;
             }
             mirroredFound.Clear();
@@ -225,6 +302,7 @@ namespace PurrNet.Cheetah.Unity
                 var (off, trigger, offset) = has.Home[i];
                 if (off != has.Off[i] || trigger != has.Trigger[i]) MirrorSet(has, i, off, trigger);
                 if (offset != has.Offset[i]) MirrorMove(has, i, offset);
+                if (!has.HomeSize[i].Equals(has.Size[i])) MirrorSize(has, i, has.HomeSize[i]);
             }
         }
 
@@ -306,6 +384,66 @@ namespace PurrNet.Cheetah.Unity
 #if PURR_UNITY_PHYSICS2D
             if (has.Of[i] is Collider2D flat) flat.offset = offset;
 #endif
+        }
+
+        // The own size of one of Unity's colliders; none of a kind whose size no code sets
+        static PurrSized MirrorSized(Component one)
+        {
+            switch (one)
+            {
+#if PURR_UNITY_PHYSICS
+                case BoxCollider box: return new PurrSized { center = box.center, size = box.size };
+                case SphereCollider ball: return new PurrSized { center = ball.center, size = new Vector3(ball.radius, 0) };
+                case CapsuleCollider capsule: return new PurrSized { center = capsule.center, size = new Vector3(capsule.radius, capsule.height), direction = capsule.direction };
+#endif
+#if PURR_UNITY_PHYSICS2D
+                case BoxCollider2D box: return new PurrSized { size = new Vector3(box.size.x, box.size.y, box.edgeRadius) };
+                case CircleCollider2D ball: return new PurrSized { size = new Vector3(ball.radius, 0) };
+                case CapsuleCollider2D capsule: return new PurrSized { size = capsule.size, direction = (int)capsule.direction };
+#endif
+                default: return default;
+            }
+        }
+
+        // (Only what is another is set: a collider's shape is made again for each)
+        static void MirrorSize(PurrMirrored has, int i, PurrSized to)
+        {
+            var was = has.Size[i];
+            has.Changed = true;
+            has.Size[i] = to;
+            switch (has.Of[i])
+            {
+#if PURR_UNITY_PHYSICS
+                case BoxCollider box:
+                    if (!to.center.Equals(was.center)) box.center = to.center;
+                    if (!to.size.Equals(was.size)) box.size = to.size;
+                    break;
+                case SphereCollider ball:
+                    if (!to.center.Equals(was.center)) ball.center = to.center;
+                    if (to.size.x != was.size.x) ball.radius = to.size.x;
+                    break;
+                case CapsuleCollider capsule:
+                    if (!to.center.Equals(was.center)) capsule.center = to.center;
+                    if (to.size.x != was.size.x) capsule.radius = to.size.x;
+                    if (to.size.y != was.size.y) capsule.height = to.size.y;
+                    if (to.direction != was.direction) capsule.direction = to.direction;
+                    break;
+#endif
+#if PURR_UNITY_PHYSICS2D
+                case BoxCollider2D box:
+                    if (to.size.x != was.size.x || to.size.y != was.size.y) box.size = to.size;
+                    if (to.size.z != was.size.z) box.edgeRadius = to.size.z;
+                    break;
+                case CircleCollider2D ball:
+                    ball.radius = to.size.x;
+                    break;
+                case CapsuleCollider2D capsule:
+                    if (to.size.x != was.size.x || to.size.y != was.size.y) capsule.size = to.size;
+                    if (to.direction != was.direction) capsule.direction = (CapsuleDirection2D)to.direction;
+                    break;
+#endif
+                default: break; // (Without either module the switch would be empty, which the compiler warns of)
+            }
         }
     }
 }

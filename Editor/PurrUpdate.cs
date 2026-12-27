@@ -23,18 +23,21 @@ namespace PurrNet.Cheetah.Editor
         const string Found = "PurrNet.Cheetah.UpdateFound";
         const double Again = 4 * 60 * 60; // Seconds: an editor may stay open for days
         const double Longest = 30; // Seconds git may take
+        const double Patience = 5; // ...and after a press of the button, whose user waits for it
         const double Settled = 2; // Seconds after an update with nothing to compile
 
         static readonly Regex release = new Regex(@"^v?(\d+\.\d+\.\d+)$");
         static readonly List<string> tags = new List<string>();
-        static string url, current;
+        internal static string url, current; // (Set by a test too)
         static string Checked => "PurrNet.Cheetah.UpdateChecked." + current; // Another version is looked for at once
         static Process git;
         static double started;
         static bool ended; // git's output did, under the lock of `tags`
+        static Action pressed; // What waits for git's answer to a press
+        static double pressedAt;
 
         /// <summary>The newest release where it is newer than the installed package, or null.</summary>
-        internal static string Newer { get; private set; }
+        internal static string Newer { get; set; } // (Set by a test too)
 
         /// <summary>The installed package's version.</summary>
         internal static string Current => current;
@@ -44,6 +47,9 @@ namespace PurrNet.Cheetah.Editor
 
         /// <summary>Whether the update was asked for and isn't loaded yet. No build of the game begins meanwhile.</summary>
         internal static bool Updating { get; private set; }
+
+        /// <summary>Whether the button was pressed and the newest release is being asked for.</summary>
+        internal static bool Looking => pressed != null;
 
         // The version the loaded scripts are of. A test's: another
         internal static string Loaded;
@@ -90,14 +96,14 @@ namespace PurrNet.Cheetah.Editor
             };
         }
 
-        static void Look()
+        internal static void Look()
         {
             var now = EditorApplication.timeSinceStartup;
             if (git != null)
             {
                 bool done;
                 lock (tags) done = ended && git.HasExited;
-                if (!done && now - started < Longest) return;
+                if (!done && (pressed != null ? now - pressedAt < Patience : now - started < Longest)) return;
                 // With no network, or no git, nothing is said: it is asked again later
                 if (done && git.ExitCode == 0)
                 {
@@ -105,14 +111,38 @@ namespace PurrNet.Cheetah.Editor
                     SessionState.SetString(Found, Newer ?? "");
                 }
                 Stop();
+                Answer();
                 return;
             }
+            Answer(); // (git couldn't be started)
             if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling) return;
             var last = SessionState.GetFloat(Checked, -1);
-            if (last >= 0 && now - last < Again) return;
-            SessionState.SetFloat(Checked, (float)now);
-            started = now;
+            if (last < 0 || now - last >= Again) Ask();
+        }
+
+        static void Ask()
+        {
+            started = EditorApplication.timeSinceStartup;
+            SessionState.SetFloat(Checked, (float)started);
             Ask(Remote(url));
+        }
+
+        static void Answer()
+        {
+            var then = pressed;
+            pressed = null;
+            then?.Invoke();
+        }
+
+        /// <summary>
+        /// Asks for the newest release again, then calls `then`: what was found may be hours old. Where git doesn't
+        /// answer soon, what was found before stands.
+        /// </summary>
+        internal static void Refresh(Action then)
+        {
+            pressed = then;
+            pressedAt = EditorApplication.timeSinceStartup;
+            if (git == null) Ask();
         }
 
         static void Ask(string remote)
@@ -217,7 +247,13 @@ namespace PurrNet.Cheetah.Editor
 
         internal static void Press()
         {
-            if (Newer == null || !Installs || Updating) return;
+            if (Newer == null || !Installs || Updating || Looking) return;
+            Refresh(Offer);
+        }
+
+        static void Offer()
+        {
+            if (Newer == null || EditorApplication.isPlayingOrWillChangePlaymode) return;
             if (EditorUtility.DisplayDialog("Update PurrNet Cheetah", $"Update from {current} to {Newer}?", "Update", "Not Now")) Update();
         }
 

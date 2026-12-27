@@ -51,6 +51,7 @@ namespace PurrNet.Cheetah.Editor
             public string folder;     // Where purr built the player's game
             public string firstScene; // The build's first scene, or null where the build didn't say its scenes
             public string[] scenes;
+            public bool development;  // It has what is [Dev] (IsDevelopment)
             public string placedFor;  // The build (its report's GUID) whose first scene has its PurrBuilt
 #if PURR_PURRNET
             public bool hostedConsensus;
@@ -127,7 +128,8 @@ namespace PurrNet.Cheetah.Editor
             // A player has the scenes as they are saved, which Unity builds it from: purr reads no copy of the editor's
             // (PurrUnsaved), and the editor's next build writes them again
             if (PurrUnsaved.Clear()) PurrBuild.Changed();
-            Run(purr, where, folder, options.target, (options.options & BuildOptions.Development) != 0);
+            var development = IsDevelopment(options);
+            Run(purr, where, folder, options.target, development);
             LastPurrSeconds = purrWatch.Elapsed.TotalSeconds;
             // The game's C# in the project is compiled into the player, and reads the match's values by the layout it
             // was written for. One written for another build of the game (purr in the editor hasn't built the last
@@ -144,7 +146,7 @@ namespace PurrNet.Cheetah.Editor
             WarnOfScenesLeftOut(folder, scenes);
             PlaceAgain(folder);
             if (kind == Kind.Desktop) context.AddAdditionalPathToStreamingAssets(Ships(folder), "Purr");
-            going = new Going { kind = kind, folder = folder, firstScene = scenes.Length > 0 ? scenes[0].Replace('\\', '/') : null,
+            going = new Going { kind = kind, folder = folder, development = development, firstScene = scenes.Length > 0 ? scenes[0].Replace('\\', '/') : null,
                 scenes = scenes.Length > 0 ? scenes : EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray() };
             LastSeconds = watch.Elapsed.TotalSeconds;
         }
@@ -166,14 +168,15 @@ namespace PurrNet.Cheetah.Editor
             }
             if (kind == Kind.Desktop)
             {
-                // The CPU the player is for, where this Unity asks for one: purr's desktop games are for one each
+                // The CPU the player is for, where this Unity asks for one
                 var cpu = Architecture(target);
-                var asks = cpu == null ? null : cpu.Equals("x64", StringComparison.OrdinalIgnoreCase) ? "x86_64" : cpu.ToLowerInvariant();
+                var asks = cpu == null ? null : cpu.Equals("x64", StringComparison.OrdinalIgnoreCase) ? "x86_64"
+                    : cpu.Equals("x64ARM64", StringComparison.OrdinalIgnoreCase) ? "universal" : cpu.ToLowerInvariant();
                 if (asks != null && !PurrTargets.Cpus(SystemOf(target)).Contains(asks))
                 {
-                    throw new BuildFailedException(target == BuildTarget.StandaloneOSX
-                        ? $"Purr: macOS players for Intel aren't supported, only Apple silicon. In Build Profiles > macOS (or Build Settings), set Architecture to Apple silicon. From a script, set UnityEditor.OSXStandalone.UserBuildSettings.architecture = OSArchitecture.ARM64."
-                        : $"Purr: the {(target == BuildTarget.StandaloneLinux64 ? "Linux" : "Windows")} player is set to {cpu}, which isn't supported. In Build Profiles (or Build Settings), set Architecture to Intel 64-bit.");
+                    var name = target == BuildTarget.StandaloneOSX ? "macOS" : target == BuildTarget.StandaloneLinux64 ? "Linux" : "Windows";
+                    var pick = target == BuildTarget.StandaloneOSX ? "Intel 64-bit + Apple silicon" : "Intel 64-bit";
+                    throw new BuildFailedException($"Purr: the {name} player is set to {cpu}, which isn't supported. In Build Profiles (or Build Settings), set Architecture to {pick}.");
                 }
             }
             if (kind == Kind.Android)
@@ -211,12 +214,27 @@ namespace PurrNet.Cheetah.Editor
             return null;
         }
 
+        // Whether a player has what is [Dev]: with Unity's Development Build ticked, which defines DEVELOPMENT_BUILD. From
+        // Unity 7 on the box changes no C#, and it's a player with DEBUG: the Debug Managed Code Variant's, or the
+        // project's own symbol. The C# Unity compiles for it goes by the same symbols (PurrPostProcessor, PurrRunner).
+        internal static bool IsDevelopment(BuildPlayerOptions options)
+        {
+#if UNITY_7000_0_OR_NEWER
+            var target = options.subtarget == (int)StandaloneBuildSubtarget.Server && KindOf(options.target) == Kind.Desktop
+                ? NamedBuildTarget.Server : NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(options.target));
+            return PlayerSettings.GetManagedCodeVariant(target) == ManagedCodeVariant.Debug
+                || PlayerSettings.GetScriptingDefineSymbols(target).Split(';').Contains("DEBUG")
+                || (options.extraScriptingDefines ?? Array.Empty<string>()).Contains("DEBUG");
+#else
+            return (options.options & BuildOptions.Development) != 0;
+#endif
+        }
+
         // Builds the player's game with purr, from the project's folder, into `folder`. Throws what purr said where
         // it doesn't build.
         static void Run(string purr, string where, string folder, BuildTarget target, bool development)
         {
-            // Unity's Development Build has what is [Dev], and any other player nothing of it: the
-            // C# Unity compiles for it goes by the same tick (DEVELOPMENT_BUILD, PurrPostProcessor)
+            // A development build has what is [Dev], and any other player nothing of it (IsDevelopment)
             var dev = development ? " --dev" : "";
             var project = PurrSettings.ProjectFolder;
             var into = Relative(project, folder);
@@ -264,7 +282,7 @@ namespace PurrNet.Cheetah.Editor
                 Debug.LogWarning($"Purr: {path} has simulated objects but isn't in this build, so the player can't load it. Add it to File > Build Profiles > Scene List.", AssetDatabase.LoadMainAssetAtPath(path));
             }
             if (game.Length == 0) return;
-            var start = EditorBuildSettings.globalScenes.FirstOrDefault(s => s.enabled)?.path; // The list purr reads
+            var start = ProjectScenes.FirstOrDefault(s => s.enabled)?.path; // The list purr reads
             var first = built.Length > 0 ? built[0] : null;
             if (start != null && first != start && Array.IndexOf(game, start) >= 0)
             {
@@ -278,29 +296,43 @@ namespace PurrNet.Cheetah.Editor
         static string[] SimulatedScenes(string folder) =>
             PurrUnityMap.Load(folder).assets.Where(asset => asset.scene && asset.nodes.Length > 1).Select(asset => asset.path).ToArray();
 
+        // The project's Scene List, which purr reads. Unity 2022.3 has no Build Profiles, and that list alone.
+        static EditorBuildSettingsScene[] ProjectScenes =>
+#if UNITY_6000_0_OR_NEWER
+            EditorBuildSettings.globalScenes;
+#else
+            EditorBuildSettings.scenes;
+#endif
+
         // An active Build Profile may have a Scene List of its own, and purr builds the match from the project's
         // (ProjectSettings/EditorBuildSettings.asset): the scene it starts with, each one's buildIndex, and what
         // SceneManager.LoadScene finds. A profile's list the project's begins with is the same match with fewer levels
         // (a demo). Any other is an error, with what to set. Null for none, and where neither has a scene of `game`'s.
         internal static string ProfileScenes(string[] game)
         {
+#if UNITY_6000_0_OR_NEWER
             var profile = UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile();
             if (profile == null || !profile.overrideGlobalScenes) return null;
             var own = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
-            var project = EditorBuildSettings.globalScenes.Where(s => s.enabled).Select(s => s.path).ToArray();
+            var project = ProjectScenes.Where(s => s.enabled).Select(s => s.path).ToArray();
             if (own.SequenceEqual(project.Take(own.Length)) || !own.Concat(project).Any(game.Contains)) return null;
             string List(string[] scenes) => scenes.Length > 0 ? string.Join(", ", scenes) : "no scene";
             return $"Purr: the active Build Profile ({profile.name}) has a Scene List of its own, and the match is built from the project's. " +
                 "In File > Build Profiles, set the same scenes in the same order in Scene List (above the profiles), or turn off the profile's own list." +
                 $"\nThe profile has {List(own)}.\nThe project has {List(project)}.";
+#else
+            return null;
+#endif
         }
 
         // ...said as Play begins: the match has the scenes open, and the next level or a player build would be wrong
         internal static void SayProfileScenes()
         {
+#if UNITY_6000_0_OR_NEWER
             var profile = UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile();
             if (profile == null || !profile.overrideGlobalScenes || !File.Exists(Path.Combine(PurrLibrary.BuildFolder, "unity.json"))) return;
             if (ProfileScenes(SimulatedScenes(PurrLibrary.BuildFolder)) is string wrong) Debug.LogError(wrong, profile);
+#endif
         }
 
         // What a desktop player loads the game from, which Unity copies into its StreamingAssets as "Purr": purr puts the
@@ -360,7 +392,7 @@ namespace PurrNet.Cheetah.Editor
             SceneManager.MoveGameObjectToScene(held, scene);
             var built = held.AddComponent<PurrBuilt>();
             built.map = text;
-            if ((report.summary.options & BuildOptions.Development) != 0)
+            if (build.development)
             {
                 built.consolePanel = PurrBuilt.ConsolePanel;
                 built.consoleStyle = PurrBuilt.ConsoleStyle;
@@ -402,9 +434,9 @@ namespace PurrNet.Cheetah.Editor
 #if PURR_PURRNET
             // Unity still reports Unknown during successful postprocessing.
             if (build.hostedConsensus || PurrConsensusBuild.ReusedScene(build.folder, build.scenes))
-                registered = RegisterConsensus(build.folder, report.summary.platform, (report.summary.options & BuildOptions.Development) != 0);
+                registered = RegisterConsensus(build.folder, report.summary.platform, build.development);
 #endif
-            RegisterRunners(build.folder, build.scenes, report.summary.platform, (report.summary.options & BuildOptions.Development) != 0, registered);
+            RegisterRunners(build.folder, build.scenes, report.summary.platform, build.development, registered);
             LastSeconds += watch.Elapsed.TotalSeconds;
             // In the editor's log, not the Console, which is for what needs fixing
             Console.WriteLine($"[PurrNet Cheetah] the player's game: {LastSeconds:0.00} s of this build ({LastPurrSeconds:0.00} s of them purr's own)");

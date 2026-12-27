@@ -2,7 +2,7 @@
 // Unity 7 has the Label, Button, TextField and ScrollView in a module of their own (UIElementsControls): a project
 // without it has no console.
 #pragma warning disable UAC0009
-#if (UNITY_EDITOR || DEVELOPMENT_BUILD) && (!UNITY_7000_0_OR_NEWER || PURR_UI_CONTROLS)
+#if (UNITY_EDITOR || DEVELOPMENT_BUILD || (UNITY_7000_0_OR_NEWER && DEBUG)) && (!UNITY_7000_0_OR_NEWER || PURR_UI_CONTROLS)
 #pragma warning restore UAC0009
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -188,7 +188,10 @@ namespace PurrNet.Cheetah.Unity
                 }
             }
 #endif
-            root.style.unityFontDefinition = FontDefinition.FromFont(consoleFont ? consoleFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
+            if (consoleFont) root.style.unityFontDefinition = FontDefinition.FromFont(consoleFont);
+#if UNITY_6000_0_OR_NEWER // (2022.3 draws no text in it where the machine has no Arial: there it's the theme's own font)
+            else root.style.unityFontDefinition = FontDefinition.FromFont(Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"));
+#endif
             consoleNotice = ConsoleLabel("", "console-notice");
             consoleNotice.pickingMode = PickingMode.Ignore;
             consoleNotice.style.display = DisplayStyle.None;
@@ -215,8 +218,10 @@ namespace PurrNet.Cheetah.Unity
             var prompt = ConsoleElement("console-prompt");
             prompt.Add(ConsoleLabel(">", "console-accent"));
             consoleField = new TextField();
+#if UNITY_6000_0_OR_NEWER // (Unity 2022.3's fields have no placeholder)
             consoleField.textEdition.placeholder = "Enter a command";
             consoleField.textEdition.hidePlaceholderOnFocus = false;
+#endif
             consoleField.AddToClassList("console-field");
             consoleField.RegisterValueChangedCallback(_ => ConsoleSuggest());
             consoleField.RegisterCallback<KeyUpEvent>(_ => ConsoleCaretHint());
@@ -305,8 +310,12 @@ namespace PurrNet.Cheetah.Unity
                 oldest.RemoveFromHierarchy();
             }
             // Wait for wrapping and scrollbar layout, including entries added while the panel is closed.
-            row.RegisterCallbackOnce<GeometryChangedEvent>(_ => consoleScroll.schedule.Execute(() =>
-                consoleScroll.verticalScroller.value = consoleScroll.verticalScroller.highValue));
+            void Shown(GeometryChangedEvent _)
+            {
+                row.UnregisterCallback<GeometryChangedEvent>(Shown);
+                consoleScroll.schedule.Execute(() => consoleScroll.verticalScroller.value = consoleScroll.verticalScroller.highValue);
+            }
+            row.RegisterCallback<GeometryChangedEvent>(Shown);
         }
 
         void ConsoleSubmit()

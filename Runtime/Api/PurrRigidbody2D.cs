@@ -95,17 +95,25 @@ namespace PurrNet.Cheetah
         public Vector2 centerOfMass { get => default; set => Kept("centerOfMass", false); }
         public Vector2 worldCenterOfMass => transform.TransformPoint(centerOfMass);
 
+#if UNITY_6000_0_OR_NEWER // (the one name there is in 2022.3)
         [Obsolete("Use PurrRigidbody2D.bodyType, as Unity's Rigidbody2D has it")]
+#endif
         public bool isKinematic { get => m_BodyType == RigidbodyType2D.Kinematic; set => bodyType = value ? RigidbodyType2D.Kinematic : RigidbodyType2D.Dynamic; }
+#if UNITY_6000_0_OR_NEWER
         [Obsolete("Use PurrRigidbody2D.linearVelocity, as Unity's Rigidbody2D has it")]
+#endif
         public Vector2 velocity { get => linearVelocity; set => linearVelocity = value; }
         [Obsolete("Use PurrRigidbody2D.linearVelocityX, as Unity's Rigidbody2D has it")]
         public float velocityX { get => linearVelocityX; set => linearVelocityX = value; }
         [Obsolete("Use PurrRigidbody2D.linearVelocityY, as Unity's Rigidbody2D has it")]
         public float velocityY { get => linearVelocityY; set => linearVelocityY = value; }
+#if UNITY_6000_0_OR_NEWER
         [Obsolete("Use PurrRigidbody2D.linearDamping, as Unity's Rigidbody2D has it")]
+#endif
         public float drag { get => linearDamping; set => linearDamping = value; }
+#if UNITY_6000_0_OR_NEWER
         [Obsolete("Use PurrRigidbody2D.angularDamping, as Unity's Rigidbody2D has it")]
+#endif
         public float angularDrag { get => angularDamping; set => angularDamping = value; }
 
         // What moves a body is the match's to do, in simulated code: from plain C# each is left undone and said
@@ -174,9 +182,13 @@ namespace PurrNet.Cheetah
         public int Overlap(ContactFilter2D contactFilter, List<Collider2D> results) => 0;
         public int Overlap(Vector2 position, float angle, List<Collider2D> results) => 0;
         public int Overlap(Vector2 position, float angle, ContactFilter2D contactFilter, List<Collider2D> results) => 0;
+#if UNITY_6000_0_OR_NEWER
         [Obsolete("Use PurrRigidbody2D.Overlap, as Unity's Rigidbody2D has it")]
+#endif
         public int OverlapCollider(ContactFilter2D contactFilter, Collider2D[] results) => 0;
+#if UNITY_6000_0_OR_NEWER
         [Obsolete("Use PurrRigidbody2D.Overlap, as Unity's Rigidbody2D has it")]
+#endif
         public int OverlapCollider(ContactFilter2D contactFilter, List<Collider2D> results) => 0;
 
         // ---------------------------------------------------------------------------------------------------------------

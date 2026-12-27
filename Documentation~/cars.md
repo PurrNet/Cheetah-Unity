@@ -82,6 +82,47 @@ public class IcyRoad : SimulatedIdentity
 }
 ```
 
+## PurrCar
+
+`PurrCar` drives a car for you, by its top speed and how quickly it gets there. Your code gives it the pedals.
+
+1. Add a **Purr Car** beside the car's `PurrRigidbody`. It finds the car's wheels itself.
+2. Set its fields in the Inspector, and give it the pedals each tick:
+
+```csharp
+public class Racer : SimulatedIdentity
+{
+    [Simulate]
+    void Drive(PurrCar car)
+    {
+        car.throttle = Input.GetAxisRaw("Vertical");
+        car.steer = Input.GetAxisRaw("Horizontal");
+        car.handbrake = Input.GetKey(KeyCode.Space);
+    }
+}
+```
+
+| Pedal | |
+|---|---|
+| Throttle | -1 to 1. Below 0 it brakes while the car still goes forward, and then goes backwards |
+| Steer | -1 to 1. Above 0 is to the right |
+| Brake | 0 to 1 |
+| Handbrake | Locks the rear wheels, so the tail slides out |
+
+| Setting | |
+|---|---|
+| Drive | which wheels the engine turns: Rear, Front or All |
+| Top Speed, Reverse Speed | in meters a second: 40 is 144 km/h |
+| Acceleration, Brake Force | in meters a second, each second. The tires still have to hold |
+| Steer Angle, Steer Angle At Top Speed | how far the front wheels turn standing, and at top speed, in degrees |
+| Steer Speed | how quickly they turn there, in degrees a second |
+| Anti Roll | how much the car resists leaning in a turn. 0 leaves it to the springs |
+| Downforce | what presses the car onto the road at top speed: 1 is its own weight again |
+
+- A pedal stays where it was until your code moves it.
+- `speed` is how fast the car goes forward, below 0 backwards. Read it anywhere, for a dashboard or a sound.
+- Leave the wheels' `motorTorque`, `brakeTorque` and `steerAngle` alone: `PurrCar` sets them every tick.
+
 ## What the wheel stands on
 
 `GetGroundHit` says what is under the wheel, how hard it presses and how much the tire slips.
