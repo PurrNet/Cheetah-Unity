@@ -847,7 +847,11 @@ namespace PurrNet.Cheetah.Unity
             {
                 // One at a time, as the game's state is the process's: a scene's own, for playing from it, gives way
                 // when the running match loads that scene
-                if (Application.isPlaying) Destroy(this);
+                if (Application.isPlaying)
+                {
+                    current.SaysLevelsRunner(this);
+                    Destroy(this);
+                }
                 else enabled = false;
                 return;
             }
@@ -871,8 +875,11 @@ namespace PurrNet.Cheetah.Unity
             waitingNow = Application.isPlaying && !dedicatedConnect && networkNow is IPurrNetworkStart when && when.Start == null;
             if (waitingNow && askedEarly.Count > 0)
             {
-                Debug.LogError($"Purr: {askedEarly[0].member} was called before the level loaded, and this level's match starts with its NetworkManager. Start the host or client on the NetworkManager instead.", this);
+                var early = askedEarly[0];
+                var why = $"{early.member} was called before the level loaded, and this level's match starts with its NetworkManager. Start the host or client on the NetworkManager instead.";
+                Debug.LogError("Purr: " + why, this);
                 askedEarly.Clear();
+                early.done?.Invoke(false, PurrDisconnect.Failed, why, "");
             }
             if (!waitingNow) Begin();
         }
@@ -1037,7 +1044,6 @@ namespace PurrNet.Cheetah.Unity
             }
             holdsStarts = ReadStartScenes(); // The scenes open, which its matches start with
             embed = Create();
-            disconnectsHeard = 0;
             profilingApplied = false; // A new embed measures nothing until it's told
             smoothingApplied = 1f;
             if (embed != IntPtr.Zero && FindDesyncCheck != null && FindDesyncCheck()) library.DesyncCheck(embed, 1);
@@ -1642,7 +1648,6 @@ namespace PurrNet.Cheetah.Unity
             cloneNames.Clear();
             waking.Clear();
             if (poolRoot != null) Destroy(poolRoot.gameObject);
-            sessionAsked.Clear(); // What plain C# asked of the session and no frame took: the game it asked is over
             if (networkNow != null && embed != IntPtr.Zero)
             {
                 // The match ends here, and its goodbyes go out on the network that carried it while there is one
@@ -1700,7 +1705,9 @@ namespace PurrNet.Cheetah.Unity
             {
                 current = null;
                 Stopped?.Invoke(this);
+                AwaitedEnd(true); // What plain C# asked of the session and no frame took too: the game it asked is over
             }
+            else AwaitedEnd(false);
         }
 
         void OnApplicationPause(bool paused)
@@ -1728,7 +1735,7 @@ namespace PurrNet.Cheetah.Unity
             ConsensusFrame();
             // Manager callbacks may inspect this frame's views, leave or start another room.
             if (embed != IntPtr.Zero && networkNow is IConsensusNetwork consensus) consensus.Applied(this, in statusNow);
-            HearDisconnects();
+            HearSession();
             if (!enabled || embed == IntPtr.Zero) return; // A handler may have ended the runner
             if (dedicatedConnect && state != PurrSessionState.Offline) dedicatedSeenActive = true;
             // The network the game started with ended, and the match with it: the game ends too, and the runner
@@ -1747,25 +1754,6 @@ namespace PurrNet.Cheetah.Unity
                 OnEnable();
             }
             else endedFrames = 0;
-        }
-
-        // Session.Disconnected, for plain C#: the C# side sets it. The game's own handlers heard it in the frame
-        internal static Action<PurrDisconnect, string> Disconnected;
-        uint disconnectsHeard; // The status' count, as last said
-
-        // Each match gone from since the last frame, with its own reason (purr_embed_disconnect_next). A handler may end
-        // the runner
-        void HearDisconnects()
-        {
-            if (statusNow.disconnects == disconnectsHeard) return;
-            disconnectsHeard = statusNow.disconnects;
-            while (embed != IntPtr.Zero)
-            {
-                uint reason = 0;
-                var message = library.DisconnectNext(embed, &reason);
-                if (message == null) return;
-                Disconnected?.Invoke((PurrDisconnect)reason, Marshal.PtrToStringUTF8((IntPtr)message));
-            }
         }
 
         // Why the last command, value or request did nothing (purr_embed_refused), "" where it was taken: the same string
@@ -1970,21 +1958,25 @@ namespace PurrNet.Cheetah.Unity
                 networkMarker.End();
                 if (!enabled || embed == IntPtr.Zero) return; // A handler may have ended the runner
             }
-            if (handLoaded.Count > 0) StartWithLoaded(false); // First, so a Session.Open() after the load has its match
-            if (sessionAsked.Count > 0)
-            {
-                var starts = handLoaded.Count > 0 && AsksStart();
-                TakeAsked(); // What plain C# asked of the session since the last frame began
-                if (handLoaded.Count > 0) StartWithLoaded(starts); // ...a Session.Leave() before the load, say
-            }
+            var asks = sessionAsked.Count > 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
-            // The page's program came since the last frame: its first start is held, for this
+            // The page's program came since the last frame: its first start is held, for this. What's asked of the session
+            // waits for it
             if (schema == null && PurrLibrary.PurrWebLoaded() != 0)
             {
                 LoadSchema();
                 OpenWithStartScenes();
             }
+            asks &= schema != null;
 #endif
+            if (handLoaded.Count > 0) StartWithLoaded(false); // First, so a Session.Open() after the load has its match
+            if (asks)
+            {
+                var starts = handLoaded.Count > 0 && AsksStart();
+                TakeAsked(); // What plain C# asked of the session since the last frame began
+                if (embed == IntPtr.Zero) return;
+                if (handLoaded.Count > 0) StartWithLoaded(starts); // ...a Session.Leave() before the load, say
+            }
             PurrInputReader.Read(ref input, 1f, readFrame != Time.frameCount);
             readFrame = Time.frameCount;
             editInput?.Invoke(ref input);
@@ -2165,7 +2157,8 @@ namespace PurrNet.Cheetah.Unity
             // The objects of scenes going whose entities stay, out of them before Unity unloads them (Scene.Keep)
             if (scenesGoing.Count > 0) KeepStaying(count);
             // A late join can first see a kept object in a scene the previous match left.
-            if (scenesLeft.Count > 0) SettleLeft();
+            if (scenesLeft.Count > 0 && !menuWaits) SettleLeft();
+            if (menuScenes.Count > 0) SettleMenu();
             // A GameObject made for an entity may hold components nothing read till now (its prefab's): the frame's
             // packet is written again with them, so they're its entity's values from its first frame
             if (read && SendReads()) Reread();
@@ -3878,7 +3871,7 @@ namespace PurrNet.Cheetah.Unity
                 foreach (var pair in sceneRoots)
                 {
                     if (pair.Key.local != (pass == 1) || sceneOf.ContainsKey(pair.Key) || Loading(pair.Key)) continue;
-                    if (scenesClosing.Contains(pair.Key) || !LoadsScenes) continue;
+                    if (scenesClosing.Contains(pair.Key) || !LoadsScenes || menuWaits) continue; // (A menu is still up)
                     var path = map.Of(pair.Value).path;
                     // What the last match left, for a match this machine started (a joined one's are its own)
                     var open = pair.Key.local || statusNow.server != 0 ? TakeLeft(path, pair.Key.local) : default;
@@ -3978,6 +3971,7 @@ namespace PurrNet.Cheetah.Unity
         // Awake finds is the scene that stays. (One loaded beside others holds nothing up.)
         bool FirstSceneComing()
         {
+            if (menuWaits) return true;
             if (placeTaken != 0)
             {
                 if (sceneUnloads.Count > 0 && Time.frameCount < placeTaken) return true;
@@ -4505,7 +4499,7 @@ namespace PurrNet.Cheetah.Unity
             if (!holdsStarts || embed == IntPtr.Zero || schema == null) return;
             PurrEmbedStatus now;
             library.Status(embed, &now);
-            if (now.startHeld == 0 || !(now.startHeld == 2 ? MatchScenes() : OpeningScenes(map))) return;
+            if (now.startHeld == 0 || !(now.startHeld == 2 && !menuWaits ? MatchScenes() : OpeningScenes(map))) return;
             var type = schema.TypeIndex("UnityEngine.OpenScene");
             var t = type >= 0 ? schema.Type(type) : null;
             var assetField = t?.Field("asset");
@@ -5333,18 +5327,22 @@ namespace PurrNet.Cheetah.Unity
         // (Join), an address (Connect), a scene's name (Start) or a message (Kick, KickAll, Ban); `number` a port
         // (Open, Connect) or a player's number (Kick, Ban, Unban). Game C# writes Session.Open() and the rest, in
         // the simulation's own code or in plain C#, where it is taken at the frame's turn (Ask, below).
-        public bool Request(PurrRequest kind, string text = null, uint number = 0)
+        public bool Request(PurrRequest kind, string text = null, uint number = 0) => Requested(kind, text, number) != 0;
+
+        // ...with the request's own number, which its end is told by (PurrRunner.Session.cs): 0 where it does nothing
+        uint Requested(PurrRequest kind, string text, uint number)
         {
-            if (embed == IntPtr.Zero) return false;
+            if (embed == IntPtr.Zero) return 0;
             PurrEmbedStatus before = default;
             if (kind == PurrRequest.Open) library.Status(embed, &before); // A start held already has its scenes
-            bool done;
-            if (text == null) done = library.Request(embed, (uint)kind, null, number) != 0;
+            uint request;
+            if (text == null) request = library.Request(embed, (uint)kind, null, number);
             else
             {
                 var bytes = Encoding.UTF8.GetBytes(text + "\0");
-                fixed (byte* p = bytes) done = library.Request(embed, (uint)kind, p, number) != 0;
+                fixed (byte* p = bytes) request = library.Request(embed, (uint)kind, p, number);
             }
+            var done = request != 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (!done) Debug.LogWarning("Purr: " + Refused(), this); // Elsewhere it's among what the game says (Said)
 #endif
@@ -5352,7 +5350,7 @@ namespace PurrNet.Cheetah.Unity
             if (done && (kind == PurrRequest.Start || kind == PurrRequest.Join || (kind == PurrRequest.Open && before.startHeld == 0)))
                 OpenWithStartScenes();
             if (done && dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
-            return done;
+            return request;
         }
 
         // ---- The match's network from Unity (purr/embed.h, "The match's network from the other program") ----
@@ -5361,14 +5359,16 @@ namespace PurrNet.Cheetah.Unity
         // Unity runs as it is (a button's handler), which PurrNet.Cheetah.PlainCSharp hands to the package's
         // runtime and that to here. Asked now, done at the frame's turn, in the order asked: as this runner's next
         // frame begins, which is where the same call made in a [View] method of the frame before was done (the end
-        // of that frame), so the frame after the call is the first that runs with it either way. Nothing is
-        // returned: what came of it is this runner's state, room, status.reason and message, and the game's
-        // local Connected and Disconnected handlers hear it as they hear a view's.
-        struct Asked
+        // of that frame), so the frame after the call is the first that runs with it either way. What came of it is this
+        // runner's state, room, status.reason and message, and the game's local Connected and Disconnected handlers
+        // hear it as they hear a view's; who awaits it is told by `done`, never null for one that is awaited. `scene`:
+        // the level that takes the menu's place, by its path (null for none).
+        internal struct Asked
         {
             public PurrRequest kind;
-            public string member, text;
+            public string member, text, scene;
             public uint number;
+            public SessionDone done;
         }
 
         readonly List<Asked> sessionAsked = new List<Asked>();
@@ -5376,8 +5376,12 @@ namespace PurrNet.Cheetah.Unity
         // How many of plain C#'s session calls wait for the frame's turn
         public int askedCount => sessionAsked.Count;
 
-        internal void Ask(PurrRequest kind, string member, string text, uint number)
+        internal void Ask(PurrRequest kind, string member, string text, uint number) =>
+            Ask(new Asked { kind = kind, member = member, text = text, number = number });
+
+        internal void Ask(Asked one)
         {
+            var (kind, text, number) = (one.kind, one.text, one.number);
             if (waitingNow && kind == PurrRequest.Connect)
             {
                 dedicatedConnect = true;
@@ -5385,39 +5389,58 @@ namespace PurrNet.Cheetah.Unity
                 waitingNow = false;
                 waitingNetwork = networkNow;
                 networkNow = null;
-                pendingConnect = FormatConnectArgument(text, number);
+                if (one.done != null) sessionAsked.Add(one); // Its game starts, and connects at its first frame
+                else pendingConnect = FormatConnectArgument(text, number);
                 Begin();
                 return;
             }
             if (dedicatedConnect && kind == PurrRequest.Leave) dedicatedSeenActive = true;
-            sessionAsked.Add(new Asked { kind = kind, member = member, text = text, number = number });
+            sessionAsked.Add(one);
         }
 
         // Session.Open() or Session.Join() in a menu, before the first level: there is no runner yet, so it waits for the
         // one the level brings (LaterScene), whose first match it is. The last of them, as each is instead of the other.
         static readonly List<Asked> askedEarly = new List<Asked>();
 
-        internal static void AskEarly(PurrRequest kind, string member, string text, uint number)
+        // One that says the level has a runner at once, which the menu gives way to (MakeInMenu)
+        internal static void AskEarly(Asked one)
         {
-            if (askedEarly.Count == 0)
+            ForgetEarly();
+            if (one.scene != null)
             {
-                var watch = new GameObject("Purr") { hideFlags = HideFlags.HideAndDontSave };
-                watch.AddComponent<PurrEarlyAsk>();
-                DontDestroyOnLoad(watch);
+                MakeInMenu(one);
+                return;
             }
-            askedEarly.Clear();
-            askedEarly.Add(new Asked { kind = kind, member = member, text = text, number = number });
+            PurrEarlyAsk.Watch();
+            askedEarly.Add(one);
         }
 
         // Session.Leave() before the level: whether there was one to take back
         internal static bool ForgetEarly()
         {
-            var had = askedEarly.Count > 0;
+            if (askedEarly.Count == 0) return false;
+            var had = askedEarly[0];
             askedEarly.Clear();
-            return had;
+            had.done?.Invoke(false, PurrDisconnect.Left, Replaced, "");
+            return true;
         }
 
         internal static string AskedEarly => askedEarly.Count > 0 ? askedEarly[0].member : null;
+
+        // No level came: the one who awaits it is told, else the Console says what it waits for, and it waits on
+        internal static void NoLevelCame()
+        {
+            if (askedEarly.Count == 0) return;
+            var early = askedEarly[0];
+            const string none = "no scene with simulated objects is loaded, so there is no match yet.";
+            if (early.done == null)
+            {
+                Debug.LogWarning($"Purr: {early.member}() is waiting for a level: {none} Load one with SceneManager.LoadScene, or call Session.Leave() to stop waiting.");
+                return;
+            }
+            askedEarly.Clear();
+            early.done(false, PurrDisconnect.Failed, $"{early.member}: {none} Pass the level to load, like scene: \"Race\", or load it with SceneManager.LoadScene.", "");
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetAskedEarly() => askedEarly.Clear(); // An editor that keeps its domain keeps statics
@@ -5435,6 +5458,7 @@ namespace PurrNet.Cheetah.Unity
         // join with a pass, whose match starts with it where this player is the first there
         bool WaitsForLevel(Asked one)
         {
+            if (one.scene != null) return false; // It loads its own
             if (one.kind != PurrRequest.Open && !(one.kind == PurrRequest.Join && IsPass(one.text))) return false;
             if (networkNow is IPurrNetworkScenes || !SceneLoading()) return false;
             PurrEmbedStatus now;
@@ -5448,18 +5472,14 @@ namespace PurrNet.Cheetah.Unity
         // The frame's turn: Frame calls it before anything else of a frame
         void TakeAsked()
         {
-            // (Nothing of the game's runs inside a request, so none is asked while these are done)
-            for (var i = 0; i < sessionAsked.Count; i++)
+            // (Who awaits one that's refused is told here, and may ask another, or end this runner)
+            while (sessionAsked.Count > 0 && embed != IntPtr.Zero)
             {
-                var one = sessionAsked[i];
-                if (WaitsForLevel(one))
-                {
-                    sessionAsked.RemoveRange(0, i);
-                    return;
-                }
-                Request(one.kind, one.text, one.number);
+                var one = sessionAsked[0];
+                if (WaitsForLevel(one)) return;
+                sessionAsked.RemoveAt(0);
+                Take(one);
             }
-            sessionAsked.Clear();
         }
 
         // What carries the game's matches in the place of Purr's own rooms and ports, or null for those. As the

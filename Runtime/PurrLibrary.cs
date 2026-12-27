@@ -377,7 +377,7 @@ namespace PurrNet.Cheetah.Unity
         }
         bool failureSaid;
         public void Status(IntPtr embed, PurrEmbedStatus* status) => PurrWebStatus(status, sizeof(PurrEmbedStatus));
-        public byte Request(IntPtr embed, uint kind, byte* text, uint port) => (byte)PurrWebRequest(kind, text, port);
+        public uint Request(IntPtr embed, uint kind, byte* text, uint port) => PurrWebRequest(kind, text, port);
         // Where the match's time goes is the editor's Profiler window's, which a page has none of
         public void Profile(IntPtr embed, byte on) { }
         public void ProfileClear(IntPtr embed) { }
@@ -407,7 +407,7 @@ namespace PurrNet.Cheetah.Unity
         internal byte LogNext(IntPtr embed, PurrEmbedSaid* said) => 0;
         internal byte* Refused(IntPtr embed) => PurrWebRefused();
         internal byte* Words(IntPtr embed, uint kind) => PurrWebWords(kind);
-        internal byte* DisconnectNext(IntPtr embed, uint* reason) => PurrWebDisconnectNext(reason);
+        internal byte SessionNext(IntPtr embed, PurrEmbedSessionEvent* next) => (byte)PurrWebSessionNext(next, sizeof(PurrEmbedSessionEvent));
         public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
             (byte)PurrWebLocalObject(type, offset, (uint)birth, (uint)(birth >> 32), (uint)lineage, (uint)(lineage >> 32), item);
         public byte LocalValue(IntPtr embed, uint type, ulong birth, ulong lineage, void* value, uint size) =>
@@ -466,7 +466,7 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebFrame(float seconds, PurrEmbedInput* input, int size, float width, float height);
         [DllImport("__Internal")] static extern byte* PurrWebFailure();
         [DllImport("__Internal")] static extern void PurrWebStatus(PurrEmbedStatus* status, int size);
-        [DllImport("__Internal")] static extern int PurrWebRequest(uint kind, byte* text, uint port);
+        [DllImport("__Internal")] static extern uint PurrWebRequest(uint kind, byte* text, uint port);
         [DllImport("__Internal")] static extern byte* PurrWebView(uint* size);
         [DllImport("__Internal")] static extern void PurrWebViewWant(ulong* bits, uint types, uint prefabs);
         [DllImport("__Internal")] static extern int PurrWebLateViews(PurrEntityId* entities, uint count, byte rebuild);
@@ -482,7 +482,7 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern int PurrWebCheckpointLoad(byte* data, uint size, PurrEmbedCheckpoint* made, int madeSize);
         [DllImport("__Internal")] static extern byte* PurrWebRefused();
         [DllImport("__Internal")] static extern byte* PurrWebWords(uint kind);
-        [DllImport("__Internal")] static extern byte* PurrWebDisconnectNext(uint* reason);
+        [DllImport("__Internal")] static extern int PurrWebSessionNext(PurrEmbedSessionEvent* next, int size);
         [DllImport("__Internal")] static extern int PurrWebLocalObject(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, uint item);
         [DllImport("__Internal")] static extern int PurrWebLocalValue(uint type, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
         [DllImport("__Internal")] static extern int PurrWebLocalField(uint type, uint offset, uint birthLow, uint birthHigh, uint lineageLow, uint lineageHigh, void* value, uint size);
@@ -540,7 +540,7 @@ namespace PurrNet.Cheetah.Unity
         public double Frame(IntPtr embed, float seconds, PurrEmbedInput* input, float width, float height) =>
             purr_embed_frame(embed, seconds, input, width, height);
         public void Status(IntPtr embed, PurrEmbedStatus* status) => purr_embed_status_of(embed, status);
-        public byte Request(IntPtr embed, uint kind, byte* text, uint port) => purr_embed_request(embed, kind, text, port);
+        public uint Request(IntPtr embed, uint kind, byte* text, uint port) => purr_embed_request(embed, kind, text, port);
         public byte* ProfileWindow(IntPtr embed, float seconds, uint* size) => purr_embed_profile_window(embed, seconds, size);
         internal void ProfileOf(IntPtr embed, PurrEmbedProfileTotals* totals) => purr_embed_profile_of(embed, totals);
         public byte* View(IntPtr embed, uint* size) => purr_embed_view(embed, size);
@@ -574,8 +574,8 @@ namespace PurrNet.Cheetah.Unity
         internal byte* Refused(IntPtr embed) => purr_embed_refused(embed);
         // purr_embed_words: what the match or time travel does now, for a window
         internal byte* Words(IntPtr embed, uint kind) => purr_embed_words(embed, kind);
-        // purr_embed_disconnect_next: the next match that ended here, with why. Null for no more
-        internal byte* DisconnectNext(IntPtr embed, uint* reason) => purr_embed_disconnect_next(embed, reason);
+        // purr_embed_session_next: the next thing that became of the session. 0 for no more
+        internal byte SessionNext(IntPtr embed, PurrEmbedSessionEvent* next) => purr_embed_session_next(embed, next);
         // purr_embed_local_object: one of Unity's own objects into a local field that holds one
         public byte LocalObject(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, uint item) =>
             purr_embed_local_object(embed, type, offset, birth, lineage, item);

@@ -54,9 +54,10 @@ namespace PurrNet.Cheetah.Unity
 
         void HostingWords(List<string> words)
         {
-            if (HostingOf(hostingMode) != PurrHostingMode.Consensus) return;
-            words.Add("--hosting");
-            words.Add("consensus");
+            var consensus = HostingOf(hostingMode) == PurrHostingMode.Consensus;
+            words.Add("--hosting"); // Either is said: the embed's own default is Consensus
+            words.Add(consensus ? "consensus" : "player");
+            if (!consensus) return;
             var where = RegionOf(region);
             if (where.Length == 0) return;
             words.Add("--region");

@@ -39,33 +39,38 @@ Which those are:
 ## A menu before the match
 
 A game can open in a menu, a scene with no simulated objects. Load a level from it as in any Unity game, and the match
-starts with that level by itself:
+starts with that level by itself. To play with others, name the level as you open or join a match:
 
 ```csharp
 using UnityEngine.SceneManagement;
 
 public class TitleMenu : MonoBehaviour
 {
+    public UnityEngine.UI.Text line;
+
     public void Play() => SceneManager.LoadScene("Race"); // a match of this machine's own
 
-    public void Host()
+    public async void Host()
     {
-        Session.Open(); // others can join
-        SceneManager.LoadScene("Race");
+        var result = await Session.OpenAsync(scene: "Race"); // others can join
+        if (!result.ok) line.text = result.message;
     }
 
-    public void Join(string code)
+    public async void Join(string code)
     {
-        Session.Join(code); // the host's match
-        SceneManager.LoadScene("Race");
+        var result = await Session.JoinAsync(code, scene: "Race"); // the host's match
+        if (!result.ok) line.text = result.message;
     }
 }
 ```
 
 - **Put the menu first** in File > Build Profiles > Scene List, and every level after it.
-- **`Session.Open()` and `Session.Join()` wait for the level** while it loads. The match then starts once, already open
-  or joined, and none is played alone before it. With no level on its way, the Console says after 5 seconds what they
-  wait for, and `Session.Leave()` takes the call back.
+- **The menu stays until this machine is in the match.** Then the level loads and takes its place. If it fails, the player is
+  still in the menu, and `result.message` says why ([Know how a join went](network.md#know-how-a-join-went)).
+- **Without `scene`**, load the level yourself on the next line: `Session.Join(code); SceneManager.LoadScene("Race");`. The call
+  waits for the level, and the match starts once, already joined. If joining fails, the player is in the level by then.
+  With no level on its way, the Console says after 5 seconds what it waits for, and `Session.Leave()` takes the call back.
+  An awaited call fails then, and says to pass `scene`.
 - **The room plays the level it was opened with.** Players who join get that level, whichever one their menu loaded.
 - **To go back to the menu**, leave the match, then load it: `Session.Leave(); SceneManager.LoadScene("Menu");`. The next
   level it loads starts the next match. Without the `Leave`, the match goes on and loads its level again.

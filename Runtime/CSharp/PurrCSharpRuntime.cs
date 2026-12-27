@@ -14,23 +14,34 @@ namespace PurrNet.Cheetah.Unity
             // Unity calls this on its main thread, as a program starts playing
             mainThread = global::System.Threading.Thread.CurrentThread.ManagedThreadId;
             PlainCSharp.Requests = Ask;
-            PurrRunner.Disconnected = Gone;
+            PurrRunner.Connected = () => Each(PlainCSharp.Connected, handler => handler());
+            PurrRunner.Disconnected = (reason, message) => Each(PlainCSharp.Disconnected, handler => handler((DisconnectReason)reason, message));
+            PurrRunner.RoomChanged = room => Each(PlainCSharp.RoomChanged, handler => handler(room));
+            PurrRunner.PlayerJoined = player => Each(PlainCSharp.PlayerJoined, handler => handler(player));
+            PurrRunner.PlayerLeft = player => Each(PlainCSharp.PlayerLeft, handler => handler(player));
+            PurrRunner.HostChanged = here => Each(PlainCSharp.HostChanged, handler => handler(here));
+            PurrRunner.PlayEnds = false;
+            PurrRunner.SessionPlayers.Clear(); // An editor that keeps its domain keeps statics
+            PlainCSharp.Players = PurrRunner.SessionPlayers;
             global::UnityEngine.Application.quitting -= Forget; // Also as Play stops in the editor
             global::UnityEngine.Application.quitting += Forget;
         }
 
-        static void Forget() => PlainCSharp.Disconnected = null;
-
-        // Session.Disconnected: every handler hears it, whatever one before it throws
-        static void Gone(PurrDisconnect reason, string message)
+        static void Forget()
         {
-            var handlers = PlainCSharp.Disconnected;
+            PurrRunner.PlayEnds = true;
+            PlainCSharp.ForgetHandlers();
+        }
+
+        // An event of Session's: every handler hears it, whatever one before it throws
+        static void Each<T>(T handlers, global::System.Action<T> tell) where T : global::System.Delegate
+        {
             if (handlers == null) return;
-            foreach (global::System.Action<DisconnectReason, string> handler in handlers.GetInvocationList())
+            foreach (var handler in handlers.GetInvocationList())
             {
                 try
                 {
-                    handler((DisconnectReason)reason, message);
+                    tell((T)handler);
                 }
                 catch (global::System.Exception e)
                 {
@@ -45,18 +56,31 @@ namespace PurrNet.Cheetah.Unity
         // which does it at its frame's turn (PurrRunner.Ask says when that is). Refused in words, as an exception at
         // the call, where nothing could take it: on a thread that isn't Unity's main one, where the runner's list
         // and the game's frame are, and with no game running.
-        static void Ask(int kind, string member, string text, uint number)
+        // `scene`: the level that takes the menu's place, as SceneManager.LoadScene names one. `done`: who awaits it.
+        static void Ask(int kind, string member, string text, uint number, string scene,
+            global::System.Action<bool, DisconnectReason, string, string> done)
         {
             if (global::System.Threading.Thread.CurrentThread.ManagedThreadId != mainThread)
             {
                 throw new global::System.InvalidOperationException(
                     $"{member} must be called on Unity's main thread, like from Update or a button's handler.");
             }
+            var asked = new PurrRunner.Asked { kind = (PurrRequest)kind, member = member, text = text, number = number };
+            if (!string.IsNullOrEmpty(scene))
+            {
+                asked.scene = PurrRunner.ScenePath(scene);
+                if (asked.scene == null)
+                {
+                    throw new global::System.ArgumentException(
+                        $"{member}: no scene of the build is named \"{scene}\". Add it to File > Build Profiles > Scene List.", nameof(scene));
+                }
+            }
+            if (done != null) asked.done = (ok, reason, message, room) => done(ok, (DisconnectReason)reason, message, room);
             var runner = PurrRunner.current;
             // In a menu before the first level: with the match that level brings
-            if (runner == null && (kind == (int)PurrRequest.Open || kind == (int)PurrRequest.Join))
+            if (runner == null && (kind == (int)PurrRequest.Open || kind == (int)PurrRequest.Join || (kind == (int)PurrRequest.Connect && done != null)))
             {
-                PurrRunner.AskEarly((PurrRequest)kind, member, text, number);
+                PurrRunner.AskEarly(asked);
                 return;
             }
             if (runner == null && kind == (int)PurrRequest.Leave && PurrRunner.ForgetEarly()) return;
@@ -81,9 +105,9 @@ namespace PurrNet.Cheetah.Unity
                     throw new global::System.ArgumentException(
                         $"{member}: player {number} isn't in the match this machine runs. Pass a PlayerID from the match, like a simulated PlayerID field.", "player");
                 }
-                number = place;
+                asked.number = place;
             }
-            runner.Ask((PurrRequest)kind, member, text, number);
+            runner.Ask(asked);
         }
 
         static void Submit(string command, Entity? entity, object[] values)

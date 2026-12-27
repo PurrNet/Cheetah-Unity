@@ -117,6 +117,9 @@ Unity's own `Awake`, `Start`, `OnEnable`, `OnDisable` and `OnDestroy` stay Unity
 `[On<Events.EarlySpawned>]`, `Spawned`, `Enabled`, `Disabled` and `Destroyed`, on a method of your own name
 (`PCS0584` says so, with a quick fix).
 
+**A plain script**, such as a menu's, isn't simulated, so none of these reach it. `Session` tells it who joined and left:
+[Show who is in the match](network.md#show-who-is-in-the-match).
+
 ### A player who comes back
 
 A player who left, or whose connection was lost, joins again when they come back. `e.rejoined` says so:

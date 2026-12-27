@@ -1,6 +1,9 @@
 // A minimal menu with Host, Join, Leave and Copy Invite buttons, an address field and a status line.
-// The button methods are plain C#. Session calls run at the start of the next frame and return nothing:
-// read PurrRunner's State, Room and Message to see what happened, or add a handler to Session.Disconnected.
+// The button methods are plain C#. Session calls run at the start of the next frame. The status line follows PurrRunner's
+// State, Room and Message, which say what happened. To act on how one call went, await it:
+//     var result = await Session.JoinAsync(code);
+//     if (!result.ok) status.text = result.message;
+// For who is in the match, add handlers to Session.PlayerJoined and Session.PlayerLeft, or read Session.players.
 //
 // Copy this scene's Host and Join object into your own scene (a player starts with that scene alone), or add this scene
 // to the Scene List and load it with SceneManager.LoadScene("HostAndJoin", LoadSceneMode.Additive).

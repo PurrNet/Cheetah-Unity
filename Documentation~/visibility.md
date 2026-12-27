@@ -133,7 +133,9 @@ public partial class Dossier : SimulatedIdentity
     void Begin()
     {
         AddComponent(new SecretIntel { vaultCode = 1234 });
-        AddComponent(new Visibility());
+        var vis = new Visibility();
+        vis.Set<SecretIntel>(Audience.Only(owner));               // only its owner receives it
+        AddComponent(vis);
     }
 
     [Command, WithOwnership]

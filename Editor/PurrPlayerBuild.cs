@@ -510,7 +510,7 @@ namespace PurrNet.Cheetah.Editor
             string word = null;
             if (editor != null)
             {
-                var replay = editor.canUpload ? " --replay Assets --assets Assets" + (development ? " --dev" : "") : "";
+                var replay = editor.canUpload ? " --replay Assets --assets Assets" + (development ? " --dev" : "") : " --no-replay";
                 using var ends = new CancellationTokenSource(TimeSpan.FromSeconds(LimitSeconds));
                 try
                 {

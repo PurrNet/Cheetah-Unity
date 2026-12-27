@@ -135,11 +135,110 @@ public class Lobby : MonoBehaviour
 }
 ```
 
-The room is empty until the match is open: show it every frame, not on the line after the call.
+The room is empty until the match is open: show it every frame, not on the line after the call. Or await the call, below.
 
 `PurrRunner.current.room` is the room in plain C#. A `[View]` method or an `[On<T>, Local]` handler reads it as
 `Session.room`. The package's **Host and Join** sample (Package Manager > PurrNet Cheetah > Samples) is a menu of
 these calls.
+
+### Know how a join went
+
+Joining takes a moment, and can fail. To know how it went, await it. The result says whether this machine is in the match,
+and why not in words you can show the player. Opening a match works the same way: it is done once others can join.
+
+```csharp
+using PurrNet.Cheetah;
+using UnityEngine;
+using UnityEngine.UI;
+
+public class JoinMenu : MonoBehaviour
+{
+    public InputField code;
+    public Text line;
+
+    public async void Join()
+    {
+        line.text = "Joining...";
+        var result = await Session.JoinAsync(code.text);
+        if (!result.ok) line.text = result.message;      // "No room with the code K7QF2M is running..."
+    }
+
+    public async void Host()
+    {
+        line.text = "Opening a room...";
+        var result = await Session.OpenAsync();
+        line.text = result.ok ? "Room: " + result.room : result.message;
+    }
+}
+```
+
+| C# | GDScript, TypeScript | In the result |
+|---|---|---|
+| `result.ok` (Godot: `result.Ok`) | `result.ok` | `true` once this machine is in the match, or once others can join the one it opened |
+| `result.message` (`result.Message`) | `result.message` | Why it failed, in words to show the player |
+| `result.reason` (`result.Reason`) | `result.reason` | Why it failed, [as one of these](who-joins.md#show-why-a-join-failed), for code that acts on it |
+| `result.room` (`result.Room`) | `result.room` | The code others join the match with. Empty for a match without one |
+
+- **A failed join is a result, not an exception.** So is a code with a typing mistake, or an empty one.
+- **The last call wins.** If the player presses **Join** again before the first one is done, the first ends with the
+  reason `Left`.
+
+- **`Session.ConnectAsync(address)`** is the same for an address, and `Session.OpenAsync(7777)` for a port. A match on a port
+  can be open without a room code: `result.room` is empty then, and `result.message` says why.
+- **From a menu scene**, name the level: `await Session.JoinAsync(code, scene: "Race")`. The menu stays if it fails
+  ([A menu before the match](scenes.md#a-menu-before-the-match)).
+- **From the match's own scene**, a join that works loads the scene again, and the menu in it with it. So write in the menu
+  after a failure only, or keep it with `DontDestroyOnLoad`.
+
+### Show who is in the match
+
+A plain script, such as a menu's, isn't simulated, so it can't hear the match's events. `Session` tells it when someone comes
+or goes, and lists who is there:
+
+```csharp
+using PurrNet;
+using PurrNet.Cheetah;
+using UnityEngine;
+using UnityEngine.UI;
+
+public class PlayerList : MonoBehaviour
+{
+    public Text line;
+
+    void OnEnable()
+    {
+        Session.Connected += Count;
+        Session.PlayerJoined += Joined;
+        Session.PlayerLeft += Left;
+        Count();
+    }
+
+    void OnDisable()
+    {
+        Session.Connected -= Count;
+        Session.PlayerJoined -= Joined;
+        Session.PlayerLeft -= Left;
+    }
+
+    void Count() => line.text = $"{Session.players.Count} playing";
+    void Joined(PlayerID player) => line.text = $"Player {player} joined, {Session.players.Count} playing";
+    void Left(PlayerID player) => line.text = $"Player {player} left, {Session.players.Count} playing";
+}
+```
+
+| C# | GDScript | TypeScript | When |
+|---|---|---|---|
+| `Session.Connected` | `Session.connected` | `Session.onConnected(f)` | This machine is in a match, one of its own too. Everyone there is in the list already |
+| `Session.PlayerJoined` | `Session.player_joined` | `Session.onPlayerJoined(f)` | Another player joined, after this machine |
+| `Session.PlayerLeft` | `Session.player_left` | `Session.onPlayerLeft(f)` | Another player left |
+| `Session.RoomChanged` | `Session.room_changed` | `Session.onRoomChanged(f)` | The room's code came, or is empty as nobody can join any more |
+| `Session.HostChanged` | `Session.host_changed` | `Session.onHostChanged(f)` | The host left, and another player's machine runs the match: `true` if it is this one |
+| `Session.Disconnected` | `Session.disconnected` | `Session.onDisconnected(f)` | This machine left the match, was removed or couldn't join, and [why](who-joins.md#show-why-a-join-failed) |
+| `Session.players` (Godot: `Session.Players`) | `Session.players` | `Session.players` | The players in the match, this machine's too. Empty when it is in none |
+
+- **A player is told once the host has them**, so nobody is listed and taken back a moment later.
+- **A Consensus room has no host**, so nothing says that its host changed.
+- **In simulated code**, use the match's own events: [Events](events.md).
 
 The host also decides who stays:
 

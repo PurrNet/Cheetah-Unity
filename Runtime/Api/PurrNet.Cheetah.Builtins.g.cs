@@ -2,7 +2,7 @@
 // Purr's built-ins as C#, written by `purrc --csharp-api` from the compiler's own tables. Don't edit it:
 // run `purrc --csharp-api <this file>` again. The lowering reads these declarations and runs no body. Plain C#
 // that calls one is told the member is the simulation's (PlainCSharp.Simulated), except Session's requests,
-// which ask the running game (PlainCSharp.Ask), and Session.Disconnected, which it raises.
+// which ask the running game (PlainCSharp.Ask), and Session's events and players, which it says.
 // </auto-generated>
 
 using PurrNet.Cheetah.Builtins;
@@ -718,6 +718,33 @@ namespace PurrNet.Cheetah
         public static void Connect(string address, int port = 7777) => PlainCSharp.Ask(PlainCSharp.Connect, "Session.Connect", address, port);
 
         /// <summary>
+        /// Joins the match with this code, like <c>Join</c>, and tells you how it went: <c>result.ok</c> says whether
+        /// this machine is in the match, and <c>result.message</c> why not, in words to show. From a menu, pass the
+        /// level as <c>scene</c>. It loads in the menu's place once this machine is in the match. If joining fails, the
+        /// menu stays.
+        /// </summary>
+        public static global::System.Threading.Tasks.Task<SessionResult> JoinAsync(string code, string scene = null) => PlainCSharp.AskAsync(PlainCSharp.Join, "Session.JoinAsync", code, 0, scene);
+
+        /// <summary>
+        /// Lets others join this machine's match, like <c>Open</c>, and returns once they can, with the code in
+        /// <c>result.room</c>. From a menu, pass the level as <c>scene</c>: a match starts in it, and it loads in the
+        /// menu's place.
+        /// </summary>
+        public static global::System.Threading.Tasks.Task<SessionResult> OpenAsync(string scene = null) => PlainCSharp.AskAsync(PlainCSharp.Open, "Session.OpenAsync", null, PlainCSharp.NoPort, scene);
+
+        /// <summary>
+        /// Lets others join this machine's match, like <c>Open(port)</c>, and returns once they can. A match on a port
+        /// can have no code: <c>result.room</c> is "" then, and <c>result.message</c> says why.
+        /// </summary>
+        public static global::System.Threading.Tasks.Task<SessionResult> OpenAsync(int port, string scene = null) => PlainCSharp.AskAsync(PlainCSharp.Open, "Session.OpenAsync", null, port, scene);
+
+        /// <summary>
+        /// Joins the match at <c>address</c>, like <c>Connect</c>, and tells you how it went. <c>scene</c> is the level
+        /// to load in a menu's place, as in <c>JoinAsync</c>.
+        /// </summary>
+        public static global::System.Threading.Tasks.Task<SessionResult> ConnectAsync(string address, int port = 7777, string scene = null) => PlainCSharp.AskAsync(PlainCSharp.Connect, "Session.ConnectAsync", address, port, scene);
+
+        /// <summary>
         /// Leaves the match. <c>Disconnected</c> is sent when it is done.
         /// </summary>
         public static void Leave() => PlainCSharp.Ask(PlainCSharp.Leave, "Session.Leave");
@@ -726,6 +753,38 @@ namespace PurrNet.Cheetah
         /// Ends this machine's match for everyone. Players get <c>Disconnected</c> with the reason <c>Ended</c>.
         /// </summary>
         public static void End() => PlainCSharp.Ask(PlainCSharp.End, "Session.End");
+
+        /// <summary>
+        /// The players in this machine's match, itself too. Empty when it is in no match.
+        /// </summary>
+        public static global::System.Collections.Generic.IReadOnlyList<PlayerID> players => PlainCSharp.Players;
+
+        /// <summary>
+        /// Called when this machine is in a match: one it joined, or one of its own. <c>Session.players</c> has
+        /// everyone in it by then. Not called again when another player takes over as host.
+        /// </summary>
+        public static event global::System.Action Connected { add => PlainCSharp.Connected += value; remove => PlainCSharp.Connected -= value; }
+
+        /// <summary>
+        /// Called when the code others join by changes. "" once the match is closed or this machine is out of it.
+        /// </summary>
+        public static event global::System.Action<string> RoomChanged { add => PlainCSharp.RoomChanged += value; remove => PlainCSharp.RoomChanged -= value; }
+
+        /// <summary>
+        /// Called when a player joins this machine's match. Players already in it when <c>Connected</c> is called are
+        /// in <c>Session.players</c>.
+        /// </summary>
+        public static event global::System.Action<PlayerID> PlayerJoined { add => PlainCSharp.PlayerJoined += value; remove => PlainCSharp.PlayerJoined -= value; }
+
+        /// <summary>
+        /// Called when a player leaves this machine's match.
+        /// </summary>
+        public static event global::System.Action<PlayerID> PlayerLeft { add => PlainCSharp.PlayerLeft += value; remove => PlainCSharp.PlayerLeft -= value; }
+
+        /// <summary>
+        /// Called when the host leaves and another player's machine takes over: true if it is this machine.
+        /// </summary>
+        public static event global::System.Action<bool> HostChanged { add => PlainCSharp.HostChanged += value; remove => PlainCSharp.HostChanged -= value; }
 
         /// <summary>
         /// Called when this machine leaves a match, is removed from one or can't join one, with the reason and a

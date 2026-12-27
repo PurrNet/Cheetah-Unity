@@ -185,6 +185,9 @@ public class OnlineMenu : MonoBehaviour
 }
 ```
 
+To know how a join went, await it: `var result = await Session.JoinAsync(code.text);`
+([Know how a join went](network.md#know-how-a-join-went)).
+
 **Joining loads the match's scene again**, and a menu in that scene is made again with it. This one reads the runner
 each frame, so nothing is lost. A menu that holds something (a typed name, which screen is shown, a handler on
 `PurrRunner.editInput`) calls `DontDestroyOnLoad` on its own root object, destroys the copy a loaded scene brings, and

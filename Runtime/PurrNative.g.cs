@@ -64,6 +64,28 @@ namespace PurrNet.Cheetah.Unity
         Refused = 3,
     }
 
+    // purr_embed_session_kind (purr/embed.h)
+    internal enum PurrEmbedSessionKind : uint
+    {
+        // This machine is in a match, its own or another's, and who is in it can be read (purr_embed_player_at). `number`:
+        // its own player, 0 for a machine with none. Not again as the match changes hands
+        Connected = 1,
+        // It left a match, was sent out of it or couldn't join one: `number` its PurrDisconnect and `text` the words
+        // said with it (a kick's message, "" for none). A match left for another this machine starts or joins isn't one. Of an
+        // open that was refused, why, with the match going on
+        Disconnected = 2,
+        Room = 3, // What others join the match by is `text` now: "" once it's closed, or this machine out of it
+        // A player is in the match since, or no longer, on whichever machine: `number`, a purr_player_id's id. Confirmed: one
+        // that is told of isn't taken back. Not those there as this machine came, and none as it goes
+        Joined = 4,
+        Left = 5,
+        Host = 6, // The match changed hands: `number` is 1 on the machine that runs it now, and 0 on the others
+        // A _JOIN, a _CONNECT or an _OPEN is over, that of purr_embed_request's number `request`. `ok`: this machine is in the
+        // match, or others can join it, by `room` ("" for one open on a port alone, with why there's no room in `text`). Else
+        // `number` is a PurrDisconnect (_LEFT where another call of Session's went in its place) and `text` why
+        Asked = 7,
+    }
+
     // purr_embed_words_kind (purr/embed.h)
     internal enum PurrWords : uint
     {
@@ -185,10 +207,10 @@ namespace PurrNet.Cheetah.Unity
         // (purr_embed_network_supply). With --network 1200 --consensus and --join the match is in a
         // room the other program names (purr_embed_consensus_room), and --opens after it has
         // this machine open that room: the join is held as a start is (start_held), and its
-        // match starts with this machine's opening. --hosting consensus has the matches it
-        // opens with no port and joins by a code in PurrLay's Consensus rooms, opened in
-        // --region <name> or the nearest. Invalid options are
-        // reported and skipped.
+        // match starts with this machine's opening. The matches it opens with no port and
+        // joins by a code are in PurrLay's Consensus rooms, opened in --region <name> or the
+        // nearest, or with --hosting player on the machine of the player who opens them.
+        // Invalid options are reported and skipped.
         public int argc;
         public IntPtr argv; // Read until purr_embed_destroy: a joiner whose host is gone looks there for --connect
         public IntPtr gameName; // Its folders' name when the game sets no appId; NULL for "game"
@@ -306,9 +328,8 @@ namespace PurrNet.Cheetah.Unity
         // from one that went on, even across a frame where it was in both
         public ushort match;
         // Matches this machine has left, been sent out of or failed to join, counted (purr_session_status.disconnects,
-        // wrapping): it goes up as the game's Disconnected is said, so this program hears each one once, with `reason` and
-        // `message` beside it, and with its own of each from purr_embed_disconnect_next. A match left for another this
-        // machine starts or joins isn't counted
+        // wrapping): it goes up as the game's Disconnected is said, with `reason` and `message` beside it
+        // (purr_embed_session_next has each one's own). A match left for another this machine starts or joins isn't counted
         public uint disconnects;
         // Predicted ticks it ran again in this match, after one went otherwise than it guessed (purr_client_status): what
         // predicting costs this machine beyond running each tick once
@@ -334,6 +355,23 @@ namespace PurrNet.Cheetah.Unity
         public uint line;
         public byte* text; // UTF-8 and a NUL
         public byte* file;
+    }
+
+    // purr_embed_session_event, byte for byte
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe partial struct PurrEmbedSessionEvent
+    {
+        internal const int RoomBytes = 64;
+        internal const int TextBytes = 256;
+        public const int Size = 336;
+
+        public uint kind; // PurrEmbedSessionKind
+        public uint number;
+        public uint request;
+        public byte ok;
+        public fixed byte pad[3];
+        public fixed byte room[RoomBytes];
+        public fixed byte text[TextBytes];
     }
 
     // purr_embed_travel, byte for byte

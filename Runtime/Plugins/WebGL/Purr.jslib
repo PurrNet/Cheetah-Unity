@@ -263,13 +263,13 @@ var PurrWebLibrary = {
     PurrWebWords__deps: ['$PurrWeb'],
     PurrWebWords: function (kind) { return PurrWeb.copyOut('words', PurrWeb.host().words(kind)); },
 
-    // The next match that ended here, its words and why (purr_embed_disconnect_next), 0 for no more
-    PurrWebDisconnectNext__deps: ['$PurrWeb'],
-    PurrWebDisconnectNext: function (reason) {
-        var gone = PurrWeb.host().disconnectNext();
-        if (!gone) return 0;
-        HEAPU32[reason >> 2] = gone.reason;
-        return PurrWeb.copyOut('disconnect', gone.message);
+    // The next thing that became of the session (purr_embed_session_next), 0 for no more
+    PurrWebSessionNext__deps: ['$PurrWeb'],
+    PurrWebSessionNext: function (event, size) {
+        var next = PurrWeb.host().sessionNext();
+        if (!next) return 0;
+        PurrWeb.copyTo(event, size, next);
+        return 1;
     },
 
     // purr/embed.h's calls that take and give plain values, passed on as they are. What gives nothing back is a
@@ -286,6 +286,10 @@ var PurrWebLibrary = {
     PurrWebViewPass__deps: ['$PurrWeb'],
     PurrWebViewPass: function (pass) {
         return PurrWeb.host().ask('view_pass', pass) || 0;
+    },
+    PurrWebPlayerAt__deps: ['$PurrWeb'],
+    PurrWebPlayerAt: function (place) {
+        return PurrWeb.host().ask('player_at', place) || 0;
     },
     PurrWebTravelKeep__deps: ['$PurrWeb'],
     PurrWebTravelKeep: function (seconds) {
