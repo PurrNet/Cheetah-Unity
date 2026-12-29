@@ -55,6 +55,14 @@ Rigs can share a clip when each has all the paths the clip animates. If a path i
 Avatar, preserve the original hierarchy on import, or update the clip paths. Humanoid muscle animation uses
 Unity's Avatar mapping.
 
+**To put a hitbox on a bone**, add a collider to the bone's object, or to a child of it: `BoxCollider`, `BoxCollider2D` and
+the others. It goes with the animation. It can be a part of the character's `PurrRigidbody` or `PurrRigidbody2D`, or
+have one of its own that is kinematic (**Is Kinematic**, or **Body Type: Kinematic** in 2D). A dynamic one is moved by
+physics and not by the bone, and the build says so.
+
+A 2D character works the same way, with a Generic avatar. The match plays what clips do to Transforms. It doesn't play
+curves that swap sprites.
+
 ## Driving it from simulated code
 
 Set its parameters and read its state in the match, as you would with the engine's own animator:
@@ -205,9 +213,123 @@ while (fighter.swingHits == before && UnityEngine.Time.realtimeSinceStartup < de
 Assert.AreEqual(before + 1, fighter.swingHits);
 ```
 
+## Where a bone is
+
+Read a bone's `Transform` in simulated code as you would any other: drag it into a field. Its `position`, `rotation`,
+`localPosition` and `localEulerAngles` are the pose this tick plays. This works with a Generic and a Humanoid avatar.
+
+```csharp
+using System;
+using UnityEngine;
+using PurrNet.Cheetah;
+
+[Serializable]
+public struct Limb
+{
+    public Transform upper;      // drag the bones in here
+    public Transform muzzle;     // an object under a bone goes with it
+}
+
+public class Shooter : SimulatedIdentity
+{
+    public Limb arm;
+    public Vector3 aimedFrom;
+    public float bend;
+
+    [Simulate]
+    void Aim()
+    {
+        aimedFrom = arm.muzzle.position;
+        bend = arm.upper.localEulerAngles.z;
+    }
+}
+```
+
+What you put under a bone goes with it: `sword.SetParent(hand)`. With a Humanoid avatar,
+`animator.GetBoneTransform(HumanBodyBones.RightHand).position` needs no field.
+
+A method that reads one through a field runs after the animator step by itself, so you never write the order. Three
+things to know:
+
+- A method that also **sets the animator** (a parameter, a trigger) runs before the step, so there a bone is where the
+  last tick had it. Read it in a second method.
+- One that gets the bone by a **raycast or a search** isn't moved after the step. Read the `PurrAnimator` in it too,
+  or order it after a method that does.
+- **The animation places the bone every tick.** To move it yourself, see [Move a bone](#move-a-bone). An object that
+  code gives another parent is off the skeleton, and stays where you put it.
+
+### Move a bone
+
+Set the bone's `Transform` in a method that runs after the animation. The bones and hitboxes under it go with it, in the
+match and on every player's screen:
+
+```csharp
+using UnityEngine;
+using PurrNet.Cheetah;
+
+public class Recoil : SimulatedIdentity
+{
+    public Transform upperArm;   // drag the bone in here
+    public float kick;           // degrees
+
+    [Simulate, After(Stages.Animation)]
+    void Kick()
+    {
+        upperArm.localRotation *= Quaternion.Euler(0f, 0f, kick);
+    }
+}
+```
+
+- **Set it every tick.** Each tick starts from the animation again, so `+=` never adds up, and a bone you stop setting
+  goes back.
+- **Set the animator in another method.** One that does both runs before the animation, which then places the bone over
+  what you set.
+
+- **An object under a bone** that isn't a bone itself, such as a sword, stays where your code puts it on the bone.
+- **`animator.GetBoneTransform(...)`** is for reading. In the tick you move a bone, it has the animation's place until the
+  physics step has run. A field has yours at once.
+
+## Reach for a place
+
+A hand that holds a ledge, a foot that stays on a step, a head that follows a player: give the `PurrAnimator` a place in
+the world, and it turns the bones to get there. The match and every player's screen have the hand in the same place, and so
+does a hitbox on it.
+
+```csharp
+using UnityEngine;
+using PurrNet.Cheetah;
+
+public class Climber : SimulatedIdentity
+{
+    public Vector3 ledge, elbow, watched;
+
+    [Simulate]
+    void Hold(PurrAnimator anim)
+    {
+        anim.SetIKPosition(AvatarIKGoal.RightHand, ledge);
+        anim.SetIKPositionWeight(AvatarIKGoal.RightHand, 1f);
+        anim.SetIKHintPosition(AvatarIKHint.RightElbow, elbow);   // where the elbow points
+        anim.SetIKHintPositionWeight(AvatarIKHint.RightElbow, 1f);
+        anim.SetLookAtPosition(watched);
+        anim.SetLookAtWeight(1f);
+    }
+}
+```
+
+- **Set it every tick.** A tick with no goal has the animation's pose again.
+- **The weight** is how far the bone goes, from `0`, where the animation has it, to `1`. It starts at `0`, so a place with no
+  weight does nothing. Move it over a few ticks to ease in and out.
+- **Move first, then reach.** In a character that moves in the same method, set the place after the move.
+- **Too far away**, the arm or leg is straight and points there.
+
+- `SetIKRotation` and `SetIKRotationWeight` turn the hand or foot itself.
+- On a Generic rig, name the bone by its path: `anim.SetIKPosition("Hips/LeftUpperLeg/LeftLowerLeg/LeftFoot", place)`.
+- For only this machine's screen, make the same calls in a `[View]` method. They hold for one frame.
+
 ## Bones and time
 
 - **Bones**: the bones of the model are placed from the match's pose every frame, so what a player sees is what the
   match's hitboxes saw, rollbacks included.
+- **What you read of a bone** in simulated code is this tick's pose, with what your code moved ([Where a bone is](#where-a-bone-is)).
 - **Time**: the `PurrAnimator` advances by the match's scaled tick length, so pausing the match (a time scale of `0`)
   freezes animations and clip events on every machine (see [The match clock](time-scale.md)).
