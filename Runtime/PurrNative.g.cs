@@ -51,6 +51,9 @@ namespace PurrNet.Cheetah.Unity
         Local = 11,
         ClearLocals = 12,
         LocalOk = 13,
+        // The keys that open the host's console, by name with a space between: a shortcut can't be on one, as it would
+        // never run. Names that aren't F1 to F12 change nothing, and "" is none. The host says it again of each program
+        Keys = 14,
     }
 
     // purr_embed_work_state (purr/embed.h)
@@ -72,7 +75,7 @@ namespace PurrNet.Cheetah.Unity
         Connected = 1,
         // It left a match, was sent out of it or couldn't join one: `number` its PurrDisconnect and `text` the words
         // said with it (a kick's message, "" for none). A match left for another this machine starts or joins isn't one. Of an
-        // open that was refused, why, with the match going on
+        // open that was refused, why, and `ok`: this machine is in its match still, with who was in it
         Disconnected = 2,
         Room = 3, // What others join the match by is `text` now: "" once it's closed, or this machine out of it
         // A player is in the match since, or no longer, on whichever machine: `number`, a purr_player_id's id. Confirmed: one
@@ -162,7 +165,7 @@ namespace PurrNet.Cheetah.Unity
         Failed = 4, // It couldn't start: no network, a port in use, an address that isn't one, a room nobody has
         Ended = 5, // The match ended: its last scene unloaded (purr_game.ended)
         Kicked = 6, // The host sent it away (purr_server_kick), with a message
-        Banned = 7, // ...and keeps it out for the rest of the match (purr_server_ban), with a message
+        Banned = 7, // The host sent it away and keeps it out for the rest of the match (purr_server_ban), with a message
         Full = 8, // The match, or the server it's on, has no room left
         Closed = 9, // The match takes no new players (purr_session_close)
         Denied = 10, // Who this player is wasn't accepted (purr_hosting_desc.authorize, purr_server_desc.identity)
@@ -245,6 +248,9 @@ namespace PurrNet.Cheetah.Unity
         // use Project > Tools > Cheetah: Build"), said after "there's no build of the game in <library_dir> yet; "; NULL
         // for purr's own command (purr unity)
         public IntPtr buildHint;
+        // The other program is the editor its game is made in, and this is its Play mode: the match in a Consensus room is
+        // changed from here too (purr_embed_match_field). Never for a build of the game
+        public byte editor;
     }
 
     // purr_embed_touch, byte for byte
@@ -294,7 +300,7 @@ namespace PurrNet.Cheetah.Unity
     {
         internal const int RoomBytes = 64;
         internal const int TextBytes = 256;
-        public const int Size = 416;
+        public const int Size = 480;
 
         public uint state; // PurrSessionState
         public uint reason; // PurrDisconnect: why its last match ended, while it is in none (and `message`)
@@ -319,6 +325,7 @@ namespace PurrNet.Cheetah.Unity
         public byte consensus;
         public fixed byte pad[1];
         public fixed byte room[RoomBytes]; // The code others join the match by, as Session.room says; "" for none
+        public fixed byte region[64]; // Where the Consensus room it's in is, like "france", as Session.region says; "" for none
         // What was said with `reason`: a kick's or a ban's message, the words of a network that failed
         // (purr_embed_network_failed), "" for none. Both are the game's Disconnected's, for code no handler of the
         // game's reaches, from that event until this machine is in a match again. In a match, why it couldn't be opened to
@@ -332,7 +339,7 @@ namespace PurrNet.Cheetah.Unity
         // room the match this machine runs is being opened in, or left for with a pass: a new match in the scenes this one
         // has now
         public byte startHeld;
-        // The match the session is in or last was, counted (purr_session_data_generation, wrapping): it changes as
+        // The match the session is in or last was, counted (purr_session_generation, wrapping): it changes as
         // another is started, joined, or taken over, so the other program tells a match that ended and another began
         // from one that went on, even across a frame where it was in both
         public ushort match;
@@ -514,6 +521,14 @@ namespace PurrNet.Cheetah.Unity
         public const uint Event = 40;
         public const uint EventAgain = 4;
         public const uint None = 4294967295u;
+        public const uint Bytes = 512;
+        public const uint Types = 32;
+        public const uint Sent = 0;
+        public const uint NoMatch = 1;
+        public const uint TooBig = 2;
+        public const uint TooOften = 3;
+        public const uint TooMany = 4;
+        public const uint NoRelay = 5;
         public const uint InMatch = 1;
         public const uint EntityOwnedByMe = 1;
         public const uint EntityOwned = 2;

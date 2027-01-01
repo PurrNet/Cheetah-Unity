@@ -61,6 +61,78 @@ If the editor was open while you upgraded, it does the same by itself: where the
 type the new package doesn't have, for example `CS0234: The type or namespace name 'PurrMeshAttribute' does not exist`),
 the editor has purr write the folder again, Unity compiles it, and your scripts load. You don't need to do anything.
 
+## From 0.58 and older
+
+Players now hear each other's inputs a little before the tick they're for. A changed client could see an input early and
+answer it. Turn **Early Inputs** off in [the game's settings](settings.md) where that would be unfair, such as in a game
+decided by what two players do in the same tick.
+
+**In a game with [`shards`](settings.md)**, `[Local]` methods and `PurrEvents.Subscribe` now hear every event sent to the
+match, from any region, where only the players near that region heard it before. If one should stay with the players nearby,
+send it to an object there instead, or check the distance in the handler. What reaches whom, and what it costs, is in
+[Events](events.md#in-a-world-split-between-servers).
+
+**An object under one that isn't simulated** now has its local place on that one, as in your engine, not the world's: take out what your code did to make up for it.
+
+**Two Physics Materials** now mix as their **Friction Combine** and **Bounce Combine** say, as in Unity, in 3D and 2D. In 3D
+that's the average of the two unless you set it, so bodies slide a little differently, and a ball bounces half as much off a
+floor with no material. Set the ball's Bounce Combine to **Maximum** for the bounce it had. A match saved or recorded before
+the update goes on by the old rule.
+
+**Linear and Angular Damping** now slow a body as much as in Unity, where they slowed it less before. If you raised them to
+make up for that, lower them again.
+
+**A body spins as fast as your project lets it**, as in Unity: in 3D the **Default Max Angular Speed** (Project Settings >
+Physics), in 2D the **Max Rotation Speed** (Project Settings > Physics 2D). Before, each could turn 45 degrees a tick, whatever
+those said. Many an older project has 7 radians a second there, about one turn, so its fast bodies now spin slower. Raise it for
+all of them, or for one with `rb.maxAngularVelocity = 50;` in simulated code. Where the project's limit is high, as a new
+one's is, a body may now turn up to 90 degrees a tick.
+
+**A kinematic body moved with `MovePosition` or `MoveRotation`** now says how fast it goes (`linearVelocity`,
+`angularVelocity`), as in Unity. Set `isKinematic = false` and it flies on at that speed, where it stopped before. To let it
+go at rest, set both to zero there too.
+
+**Root motion of an object under a scaled one** now goes as far as in Unity. A body's left out the scale of what is above it.
+
+**A 2D collider of several shapes** (a `PolygonCollider2D` that isn't convex, an `EdgeCollider2D` of several segments, a
+tilemap's, a composite) now sends one Enter and one Exit, and one Stay a step, as in Unity, where each of its shapes sent its
+own before. Code that worked around that, such as a count of the shapes touched, can go.
+
+**A 2D cast** (`Collider2D.Cast`, `Rigidbody2D.Cast`, `BoxCast`, `CircleCast`, `CapsuleCast` and their All forms) from where a
+body rests now goes along the floor and meets the wall ahead, as in Unity, where a box met the floor at a `distance` of 0
+before. Where a cast starts in a collider, its `normal` is now the way out of it, as in Unity. Code that skipped the floor's
+hit can go.
+
+**A `PurrRigidbody` or `PurrRigidbody2D` under another object** now goes along where your code moves, turns or scales that
+object, as in Unity, where it stayed behind before. Code that moved those bodies as well can go. To leave one behind, take it
+out first with `SetParent(null)`.
+
+**A `CharacterController`'s Material** now counts for what touches it, as in Unity, where it had a friction of 0.6 and no bounce.
+
+**More project settings** now count where you changed them: Physics' **Sleep Threshold**, and Physics 2D's **Linear Sleep
+Tolerance** and **Max Translation Speed**.
+
+**An Animator now starts in its default state**, as in Unity, where it followed an **Entry** transition whose conditions held at
+the start. Entry transitions still count each time the state machine is entered later. From Unity 6.4 the controller's
+**Evaluate Transitions On Start** decides.
+
+**Humanoid animation**: a state's **Foot IK** now counts, and a layer whose Avatar Mask has the root off leaves the hips to the
+layer under it, both as in Unity.
+
+**The build now warns of every physics and animator setting you changed that does nothing in the match**, such as **Exclude
+Layers** or **IK Pass**, and of a clip that turns a hitbox on and off. Nothing plays differently.
+
+**A player in a `.purr` file's component, event or struct** is a `PlayerID` in C#, where it was a `uint`.
+
+A program of your own in C that runs matches with `purr/session.h` sends packets where it sent local data. Each packet has a
+type, a number you choose:
+
+| Before | Now |
+|---|---|
+| `purr_session_listen_data(s, receive, user)` | `purr_session_hear_packets(s, &type, 1, receive, user)`. `receive` is given the packet's type in place of the sender's connection |
+| `purr_session_send_data(s, data, size)` | `purr_session_send_packet(s, type, NULL, 0, data, size)`, which returns `PURR_PACKET_SENT` or why it wasn't sent |
+| `purr_session_data_generation(s)` | `purr_session_generation(s)` |
+
 ## From 0.55 and older
 
 A match no longer starts by itself as a level loads: it starts when

@@ -13,7 +13,8 @@ back and replayed with the match, it follows the match's time scale, and the bon
 
 1. Select the model (`.fbx` or `.dae`) in the Project window. Under **Rig**, choose **Generic** or **Humanoid**,
    set **Avatar Definition** to **Create From This Model**, then **Apply**. Expand the model and look for its Avatar.
-2. On the model instance, replace Unity's `Animator` with `PurrAnimator` (right-click > **Make Simulated**).
+2. On the model instance, replace Unity's `Animator` with `PurrAnimator` (right-click > **Make Simulated**). On a
+   prefab, its variants and the ones placed in your scenes keep what they changed.
    The simulated script that drives it can be on the same GameObject, or on the player above it (below). Assign the
    model's Avatar and your controller.
 3. For a fighter you spawn from a prefab field, use **Unpack Completely** on the instance before saving it as a
@@ -60,8 +61,15 @@ the others. It goes with the animation. It can be a part of the character's `Pur
 have one of its own that is kinematic (**Is Kinematic**, or **Body Type: Kinematic** in 2D). A dynamic one is moved by
 physics and not by the bone, and the build says so.
 
+**To turn a hitbox on for part of a swing**, set its collider's `enabled` in the `[On<T>]` method of a
+[clip event](#clip-events). A curve of the clip that turns an object or a collider on and off does nothing in the match, and
+the build warns you of it.
+
 A 2D character works the same way, with a Generic avatar. The match plays what clips do to Transforms. It doesn't play
-curves that swap sprites.
+other curves, such as those that swap sprites or turn a renderer off, and the build warns you of them.
+
+The match ignores **Write Defaults** turned off, **IK Pass**, a state's behaviours and a clip's
+**Additive Reference Pose**. The build warns you where a controller has one.
 
 ## Driving it from simulated code
 

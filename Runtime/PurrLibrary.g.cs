@@ -16,7 +16,7 @@ namespace PurrNet.Cheetah.Unity
     public sealed unsafe partial class PurrLibrary
     {
         // PURR_EMBED_ABI: a library that says otherwise was built by another purr
-        public const uint Abi = 70;
+        public const uint Abi = 73;
 
         // The calls that take and give plain values, passed on as they are
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -141,6 +141,10 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern uint purr_embed_request(IntPtr embed, uint kind, byte* text, uint number);
         [DllImport("__Internal")] static extern byte purr_embed_session_next(IntPtr embed, PurrEmbedSessionEvent* @out);
         [DllImport("__Internal")] static extern uint purr_embed_player_at(IntPtr embed, uint place);
+        [DllImport("__Internal")] static extern uint purr_embed_packet_type(IntPtr embed, byte* name, byte* shape);
+        [DllImport("__Internal")] static extern byte purr_embed_hear_packets(IntPtr embed, uint* types, uint count);
+        [DllImport("__Internal")] static extern byte purr_embed_send_packet(IntPtr embed, uint type, uint* players, uint count, void* data, uint size);
+        [DllImport("__Internal")] static extern byte* purr_embed_packet_next(IntPtr embed, uint* sender, uint* type, uint* size);
         [DllImport("__Internal")] static extern byte* purr_embed_words(IntPtr embed, uint kind);
         [DllImport("__Internal")] static extern void purr_embed_travel_of(IntPtr embed, PurrTravel* @out);
         [DllImport("__Internal")] static extern void purr_embed_travel_keep(IntPtr embed, float seconds);
@@ -149,6 +153,7 @@ namespace PurrNet.Cheetah.Unity
         [DllImport("__Internal")] static extern byte purr_embed_show(IntPtr embed, uint tick);
         [DllImport("__Internal")] static extern byte purr_embed_continue(IntPtr embed);
         [DllImport("__Internal")] static extern byte purr_embed_match_field(IntPtr embed, uint type, uint offset, ulong birth, ulong lineage, void* value, uint size);
+        [DllImport("__Internal")] static extern byte* purr_embed_match_fixed(IntPtr embed);
         [DllImport("__Internal")] static extern byte* purr_embed_recording(IntPtr embed, uint* size);
         [DllImport("__Internal")] static extern byte purr_embed_replay(IntPtr embed, byte* data, uint size);
         [DllImport("__Internal")] static extern void purr_embed_replay_end(IntPtr embed);
@@ -238,6 +243,10 @@ namespace PurrNet.Cheetah.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint> purr_embed_request;
         delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedSessionEvent*, byte> purr_embed_session_next;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint> purr_embed_player_at;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, uint> purr_embed_packet_type;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, uint, byte> purr_embed_hear_packets;
+        delegate* unmanaged[Cdecl]<IntPtr, uint, uint*, uint, void*, uint, byte> purr_embed_send_packet;
+        delegate* unmanaged[Cdecl]<IntPtr, uint*, uint*, uint*, byte*> purr_embed_packet_next;
         delegate* unmanaged[Cdecl]<IntPtr, uint, byte*> purr_embed_words;
         delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void> purr_embed_travel_of;
         delegate* unmanaged[Cdecl]<IntPtr, float, void> purr_embed_travel_keep;
@@ -246,6 +255,7 @@ namespace PurrNet.Cheetah.Unity
         delegate* unmanaged[Cdecl]<IntPtr, uint, byte> purr_embed_show;
         delegate* unmanaged[Cdecl]<IntPtr, byte> purr_embed_continue;
         delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte> purr_embed_match_field;
+        delegate* unmanaged[Cdecl]<IntPtr, byte*> purr_embed_match_fixed;
         delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*> purr_embed_recording;
         delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte> purr_embed_replay;
         delegate* unmanaged[Cdecl]<IntPtr, void> purr_embed_replay_end;
@@ -339,6 +349,10 @@ namespace PurrNet.Cheetah.Unity
             purr_embed_request = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte*, uint, uint>)Find("purr_embed_request", ref lacks);
             purr_embed_session_next = (delegate* unmanaged[Cdecl]<IntPtr, PurrEmbedSessionEvent*, byte>)Find("purr_embed_session_next", ref lacks);
             purr_embed_player_at = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint>)Find("purr_embed_player_at", ref lacks);
+            purr_embed_packet_type = (delegate* unmanaged[Cdecl]<IntPtr, byte*, byte*, uint>)Find("purr_embed_packet_type", ref lacks);
+            purr_embed_hear_packets = (delegate* unmanaged[Cdecl]<IntPtr, uint*, uint, byte>)Find("purr_embed_hear_packets", ref lacks);
+            purr_embed_send_packet = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint*, uint, void*, uint, byte>)Find("purr_embed_send_packet", ref lacks);
+            purr_embed_packet_next = (delegate* unmanaged[Cdecl]<IntPtr, uint*, uint*, uint*, byte*>)Find("purr_embed_packet_next", ref lacks);
             purr_embed_words = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte*>)Find("purr_embed_words", ref lacks);
             purr_embed_travel_of = (delegate* unmanaged[Cdecl]<IntPtr, PurrTravel*, void>)Find("purr_embed_travel_of", ref lacks);
             purr_embed_travel_keep = (delegate* unmanaged[Cdecl]<IntPtr, float, void>)Find("purr_embed_travel_keep", ref lacks);
@@ -347,6 +361,7 @@ namespace PurrNet.Cheetah.Unity
             purr_embed_show = (delegate* unmanaged[Cdecl]<IntPtr, uint, byte>)Find("purr_embed_show", ref lacks);
             purr_embed_continue = (delegate* unmanaged[Cdecl]<IntPtr, byte>)Find("purr_embed_continue", ref lacks);
             purr_embed_match_field = (delegate* unmanaged[Cdecl]<IntPtr, uint, uint, ulong, ulong, void*, uint, byte>)Find("purr_embed_match_field", ref lacks);
+            purr_embed_match_fixed = (delegate* unmanaged[Cdecl]<IntPtr, byte*>)Find("purr_embed_match_fixed", ref lacks);
             purr_embed_recording = (delegate* unmanaged[Cdecl]<IntPtr, uint*, byte*>)Find("purr_embed_recording", ref lacks);
             purr_embed_replay = (delegate* unmanaged[Cdecl]<IntPtr, byte*, uint, byte>)Find("purr_embed_replay", ref lacks);
             purr_embed_replay_end = (delegate* unmanaged[Cdecl]<IntPtr, void>)Find("purr_embed_replay_end", ref lacks);

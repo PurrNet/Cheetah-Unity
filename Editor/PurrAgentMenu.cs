@@ -13,12 +13,11 @@ namespace PurrNet.Cheetah.Editor
     {
         const string Menu = "CONTEXT/NavMeshAgent/Make Simulated (PurrNavMeshAgent)";
 
-        // What both save under the same name. Unity's have more: how agents avoid each other and cross links, which the
-        // match's don't do
+        // What both save under the same name
         static readonly string[] Same =
         {
             "m_AgentTypeID", "m_BaseOffset", "m_Speed", "m_AngularSpeed", "m_Acceleration", "m_StoppingDistance", "m_AutoBraking",
-            "m_Radius", "m_Height", "m_WalkableMask", "m_Enabled",
+            "m_Radius", "m_Height", "m_ObstacleAvoidanceType", "m_AutoTraverseOffMeshLink", "m_AutoRepath", "m_WalkableMask", "m_Enabled",
         };
 
         // The package's component: the editor's assembly is built without the game's API, which has it
@@ -45,16 +44,21 @@ namespace PurrNet.Cheetah.Editor
             var made = agent.TryGetComponent(twin, out var had) ? had : undo ? Undo.AddComponent(agent.gameObject, twin) : agent.gameObject.AddComponent(twin);
             var from = new SerializedObject(agent);
             var to = new SerializedObject(made);
-            foreach (var name in Same)
+            var fields = new System.Collections.Generic.List<(string, string)>();
+            void Copy(string name, string its)
             {
-                SerializedProperty old = from.FindProperty(name), its = to.FindProperty(name);
-                if (old == null || its == null) continue;
-                if (its.propertyType == SerializedPropertyType.Float) its.floatValue = old.floatValue;
-                else if (its.propertyType == SerializedPropertyType.Boolean) its.boolValue = old.boolValue;
-                else its.longValue = old.longValue;
+                SerializedProperty old = from.FindProperty(name), now = to.FindProperty(its);
+                if (old == null || now == null) return;
+                fields.Add((name, its));
+                if (now.propertyType == SerializedPropertyType.Float) now.floatValue = old.floatValue;
+                else if (now.propertyType == SerializedPropertyType.Boolean) now.boolValue = old.boolValue;
+                else now.longValue = old.longValue;
             }
+            foreach (var name in Same) Copy(name, name);
+            Copy("avoidancePriority", "m_AvoidancePriority"); // (which is the name of a property of the component's)
             to.ApplyModifiedPropertiesWithoutUndo();
             var blocking = RequiredBy(agent);
+            using var going = PurrOverrides.Replacing(new[] { PurrOverrides.Of(agent, made, fields, blocking != null) });
             if (blocking != null)
             {
                 if (undo) Undo.RecordObject(agent, "Make Simulated (PurrNavMeshAgent)");

@@ -89,6 +89,8 @@ namespace PurrNet.Cheetah.Unity
             // The body or wheel on the GameObject showing the entity, asked of Unity once an object
             internal override T BodyOn<T>(Entity entity)
             {
+                // (a link, of which an object may have any number, and whose second no GameObject shows)
+                if (Runner != null && Runner.LinkOn(entity.birth, entity.lineage) is T link) return link;
                 var view = Runner != null ? Runner.ShownAs(entity.birth, entity.lineage) : null;
                 if (ReferenceEquals(view, null)) return null;
                 if (view.Body is T kept && kept != null) return kept;
@@ -101,6 +103,8 @@ namespace PurrNet.Cheetah.Unity
 
             internal override Entity EntityOf(global::UnityEngine.Component body)
             {
+                var link = Runner != null ? Runner.LinkEntity(body) : default;
+                if (!link.IsNull) return new Entity(link.birth, link.lineage);
                 return body.TryGetComponent<PurrEntity>(out var view) && view.runner == Runner && view.Row >= 0 && !view.local
                     ? new Entity(view.entity.birth, view.entity.lineage) : default;
             }
@@ -175,6 +179,8 @@ namespace PurrNet.Cheetah.Unity
 
             internal override int EventOf<T>(out uint size)
             {
+                size = 0;
+                if (typeof(PurrEvent).IsAssignableFrom(typeof(T))) return Runner != null ? Runner.EventOf(typeof(T), out size) : -1;
                 var schema = Runner != null ? Runner.schema : null;
                 var index = PurrValue<T>.Index(schema);
                 if (index < 0 || schema.types[index].kind != "event")
@@ -186,7 +192,24 @@ namespace PurrNet.Cheetah.Unity
                 return index;
             }
 
-            internal override HeardReader<T> HeardOf<T>() => new Hears<T>(this);
+            internal override HeardReader<T> HeardOf<T>() =>
+                typeof(PurrEvent).IsAssignableFrom(typeof(T)) ? new HearsClass<T>(this) : (HeardReader<T>)new Hears<T>(this);
+
+            // A .purr file's event as an object of the class PurrNet.Cheetah.Authoring has of it, with its tick and its target
+            sealed class HearsClass<T> : HeardReader<T>
+            {
+                readonly Host host;
+
+                internal HearsClass(Host host) => this.host = host;
+
+                internal override T Read(IntPtr bytes, uint size)
+                {
+                    var type = Runner != null ? Runner.EventOf(typeof(T), out _) : -1;
+                    return type >= 0 ? (T)(object)Runner.EventOf(type, bytes, PurrViews.HeardAs) : default;
+                }
+
+                PurrRunner Runner => host.Runner;
+            }
 
             // An event laid out in C# as in the game is its bytes; any other is read a field at a time
             sealed class Hears<T> : HeardReader<T>
@@ -213,10 +236,10 @@ namespace PurrNet.Cheetah.Unity
                 }
             }
 
-            internal override int ChangedEventOf(string eventName, out uint size, out int[] at)
+            internal override int ChangedEventOf(string eventName, out uint size, out int[] at, out int[] shapes)
             {
                 size = 0;
-                at = null;
+                at = shapes = null;
                 var schema = Runner != null ? Runner.schema : null;
                 if (schema == null || string.IsNullOrEmpty(eventName)) return -1;
                 var index = schema.TypeIndex(eventName);
@@ -224,15 +247,35 @@ namespace PurrNet.Cheetah.Unity
                 var t = schema.types[index];
                 if (t.fields.Length < 2) return -1;
                 var offsets = new int[2];
+                var kinds = new int[2];
                 for (var i = 0; i < 2; i++)
                 {
                     var f = t.fields[i];
                     if (f.size == 0 || (ulong)f.offset + f.size > t.size || f.offset >= 1u << 24) return -1;
                     offsets[i] = f.kind == "enum" ? (int)(f.offset | f.size << 24) : (int)f.offset;
+                    kinds[i] = f.shape;
                 }
                 size = t.size;
                 at = offsets;
+                shapes = kinds;
                 return index;
+            }
+
+            // What makes each class's objects for the handlers of changes, of `heldOf`'s build
+            readonly Dictionary<(Type, int), PurrCodec> held = new Dictionary<(Type, int), PurrCodec>();
+            PurrSchema heldOf;
+
+            internal override T ReadHeld<T>(IntPtr bytes, int offset, int shape)
+            {
+                var runner = Runner;
+                if (runner == null || bytes == IntPtr.Zero) return null;
+                if (!ReferenceEquals(heldOf, runner.schema))
+                {
+                    heldOf = runner.schema;
+                    held.Clear();
+                }
+                if (!held.TryGetValue((typeof(T), shape), out var codec)) held[(typeof(T), shape)] = codec = PurrCodecs.Make(typeof(T), heldOf, shape) as PurrCodec;
+                return codec is PurrCodec<T> of ? of.Read((byte*)bytes + offset, runner.HeardPacket, runner, null) : null;
             }
 
             internal override T ReadValue<T>(IntPtr bytes, int offset)
@@ -292,10 +335,11 @@ namespace PurrNet.Cheetah.Unity
                 return Collections.Count - 1;
             }
 
-            internal override T ReadCollection<T>(IntPtr row, int slot, T had)
+            internal override T ReadKept<T>(IntPtr row, int slot, T had, T kept)
             {
                 var field = Collections[slot];
-                return ((PurrCodec<T>)field.Codec).Read((byte*)row + field.Offset, Runner.packet, Runner, had);
+                var codec = (PurrCodec<T>)field.Codec;
+                return codec.Read((byte*)row + field.Offset, Runner.packet, Runner, codec.Mine(had, kept));
             }
 
             internal override IntPtr List(int handle, int size, out int count)
@@ -414,6 +458,25 @@ namespace PurrNet.Cheetah.Unity
                 return owned ?? any;
             }
 
+            // Its frame's packet, where each object's row is in it, which show one, and whose game it is
+            internal int Moves = 1;
+            PurrRunner movesOf;
+            internal override int ShownAt
+            {
+                get
+                {
+                    var runner = Runner;
+                    if (runner == null) return 0;
+                    if (!ReferenceEquals(movesOf, runner))
+                    {
+                        movesOf = runner;
+                        Moved();
+                    }
+                    return Moves;
+                }
+            }
+            internal void Moved() => Moves = Moves == int.MaxValue ? 1 : Moves + 1;
+
             readonly Dictionary<Type, (SimulatedIdentity[] All, int Binds)> shownOf = new Dictionary<Type, (SimulatedIdentity[], int)>();
             readonly List<SimulatedIdentity> showing = new List<SimulatedIdentity>();
 
@@ -462,6 +525,7 @@ namespace PurrNet.Cheetah.Unity
                 body.Mass = shown.Mass;
                 body.AutomaticCenterOfMass = shown.AutomaticCenterOfMass;
                 body.CenterOfMass = shown.CenterOfMass;
+                body.MaxAngularVelocity = shown.MaxAngularVelocity;
                 body.Rewind = shown.Rewind;
                 return true;
             }
@@ -471,6 +535,7 @@ namespace PurrNet.Cheetah.Unity
                 Velocity = shown.Velocity, AngularVelocity = shown.AngularVelocity, Position = shown.Position, Rotation = shown.Rotation,
                 Kinematic = shown.Kinematic, Gravity = shown.Gravity, Asleep = shown.Asleep, LinearDamping = shown.LinearDamping,
                 AngularDamping = shown.AngularDamping, Mass = shown.Mass, AutomaticCenterOfMass = shown.AutomaticCenterOfMass, CenterOfMass = shown.CenterOfMass, Rewind = shown.Rewind,
+                MaxAngularVelocity = shown.MaxAngularVelocity,
             };
 
             static readonly List<global::UnityEngine.MonoBehaviour> jointsOn = new List<global::UnityEngine.MonoBehaviour>();
@@ -569,7 +634,7 @@ namespace PurrNet.Cheetah.Unity
             // player's build's links to them, or in the editor the project's own. Asked once a class for each map.
             internal override global::UnityEngine.Object[] Assets(Type type)
             {
-                var rows = Runner != null ? Runner.map?.DataOf(type.FullName)?.rows : null;
+                var rows = Runner != null ? Runner.map?.DataOf(type)?.rows : null;
                 if (rows == null) return null;
                 var assets = new global::UnityEngine.Object[rows.Length + 1];
                 string lacking = null;
@@ -763,6 +828,7 @@ namespace PurrNet.Cheetah.Unity
         // The rows a PurrWheelCollider reads are other ones, until the frame's entities are placed (Placed)
         static void PacketMoved(PurrRunner runner)
         {
+            host.Moved();
             if (ReferenceEquals(host.Runner, runner)) host.WheelsAt = 0;
         }
 
@@ -886,6 +952,7 @@ namespace PurrNet.Cheetah.Unity
         static void Bound(PurrEntity view)
         {
             Binds++;
+            host.Moved();
             host.WheelsAt = 0;
             if (view.entity.local) return;
             view.GetComponents(found);
@@ -928,6 +995,7 @@ namespace PurrNet.Cheetah.Unity
             }
             found.Clear();
             Binds++; // What was found of a class before these were told is found again
+            host.Moved();
         }
 
         // Lists an instance where the frame goes through its class, and through each class above its own (a
@@ -1022,6 +1090,7 @@ namespace PurrNet.Cheetah.Unity
         // ...and no more: what plain C# wrote of its [Local] fields and wasn't sent was that entity's, and goes with it
         static void Unbound(PurrEntity view)
         {
+            host.Moved();
             host.WheelsAt = 0;
             listing++;
             view.Identities = null;
@@ -1050,6 +1119,13 @@ namespace PurrNet.Cheetah.Unity
                 IdentityEvents.Clear(one);
             }
             found.Clear();
+            Unsubscribe(view);
+        }
+
+        // What plain C# subscribed to on the Purr components of an object that shows its entity no more
+        static void Unsubscribe(PurrEntity view)
+        {
+            for (var i = 0; i < view.LiveCount; i++) IdentityEvents.Clear(view.LiveAt(i));
         }
 
         // The runner destroys the GameObject that showed an entity, and its classes aren't told (their OnDisable and
@@ -1058,6 +1134,7 @@ namespace PurrNet.Cheetah.Unity
         static void Destroyed(PurrEntity view)
         {
             host.WheelsAt = 0;
+            Unsubscribe(view);
             if (!(view.Identities is SimulatedIdentity[] beside)) return;
             for (var i = 0; i < beside.Length; i++)
             {
@@ -1117,6 +1194,7 @@ namespace PurrNet.Cheetah.Unity
         // filled, in one more round.
         static void Placed(PurrRunner runner)
         {
+            host.Moved();
             if (ReferenceEquals(host.Runner, runner))
             {
                 if (++wheelsAt == 0) wheelsAt = 1;
@@ -1914,6 +1992,7 @@ namespace PurrNet.Cheetah.Unity
                 // own class's list: the entity that has its own class has this one too
                 if (!ReferenceEquals(one.listed, c)) continue;
                 one.lost = !has;
+                host.Moved();
                 one.enabled = has && !one.off; // The game's own code runs here: what it lets go is out of the list by the next look
                 changed = true;
             }

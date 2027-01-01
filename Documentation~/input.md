@@ -8,12 +8,14 @@ tick, the guest rolls back to the server's result. Keep steering in input. For a
 can run on a later tick, such as buying an item, send a [command](commands.md) and check the price
 and balance when the server runs it.
 
-**A short tap can disappear from the match.** A long guest frame can delay sampling even after
-you submit the press. Network delay can also hold up the sample. If the server has already run
-every tick of a kick with the button up, the guest may show a kick the server never confirms.
-Late samples cannot change those ticks. A tap that [adds up](#adding-up-between-ticks) is in a later
-tick instead of being lost. A predicted effect can play more than once during rollback. Count kicks from
-match state or [verified events](events.md).
+**A press that reaches the match too late still counts, a moment later.** A long frame or a slow
+connection can hold up a short tap until the match has run all its ticks with the button up. The
+button is then pressed again for one tick, in one of that player's next inputs, so the match has the
+tap once. It goes with the rest of that input: the player's aim by then, not the one they had. A
+press from more than a second ago is dropped. This holds for each bool of an input and each key or
+button simulated code reads. One marked absolute says what is, so it isn't pressed again, and one that
+[adds up](#adding-up-between-ticks) is in a later tick anyway. The player who pressed it may see their
+kick start, stop and start again. Count kicks from match state or [verified events](events.md).
 
 **A held button can also stay down on the server.** If the release arrives late, the server can keep
 using the last sample it received. The 0.15 second timeout and the rules for absolute and unpredicted
@@ -227,6 +229,43 @@ input manager of your own that holds it (`InputManager.Instance.Controls.Player.
 
 **Refused, with what to write instead:** `Enable()` in simulated code (write it in `Awake`), `context.time` and
 `context.control`, another object's action, and PlayerInput's messages (`void OnMove(InputValue value)`).
+
+## Typing in a chat box
+
+The match reads the keyboard while a player types too, so a "w" in a chat message also walks. Let go of the keys while
+the text field has the focus. Put this on an object in the match's scene, beside the chat box:
+
+```csharp
+using PurrNet.Cheetah.Unity;
+using UnityEngine.UI;
+
+public class ChatFocus : MonoBehaviour
+{
+    public InputField field;                            // or a TMP_InputField
+    PurrRunner runner;
+
+    void Start()                                        // in OnEnable the runner may not be there yet
+    {
+        runner = PurrRunner.current;
+        if (runner != null) runner.editInput += LetGo;
+    }
+
+    void OnDestroy()
+    {
+        if (runner != null) runner.editInput -= LetGo;
+    }
+
+    void LetGo(ref PurrEmbedInput input)
+    {
+        if (!field.isFocused) return;
+        foreach (string key in PurrInputReader.Keys) input.Hold(key, false);
+    }
+}
+```
+
+This is for `Input`, `Keyboard.current` and `Devices`. The mouse and the gamepad still work. With the Input System's
+actions, turn their map off in your UI's code as the field gets the focus
+(`InputSystem.actions.FindActionMap("Player").Disable()`), and `Enable()` it as the field loses it.
 
 ## A pad without the Input System package
 
@@ -706,9 +745,8 @@ Each tick sends the inputs simulated code takes, all in one message of about 1 K
   moved this frame goes in a field that [adds up](#adding-up-between-ticks).
 - **What adds up is in exactly one tick.** When a player's input comes too late for its tick, that tick has zero in the
   field, and one of the player's next inputs has what it missed. It's the same for what the mouse and its wheel moved
-  when simulated code reads them itself. A bool is true if any of them was. A field with limits
-  (`[Clamp(-30, 30)]`) holds a tick's sum to them, and what is over is gone. What you set before the match started
-  isn't in it.
+  when simulated code reads them itself. A bool is true if any of them was. What you set before
+  the match started isn't in it.
 - **A bool that belongs to a number needs care.** The bool stays true until it's sampled and the number is the last
   you set, so `place = true` with `slot = 2` in one frame and `slot = 5` in the next sends the tap with slot 5. Send
   the two together as a [command](commands.md), or change the number only once the tap has been sampled.
@@ -723,6 +761,8 @@ Each tick sends the inputs simulated code takes, all in one message of about 1 K
   says where or which (where they face, a weapon chosen) is marked absolute, and a guess keeps it however long it goes
   on. One that a guess should let go of at once (a jump button, so it isn't held down for others) is marked not to
   extrapolate. One that adds up has zero in a guess.
+
+- A field that adds up and has limits (`[Clamp(-30, 30)]`) holds a tick's sum to them, and what is over is gone.
 
 - The first local sample uses the values still held when the match starts. A press released in
   the menu before the match starts does not carry over. A tap during connection can reach a

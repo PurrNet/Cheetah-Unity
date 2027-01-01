@@ -236,6 +236,8 @@ public partial class Forge : SimulatedIdentity
 
 A field-change handler accepts `()`, `(newValue)`, or `(oldValue, newValue)` matching the watched field's type (numbers, booleans, enums, vectors, rotations, colors, entities, or plain structs).
 
+The field can also be an object of your own class, such as a [state](state-machines.md#showing-the-state).
+
 The analyzer checks the field's name and the handler's signature as you type.
 
 ### Watching a static field
@@ -387,6 +389,10 @@ only shows (a model with nothing simulated on it), or do it in the match's code.
 That is moving a simulated object, turning one off, switching a simulated script off or instantiating a simulated
 prefab in a `[View]`, an `[On<T>, Local]` or a `View(...)`. A child that only shows has no simulated script,
 `PurrRigidbody` or collider.
+
+In a plain `Update`, or a click's method, moving a simulated object or spawning a simulated prefab is a warning
+(PCS0948): it happens on this machine only, and the match never sees it. Do it in a `[Simulate]`, `[On<T>]` or
+`[Command]` method. A copy that only shows, such as a preview of where a crate would go, is fine: keep it in a field.
 
 ## Still taken out for you
 

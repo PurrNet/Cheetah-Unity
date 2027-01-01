@@ -104,8 +104,14 @@ namespace PurrNet.Cheetah.Unity
                 case "PurrWheelCollider": return schema.TypeIndex("Box3D.Wheel");
                 case "PurrCar": return schema.TypeIndex("Box3D.Car");
                 case "PurrCharacterController": return schema.TypeIndex("Box3D.CharacterController");
+                case "PurrCharacterController2D": return schema.TypeIndex("Box2D.CharacterController");
                 case "PurrAnimator": return schema.TypeIndex("Animator.Animated");
                 case "PurrNavMeshAgent": return schema.TypeIndex("Navigation.Agent");
+                case "NavMeshObstacle": return schema.TypeIndex("Navigation.Obstacle");
+                case "NavMeshLink":
+                case "OffMeshLink": return schema.TypeIndex("Navigation.Link");
+                case "Tilemap": return schema.TypeIndex("Tiles.Tilemap");
+                case "Grid": return schema.TypeIndex("Tiles.CellGrid");
                 default: return -1;
             }
         }

@@ -410,6 +410,14 @@ namespace PurrNet.Cheetah.Editor
             "PurrSliderJoint2D", "PurrWheelJoint2D", "PurrFrictionJoint2D",
         };
 
+        // (by their names, as a project may have no AI or Tilemap module)
+        const string Agent = "PurrNavMeshAgent", Obstacle = "NavMeshObstacle", Link = "NavMeshLink", OldLink = "OffMeshLink", Tilemap = "Tilemap", Grid = "Grid";
+
+        static bool IsAgent(Component c) => c.GetType() is var type && type.Name == Agent && type.Namespace == "PurrNet.Cheetah";
+
+        // (Unity's own link, which is a script of its AI Navigation package)
+        static bool IsLink(Component c) => c.GetType() is var type && type.Name == Link && type.Namespace == "Unity.AI.Navigation";
+
         // Keep the common marks available during a package download, even with an empty Library. Only the
         // participation flags are needed here. ObjectHintTests compares them with the compiler's --kinds answer.
         internal static readonly Dictionary<string, Kind> StartupKinds = Startup();
@@ -418,7 +426,7 @@ namespace PurrNet.Cheetah.Editor
         static Dictionary<string, Kind> Startup()
         {
             var result = new Dictionary<string, Kind>(StringComparer.Ordinal);
-            foreach (var name in new[] { "Transform", "RectTransform", nameof(PurrEntity) })
+            foreach (var name in new[] { "Transform", "RectTransform", nameof(PurrEntity), Agent, Obstacle, Link, OldLink, Tilemap, Grid })
                 result[name] = new Kind { type = name, word = "simulated", read = true };
             foreach (var name in new[] { "Rigidbody", "Rigidbody2D", nameof(UnityOnlyPhysics) })
                 result[name] = new Kind { type = name, word = "unity", read = true, keeps = true };
@@ -646,7 +654,7 @@ namespace PurrNet.Cheetah.Editor
             if (body != null) return body;
 #endif
 #if PURR_UNITY_PHYSICS2D
-            // ...but the Static Rigidbody2D a CompositeCollider2D requires, which keeps nothing Unity's
+            // ...but the Rigidbody2D that is there for a CompositeCollider2D alone, which keeps nothing Unity's
             for (var at = go.transform; at != null; at = at.parent)
             {
                 if (at.TryGetComponent<Rigidbody2D>(out var flat) && !PurrBodies.HoldsAComposite(flat)) return flat;
@@ -679,9 +687,14 @@ namespace PurrNet.Cheetah.Editor
                         break;
                     case "body": said.Add(BodyReason(r.body, r.bodyAbove, "PurrRigidbody")); break;
                     case "body2d": said.Add(BodyReason(r.body2d, r.body2dAbove, "PurrRigidbody2D")); break;
+                    case "agent": said.Add("its PurrNavMeshAgent"); break;
+                    case "obstacle": said.Add("its NavMeshObstacle"); break;
+                    case "link": said.Add("its link from one NavMesh to another"); break;
+                    case "tilemap": said.Add("its Tilemap or Grid"); break;
                     case "children": said.Add("the game's code looks at its children"); break;
                     case "named": said.Add("the game's code finds it by name"); break;
                     case "referenced": said.Add("a simulated field is set to it"); break;
+                    case "above": said.Add("the game's code can reach it from an object under it"); break;
                 }
             }
             return said;
@@ -742,9 +755,9 @@ namespace PurrNet.Cheetah.Editor
                 var colliders = false;
                 foreach (var c in present)
                 {
-                    if (c is PurrEntity)
+                    if (c is PurrEntity || IsAgent(c))
                     {
-                        reasons.Add("its PurrEntity");
+                        reasons.Add("its " + c.GetType().Name);
                         placed = true;
                     }
                     else if (c is MonoBehaviour && !(c is UnityOnlyPhysics) && TwinKind(c) == null)
@@ -785,7 +798,7 @@ namespace PurrNet.Cheetah.Editor
                     hint.rows.Add(new PurrHintRow { source = c, component = name, word = PurrHintWord.Simulated, detail = generated.PurrName });
                     continue;
                 }
-                if (c is MonoBehaviour && !(c is PurrEntity) && !(c is UnityOnlyPhysics) && TwinKind(c) == null)
+                if (c is MonoBehaviour && !(c is PurrEntity) && !(c is UnityOnlyPhysics) && !IsAgent(c) && !IsLink(c) && TwinKind(c) == null)
                 {
                     var identity = IdentityOf(type);
                     var script = identity == 0
@@ -801,6 +814,9 @@ namespace PurrNet.Cheetah.Editor
                 var mine = notes.Where(n => n.component == name).ToList();
                 if (fromPrefab != null) mine.AddRange(fromPrefab.Where(n => n.component == name && !mine.Any(m => m.what == n.what)));
                 foreach (var n in mine) said.Add(n);
+                // (No code of the match uses a tilemap)
+                if ((name == Tilemap || name == Grid) && known && !why.Contains("tilemap")) kind = new Kind { type = name, word = "unity" };
+                if (known && (name == Obstacle && !why.Contains("obstacle") || (name == Link || name == OldLink) && !why.Contains("link"))) kind = new Kind { type = name, word = "unity" }; // No code of the match walks a NavMesh, or the build said why it is not in it
                 PurrHintRow row = null;
                 if (typeof(Transform).IsAssignableFrom(type))
                 {
@@ -847,6 +863,10 @@ namespace PurrNet.Cheetah.Editor
                         row = new PurrHintRow { component = name, word = PurrHintWord.NotTaken, detail = note != null ? $"{note.what}, {note.why}" : $"{Article(name)}, {kind.why}" };
                         if (note != null) mine.Remove(note);
                     }
+                }
+                else if (PurrBodies.HoldsAComposite(c))
+                {
+                    row = new PurrHintRow { component = name, word = PurrHintWord.Unity, detail = "only here because CompositeCollider2D requires it. The match doesn't use it" };
                 }
                 else if (kind.word == "unity")
                 {
